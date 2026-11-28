@@ -99,7 +99,8 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 
-const Q = new URLSearchParams(location.search);
+// In Sunny the lab's URL knobs (speed, auto, debug, vrm, from, lesson) are off: her lesson arrives inside the page.
+const Q = { get: () => null, has: () => false };
 const SPEED = Math.max(.25, Math.min(8, +Q.get('speed') || 1));
 const AUTO = Q.get('auto');
 if (Q.has('debug')) document.body.classList.add('debug');   // the step ticker and tag are for us, never on her screen                       // '1' = auto-answer right, 'wrong' = first answer wrong
@@ -665,7 +666,8 @@ function cardHTML(c) {
 }
 /** Every answer she gives, for the parent's report and for the tutor to read back. */
 function saveAnswers() {
-  const name = (new URLSearchParams(location.search).get('lesson') || 'demo').replace(/\/lesson\.json$/, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
+  if (window.SunnyEvidence) { log('[answers] [kept-by-sunny] no download on the kiosk'); return; }   // In Sunny the bridge already saved every answer.
+  const name = 'classroom'.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
   const blob = new Blob([JSON.stringify({ lesson: name, savedAt: new Date().toISOString(), answers: state.answers }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `answers-${name}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`; a.click();
   log('[answers] [saved]', a.download, 'n=' + state.answers.length);
@@ -839,7 +841,7 @@ function frameBody() {
   elliFocus(BW / 2, BH / 2); elli.gaze.position.copy(camera.position);
   requestAnimationFrame(frame);
   $('loading').classList.add('done');
-  const lessonUrl = new URLSearchParams(location.search).get('lesson');
+  const lessonUrl = null;
   const embedded = document.getElementById('classroom-lesson');
   let script = LESSON;
   if (lessonUrl || embedded) {
