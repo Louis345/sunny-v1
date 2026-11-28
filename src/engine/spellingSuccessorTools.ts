@@ -295,6 +295,8 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
         const focus = typeof input.focus === "string" ? input.focus.trim() : "";
         const from = buildFromOf(input as { built_in: string; build_from?: string; change?: string });
         if (!from.ok) return from;
+        // Owner 2026-11-28: a Quest or Boss is always a new game; that is how the content stays fresh.
+        if (encounter && from.value.buildFrom) return { ok: false, error: `a ${encounter} is always a new game, so the content stays fresh: leave out build_from` };
         const libraryGame = libraryOf(input as { library_game?: string; check_first?: boolean }, encounter);
         if (!libraryGame.ok) return libraryGame;
         state.next += 1;
@@ -325,6 +327,8 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
         if (!from.ok) return from;
         if (focus && fresh.get(input.built_in)?.setup.type !== "generated-game") return { ok: false, error: `focus aims a generated-game; ${input.built_in} plays as it is` };
         const encounter = input.encounter && input.encounter !== "none" ? input.encounter as Encounter : undefined;
+        // Owner 2026-11-28: a Quest or Boss is always a new game; that is how the content stays fresh.
+        if (encounter && from.value.buildFrom) return { ok: false, error: `a ${encounter} is always a new game, so the content stays fresh: leave out build_from` };
         const libraryGame = libraryOf(input as { library_game?: string; check_first?: boolean }, encounter);
         if (!libraryGame.ok) return libraryGame;
         if (encounter) {

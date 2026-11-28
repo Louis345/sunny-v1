@@ -52,8 +52,13 @@ function childFacts(cycle: LearningCycleRecordV2, rootDir: string) {
  * rewrites its content, never the parts she already learned. Empty when none was named or its file is gone.
  */
 /** The game a step builds from: a node on this homework, or `<homeworkId>/<nodeId>` from her shelf (contract 64). */
-function gameSource(cycle: LearningCycleRecordV2, ref: string | undefined, rootDir: string): { source: LearningCycleNodeContract; file: string } | undefined {
+function gameSource(cycle: LearningCycleRecordV2, ref: string | undefined, rootDir: string, target?: LearningCycleNodeContract): { source: LearningCycleNodeContract; file: string } | undefined {
   if (!ref) return undefined;
+  // Owner 2026-11-28: a Quest or Boss is always a new game, even when an older saved order named a game to start from.
+  if (target && (target.role === "quest" || target.role === "boss" || (target as { encounter?: string }).encounter)) {
+    console.log(` 🎮 [spelling-game] [build-from] [ignored] node=${target.nodeId} from=${ref} reason=quest_or_boss_is_always_new`);
+    return undefined;
+  }
   const slash = ref.indexOf("/");
   let owner: LearningCycleRecordV2 | undefined = cycle, nodeId = ref;
   if (slash > 0) {
@@ -69,7 +74,7 @@ function gameSource(cycle: LearningCycleRecordV2, ref: string | undefined, rootD
 }
 
 export function buildFromSection(input: { cycle: LearningCycleRecordV2; node: LearningCycleNodeContract; rootDir: string }, content: string): string {
-  const found = gameSource(input.cycle, input.node.buildFrom, input.rootDir);
+  const found = gameSource(input.cycle, input.node.buildFrom, input.rootDir, input.node);
   if (!found) {
     if (input.node.buildFrom) console.log(` 🎮 [spelling-game] [build-from] [missing] node=${input.node.nodeId} from=${input.node.buildFrom}`);
     return "";
@@ -266,7 +271,7 @@ export function replayableGame(html: string, source: LearningCycleNodeContract):
 export function replaySourceFor(cycle: LearningCycleRecordV2, node: LearningCycleNodeContract, rootDir: string): { from: string; html: string } | undefined {
   // A repair changes the game, so it is never served unchanged (contract 64).
   if (cycle.domain === "spelling" || node.repairChange?.trim()) return undefined;
-  const found = gameSource(cycle, node.buildFrom, rootDir);
+  const found = gameSource(cycle, node.buildFrom, rootDir, node);
   const html = found ? fs.readFileSync(found.file, "utf8") : "";
   return found && html && replayableGame(html, found.source) ? { from: found.source.nodeId, html } : undefined;
 }

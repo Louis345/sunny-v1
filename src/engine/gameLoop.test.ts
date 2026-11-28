@@ -103,6 +103,33 @@ describe("the Planner's verdict on each game is its own small write", () => {
   });
 });
 
+// Owner 2026-11-28 ("we all agreed Quest and Boss should always be new games; that's how we keep the content fresh"):
+// Reina's board 7 Boss was board 6's game replayed with new problems, and the girls noticed. A Quest or Boss step
+// never builds from or replays a game she played; the builder never replays one either.
+describe("a Quest or Boss is always a new game", () => {
+  it("refuses build_from on the Quest or Boss step, in math and spelling", () => {
+    const played = [{ nodeId: "g1", title: "Title Match", answers: 8, right: 7 }];
+    const math = spellingSuccessorToolkit({ builtIns: [], activities: [{ id: "generated-game", checkpoint: false, setup: { type: "generated-game" } }], rerunnable: () => true,
+      evaluationIds: [], allowedActions: ["generate_boss"], idPrefix: "next", playedGames: played, gameVerdicts: true,
+      problems: [{ id: "p1", prompt: "63 ÷ 9", response: { mode: "numeric", expected: 7, acceptedForms: ["7"] }, lineage: { exposure: "unseen", measurementRole: "practice" } }] as never });
+    const state = math.initialState(), tool = (name: string) => math.tools.find(row => row.name === name)!;
+    tool("decide").run(state, tool("decide").schema.parse({ status: "supported", reason: "Boss.", progression_action: "generate_boss" }));
+    const base = { built_in: "generated-game", problems: ["p1"], check_first: true, title: "Title Match", purpose: "Boss", story: "A match.", picture: "A ring.", encounter: "boss" };
+    const refused = tool("add_step").run(state, tool("add_step").schema.parse({ ...base, build_from: "g1" }));
+    expect(refused.ok).toBe(false);
+    expect(refused.ok ? "" : refused.error).toMatch(/new game/i);
+    expect(tool("add_step").run(state, tool("add_step").schema.parse(base)).ok).toBe(true);
+  });
+  it("never replays or builds a Quest or Boss node from an old game, even one saved before this rule", () => {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "game-loop-")); roots.push(rootDir);
+    const c = cycle("hw-1", [node("g1", { title: "Title Match" }), node("boss-1", { state: "ready", role: "boss", buildFrom: "g1" })], []) as any;
+    const file = path.join(resolveChildContextDir(c.childId, { rootDir }), "homework/games/g1.html");
+    fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, "<html><script>GAME_PARAMS.itemBindings</script></html>");
+    expect(replaySourceFor(c, c.nodes[1], rootDir)).toBeUndefined();
+    expect(buildFromSection({ cycle: c, node: c.nodes[1], rootDir }, "her problems for this game")).toBe("");
+  });
+});
+
 describe("the verdicts' track record is a lookup, not loaded into the question", () => {
   it("read_shelf view verdicts returns what came after each kind of verdict", () => {
     const verdictRecord = [{ verdict: "repair", notes: 2, before: { alone: 1, aloneRight: 0, of: 4 }, after: { alone: 3, aloneRight: 2, of: 4 } }];

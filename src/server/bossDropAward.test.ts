@@ -75,3 +75,11 @@ it("earns the call when any board finishes, never mid-board", async () => {
   expect(["baseline_evaluating", "quest_evaluating", "awaiting_calibration"].map(boardFinishedForCall)).toEqual([true, true, true]);
   expect(["baseline_active", "board_ready", "quest_ready", "evaluation_active", "targeted_planning"].map(boardFinishedForCall)).toEqual([false, false, false, false, false]);
 });
+
+// Reina 2026-11-28: she finished her Boss and the next-board screen had no "Call Matilda". Since 8dd3d480 a finished
+// Boss board waits in boss_evaluating (the tutor may build boards before the test), a state the call rule never knew.
+it("earns the call when a Boss board finishes and the tutor is still deciding", async () => {
+  const { boardFinishedForCall } = await import("./bossDropAward");
+  expect(boardFinishedForCall("boss_evaluating")).toBe(true);
+  expect(boardFinishedForCall("boss_ready")).toBe(false);
+});
