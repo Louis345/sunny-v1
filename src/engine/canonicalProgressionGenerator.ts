@@ -429,7 +429,7 @@ Correct only the implementation while preserving the Planner's academic target, 
  * math included): a Quest/Boss stop the Planner put a library game on is the hand-built game, filled with the node's
  * frozen items. No model call; binding, lifecycle and serving are the same as a Creator-built stop.
  */
-function bindLibraryGame(cycle: LearningCycleRecordV2, node: LearningCycleNodeContract, opts: LearningCycleRepositoryOptions): LearningCycleRecordV2 {
+export function bindLibraryGame(cycle: LearningCycleRecordV2, node: LearningCycleNodeContract, opts: LearningCycleRepositoryOptions): LearningCycleRecordV2 {
   const id = node.libraryGame!;
   const answerOf = (item: NonNullable<LearningCycleNodeContract["evidenceContract"]["itemContracts"]>[string]) =>
     item.response.mode === "numeric" ? String(item.response.expected) : item.response.mode === "selection" ? item.response.options.find(option => option.correct)?.label : undefined;
@@ -449,7 +449,14 @@ function bindLibraryGame(cycle: LearningCycleRecordV2, node: LearningCycleNodeCo
   console.log(` 🎮 [library-game] [filled] node=${node.nodeId} game=${id} items=${items.length} matched=${matchedItemIds.length} unmatched=${unmatchedTargets.length} checks=${problems.length ? problems.join("|") : "clean"}`);
   // A game none of her items reach would record nothing: that stop degrades to Not ready instead.
   if (!matchedItemIds.length) throw new Error(`library_game_no_items_matched:${id}`);
-  return bindGeneratedHtml({ cycle, node, html, artworkPath: node.artwork.localPath, libraryGame: id }, opts);
+  // Reina 2026-11-28: copying a Classroom lesson's files gave another save time to land first, and the bind still used
+  // the board's old revision (revision conflict, stop Not ready). Like built games (2026-11-25), bind against the
+  // latest record when this stop is still unbound there.
+  const latest = getLearningCycle(cycle.childId, cycle.homeworkId, opts) ?? cycle;
+  const latestNode = latest.nodes.find(row => row.nodeId === node.nodeId);
+  if (!latestNode || latestNode.artifactBinding) throw new Error(`library_game_stop_changed:${node.nodeId}`);
+  if (latest.revision !== cycle.revision) console.log(` 🎮 [library-game] [bind] [rebased] node=${node.nodeId} from=${cycle.revision} to=${latest.revision}`);
+  return bindGeneratedHtml({ cycle: latest, node: latestNode, html, artworkPath: latestNode.artwork.localPath, libraryGame: id }, opts);
 }
 
 /** Write an accepted activity where the kiosk serves it and bind it to its node. */
@@ -607,7 +614,9 @@ export async function retryCutOffStop(
     : !cycle.boards || !currentBoardInstance(cycle).nodeIds.includes(node.nodeId) ? "not_on_current_board"
     : !node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) && !lostBind && !refused ? `not_ready_reason_is_not_provider_outcome_uncertain:${node.notReadyReason ?? "ready"}`
     : node.artifactBinding ? "already_bound"
-    : node.implementationType !== "generated-game" || node.reusedFrom || node.libraryGame || !node.generationPrompt ? `not_a_built_game:${node.implementationType ?? "none"}`
+    // A library game (Classroom, 3D Quest/Boss) that lost its bind is served again: no build, no provider (Reina 11/28).
+    : node.libraryGame ? (lostBind ? "" : `library_game_not_lost_bind:${node.libraryGame}`)
+    : node.implementationType !== "generated-game" || node.reusedFrom || !node.generationPrompt ? `not_a_built_game:${node.implementationType ?? "none"}`
     : !lostBind && !refused && !["in_flight", "outcome_uncertain"].includes(cutOffStatus ?? "") ? `cut_off_receipt_not_uncertain:${cutOffStatus ?? "missing"}:${cutOffReceipt}`
     : !input.reason.trim() ? "reason_required" : "";
   if (refusal) {
@@ -641,7 +650,8 @@ export async function retryCutOffStop(
     let failure = "";
     try {
       log("retry-cut-off-stop", "building", lostBind ? "attempts=1 paid=false binds=saved-build" : "attempts=1 paid=true");
-      const next = lostBind ? bindSavedSpellingGame({ cycle: current, node: pending, draftDir }, opts)
+      const next = pending.libraryGame ? bindLibraryGame(current, pending, opts)
+        : lostBind ? bindSavedSpellingGame({ cycle: current, node: pending, draftDir }, opts)
         : await prepareGeneratedSpellingGame({ cycle: current, node: pending, client: input.client ?? prebuiltGameClient(input.childId, input.homeworkId, pending.nodeId, opts), draftDir }, opts);
       if (next.revision === current.revision) failure = latestQualityFailure(rootDir, current, pending) ?? "human_review_required";
       else current = next;
