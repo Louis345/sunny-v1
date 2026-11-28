@@ -2606,12 +2606,12 @@ function App() {
         }
       />
       </CompanionCareProvider>
-      {sidekickEntry && sidekickSpecies && companionPortraitMode && effectiveCompanion && !homeworkSessionFinished && !creatureDenOpen ? (
+      {sidekickEntry && sidekickSpecies && !homeworkSessionFinished && !creatureDenOpen ? (
         <SidekickBuddy
           creature={sidekickSpecies}
           nickname={sidekickEntry.nickname}
           cheerKey={sidekickCheer}
-          companionSize={companionSummonedNow ? 188 : 68}
+          companionSize={companionPortraitMode && effectiveCompanion ? (companionSummonedNow ? 188 : 68) : 0}
           onDismiss={() => {
             if (!adventureChildId) return;
             void sendDenAction(adventureChildId, { action: "dismiss" })

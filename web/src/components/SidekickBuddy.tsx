@@ -26,9 +26,9 @@ export function SidekickBuddy({
   /** Bump this on each right answer to make the sidekick cheer. */
   cheerKey: number;
   onDismiss: () => void;
-  /** beside-companion pins it just left of Elli's portrait and above it; inline leaves layout to the parent. */
+  /** beside-companion floats it on the kiosk's top layer just left of Elli's portrait; inline leaves layout to the parent. */
   placement?: "beside-companion" | "inline";
-  /** The companion portrait's size (summoned 188, collapsed 68), so the sidekick stays just beside it. */
+  /** The companion portrait's size (summoned 188, collapsed 68, 0 when no portrait shows), so it stays just beside it. */
   companionSize?: number;
 }) {
   const [mood, setMood] = useState<SidekickMood>("idle");
@@ -50,12 +50,11 @@ export function SidekickBuddy({
     return () => window.clearTimeout(timer);
   }, [mood, cheerKey]);
 
-  return (
+  const buddy = (
     <button
       type="button"
-      className={placement === "beside-companion" ? "sidekick-buddy sidekick-buddy--beside-companion" : "sidekick-buddy"}
+      className="sidekick-buddy"
       data-testid="sidekick-buddy"
-      style={placement === "beside-companion" ? { right: 16 + companionSize + 8, bottom: companionSize > 100 ? 64 : 16 } : undefined}
       data-mood={mood}
       data-idle-life={mood === "idle" ? "breathing" : undefined}
       data-idle-fidget={mood === "idle" && idleFidget ? idleFidget : undefined}
@@ -71,5 +70,16 @@ export function SidekickBuddy({
       <img className="sidekick-buddy__art" src={creature.imageSrc} alt="" aria-hidden="true" style={creatureArtStyle(creature)} />
       <span className="sidekick-buddy__name">{nickname}</span>
     </button>
+  );
+  if (placement === "inline") return buddy;
+  // Floats above every kiosk screen like a desktop pet (owner, 2026-11-28); the wrapper never takes taps.
+  return (
+    <div
+      className="sidekick-float"
+      data-testid="sidekick-float"
+      style={{ right: companionSize > 0 ? 16 + companionSize + 8 : 16, bottom: companionSize > 100 ? 64 : 16 }}
+    >
+      {buddy}
+    </div>
   );
 }
