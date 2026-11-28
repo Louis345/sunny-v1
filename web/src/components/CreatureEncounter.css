@@ -451,12 +451,20 @@
   width: 124px;
 }
 
-/* Beside Elli: pinned just left of her portrait (fixed, bottom 16, right 16, 188 wide) and above it. */
-.sidekick-buddy--beside-companion {
-  bottom: 64px;
+/* Her pet floats on the kiosk's very top layer on every screen (above the 13000 level path), beside Elli's
+   portrait when one shows. The wrapper drifts and never takes taps; only the pet itself does. */
+.sidekick-float {
+  animation: sidekickDrift 7s ease-in-out infinite;
+  pointer-events: none;
   position: fixed;
-  right: 212px;
-  z-index: 10000;
+  z-index: 20000;
+}
+.sidekick-float .sidekick-buddy { pointer-events: auto; }
+@keyframes sidekickDrift {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-10px, -8px); }
+  50% { transform: translate(-4px, -16px); }
+  75% { transform: translate(6px, -6px); }
 }
 .sidekick-buddy[data-rarity="rare"] { --tier: var(--rare); }
 .sidekick-buddy[data-rarity="epic"] { --tier: var(--epic); }
