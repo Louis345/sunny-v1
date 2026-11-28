@@ -86,6 +86,9 @@ function itemTexts(cycle: Pick<LearningCycleRecordV2, "nodes">): Map<string, str
 
 const helpLabel = (row: LearningObservation) => row.assistance.status === "unassisted" ? "on her own" : row.assistance.status === "assisted" ? "with help" : "help not recorded";
 
+/** How many of her newest lines the question shows (owner 2026-11-28: her talk was 14k characters of the question). */
+export const SAID_SHOWN = 25;
+
 export function conceptSignalSection(cycle: LearningCycleRecordV2, opts: LearningCycleRepositoryOptions = {}): { text: string; evidenceIds: string[] } {
   const evidenceIds: string[] = [];
   const said = herWords(cycle, opts);
@@ -128,7 +131,9 @@ export function conceptSignalSection(cycle: LearningCycleRecordV2, opts: Learnin
   const text = [
     "How she thinks, kept apart from right/wrong counts (facts laid out by code; what they mean is yours to infer).",
     "Everything she said to her companions on this assignment (verbatim from speech-to-text, newest last; read_record her_talk has the full talk with replies):",
-    ...(said.length ? said.map(row => `- [said:${row.id}] ${minute(row.at)}: "${clip(row.words)}"`) : ["- Nothing she said is recorded on this assignment yet."]),
+    // Owner 2026-11-28 (context engineering): the newest lines inline; the rest one read_record her_talk away, all citable.
+    ...(said.length > SAID_SHOWN ? [`- (${said.length - SAID_SHOWN} earlier lines: read_record her_talk has them all; their [said:…] ids still count as evidence)`] : []),
+    ...(said.length ? said.slice(-SAID_SHOWN).map(row => `- [said:${row.id}] ${minute(row.at)}: "${clip(row.words)}"`) : ["- Nothing she said is recorded on this assignment yet."]),
     "What the kiosk mic heard at the table while her companion was minimized (one cheap-model digest per session; anyone in the room may be talking; quotes were checked against what was heard; read_record room_talk has them all):",
     ...(heard.length ? heard.flatMap(row => [`- [${row.id}] ${minute(row.at)}: ${clip(row.summary, 300)}`,
       ...row.herWords.map(quote => `  - she: "${clip(quote.quote)}"${quote.shows ? ` (${clip(quote.shows, 120)})` : ""}`),

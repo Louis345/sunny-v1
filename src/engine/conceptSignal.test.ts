@@ -83,4 +83,16 @@ describe("the concept signal: how she thinks, apart from right and wrong counts"
     expect(text).toContain("- No wrong answers recorded yet.");
     expect(evidenceIds).toEqual([]);
   });
+
+  // Owner 2026-11-28 (context engineering): Ila's talk list was 14k characters of her 100k-token question. The newest
+  // lines stay; the rest are one read_record her_talk away, and every line can still be cited.
+  it("shows her newest words and points to the rest, keeping every line citable", () => {
+    const rootDir = contextRoot(Array.from({ length: 50 }, (_, i) => ({ id: `w-${i}`, childId: "lab-child", callSource: "activity_help",
+      questionText: `line ${i}`, createdAt: `2026-11-22T23:${String(i).padStart(2, "0")}:00.000Z` })));
+    const { text, evidenceIds } = conceptSignalSection(ilaShapedCycle(), { rootDir });
+    expect(text).toContain('"line 49"');
+    expect(text).not.toContain('"line 0"');
+    expect(text).toMatch(/2\d earlier lines: read_record her_talk/);
+    expect(evidenceIds).toContain("said:w-0");
+  });
 });
