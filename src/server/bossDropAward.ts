@@ -55,7 +55,8 @@ export function awardNodeChestOnCompletion(cycle: LearningCycleRecordV2, nodeId:
 /** A board's frontier just finished (owner, 2026-11-07: "at the end of the board they can use FaceTime"). Teaching
  * and support boards end in baseline_evaluating, Quest boards in quest_evaluating, the Boss in awaiting_calibration. */
 export function boardFinishedForCall(lifecycle: string): boolean {
-  return lifecycle === "baseline_evaluating" || lifecycle === "quest_evaluating" || lifecycle === "awaiting_calibration";
+  // Since 8dd3d480 a finished Boss board waits in boss_evaluating while the tutor decides (Reina 11/28: no call after her Boss).
+  return lifecycle === "baseline_evaluating" || lifecycle === "quest_evaluating" || lifecycle === "boss_evaluating" || lifecycle === "awaiting_calibration";
 }
 
 /** A finished Discovery stop opens a chest too (owner, 2026-11-07): Discovery is an evaluation stop, so the chest is
