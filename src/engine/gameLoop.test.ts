@@ -103,6 +103,17 @@ describe("the Planner's verdict on each game is its own small write", () => {
   });
 });
 
+describe("the verdicts' track record is a lookup, not loaded into the question", () => {
+  it("read_shelf view verdicts returns what came after each kind of verdict", () => {
+    const verdictRecord = [{ verdict: "repair", notes: 2, before: { alone: 1, aloneRight: 0, of: 4 }, after: { alone: 3, aloneRight: 2, of: 4 } }];
+    const kit = spellingSuccessorToolkit({ builtIns: [], activities: [{ id: "generated-game", checkpoint: false, setup: { type: "generated-game" } }], rerunnable: () => true, evaluationIds: [],
+      allowedActions: ["generate_support"], idPrefix: "next", gameVerdicts: true, verdictRecord,
+      shelf: [{ ref: "hw-old/g9", title: "Lantern Count", homeworkId: "hw-old", playedOn: "2026-11-20", answerForm: "types a number", answers: 1, right: 1, firstTries: { items: 1, alone: 1, aloneRight: 1, helped: 0, unknown: 0 } }] });
+    const read = kit.tools.find(row => row.name === "read_shelf")!;
+    expect(read.run(kit.initialState(), read.schema.parse({ view: "verdicts" }))).toEqual({ ok: true, result: { verdicts: verdictRecord } });
+  });
+});
+
 describe("the shelf and the track record are views code computes over her own cycles", () => {
   const two = () => [
     cycle("hw-old", [node("g9", { title: "Lantern Count" }), node("q1", { encounter: "quest" })],

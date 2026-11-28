@@ -65,6 +65,8 @@ export type SuccessorFacts = {
   /** Contract 64: her shelf, the games Sunny built for her that she played on earlier homework in this subject, read
    * with read_shelf and buildable with build_from. Older frozen questions have none. */
   shelf?: ShelfGame[];
+  /** Contract 64: what came after each kind of verdict on her games in this subject (code's tally), read with read_shelf. */
+  verdictRecord?: Array<{ verdict: string; notes: number; before: { alone: number; aloneRight: number; of: number }; after: { alone: number; aloneRight: number; of: number } }>;
   /** Math: the Planner may write new problems; code computes each answer (2026-11-10). Older frozen questions lack it. */
   writeProblems?: boolean;
   /** Her full record by section, read with read_record instead of pasted into the question (2026-11-10). */
@@ -459,9 +461,10 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
         console.log(` 🎮 [planner-tools] [game-note] [saved] game=${input.game} verdict=${input.verdict}`);
         return { ok: true, result: { saved: true, game: input.game, verdict: input.verdict } };
       } })] : []),
-    ...(shelf.length ? [tool({ name: "read_shelf", description: "Her shelf: the games Sunny built for her that she played on earlier homework in this subject, with her first tries on her own, with help or unknown, what each made her produce, and your latest verdict. view by_answer_form adds them up by what she had to produce. Any ref can go in build_from.",
-      schema: z.object({ view: z.enum(["games", "by_answer_form"]).optional(), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(40).optional() }).strict(),
+    ...(shelf.length || facts.verdictRecord?.length ? [tool({ name: "read_shelf", description: "Her shelf: the games Sunny built for her that she played on earlier homework in this subject, with her first tries on her own, with help or unknown, what each made her produce, and your latest verdict. view by_answer_form adds them up by what she had to produce; view verdicts shows what came after each kind of verdict you gave (her first tries on her own on those games' problems, before and after). Any ref can go in build_from.",
+      schema: z.object({ view: z.enum(["games", "by_answer_form", "verdicts"]).optional(), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(40).optional() }).strict(),
       run: (_state, input) => {
+        if (input.view === "verdicts") return { ok: true, result: { verdicts: facts.verdictRecord ?? [] } };
         if (input.view === "by_answer_form") {
           const groups = new Map<string, { answerForm: string; games: number; firstTriesAlone: number; aloneRight: number; firstTries: number; helped: number; unknown: number }>();
           for (const game of shelf) {

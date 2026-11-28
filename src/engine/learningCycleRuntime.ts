@@ -1,4 +1,4 @@
-import { childCycles, shelfFrom, type GameVerdict, type ShelfGame } from "./gameTrackRecord";
+import { childCycles, shelfFrom, verdictTrackRecord, type GameVerdict } from "./gameTrackRecord";
 import { answerInWording } from "./answerInWording";
 import {isDeepStrictEqual} from "node:util";
 import type { SchoolForecast } from "./schoolForecast";
@@ -937,7 +937,7 @@ const DESIGN_FIELDS_SCHEMA = {
   mathematicalHook: { type: "string", minLength: 1, description: "The surprising or satisfying thing about this specific mathematics that could make a child say whoa." },
 } as const;
 
-async function askPlanner(
+export async function askPlanner(
   cycle: LearningCycleRecordV2,
   client?: Anthropic,
   model?: string,
@@ -1512,15 +1512,17 @@ function dropCommittedRequestCopies(cycle: LearningCycleRecordV2, opts: Learning
 
 /** Games Sunny built for her that she played, with her answers in each (owner, 2026-11-09): the Planner may build from one. */
 /** Contract 64: her shelf, as a view over her own saved cycles in this subject. */
-function shelfFacts(cycle:LearningCycleRecordV2,opts:LearningCycleRepositoryOptions):{shelf?:ShelfGame[]}{
-  const shelf=shelfFrom(childCycles(cycle.childId,opts),{childId:cycle.childId,homeworkId:cycle.homeworkId,domain:cycle.domain});
-  return shelf.length?{shelf}:{};
+function shelfFacts(cycle:LearningCycleRecordV2,opts:LearningCycleRepositoryOptions):Pick<SuccessorFacts,"shelf"|"verdictRecord">{
+  const mine=childCycles(cycle.childId,opts).filter(row=>(row.domain??"")===(cycle.domain??""));
+  const shelf=shelfFrom(mine,{childId:cycle.childId,homeworkId:cycle.homeworkId,domain:cycle.domain});
+  const verdictRecord=verdictTrackRecord(mine.map(row=>row.homeworkId===cycle.homeworkId?cycle:row));
+  return {...(shelf.length?{shelf}:{}),...(verdictRecord.length?{verdictRecord}:{})};
 }
 
 /** Contract 64: what the tutor can do with the games she played and her shelf. Facts and tools, never a rule. */
-function gameLoopLine(facts:Pick<SuccessorFacts,"gameVerdicts"|"playedGames"|"shelf">):string{
+function gameLoopLine(facts:Pick<SuccessorFacts,"gameVerdicts"|"playedGames"|"shelf"|"verdictRecord">):string{
   if(!facts.gameVerdicts)return "";
-  return `${facts.playedGames?.length?"In that list, firstTries counts each problem's first try: on her own, with help, or unknown (unknown never counts as on her own), and answerForm says what the game made her produce. note_game saves your verdict on one game she played (keep, repair, rebuild, demote, retire or not_enough_yet, with an optional bet on how she will play it and on what she will do later on her own); each note is saved on its own and none is required. A repair is ordered on a step: build_from that game plus change, the one thing to change.\n":""}${facts.shelf?.length?`Her shelf: ${facts.shelf.length} games Sunny built for her on earlier homework in this subject. read_shelf lists them with her first tries and your latest verdicts, or adds them up by what each made her produce; any of them can go in build_from.\n`:""}`;
+  return `${facts.playedGames?.length?"In that list, firstTries counts each problem's first try: on her own, with help, or unknown (unknown never counts as on her own), and answerForm says what the game made her produce. note_game saves your verdict on one game she played (keep, repair, rebuild, demote, retire or not_enough_yet, with an optional bet on how she will play it and on what she will do later on her own); each note is saved on its own and none is required. A repair is ordered on a step: build_from that game plus change, the one thing to change.\n":""}${facts.shelf?.length?`Her shelf: ${facts.shelf.length} games Sunny built for her on earlier homework in this subject. read_shelf lists them with her first tries and your latest verdicts, or adds them up by what each made her produce; any of them can go in build_from.\n`:""}${facts.verdictRecord?.length?"read_shelf view verdicts shows what came after each kind of verdict you gave her games: her first tries on her own on those problems before and after.\n":""}`;
 }
 /** Every verdict a saved game note may carry (contract 64); "fix" stays readable for notes saved before. */
 const GAME_VERDICTS: readonly GameVerdict[] = ["keep", "fix", "retire", "repair", "rebuild", "demote", "not_enough_yet"];
