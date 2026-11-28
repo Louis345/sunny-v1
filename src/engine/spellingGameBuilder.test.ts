@@ -23,7 +23,7 @@ import { NODE_REGISTRY } from "../shared/nodeRegistry";
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
 
-const GOOD = `<!doctype html><html><head><title>Lantern Harbor</title></head><body><p>Spell the word Elli says.</p><input id="box"><script>
+const GOOD = `<!doctype html><html><head><title>Lantern Harbor</title></head><body data-sunny-no-help><p>Spell the word Elli says.</p><input id="box"><script>
 const words = window.GAME_PARAMS.words; let i = 0;
 window.reportStep("listen and type", "Spell the word Elli says."); window.openSpellingItem(words[i], "Lantern 1");
 document.getElementById("box").onchange = event => { window.fireAttemptEvent({ domain: "spelling", target: words[i], attemptedValue: event.target.value, correct: event.target.value === words[i] });
@@ -257,7 +257,7 @@ it("builds her next game from a game she played when the Planner names it, keepi
   const f = fixture({ title: "Spelling Voice Gate", path: playedPath });
   // Her completed game is a built-for-her game with its finished HTML in her folder.
   fs.mkdirSync(path.join(f.rootDir, "src/context", f.childId, "homework/games/school-words"), { recursive: true });
-  fs.writeFileSync(path.join(f.rootDir, "src/context", f.childId, playedPath), `<!doctype html><html><body><div id="door">Voice Gate door</div></body></html>`);
+  fs.writeFileSync(path.join(f.rootDir, "src/context", f.childId, playedPath), `<!doctype html><html><body data-sunny-no-help><div id="door">Voice Gate door</div></body></html>`);
   (f.decision.nextInstruments[0] as Record<string, unknown>).buildFrom = "practice";
   const planned = await plannedBoard(f);
   const prompt = plannerRequests.at(-1).messages[0].content[0].text as string;
@@ -281,7 +281,7 @@ it("gives the Planner and the builder each played game's track record and the Pl
   const playedPath = "/homework/games/school-words/voice-gate.html";
   const f = fixture({ title: "Spelling Voice Gate", path: playedPath });
   fs.mkdirSync(path.join(f.rootDir, "src/context", f.childId, "homework/games/school-words"), { recursive: true });
-  fs.writeFileSync(path.join(f.rootDir, "src/context", f.childId, playedPath), "<!doctype html><html><body>gate</body></html>");
+  fs.writeFileSync(path.join(f.rootDir, "src/context", f.childId, playedPath), "<!doctype html><html><body data-sunny-no-help>gate</body></html>");
   fs.mkdirSync(path.join(f.rootDir, "src/context", f.childId, "homework/scorecards"), { recursive: true });
   fs.writeFileSync(path.join(f.rootDir, "src/context", f.childId, "homework/scorecards/school-words.ndjson"),
     `${JSON.stringify({ sessionId: "s1", startedAt: "2026-11-10T00:22:00Z", homeworkId: "school-words", answers: {}, games: [{ title: "Spelling Voice Gate", answers: 11, right: 5, finished: true, minutesToFirstAnswer: 14.9 }], helpRequests: 4, bugsReported: 1, predictions: { checked: 0, inRange: 0 } })}\n`);
@@ -289,7 +289,8 @@ it("gives the Planner and the builder each played game's track record and the Pl
   await plannedBoard(f);
   const prompt = plannerRequests.at(-1).messages[0].content[0].text as string;
   expect(prompt).toContain('"minutesToFirstAnswer":14.9');
-  expect(plannerRequests.at(-1).tools.find((tool: any) => tool.name === "decide").input_schema.properties.game_notes).toBeTruthy();
+  // Contract 64: the note is its own small write, note_game, not part of decide.
+  expect(plannerRequests.at(-1).tools.map((tool: any) => tool.name)).toContain("note_game");
   const builder = recordedBuilder([GOOD]);
   await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
   const ask = builder.requests[0].messages[0].content as string;

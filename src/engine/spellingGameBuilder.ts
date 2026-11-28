@@ -51,19 +51,38 @@ function childFacts(cycle: LearningCycleRecordV2, rootDir: string) {
  * keeps its mechanic; only what is behind the door changes). Her old words were written into it, so the builder
  * rewrites its content, never the parts she already learned. Empty when none was named or its file is gone.
  */
-function buildFromSection(input: { cycle: LearningCycleRecordV2; node: LearningCycleNodeContract; rootDir: string }, content: string): string {
-  const source = input.node.buildFrom ? input.cycle.nodes.find(row => row.nodeId === input.node.buildFrom) : undefined;
+/** The game a step builds from: a node on this homework, or `<homeworkId>/<nodeId>` from her shelf (contract 64). */
+function gameSource(cycle: LearningCycleRecordV2, ref: string | undefined, rootDir: string): { source: LearningCycleNodeContract; file: string } | undefined {
+  if (!ref) return undefined;
+  const slash = ref.indexOf("/");
+  let owner: LearningCycleRecordV2 | undefined = cycle, nodeId = ref;
+  if (slash > 0) {
+    const file = path.join(resolveChildContextDir(cycle.childId, { rootDir }), "homework", "cycles", `${ref.slice(0, slash)}.json`);
+    try { owner = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) as LearningCycleRecordV2 : undefined; } catch { owner = undefined; }
+    if (owner && owner.childId !== cycle.childId) owner = undefined;
+    nodeId = ref.slice(slash + 1);
+  }
+  const source = owner?.nodes.find(row => row.nodeId === nodeId);
   const local = source?.artifactBinding?.localArtifactPath;
-  const file = local ? path.join(resolveChildContextDir(input.cycle.childId, { rootDir: input.rootDir }), local) : "";
-  if (!source || !file || !fs.existsSync(file)) {
+  const file = local ? path.join(resolveChildContextDir(cycle.childId, { rootDir }), local) : "";
+  return source && file && fs.existsSync(file) ? { source, file } : undefined;
+}
+
+export function buildFromSection(input: { cycle: LearningCycleRecordV2; node: LearningCycleNodeContract; rootDir: string }, content: string): string {
+  const found = gameSource(input.cycle, input.node.buildFrom, input.rootDir);
+  if (!found) {
     if (input.node.buildFrom) console.log(` 🎮 [spelling-game] [build-from] [missing] node=${input.node.nodeId} from=${input.node.buildFrom}`);
     return "";
   }
+  const { source, file } = found;
   const html = fs.readFileSync(file, "utf8").replace(CSP, "").replace(CONTRACT_TAG, "");
-  console.log(` 🎮 [spelling-game] [build-from] [included] node=${input.node.nodeId} from=${source.nodeId} chars=${html.length}`);
+  const change = input.node.repairChange?.trim();
+  console.log(` 🎮 [spelling-game] [build-from] [included] node=${input.node.nodeId} from=${input.node.buildFrom} chars=${html.length}${change ? " repair=yes" : ""}`);
+  // Contract 64: a repair is the same game with one change her tutor named; everything else stays as she knows it.
+  const repair = change ? ` Her tutor ordered one repair to it for her: "${change}". Make that change, and change only this: keep everything else she knows exactly as it is.` : "";
   return `
 
-Start from "${source.title}", a game she already played. She knows how it works, so keep its mechanic, its look and its steps; change what is behind each door and put in ${content}. Its old content was written for other ${content.includes("problem") ? "problems" : "words"}: replace all of it. Her tutor's story and aim for this stop (above) still apply. The game she played:
+Start from "${source.title}", a game she already played. She knows how it works, so keep its mechanic, its look and its steps; change what is behind each door and put in ${content}. Its old content was written for other ${content.includes("problem") ? "problems" : "words"}: replace all of it.${repair} Her tutor's story and aim for this stop (above) still apply. The game she played:
 ${html}`;
 }
 
@@ -95,7 +114,7 @@ How the game must work:
 - She spells each word at least once, by typing or tapping letters. A wrong answer never ends the game.
 - Each time she reaches a new step (for example listen, tap, type, check), call window.reportStep("<short step name>", "<the instruction on screen>"). Her companion and her session retro see the step.
 - Nothing covers what she needs: put data-sunny-key on the pieces she must read to play (a rule sign, a target), and never let instruction text, banners or overlays sit on top of them or of any button or input. She is dyslexic. Sunny renders your game and sends it back if anything is covered.
-- Each time the game shows her a hint, a worked example or part of the word, call window.reportHint("<the word>", "<what the hint showed her>") first. Answers after a hint are saved as helped, so her own answers stay honest.
+- Each time the game shows her a hint, a worked example or part of the word, call window.reportHint("<the word>", "<what the hint showed her>") first. Answers after a hint are saved as helped, so her own answers stay honest. A game that shows no hints at all puts data-sunny-no-help on its <body> instead.
 - When she finishes, call window.sendNodeComplete({completed: true}).
 
 Reply with only the HTML document.`;
@@ -129,7 +148,7 @@ How Sunny's game contract works:
 - window.fireCompanionEvent("<moment>", {itemId: "<itemId>"}) lets ${companion} react at big moments.
 - window.reportStep("<short step name>", "<the instruction on screen>") each time she reaches a new step. Her companion and her session retro see the step.
 - Nothing covers what she needs: put data-sunny-key on the pieces she must read to play (a rule sign, a target), and never let instruction text, banners or overlays sit on top of them or of any button or input. She is dyslexic. Sunny renders your game and sends it back if anything is covered.
-- window.reportHint("<itemId>", "<what the hint showed her>") each time the game shows her a hint, a worked example or part of the answer, before she answers. Answers after a hint are saved as helped, so her own answers stay honest.
+- window.reportHint("<itemId>", "<what the hint showed her>") each time the game shows her a hint, a worked example or part of the answer, before she answers. Answers after a hint are saved as helped, so her own answers stay honest. A game that shows no hints at all puts data-sunny-no-help on its <body> instead.
 - window.sendNodeComplete({completed: true}) ends the game.
 
 Reply with only the HTML document.`;
@@ -167,6 +186,12 @@ export function gameProblems(html: string, domain: string): string[] {
     ...problems];
 }
 
+/** Contract 64, honest inputs (Reina 11/27): a game either reports each hint it shows, or declares it shows none,
+ * so her answers are saved as on her own or helped, never as help unknown. */
+export function reportsHelpHonestly(html: string): boolean {
+  return /reportHint\s*\(/.test(html) || /<body[^>]*\bdata-sunny-no-help\b/i.test(html);
+}
+
 /** Problems code can see in a game before she plays it: each would break her measurement or her safety. */
 export function spellingGameProblems(html: string): string[] {
   if (!html) return ["no HTML document in the reply"];
@@ -179,6 +204,7 @@ export function spellingGameProblems(html: string): string[] {
     ...(/openSpellingItem\s*\(/.test(html) ? [] : ["it never calls window.openSpellingItem before a word, so no answer can count"]),
     ...(/fireAttemptEvent\s*\(/.test(html) ? [] : ["it never reports an attempt with window.fireAttemptEvent"]),
     ...(/sendNodeComplete\s*\(/.test(html) ? [] : ["it never says it is done with window.sendNodeComplete"]),
+    ...(reportsHelpHonestly(html) ? [] : ["it never says how it helps: call window.reportHint before each hint it shows, or put data-sunny-no-help on <body> if it shows no hints, so her answers are not saved as help unknown"]),
     // Her companion and her retro see each step only when the game reports it (2026-11-10: 0 of 16 games did).
     ...(/reportStep\s*\(/.test(html) ? [] : ["it never reports her step with window.reportStep, so her companion cannot see where she is"]),
     ...scripts,
@@ -237,12 +263,12 @@ export function replayableGame(html: string, source: LearningCycleNodeContract):
 }
 
 /** The played game this step names, when it can come back as it is: its file, or nothing. */
-function replaySource(cycle: LearningCycleRecordV2, node: LearningCycleNodeContract, rootDir: string): { from: string; html: string } | undefined {
-  const source = node.buildFrom && cycle.domain !== "spelling" ? cycle.nodes.find(row => row.nodeId === node.buildFrom) : undefined;
-  const local = source?.artifactBinding?.localArtifactPath;
-  const file = local ? path.join(resolveChildContextDir(cycle.childId, { rootDir }), local) : "";
-  const html = file && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-  return source && html && replayableGame(html, source) ? { from: source.nodeId, html } : undefined;
+export function replaySourceFor(cycle: LearningCycleRecordV2, node: LearningCycleNodeContract, rootDir: string): { from: string; html: string } | undefined {
+  // A repair changes the game, so it is never served unchanged (contract 64).
+  if (cycle.domain === "spelling" || node.repairChange?.trim()) return undefined;
+  const found = gameSource(cycle, node.buildFrom, rootDir);
+  const html = found ? fs.readFileSync(found.file, "utf8") : "";
+  return found && html && replayableGame(html, found.source) ? { from: found.source.nodeId, html } : undefined;
 }
 
 /** Builds, checks, repairs once, and binds her game to its node. Throws with the problems when it cannot. */
@@ -252,7 +278,7 @@ export async function prepareGeneratedSpellingGame(input: {
   const rootDir = opts.rootDir ?? process.cwd();
   const { cycle, node } = input;
   // Owner 2026-11-24: a game she played comes back with this step's problems inside, bought once, not rebuilt.
-  const replay = replaySource(cycle, node, rootDir);
+  const replay = replaySourceFor(cycle, node, rootDir);
   if (replay) {
     console.log(` 🎮 [library] [replay] [bound] node=${node.nodeId} from=${replay.from} provider_calls=0`);
     return bindGameFile({ cycle, node, html: replay.html, creatorPromptHash: `replay:${replay.from}`, elapsedMs: 0, inputTokens: 0, outputTokens: 0 }, opts);
@@ -303,7 +329,7 @@ function bindGameFile(input: { cycle: LearningCycleRecordV2; node: LearningCycle
     localArtworkPath: gameArtwork(node),
     contractFingerprint: sha256({ evidenceContract: node.evidenceContract, html }), validationStatus: "passed",
     creativeProvenance: { rationale: node.openingScreen.purpose, qualityPrediction: node.theme, creatorPromptHash: input.creatorPromptHash, artworkPromptHash: sha256(node.artwork.prompt ?? ""),
-      builderProvider: "anthropic", builderModel: spellingGameModel(), generatedHtmlHash: sha256(html), reportsHints: /reportHint\s*\(/.test(html), generationElapsedMs: input.elapsedMs,
+      builderProvider: "anthropic", builderModel: spellingGameModel(), generatedHtmlHash: sha256(html), reportsHints: reportsHelpHonestly(html), generationElapsedMs: input.elapsedMs,
       inputTokens: input.inputTokens, outputTokens: input.outputTokens },
   } }, opts);
 }

@@ -16,7 +16,7 @@ export type RecordedToolLab = {
  * names, pick-lists and Sunny's own tool results), so the real handlers, checks and receipts all run at $0.
  * A request it does not recognise fails the run: no paid call can hide behind the robot. */
 /** A small game the builder could have made: one word at a time, opened through the contract, typed and reported. */
-export const RECORDED_SPELLING_GAME = `<!doctype html><html><head><title>Recorded game</title></head><body><p id="clue">Spell the word Elli says.</p><input id="box" data-testid="generated-game-input" aria-label="Spell it"><script>
+export const RECORDED_SPELLING_GAME = `<!doctype html><html><head><title>Recorded game</title></head><body data-sunny-no-help><p id="clue">Spell the word Elli says.</p><input id="box" data-testid="generated-game-input" aria-label="Spell it"><script>
 const words = window.GAME_PARAMS.words; let i = 0;
 window.openSpellingItem(words[i], "Word 1 of " + words.length);
 document.getElementById("box").addEventListener("change", event => { const typed = event.target.value.trim();

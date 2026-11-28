@@ -179,6 +179,8 @@ export type LearningCycleNodeContract = {
   focus?: string;
   /** A built-for-her game she played that this one starts from (owner, 2026-11-09): same mechanic, new content. */
   buildFrom?: string;
+  /** Contract 64: a repair of the game in buildFrom, the one change her tutor named. */
+  repairChange?: string;
   /** The owner's hand-built library game the Planner put on this Quest/Boss stop (owner, 2026-11-11); served, not built. */
   libraryGame?: LibraryGameId;
   nodeId: string;
@@ -396,7 +398,7 @@ export type LearningCycleDecision = {
   /** The Planner's calls, item by item: right on her own next time? Code checks them (2026-11-10). */
   expectations?: PlannerExpectation[];
   /** The Planner's keep / fix / retire notes on games she played (2026-11-10). */
-  gameNotes?: Array<{ nodeId: string; verdict: "keep" | "fix" | "retire"; why: string }>;
+  gameNotes?: Array<{ nodeId: string; verdict: "keep" | "fix" | "retire" | "repair" | "rebuild" | "demote" | "not_enough_yet"; why: string; change?: string; playLine?: string; learningLine?: string }>;
   /** Per concept, the Planner's chance she gets it right alone on paper (2026-11-16); scored in readyOnPaper.ts. */
   readyOnPaper?: PaperReadinessCall[];
   /** The stop this event changed and its Not ready reason after it (owner, 2026-11-11): a repair deletes the node's
@@ -598,6 +600,8 @@ export type NextInstrumentPrescription = {
   focus?: string;
   /** A built-for-her game she played that the builder starts from (owner, 2026-11-09). */
   buildFrom?: string;
+  /** Contract 64: the one change a repair of buildFrom makes. */
+  repairChange?: string;
   /** The owner's library game the Planner chose for its Quest/Boss step (owner, 2026-11-11). */
   libraryGame?: LibraryGameId;
   /** Marks the one Planner-authorized encounter on a Quest or Boss successor board. */
@@ -1490,6 +1494,7 @@ function prepareSuccessorBoard(
       ...(prescription.creatureEncounter ? { creatureEncounter: { reason: prescription.creatureEncounter.reason, itemIds: (spellingItems ?? []).map(item => item.id) } } : {}),
       ...(prescription.focus ? { focus: prescription.focus } : {}),
       ...(prescription.buildFrom ? { buildFrom: prescription.buildFrom } : {}),
+      ...(prescription.buildFrom && prescription.repairChange ? { repairChange: prescription.repairChange } : {}),
       generationPrompt: prompt,
       ...(role === "mystery" ? {} : { prediction: {
         claim: `This ${role === "baseline" ? "support instrument" : role} follows the Planner decision: ${input.reason}`,

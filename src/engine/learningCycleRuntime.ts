@@ -1,3 +1,4 @@
+import { childCycles, shelfFrom, verdictTrackRecord, type GameVerdict } from "./gameTrackRecord";
 import { answerInWording } from "./answerInWording";
 import {isDeepStrictEqual} from "node:util";
 import type { SchoolForecast } from "./schoolForecast";
@@ -165,7 +166,7 @@ export type CanonicalProgressionDecision = {
   /** The Planner's school-test forecast at this decision, with its model (owner, 2026-11-13). */
   schoolForecast?: SchoolForecast;
   readyOnPaper?: PaperReadinessCall[];
-  gameNotes?: Array<{ nodeId: string; verdict: "keep" | "fix" | "retire"; why: string }>;
+  gameNotes?: Array<{ nodeId: string; verdict: "keep" | "fix" | "retire" | "repair" | "rebuild" | "demote" | "not_enough_yet"; why: string; change?: string; playLine?: string; learningLine?: string }>;
   /** The one complete successor board program. Absent only for await_calibration. */
   successor?: SuccessorProgram;
 };
@@ -660,6 +661,7 @@ function parseNextInstrument(value: unknown): NextInstrumentPrescription | undef
       ? { creatureEncounter: { reason: String((row.creatureEncounter as { reason: string }).reason).trim() } } : {}),
     ...(typeof row.focus === "string" && row.focus.trim() ? { focus: row.focus.trim() } : {}),
     ...(typeof row.buildFrom === "string" && row.buildFrom.trim() ? { buildFrom: row.buildFrom.trim() } : {}),
+    ...(typeof row.buildFrom === "string" && row.buildFrom.trim() && typeof row.repairChange === "string" && row.repairChange.trim() ? { repairChange: row.repairChange.trim() } : {}),
     ...(typeof row.libraryGame === "string" && row.libraryGame in LIBRARY_GAMES ? { libraryGame: row.libraryGame as LibraryGameId } : {}),
     ...Object.fromEntries(keys.map((key) => [key, String(row[key]).trim()])),
     ...Object.fromEntries(designKeys
@@ -747,8 +749,9 @@ export function parseCanonicalProgressionDecision(value: unknown): CanonicalProg
     ...(parseSelfReview(row.selfReview) ? { selfReview: parseSelfReview(row.selfReview) } : {}),
     ...(row.readBack && typeof row.readBack === "object" && READ_BACK_GRADES.includes((row.readBack as PlannerReadBack).grade) ? { readBack: structuredClone(row.readBack as PlannerReadBack) } : {}),
     ...(parseExperiment(row.experiment) ? { experiment: parseExperiment(row.experiment) } : {}),
-    ...(Array.isArray(row.gameNotes) ? { gameNotes: (row.gameNotes as Array<Record<string, unknown>>).filter(note => typeof note?.nodeId === "string" && ["keep", "fix", "retire"].includes(String(note.verdict)) && typeof note.why === "string")
-      .map(note => ({ nodeId: String(note.nodeId), verdict: note.verdict as "keep" | "fix" | "retire", why: String(note.why).trim() })) } : {}),
+    ...(Array.isArray(row.gameNotes) ? { gameNotes: (row.gameNotes as Array<Record<string, unknown>>).filter(note => typeof note?.nodeId === "string" && GAME_VERDICTS.includes(String(note.verdict) as GameVerdict) && typeof note.why === "string")
+      .map(note => ({ nodeId: String(note.nodeId), verdict: note.verdict as GameVerdict, why: String(note.why).trim(),
+        ...(["change", "playLine", "learningLine"] as const).reduce((out, key) => typeof note[key] === "string" && String(note[key]).trim() ? { ...out, [key]: String(note[key]).trim() } : out, {}) })) } : {}),
     ...(row.schoolForecast && typeof row.schoolForecast === "object" ? { schoolForecast: row.schoolForecast as SchoolForecast } : {}),
     ...(Array.isArray(row.readyOnPaper) ? { readyOnPaper: (row.readyOnPaper as PaperReadinessCall[]).filter(call => typeof call?.concept === "string" && typeof call.chance === "number") } : {}),
     ...(Array.isArray(row.expectations) ? { expectations: (row.expectations as Array<Record<string, unknown>>).filter(call => typeof call?.itemId === "string" && typeof call.onHerOwn === "boolean").map(call => ({ itemId: String(call.itemId), onHerOwn: Boolean(call.onHerOwn) })) } : {}),
@@ -934,7 +937,7 @@ const DESIGN_FIELDS_SCHEMA = {
   mathematicalHook: { type: "string", minLength: 1, description: "The surprising or satisfying thing about this specific mathematics that could make a child say whoa." },
 } as const;
 
-async function askPlanner(
+export async function askPlanner(
   cycle: LearningCycleRecordV2,
   client?: Anthropic,
   model?: string,
@@ -1127,7 +1130,7 @@ async function askPlanner(
       const facts:SuccessorFacts={builtIns:[],
         // The one game menu is declared on the full catalog (Law 16); STAGE_EXCEPTIONS["math-successor"] removes what cannot bind her problems.
         ...successorMenuFacts(spellingActivityCatalog(cycle.childId),{grade:chart.demographics?.grade,words:[]},"math-successor"),
-        evaluationIds,allowedActions:offered,idPrefix,...readBackFacts,aimedGames:true,problems,answeredProblemIds,stepProblems:stepProblemsOf(cycle),writeProblems:true,playedGames:playedGamesOf(cycle,opts),record,...(pastWeeks?.weeks.length?{pastWeeks}:{}),...libraryFacts,rerunnable:()=>false};
+        evaluationIds,allowedActions:offered,idPrefix,...readBackFacts,aimedGames:true,problems,answeredProblemIds,stepProblems:stepProblemsOf(cycle),writeProblems:true,playedGames:playedGamesOf(cycle,opts),gameVerdicts:true,...shelfFacts(cycle,opts),record,...(pastWeeks?.weeks.length?{pastWeeks}:{}),...libraryFacts,rerunnable:()=>false};
       const prompt=`You're ${chart.identity.displayName}'s tutor. You've taught for twenty years: kids with ADHD and dyslexia, anxious kids, perfectionists, kids who learned to follow steps so no one would notice they were lost. You know her from everything here: her work, her words, her family's notes, and every week you have worked with her.
 The goal: she wants to come back to Sunny, and she solves problems like these on her own by the school test. ${schoolTestLine(schoolTest)}
 What you can do here, with your tools: decide records your call on what happens next (status, reason and progression_action; the rest of decide is there when you want it, and code locks and scores any calls and forecasts you make). Build her next board in Sunny: add_step for games Sunny builds for her around the problems you choose, add_problem to write new problems${facts.rewardBreak?', add_reward for a Mystery reward break (recorded as play, apart from her learning evidence)':''}, set_order and add_choice for her path, and finish_board to publish it. read_record, read_board_wording and read_past_weeks open everything she and you have done. ask_parents leaves a note or question for her parents in your journal (what you see, or what you want to know; teaching her is Sunny's job); it never waits for a reply. Allowed progression actions are listed below.
@@ -1137,7 +1140,7 @@ ${JSON.stringify((facts.activities??[]).map(row=>row.id))}
 generated-game is a new game Sunny builds for her from her chart and the story you write for that step, around the problems you give it. It can teach an idea as well as practice it, and it can be aimed at one specific error you name in its focus. Sunny scores her first answer to each problem against the answer recorded at intake. add_problem writes a new problem for her (harder, or a step past her worksheet); Sunny computes its answer from the arithmetic you give, and it counts as unseen. check_first marks a step that checks what she does on her own; a problem she has answered before is recorded as practice there, never as an unseen check.
 ${facts.playedGames?.length?`Games Sunny built for her that she played; a new generated-game can start from one with build_from, so she keeps what she already learned there and gets this step's content (comesBack says what that costs):
 ${JSON.stringify(facts.playedGames)}
-`:""}${notesSection}${mathAnswersSection(cycle)}
+`:""}${gameLoopLine(facts)}${notesSection}${mathAnswersSection(cycle)}
 ${thinkingSection}
 ${ledger}
 ${readyOnPaperSection(cycle)}
@@ -1165,7 +1168,7 @@ ${offered.some(action=>action==="generate_quest"||action==="generate_boss")?`Que
       // Owner, 2026-11-08: the Planner may place the board's one creature encounter (a reward; recorded as practice).
       creatureEncounters:true,
       // Contract 56: the decision carries its self-review, and her built-for-her game can be aimed at one error.
-      ...readBackFacts,aimedGames:true,playedGames:playedGamesOf(cycle,opts),record,...(pastWeeks?.weeks.length?{pastWeeks}:{}),...libraryFacts,
+      ...readBackFacts,aimedGames:true,playedGames:playedGamesOf(cycle,opts),gameVerdicts:true,...shelfFacts(cycle,opts),record,...(pastWeeks?.weeks.length?{pastWeeks}:{}),...libraryFacts,
       // The same check the re-run step applies, asked while the Planner is still choosing.
       rerunnable:(nodeId:string,wordIds:string[])=>{const source=builtIns.find(node=>node.nodeId===nodeId);return Boolean(source&&repointReusedSetup(source,`${nodeId}-check`,wordIds.map(wordId=>({id:`check:${wordId}`,wordId}))));}};
     const prompt=mathQuestion?.prompt??`You're ${chart.identity.displayName}'s tutor. You've taught for twenty years: kids with ADHD and dyslexia, anxious kids, perfectionists, kids who learned to follow steps so no one would notice they were lost. You know her from everything here: her work, her words, her family's notes, and every week you have worked with her.
@@ -1177,7 +1180,7 @@ ${JSON.stringify(facts.activities!.map(row=>row.id))}
 ${facts.activities!.some(row=>row.id==="generated-game")?`generated-game is a new game Sunny builds for her from her chart and the story you write for that step. It can be aimed at one specific error you name in its focus. What she picks and replays shows what she enjoys.
 `:""}${facts.playedGames?.length?`Games Sunny built for her that she played; a new generated-game can start from one with build_from, so she keeps what she already learned there and gets this step's content (comesBack says what that costs):
 ${JSON.stringify(facts.playedGames)}
-`:""}${notesSection}${spellingTrackRecordSection(cycle)}
+`:""}${gameLoopLine(facts)}${notesSection}${spellingTrackRecordSection(cycle)}
 ${thinkingSection}
 ${ledger}
 ${readyOnPaperSection(cycle)}
@@ -1508,6 +1511,22 @@ function dropCommittedRequestCopies(cycle: LearningCycleRecordV2, opts: Learning
 }
 
 /** Games Sunny built for her that she played, with her answers in each (owner, 2026-11-09): the Planner may build from one. */
+/** Contract 64: her shelf, as a view over her own saved cycles in this subject. */
+function shelfFacts(cycle:LearningCycleRecordV2,opts:LearningCycleRepositoryOptions):Pick<SuccessorFacts,"shelf"|"verdictRecord">{
+  const mine=childCycles(cycle.childId,opts).filter(row=>(row.domain??"")===(cycle.domain??""));
+  const shelf=shelfFrom(mine,{childId:cycle.childId,homeworkId:cycle.homeworkId,domain:cycle.domain});
+  const verdictRecord=verdictTrackRecord(mine.map(row=>row.homeworkId===cycle.homeworkId?cycle:row));
+  return {...(shelf.length?{shelf}:{}),...(verdictRecord.length?{verdictRecord}:{})};
+}
+
+/** Contract 64: what the tutor can do with the games she played and her shelf. Facts and tools, never a rule. */
+function gameLoopLine(facts:Pick<SuccessorFacts,"gameVerdicts"|"playedGames"|"shelf"|"verdictRecord">):string{
+  if(!facts.gameVerdicts)return "";
+  return `${facts.playedGames?.length?"In that list, firstTries counts each problem's first try: on her own, with help, or unknown (unknown never counts as on her own), and answerForm says what the game made her produce. note_game saves your verdict on one game she played (keep, repair, rebuild, demote, retire or not_enough_yet, with an optional bet on how she will play it and on what she will do later on her own); each note is saved on its own and none is required. A repair is ordered on a step: build_from that game plus change, the one thing to change.\n":""}${facts.shelf?.length?`Her shelf: ${facts.shelf.length} games Sunny built for her on earlier homework in this subject. read_shelf lists them with her first tries and your latest verdicts, or adds them up by what each made her produce; any of them can go in build_from.\n`:""}${facts.verdictRecord?.length?"read_shelf view verdicts shows what came after each kind of verdict you gave her games: her first tries on her own on those problems before and after.\n":""}`;
+}
+/** Every verdict a saved game note may carry (contract 64); "fix" stays readable for notes saved before. */
+const GAME_VERDICTS: readonly GameVerdict[] = ["keep", "fix", "retire", "repair", "rebuild", "demote", "not_enough_yet"];
+
 export function playedGamesOf(cycle:LearningCycleRecordV2,opts:LearningCycleRepositoryOptions={}):Array<{nodeId:string;title:string;answers:number;right:number;minutesToFirstAnswer?:number|null;tutorNote?:string;comesBack:string}>{
   const built=new Map(cycle.nodes.filter(node=>node.implementationType==="generated-game"&&node.artifactBinding?.localArtifactPath).map(node=>[node.nodeId,node]));
   // Owner 2026-11-24: the price of bringing a game back is a fact the tutor weighs, not a rule.
