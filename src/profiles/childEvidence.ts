@@ -15,7 +15,7 @@ import { readTeachingNotes } from "../engine/teachingNotes";
 export type EvidenceSource = { where: string; read: string[]; excluded?: string; trust?: string };
 
 /** Sections read_record answers from the saved question (built in learningCycleRuntime). */
-export const FROZEN_RECORD_SECTIONS = ["lifecycle", "assignment", "theory", "predictions", "prediction_evaluations", "evidence", "observations", "stops", "learning_history", "prior_plan", "time", "decisions", "school_forecasts"] as const;
+export const FROZEN_RECORD_SECTIONS = ["lifecycle", "assignment", "theory", "predictions", "prediction_evaluations", "evidence", "observations", "stops", "learning_history", "prior_plan", "time", "decisions", "school_forecasts", "every_answer", "played_games"] as const;
 /** Sections read_record answers live from her files (this module). */
 export const LIVE_RECORD_SECTIONS = ["her_talk", "child_signals", "session_notes", "choices", "ratings", "motivation", "about_her", "teaching_notes", "companion_memory", "sessions", "session_transcripts", "screens_and_narration", "room_talk"] as const;
 export type LiveRecordSection = typeof LIVE_RECORD_SECTIONS[number];
@@ -23,7 +23,7 @@ export type LiveRecordSection = typeof LIVE_RECORD_SECTIONS[number];
 /** Keyed by the first path segment under `src/context/<child>/`, plus `chart:` and `logs:` sources outside it. */
 export const CHILD_EVIDENCE_SOURCES: Record<string, EvidenceSource> = {
   "homework": { where: "homework/cycles/*.json (answers, help, exposure, predictions, decisions, boards), games/*.html, handoffs, scorecards, planner-journal, returned-work",
-    read: ["question: track record, concept signal, journal, calls, school tests, handoff, scorecard", "read_record: observations, evidence, stops, theory, predictions, prediction_evaluations, decisions, school_forecasts, time", "read_board_wording: each board's own words", "read_past_weeks: earlier assignments"] },
+    read: ["question: track record, concept signal, journal, calls, school tests, handoff, scorecard", "read_record: observations, evidence, stops, theory, predictions, prediction_evaluations, decisions, school_forecasts, time, every_answer, played_games", "read_board_wording: each board's own words", "read_past_weeks: earlier assignments"] },
   "chart:events": { where: "~/SunnyData/<child>.db events (responses, presentations, engagement, priors, forecasts, school tests, facts learned)", read: ["query_record (when her chart database opens)"] },
   "learning_profile.json": { where: "learning_profile.json", read: ["question: child chart context (demographics, diagnoses, support needs)"] },
   "companion_interactions": { where: "companion_interactions/<day>.ndjson: her words and her companion's reply, in play help, FaceTime after a board and showroom calls",

@@ -14,7 +14,7 @@ import { gameTrackRecord } from "./gameTrackRecord";
 import { conceptSignalSection } from "./conceptSignal";
 import { teachingNotesSection } from "./teachingNotes";
 import { READ_BACK_GRADES } from "./plannerReadBack";
-import { childFeedbackSection, experimentLedgerSection, ownerReplanLine, schoolTestSection, mathAnswersSection, spellingTrackRecordSection, writePlannerJournalEntry, type PlannerSelfReview } from "./plannerIntrospection";
+import { childFeedbackSection, experimentLedgerSection, ownerReplanLine, schoolTestSection, mathAnswersSection, mathAnswerRows, recentPlayedGames, spellingTrackRecordSection, writePlannerJournalEntry, type PlannerSelfReview } from "./plannerIntrospection";
 import type { LearningCycleNodeContract, PlannerExpectation, PlannerExperiment, PlannerReadBack } from "./learningCycleRepository";
 import { replayableGame } from "./spellingGameBuilder";
 import { spellingActivityCatalog } from "./assignmentPlanner";
@@ -1105,7 +1105,9 @@ export async function askPlanner(
     // time: her minutes per session and per day (learning games, play, call, waiting, map), to weigh effort against results (owner, 2026-11-10).
     Object.assign(record,{stops:record.nodes,prediction_evaluations:record.predictionEvaluations,learning_history:childContext.learningHistory,prior_plan:(childContext as Record<string,unknown>).priorPlan,time:timeRecord(cycle,opts),
       // Its own earlier decisions in full (read-backs, self-reviews, calls) and its school-test forecasts (owner 2026-11-23: the whole system reachable).
-      decisions:cycle.decisionHistory.filter(row=>row.eventType==="theory_decided"),school_forecasts:cycle.schoolForecasts??[]});
+      decisions:cycle.decisionHistory.filter(row=>row.eventType==="theory_decided"),school_forecasts:cycle.schoolForecasts??[],
+      // Owner 2026-11-28 (context engineering): the newest boards are in the question; every answer and game stays one lookup away.
+      every_answer:mathAnswerRows(cycle),played_games:playedGamesOf(cycle,opts)});
     delete record.nodes; delete record.predictionEvaluations;
     const {learningHistory:_history,...chartInline}=childContext as Record<string,unknown>; delete chartInline.priorPlan;
     // How she thinks, apart from counts (owner 2026-11-22).
@@ -1139,7 +1141,7 @@ Games Sunny can build for her:
 ${JSON.stringify((facts.activities??[]).map(row=>row.id))}
 generated-game is a new game Sunny builds for her from her chart and the story you write for that step, around the problems you give it. It can teach an idea as well as practice it, and it can be aimed at one specific error you name in its focus. Sunny scores her first answer to each problem against the answer recorded at intake. add_problem writes a new problem for her (harder, or a step past her worksheet); Sunny computes its answer from the arithmetic you give, and it counts as unseen. check_first marks a step that checks what she does on her own; a problem she has answered before is recorded as practice there, never as an unseen check.
 ${facts.playedGames?.length?`Games Sunny built for her that she played; a new generated-game can start from one with build_from, so she keeps what she already learned there and gets this step's content (comesBack says what that costs):
-${JSON.stringify(facts.playedGames)}
+${playedGamesLine(cycle,facts.playedGames)}
 `:""}${gameLoopLine(facts)}${notesSection}${mathAnswersSection(cycle)}
 ${thinkingSection}
 ${ledger}
@@ -1179,7 +1181,7 @@ Games and modes Sunny can run for her (a hidden-word Radar is an independent che
 ${JSON.stringify(facts.activities!.map(row=>row.id))}
 ${facts.activities!.some(row=>row.id==="generated-game")?`generated-game is a new game Sunny builds for her from her chart and the story you write for that step. It can be aimed at one specific error you name in its focus. What she picks and replays shows what she enjoys.
 `:""}${facts.playedGames?.length?`Games Sunny built for her that she played; a new generated-game can start from one with build_from, so she keeps what she already learned there and gets this step's content (comesBack says what that costs):
-${JSON.stringify(facts.playedGames)}
+${playedGamesLine(cycle,facts.playedGames)}
 `:""}${gameLoopLine(facts)}${notesSection}${spellingTrackRecordSection(cycle)}
 ${thinkingSection}
 ${ledger}
@@ -1206,6 +1208,8 @@ ${actions.some(action=>action==="generate_quest"||action==="generate_boss")?`Que
     const question=fs.existsSync(frozenFile)?JSON.parse(fs.readFileSync(frozenFile,"utf8")) as {prompt:string;model:string;facts:typeof factData}:{prompt,model:plannerModel,facts:factData};
     if(!fs.existsSync(frozenFile)){fs.mkdirSync(draftDir,{recursive:true});fs.writeFileSync(`${frozenFile}.tmp`,JSON.stringify(question));fs.renameSync(`${frozenFile}.tmp`,frozenFile);}
     const kit=spellingSuccessorToolkit({...question.facts,rerunnable});
+    // Owner 2026-11-28 (context engineering): the starting size of every Planner question, so the watch sees it grow.
+    console.log(` 🎮 [planner-question] [size] homework=${cycle.homeworkId} stage=${decisionStage} prompt_chars=${question.prompt.length} tool_chars=${JSON.stringify(kit.tools.map(tool=>tool.schema)).length} boards=${cycle.boards?.length??0}`);
     const state=kit.initialState();
     // The self-check never holds back a board: once one is drafted, a failed provider turn publishes the draft.
     const label=math?"math-next-board":"spelling-next-board";
@@ -1511,6 +1515,12 @@ function dropCommittedRequestCopies(cycle: LearningCycleRecordV2, opts: Learning
 }
 
 /** Games Sunny built for her that she played, with her answers in each (owner, 2026-11-09): the Planner may build from one. */
+/** The games from her newest boards inline; older ones counted and left in read_record played_games (owner 2026-11-28). */
+function playedGamesLine(cycle:LearningCycleRecordV2,games:SuccessorFacts["playedGames"]):string{
+  const all=games??[],recent=recentPlayedGames(cycle,all),older=all.length-recent.length;
+  return `${JSON.stringify(recent)}${older?`\n(${older} games from her earlier boards on this homework: read_record played_games lists them; any can still go in build_from or note_game.)`:""}`;
+}
+
 /** Contract 64: her shelf, as a view over her own saved cycles in this subject. */
 function shelfFacts(cycle:LearningCycleRecordV2,opts:LearningCycleRepositoryOptions):Pick<SuccessorFacts,"shelf"|"verdictRecord">{
   const mine=childCycles(cycle.childId,opts).filter(row=>(row.domain??"")===(cycle.domain??""));

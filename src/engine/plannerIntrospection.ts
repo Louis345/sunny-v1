@@ -123,12 +123,43 @@ export function mathTrackRecordSection(cycle: LearningCycleRecordV2): string {
  * Every answer she gave on a math assignment, oldest first, one line each (owner 2026-11-24: a parent saw "she is
  * guessing" from this list in minutes; per-problem summaries hid it when every board brought new problems).
  */
-export function mathAnswersSection(cycle: LearningCycleRecordV2): string {
+/** Each answer she gave on this assignment as one line, oldest first, with its board. */
+function mathAnswerLines(cycle: LearningCycleRecordV2) {
   const prompts = new Map<string, string>();
   for (const node of cycle.nodes) for (const item of Object.values(node.evidenceContract?.itemContracts ?? {})) if (!prompts.has(item.id)) prompts.set(item.id, item.prompt);
-  const rows = answers(cycle).map(row => `- ${familyDay(row.row.observedAt)} ${row.word} "${clip(prompts.get(row.word) ?? row.word, 60)}": "${clip(row.row.childResponse ?? "", 40)}" ${row.row.result.correct ? "right" : "missed"}, ${bucketOf(row) === "school" ? "on the school test" : HELP[row.row.assistance.status]}${row.board ? ` (board ${row.board})` : ""}`);
-  return ["Every answer she gave on this assignment, oldest first (date, problem, her answer, right or missed, on her own or with help):",
-    ...(rows.length ? rows : ["- No answers recorded yet."])].join("\n");
+  return answers(cycle).map(row => ({ row: row.row, board: row.board, line: `- ${familyDay(row.row.observedAt)} ${row.word} "${clip(prompts.get(row.word) ?? row.word, 60)}": "${clip(row.row.childResponse ?? "", 40)}" ${row.row.result.correct ? "right" : "missed"}, ${bucketOf(row) === "school" ? "on the school test" : HELP[row.row.assistance.status]}${row.board ? ` (board ${row.board})` : ""}` }));
+}
+
+/** Every answer, for read_record every_answer (contract 64: lookups, not loading). */
+export function mathAnswerRows(cycle: LearningCycleRecordV2): string[] {
+  return mathAnswerLines(cycle).map(row => row.line);
+}
+
+/** Owner 2026-11-28 (Ila's question was ~100k tokens before any lookup; her answers were the largest part): the
+ * newest boards answer by answer, each older board as one tally line, and every answer one read_record away. */
+export function mathAnswersSection(cycle: LearningCycleRecordV2, opts: { recentBoards?: number } = {}): string {
+  const lines = mathAnswerLines(cycle);
+  const newest = Math.max(0, ...lines.map(row => row.board ?? 0));
+  const from = newest - (opts.recentBoards ?? 2) + 1;
+  const older = lines.filter(row => row.board !== undefined && row.board < from);
+  const shown = lines.filter(row => row.board === undefined || row.board >= from);
+  const tally = [...new Set(older.map(row => row.board!))].sort((a, b) => a - b).map(board => {
+    const rows = older.filter(row => row.board === board), first = new Map<string, typeof rows[number]>();
+    for (const row of rows) if (!first.has(row.row.itemId)) first.set(row.row.itemId, row);
+    const own = [...first.values()].filter(row => row.row.assistance.status === "unassisted");
+    return `- board ${board}: ${rows.length} answer${rows.length === 1 ? "" : "s"}, ${rows.filter(row => row.row.result.correct).length} right; first tries on her own ${own.filter(row => row.row.result.correct).length} of ${own.length}`;
+  });
+  return [older.length ? "Her answers on this assignment: earlier boards one line each (read_record every_answer has every answer), then the newest boards answer by answer, oldest first (date, problem, her answer, right or missed, on her own or with help):"
+    : "Every answer she gave on this assignment, oldest first (date, problem, her answer, right or missed, on her own or with help):",
+    ...tally, ...(shown.length ? shown.map(row => row.line) : ["- No answers recorded yet."])].join("\n");
+}
+
+/** The games she played on the newest boards, for the question; the rest stay in read_record played_games. */
+export function recentPlayedGames<G extends { nodeId: string }>(cycle: LearningCycleRecordV2, games: G[], recentBoards = 2): G[] {
+  const boardOf = boardNumbers(cycle);
+  const numbered = games.map(game => ({ game, board: boardOf(game.nodeId) ?? 0 }));
+  const newest = Math.max(0, ...numbered.map(row => row.board));
+  return numbered.filter(row => row.board === 0 || row.board > newest - recentBoards).map(row => row.game);
 }
 
 /** Each of the Planner's calls with her first try on her own on the board that decision built, if any (2026-11-10:
