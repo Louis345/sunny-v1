@@ -289,7 +289,8 @@ it("gives the Planner and the builder each played game's track record and the Pl
   await plannedBoard(f);
   const prompt = plannerRequests.at(-1).messages[0].content[0].text as string;
   expect(prompt).toContain('"minutesToFirstAnswer":14.9');
-  expect(plannerRequests.at(-1).tools.find((tool: any) => tool.name === "decide").input_schema.properties.game_notes).toBeTruthy();
+  // Contract 64: the note is its own small write, note_game, not part of decide.
+  expect(plannerRequests.at(-1).tools.map((tool: any) => tool.name)).toContain("note_game");
   const builder = recordedBuilder([GOOD]);
   await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
   const ask = builder.requests[0].messages[0].content as string;

@@ -4,8 +4,31 @@ import { resolveChildContextDir } from "../utils/contextRoot";
 import type { LearningCycleRecordV2, LearningCycleRepositoryOptions } from "./learningCycleRepository";
 import { observationNode } from "./observationNode";
 
-/** The Planner's own note on a game she played: keep it, fix it, or retire it, and why (2026-11-10). */
-export type GameNote = { nodeId: string; verdict: "keep" | "fix" | "retire"; why: string };
+/** The Planner's own note on a game she played, and why (2026-11-10). Contract 64 (owner 2026-11-28) adds repair,
+ * rebuild, demote and not enough yet, the one change a repair makes, and a two-line bet: a play line (interaction only)
+ * and a learning line (scored only by her later first tries on her own). "fix" is kept for notes saved before. */
+export type GameVerdict = "keep" | "fix" | "retire" | "repair" | "rebuild" | "demote" | "not_enough_yet";
+export type GameNote = { nodeId: string; verdict: GameVerdict; why: string; change?: string; playLine?: string; learningLine?: string };
+type Obs = LearningCycleRecordV2["observations"][number];
+export type FirstTries = { items: number; alone: number; aloneRight: number; helped: number; unknown: number };
+
+/** Each item's first try, split by who helped. Unknown help never counts as on her own (contract 64). */
+export function firstTriesOf(observations: Obs[]): FirstTries {
+  const first = new Map<string, Obs>();
+  for (const row of [...observations].filter(row => typeof row.result?.correct === "boolean").sort((a, b) => a.observedAt.localeCompare(b.observedAt)))
+    if (!first.has(row.itemId)) first.set(row.itemId, row);
+  const rows = [...first.values()], alone = rows.filter(row => row.assistance.status === "unassisted");
+  return { items: rows.length, alone: alone.length, aloneRight: alone.filter(row => row.result.correct).length,
+    helped: rows.filter(row => row.assistance.status === "assisted").length, unknown: rows.filter(row => row.assistance.status === "unknown").length };
+}
+
+/** What she has to produce in this game, read by code from its answer contract (Fable 2026-11-28: game skill vs paper skill). */
+export function answerFormOf(node: { evidenceContract?: unknown; academicTarget?: { domain?: string } }): string {
+  const contract = (node.evidenceContract ?? {}) as { itemContracts?: Record<string, { response?: { mode?: string } }>; spellingItems?: Record<string, { response?: { mode?: string } }> };
+  const modes = new Set([...Object.values(contract.itemContracts ?? {}), ...Object.values(contract.spellingItems ?? {})].map(item => item.response?.mode).filter(Boolean));
+  const named = [...modes].map(mode => mode === "numeric" ? "types a number" : mode === "spelling_letters" ? "spells the word" : mode === "tap_selection" || mode === "choice" ? "taps a choice" : String(mode));
+  return named.length ? [...new Set(named)].sort().join(" + ") : "unknown";
+}
 
 /**
  * Each game she played on this homework, with its track record (2026-11-10, both audits: the builder invented a new
@@ -26,6 +49,58 @@ export function gameTrackRecord(cycle: LearningCycleRecordV2, opts: Pick<Learnin
     const answers = cycle.observations.filter(row => observationNode(cycle, row)?.nodeId === node.nodeId && typeof row.result?.correct === "boolean");
     const note = notes.get(node.nodeId);
     return { nodeId: node.nodeId, title: node.title, game: String(node.implementationType ?? node.mechanic), answers: answers.length, right: answers.filter(row => row.result.correct).length,
+      firstTries: firstTriesOf(answers), answerForm: answerFormOf(node),
       minutesToFirstAnswer: minutes.get(node.title) ?? null, ...(note ? { tutorNote: `${note.verdict}: ${note.why}` } : {}) };
   });
+}
+
+export type ShelfGame = { ref: string; title: string; homeworkId: string; playedOn: string; answerForm: string; answers: number; right: number; firstTries: FirstTries; latestVerdict?: string };
+
+/** Her shelf (contract 64): the games Sunny built for her that she played on her earlier homework in this subject,
+ * as a view over her own cycles. Never Quest or Boss (they are the yardstick), never her twin's. Code lists; the
+ * Planner chooses. A game is named `<homeworkId>/<nodeId>`. */
+export function shelfFrom(cycles: LearningCycleRecordV2[], current: { childId: string; homeworkId: string; domain?: string }): ShelfGame[] {
+  return cycles.filter(cycle => cycle.childId === current.childId && cycle.homeworkId !== current.homeworkId && (cycle.domain ?? "") === (current.domain ?? ""))
+    .flatMap(cycle => {
+      const notes = new Map<string, GameNote>();
+      for (const decision of cycle.decisionHistory ?? []) for (const note of decision.gameNotes ?? []) notes.set(note.nodeId, note);
+      return cycle.nodes.filter(node => node.state === "completed" && node.implementationType === "generated-game" && node.artifactBinding?.localArtifactPath
+        && !(node as { encounter?: string }).encounter && node.role !== "quest" && node.role !== "boss")
+        .map(node => {
+          const answers = cycle.observations.filter(row => observationNode(cycle, row)?.nodeId === node.nodeId && typeof row.result?.correct === "boolean");
+          const note = notes.get(node.nodeId);
+          return { ref: `${cycle.homeworkId}/${node.nodeId}`, title: node.title, homeworkId: cycle.homeworkId,
+            playedOn: answers.map(row => row.observedAt).sort()[0]?.slice(0, 10) ?? "", answerForm: answerFormOf(node), answers: answers.length,
+            right: answers.filter(row => row.result.correct).length, firstTries: firstTriesOf(answers), ...(note ? { latestVerdict: `${note.verdict}: ${note.why}` } : {}) };
+        });
+    }).sort((a, b) => b.playedOn.localeCompare(a.playedOn));
+}
+
+/** Her saved cycles in one subject, read from her folder, for the shelf. A damaged file is skipped. */
+export function childCycles(childId: string, opts: Pick<LearningCycleRepositoryOptions, "rootDir"> = {}): LearningCycleRecordV2[] {
+  const dir = path.join(resolveChildContextDir(childId, { rootDir: opts.rootDir }), "homework", "cycles");
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter(name => name.endsWith(".json")).flatMap(name => {
+    try { return [JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")) as LearningCycleRecordV2]; }
+    catch { console.warn(` 🎮 [shelf] [cycle] [skipped] child=${childId} file=${name}`); return []; }
+  });
+}
+
+/** The verdicts' track record (contract 64): for each kind of verdict, her first tries on the noted game's items
+ * before the note and on the same items after it. Facts the Planner reads as an observation, never as proof. */
+export function verdictTrackRecord(cycles: LearningCycleRecordV2[]) {
+  const tally = new Map<string, { notes: number; before: Obs[]; after: Obs[] }>();
+  for (const cycle of cycles) for (const decision of cycle.decisionHistory ?? []) for (const note of decision.gameNotes ?? []) {
+    const node = cycle.nodes.find(row => row.nodeId === note.nodeId);
+    if (!node) continue;
+    const own = cycle.observations.filter(row => observationNode(cycle, row)?.nodeId === node.nodeId);
+    const items = new Set(own.map(row => row.itemId));
+    const row = tally.get(note.verdict) ?? { notes: 0, before: [], after: [] };
+    row.notes += 1;
+    row.before.push(...own.filter(obs => obs.observedAt < decision.createdAt));
+    row.after.push(...cycle.observations.filter(obs => items.has(obs.itemId) && obs.observedAt >= decision.createdAt));
+    tally.set(note.verdict, row);
+  }
+  const summary = (rows: Obs[]) => { const t = firstTriesOf(rows); return { alone: t.alone, aloneRight: t.aloneRight, of: t.items }; };
+  return [...tally.entries()].map(([verdict, row]) => ({ verdict, notes: row.notes, before: summary(row.before), after: summary(row.after) }));
 }
