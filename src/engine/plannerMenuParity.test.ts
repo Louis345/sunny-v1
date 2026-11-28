@@ -326,7 +326,7 @@ describe("a reward break reaches her published board", () => {
       return { id: `intake-${turn}`, type: "message", role: "assistant", model: request.model, stop_reason: "tool_use", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 },
         content: calls.map((row, index) => ({ type: "tool_use", id: `intake-${turn}-${index}`, ...row })) } as never;
     };
-    const GOOD = `<!doctype html><html><head><title>Game</title></head><body><p id="q"></p><input id="box"><script>
+    const GOOD = `<!doctype html><html><head><title>Game</title></head><body data-sunny-no-help><p id="q"></p><input id="box"><script>
 const items = window.GAME_PARAMS.itemBindings; let i = 0;
 const open = () => { document.getElementById("q").textContent = items[i].display; window.openItem(items[i].itemId, "Camp " + (i + 1)); };
 open();

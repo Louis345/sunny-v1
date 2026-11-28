@@ -33,7 +33,7 @@ describe("the shared game builder", () => {
   });
 
   it("needs a math game to open each problem through openItem so her answers bind", () => {
-    const game = `<html><body><script>window.openItem("m1");window.reportStep("answer","Pick odd or even.");window.fireAttemptEvent({target:"m1",attemptedValue:"odd"});window.sendNodeComplete({completed:true});</script></body></html>`;
+    const game = `<html><body data-sunny-no-help><script>window.openItem("m1");window.reportStep("answer","Pick odd or even.");window.fireAttemptEvent({target:"m1",attemptedValue:"odd"});window.sendNodeComplete({completed:true});</script></body></html>`;
     expect(gameProblems(game, "math")).toEqual([]);
     expect(gameProblems(game.replace("window.openItem", "console.log"), "math").join(" ")).toMatch(/openItem/);
     // Spelling keeps its own opener.
@@ -44,7 +44,7 @@ describe("the shared game builder", () => {
   // board's problems; 8 answers were refused. The builder is told to read ids from itemBindings; now code checks it, and
   // the one repair turn the builder already gets fixes it, with no person involved.
   it("sends a math game back for repair when it writes problem ids into its code", () => {
-    const reads = `<html><body><script>const items=window.GAME_PARAMS.itemBindings;window.openItem(items[0].itemId);window.reportStep("answer","Go.");window.fireAttemptEvent({target:items[0].itemId,attemptedValue:"4"});window.sendNodeComplete({completed:true});</script></body></html>`;
+    const reads = `<html><body data-sunny-no-help><script>const items=window.GAME_PARAMS.itemBindings;window.openItem(items[0].itemId);window.reportStep("answer","Go.");window.fireAttemptEvent({target:items[0].itemId,attemptedValue:"4"});window.sendNodeComplete({completed:true});</script></body></html>`;
     expect(gameProblems(reads, "math")).toEqual([]);
     const written = reads.replace("items[0].itemId,attemptedValue", '"hw-math-21cc76a6-r248-step-problem-6",attemptedValue');
     expect(gameProblems(written, "math").join(" ")).toMatch(/hw-math-21cc76a6-r248-step-problem-6[^]*GAME_PARAMS\.itemBindings/);

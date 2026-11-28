@@ -114,7 +114,7 @@ How the game must work:
 - She spells each word at least once, by typing or tapping letters. A wrong answer never ends the game.
 - Each time she reaches a new step (for example listen, tap, type, check), call window.reportStep("<short step name>", "<the instruction on screen>"). Her companion and her session retro see the step.
 - Nothing covers what she needs: put data-sunny-key on the pieces she must read to play (a rule sign, a target), and never let instruction text, banners or overlays sit on top of them or of any button or input. She is dyslexic. Sunny renders your game and sends it back if anything is covered.
-- Each time the game shows her a hint, a worked example or part of the word, call window.reportHint("<the word>", "<what the hint showed her>") first. Answers after a hint are saved as helped, so her own answers stay honest.
+- Each time the game shows her a hint, a worked example or part of the word, call window.reportHint("<the word>", "<what the hint showed her>") first. Answers after a hint are saved as helped, so her own answers stay honest. A game that shows no hints at all puts data-sunny-no-help on its <body> instead.
 - When she finishes, call window.sendNodeComplete({completed: true}).
 
 Reply with only the HTML document.`;
@@ -148,7 +148,7 @@ How Sunny's game contract works:
 - window.fireCompanionEvent("<moment>", {itemId: "<itemId>"}) lets ${companion} react at big moments.
 - window.reportStep("<short step name>", "<the instruction on screen>") each time she reaches a new step. Her companion and her session retro see the step.
 - Nothing covers what she needs: put data-sunny-key on the pieces she must read to play (a rule sign, a target), and never let instruction text, banners or overlays sit on top of them or of any button or input. She is dyslexic. Sunny renders your game and sends it back if anything is covered.
-- window.reportHint("<itemId>", "<what the hint showed her>") each time the game shows her a hint, a worked example or part of the answer, before she answers. Answers after a hint are saved as helped, so her own answers stay honest.
+- window.reportHint("<itemId>", "<what the hint showed her>") each time the game shows her a hint, a worked example or part of the answer, before she answers. Answers after a hint are saved as helped, so her own answers stay honest. A game that shows no hints at all puts data-sunny-no-help on its <body> instead.
 - window.sendNodeComplete({completed: true}) ends the game.
 
 Reply with only the HTML document.`;
@@ -186,6 +186,12 @@ export function gameProblems(html: string, domain: string): string[] {
     ...problems];
 }
 
+/** Contract 64, honest inputs (Reina 11/27): a game either reports each hint it shows, or declares it shows none,
+ * so her answers are saved as on her own or helped, never as help unknown. */
+export function reportsHelpHonestly(html: string): boolean {
+  return /reportHint\s*\(/.test(html) || /<body[^>]*\bdata-sunny-no-help\b/i.test(html);
+}
+
 /** Problems code can see in a game before she plays it: each would break her measurement or her safety. */
 export function spellingGameProblems(html: string): string[] {
   if (!html) return ["no HTML document in the reply"];
@@ -198,6 +204,7 @@ export function spellingGameProblems(html: string): string[] {
     ...(/openSpellingItem\s*\(/.test(html) ? [] : ["it never calls window.openSpellingItem before a word, so no answer can count"]),
     ...(/fireAttemptEvent\s*\(/.test(html) ? [] : ["it never reports an attempt with window.fireAttemptEvent"]),
     ...(/sendNodeComplete\s*\(/.test(html) ? [] : ["it never says it is done with window.sendNodeComplete"]),
+    ...(reportsHelpHonestly(html) ? [] : ["it never says how it helps: call window.reportHint before each hint it shows, or put data-sunny-no-help on <body> if it shows no hints, so her answers are not saved as help unknown"]),
     // Her companion and her retro see each step only when the game reports it (2026-11-10: 0 of 16 games did).
     ...(/reportStep\s*\(/.test(html) ? [] : ["it never reports her step with window.reportStep, so her companion cannot see where she is"]),
     ...scripts,
@@ -322,7 +329,7 @@ function bindGameFile(input: { cycle: LearningCycleRecordV2; node: LearningCycle
     localArtworkPath: gameArtwork(node),
     contractFingerprint: sha256({ evidenceContract: node.evidenceContract, html }), validationStatus: "passed",
     creativeProvenance: { rationale: node.openingScreen.purpose, qualityPrediction: node.theme, creatorPromptHash: input.creatorPromptHash, artworkPromptHash: sha256(node.artwork.prompt ?? ""),
-      builderProvider: "anthropic", builderModel: spellingGameModel(), generatedHtmlHash: sha256(html), reportsHints: /reportHint\s*\(/.test(html), generationElapsedMs: input.elapsedMs,
+      builderProvider: "anthropic", builderModel: spellingGameModel(), generatedHtmlHash: sha256(html), reportsHints: reportsHelpHonestly(html), generationElapsedMs: input.elapsedMs,
       inputTokens: input.inputTokens, outputTokens: input.outputTokens },
   } }, opts);
 }

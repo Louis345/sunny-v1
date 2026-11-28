@@ -201,7 +201,18 @@ function takenAt(source: ConfirmedReturnedWork["source"]): string {
   return source.testDate && /^\d{4}-\d{2}-\d{2}$/.test(source.testDate) ? `${source.testDate}T12:00:00.000Z` : source.capturedAt;
 }
 
-function observationsFromReturnedWork(input: ConfirmedReturnedWork): LearningObservation[] {
+const promptKey = (text: string) => text.normalize("NFC").trim().replace(/[.?!]+$/, "").replace(/\s+/g, " ").toLocaleLowerCase("en-US");
+
+/** Contract 64, honest inputs (Ila 11/16): whether Sunny showed her this paper problem before the paper, from her own
+ * record. Sunny's record only: a problem it never showed her is unseen by Sunny, whatever school did. */
+export function paperExposure(cycle: Pick<LearningCycleRecordV2, "nodes" | "observations">, prompt: string, takenAtIso: string): "previously_practiced" | "unseen" {
+  const want = promptKey(prompt);
+  const itemPrompts = new Map<string, string>();
+  for (const node of cycle.nodes) for (const item of Object.values(node.evidenceContract?.itemContracts ?? {})) if (item?.prompt) itemPrompts.set(item.id, promptKey(item.prompt));
+  return cycle.observations.some(row => row.observedAt < takenAtIso && (promptKey(row.prompt ?? "") === want || itemPrompts.get(row.itemId) === want)) ? "previously_practiced" : "unseen";
+}
+
+function observationsFromReturnedWork(input: ConfirmedReturnedWork, cycle?: Pick<LearningCycleRecordV2, "nodes" | "observations">): LearningObservation[] {
   return input.items.map((item) => ({
     observationId: `observation:${stableId({ sourceId: input.source.sourceId, itemId: item.itemId })}`,
     sourceId: input.source.sourceId,
@@ -215,7 +226,7 @@ function observationsFromReturnedWork(input: ConfirmedReturnedWork): LearningObs
       ...(item.teacherNote ? { teacherNote: item.teacherNote } : {}),
     },
     assistance: input.assistance ? { status: input.assistance.status, scaffolds: [...input.assistance.scaffolds] } : { status: "unknown", scaffolds: [] },
-    exposure: "unknown",
+    exposure: cycle ? paperExposure(cycle, item.prompt, takenAt(input.source)) : "unknown",
     provenance: input.source.type === "delayed_reassessment" ? "delayed_reassessment" : "graded_work",
     observedAt: takenAt(input.source),
     confounds: item.extractionConfidence < 0.8 ? ["low_extraction_confidence"] : [],
@@ -238,7 +249,7 @@ export function recordConfirmedReturnedWork(
     const target = spelling.find(item => item.word.normalize("NFC").toLocaleLowerCase("en-US") === row.prompt.normalize("NFC").trim().toLocaleLowerCase("en-US"));
     if (!target || row.constructLinks.length !== 1 || row.constructLinks[0].role !== "primary" || row.constructLinks[0].constructId !== target.constructId) throw new Error(`returned_spelling_mapping_invalid:${row.itemId}`);
   }
-  const observations = observationsFromReturnedWork(input);
+  const observations = observationsFromReturnedWork(input, cycle);
   const score = input.score && input.score.possible > 0 ? round(input.score.earned / input.score.possible) : null;
   const evaluations = [
     ...evaluateAcademicPredictions(cycle.academicPredictions, observations, takenAt(input.source)),
