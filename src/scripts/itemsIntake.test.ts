@@ -117,7 +117,10 @@ describe("math intake through the one pipeline", () => {
     const boardNodeIds = packet.activeSessionPlan!.adventureBoard!.nodes.map(node => node.activityNodeId ?? node.id);
     expect(boardNodeIds).toEqual(expect.arrayContaining([check!.nodeId, practice!.nodeId]));
     // The kiosk launches each stop with its problems to open (display = the problem as she sees it).
-    expect(packet.itemBindings?.[check!.nodeId]).toEqual([{ itemId: "p1", display: "7 + 6. Is the sum even or odd?" }, { itemId: "p2", display: "15 - 8 =" }]);
+    expect(packet.itemBindings?.[check!.nodeId]).toEqual([
+      // Answers and choices travel with each item since 47a792f2 so a replayed game can check new problems.
+      { itemId: "p1", display: "7 + 6. Is the sum even or odd?", options: [{ id: "even", label: "Even" }, { id: "odd", label: "Odd" }], answer: "odd" },
+      { itemId: "p2", display: "15 - 8 =", answer: "7" }]);
     // Owner 2026-11-08 (Reina's math board showed locked stops): every built stop is open to choose, as on spelling.
     const published = getLearningCycle(childId, homeworkId, { rootDir: f.rootDir })!;
     for (const node of published.nodes) expect(canonicalJourneyLaunchable(published, node.nodeId), node.nodeId).toBe(true);
