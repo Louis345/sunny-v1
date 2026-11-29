@@ -12,6 +12,7 @@ type ItemState = { openedAt: number; answers: Answer[]; hintBeforeTry?: number }
 const items = new Map<string, Map<string, ItemState>>();
 const MAX_GAMES = 50, MAX_ANSWERS = 20;
 const gameKey = (childId: string, nodeId: string) => `${childId}\u0000${nodeId}`;
+const lastItem = new Map<string, string>();
 
 function stateFor(childId: string, nodeId: string, itemId: string, at: number): ItemState {
   const key = gameKey(childId, nodeId);
@@ -20,12 +21,21 @@ function stateFor(childId: string, nodeId: string, itemId: string, at: number): 
   items.set(key, game);
   const state = game.get(itemId) ?? { openedAt: at, answers: [] };
   game.set(itemId, state);
+  lastItem.set(key, itemId);
   return state;
 }
 
 export function noteItemOpened(childId: string, nodeId: string, itemId: string, at = Date.now()): void {
   if (!items.get(gameKey(childId, nodeId))?.has(itemId)) console.log(` 🎮 [item-attempts] [opened] child=${childId} node=${nodeId} item=${itemId}`);
   stateFor(childId, nodeId, itemId, at);
+}
+
+/**
+ * The problem this game last opened or answered (Ila 2026-11-29): a built game reports its open item here, not on the
+ * screen report, so her companion reads the open problem from the game's own report.
+ */
+export function lastOpenedItem(childId: string, nodeId: string | undefined): string | undefined {
+  return nodeId ? lastItem.get(gameKey(childId, nodeId)) : undefined;
 }
 
 /** Code scores the answer from the item's frozen contract; the game's own claim is never used. */

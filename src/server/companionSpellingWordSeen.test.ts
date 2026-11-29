@@ -23,3 +23,20 @@ it("tells the companion the word she is spelling and her tries on it, never that
   expect(context).toContain('"suddenly"');
   expect(context).toMatch(/subentle \(not right\).*sudentle \(not right\)/s);
 });
+
+// Ila 2026-11-29 (human-caught, again): the 11/28 fix read the word only from the screen report's itemId, but the
+// built game reports the open word to the attempt record, not on the screen report (logs: `[item-attempts] [opened]`
+// for "challenge", then `[companion-context] [problem-unseen]`). Elli said "I can't peek at your exact screen" again.
+// The lab missed it because the 11/28 test put itemId on the snapshot, which the real game never does.
+it("knows the word the game opened even when the screen report does not name it", async () => {
+  const { noteItemOpened, noteItemAnswer } = await import("./itemAttemptFacts");
+  const { buildActivityCompanionContext } = await import("./urgentLearningSupport");
+  const t0 = Date.parse("2026-11-29T19:00:00Z");
+  noteItemOpened("ila-lab-2", "kiko", "w-sud", t0);
+  noteItemAnswer("ila-lab-2", "kiko", "w-sud", "suddnly", cycle as never, t0 + 30_000);
+  const context = buildActivityCompanionContext({ childId: "ila-lab-2", companionId: "Elli", presence: "summoned",
+    snapshot: { childId: "ila-lab-2", sessionId: "s", nodeId: "kiko", game: "generated-game", targetIsSpeakable: true, answerVisibility: "hidden", allowedActivities: [], updatedAt: "2026-11-29T19:01:00.000Z" } as never });
+  expect(context).not.toMatch(/cannot see which problem/);
+  expect(context).toContain('"suddenly"');
+  expect(context).toMatch(/suddnly \(not right\)/);
+});
