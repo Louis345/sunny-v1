@@ -233,8 +233,12 @@ export function buildActivityCompanionContext(input: {
   const tutorPlan = cycle ? describeTutorPlanForCompanion(cycle, input.snapshot?.nodeId) : "";
   // The problem she has open, as saved (never its answer), so the companion knows what is really there (BUGS.md 2026-11-09).
   // The open item: the screen report's, else the one the game last reported to the attempt record (Ila 2026-11-29).
-  const openItemId = input.snapshot?.itemId ?? lastOpenedItem(input.childId, input.snapshot?.nodeId);
-  const openContractNow = openItemId ? cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.evidenceContract : undefined;
+  // An id that names nothing in her record (a game-local id) gives way to the game's own opened item (Ila 2026-11-29 21:17).
+  const nodeContract = cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.evidenceContract;
+  const inRecord = (id?: string) => Boolean(id && (nodeContract?.itemContracts?.[id] || nodeContract?.spellingItems?.[id]));
+  const lastOpened = lastOpenedItem(input.childId, input.snapshot?.nodeId);
+  const openItemId = [input.snapshot?.itemId, lastOpened].find(inRecord) ?? input.snapshot?.itemId ?? lastOpened;
+  const openContractNow = openItemId ? nodeContract : undefined;
   // Ila 2026-11-28: a built spelling game's open word counts as the open problem too. Read only math problems, Elli
   // was told Sunny could not see the screen and refused help four times on her 7th try at "suddenly".
   const openWord = openItemId ? openContractNow?.spellingItems?.[openItemId]?.word : undefined;
@@ -245,7 +249,7 @@ export function buildActivityCompanionContext(input: {
   const openContract = input.snapshot?.nodeId ? cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.evidenceContract : undefined;
   const unseen = activityOnScreen && !openProblem && Object.keys({ ...openContract?.itemContracts, ...openContract?.spellingItems }).length > 0
     && !(input.spellingAssessment && input.snapshot?.itemId === input.spellingAssessment.itemId);
-  if (unseen) console.log(` 🎮 [companion-context] [problem-unseen] child=${input.childId} node=${input.snapshot?.nodeId}`);
+  if (unseen) console.log(` 🎮 [companion-context] [problem-unseen] child=${input.childId} node=${input.snapshot?.nodeId} screen_item=${input.snapshot?.itemId ?? "none"} game_opened=${lastOpened ?? "none"}`);
   const unseenText = unseen ? "[What Sunny can see]\nSunny cannot see which problem is on her screen right now: the game has not said which one is open. You do not know its numbers, its words or its answer." : "";
   // Pace facts in every game, for her companion's judgment (2026-11-10); talking to her companion in a game is help asked.
   if (input.presence === "summoned" && input.snapshot?.nodeId) noteGamePace(input.childId, input.snapshot.nodeId, "help");
