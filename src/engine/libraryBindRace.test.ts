@@ -7,7 +7,7 @@ import { buildSpellingRecallItems } from "./learningCycleIngest";
 import { createLearningCycle, getLearningCycle, type LearningCycleNodeContract } from "./learningCycleRepository";
 import { publishBoardInstance } from "./learningBoardInstances";
 import { recordCanonicalNodeCompletion } from "./learningCycleRuntime";
-import { bindLibraryGame } from "./canonicalProgressionGenerator";
+import { bindLibraryGame, launchBuiltInActivity } from "./canonicalProgressionGenerator";
 
 // Reina 2026-11-28: the Planner put her Classroom lesson ("The Big Show") on board 8, but the stop was saved Not ready:
 // learning_cycle_revision_conflict:expected=140:actual=141. Copying the lesson's 71 voice and clip files took long
@@ -35,9 +35,10 @@ function lab() {
   const practice = base("practice", { implementationType: "word-radar",
     artifactBinding: { contentId: "practice", artifactId: "practice", localArtifactPath: "/games/practice.html", localArtworkPath: "/generated/x.png", contractFingerprint: "recorded", validationStatus: "passed" } });
   const library = base("lesson", { libraryGame: "opus-ila" });
+  const explainer = base("explainer", { implementationType: "visual-explainer", state: "generating" });
   const cycle = { childId, homeworkId, domain: "spelling", assignment: { title: "School spelling", contentFingerprint: "recorded", capturedEvidenceIds: ["school:one"], targets: ["night", "light"] },
-    academicTheory: { theoryId: "theory", revision: 1, hypothesis: "x", supportCriteria: [], reviseCriteria: [], falsifyCriteria: [] }, engagementTheory: null, nodes: [practice, library], initialLifecycle: "board_ready" as const };
-  const board = publishBoardInstance({ ...cycle, boards: [] } as never, { kind: "teaching", predecessorBoardId: null, plannerDecisionId: "plan", evidenceIds: ["school:one"], nodeIds: ["practice", "lesson"], publishedAt: "2026-10-01T00:00:00Z" });
+    academicTheory: { theoryId: "theory", revision: 1, hypothesis: "x", supportCriteria: [], reviseCriteria: [], falsifyCriteria: [] }, engagementTheory: null, nodes: [practice, library, explainer], initialLifecycle: "board_ready" as const };
+  const board = publishBoardInstance({ ...cycle, boards: [] } as never, { kind: "teaching", predecessorBoardId: null, plannerDecisionId: "plan", evidenceIds: ["school:one"], nodeIds: ["practice", "lesson", "explainer"], publishedAt: "2026-10-01T00:00:00Z" });
   createLearningCycle({ ...cycle, boards: [board] }, { rootDir });
   return { rootDir, childId, homeworkId, items };
 }
@@ -66,4 +67,18 @@ it("retries a library game stop that lost its bind, with no build and no provide
   const out = await retryCutOffStop({ childId: f.childId, homeworkId: f.homeworkId, nodeId: "lesson", reason: "owner: Reina's Classroom stop lost its bind" }, { rootDir: f.rootDir });
   expect(out.rebuilt).toBe(true);
   expect(out.cycle.nodes.find(node => node.nodeId === "lesson")?.artifactBinding?.localArtifactPath).toBeTruthy();
+});
+
+// Ila 2026-11-29: board 4's first stop ("Two Doors, Two Letters", a visual explainer) was saved Not ready:
+// learning_cycle_revision_conflict:expected=201:actual=202. The stop pictures are painted while the stops are set up,
+// and each picture saves to the record; the built-in setup still used the record it started with. Yesterday's fix
+// covered library games only. Why the lab missed it: no test set up a built-in stop while another save landed.
+it("sets up a built-in stop against the latest record when a picture or another save landed meanwhile", () => {
+  const f = lab();
+  const stale = getLearningCycle(f.childId, f.homeworkId, { rootDir: f.rootDir })!;
+  recordCanonicalNodeCompletion({ childId: f.childId, homeworkId: f.homeworkId, sessionId: "s", nodeId: "practice", result: { completed: true, accuracy: 1, timeSpent_ms: 1000,
+    targetResults: f.items.map(item => ({ target: item.id, correct: true, attemptedValue: item.word })) } }, { rootDir: f.rootDir });
+  const bound = launchBuiltInActivity(f.childId, f.homeworkId, stale, stale.nodes.find(node => node.nodeId === "explainer")!, { rootDir: f.rootDir });
+  expect(bound.nodes.find(node => node.nodeId === "explainer")?.artifactBinding?.localArtifactPath).toBe("/games/spelling-visual-explainer.html");
+  expect(bound.nodes.find(node => node.nodeId === "practice")?.state).toBe("completed");
 });

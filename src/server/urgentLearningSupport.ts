@@ -1,5 +1,5 @@
 import { replyOverlap } from "../engine/companionPresenceAudit";
-import { childPaceFacts, itemAttemptFacts } from "./itemAttemptFacts";
+import { childPaceFacts, itemAttemptFacts, lastOpenedItem } from "./itemAttemptFacts";
 import { sunnyHealthFacts } from "../engine/sunnyHealth";
 import { isCompanionSpeechMuted, noteCompanionHelpOnItem } from "./companionItemHelp";
 import { gamePaceFacts, noteGamePace } from "./gamePace";
@@ -232,11 +232,13 @@ export function buildActivityCompanionContext(input: {
   const liveBoard = cycle ? describeLiveBoardForCompanion(cycle) : "";
   const tutorPlan = cycle ? describeTutorPlanForCompanion(cycle, input.snapshot?.nodeId) : "";
   // The problem she has open, as saved (never its answer), so the companion knows what is really there (BUGS.md 2026-11-09).
-  const openContractNow = input.snapshot?.itemId ? cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.evidenceContract : undefined;
+  // The open item: the screen report's, else the one the game last reported to the attempt record (Ila 2026-11-29).
+  const openItemId = input.snapshot?.itemId ?? lastOpenedItem(input.childId, input.snapshot?.nodeId);
+  const openContractNow = openItemId ? cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.evidenceContract : undefined;
   // Ila 2026-11-28: a built spelling game's open word counts as the open problem too. Read only math problems, Elli
   // was told Sunny could not see the screen and refused help four times on her 7th try at "suddenly".
-  const openWord = input.snapshot?.itemId ? openContractNow?.spellingItems?.[input.snapshot.itemId]?.word : undefined;
-  const openProblem = input.snapshot?.itemId ? openContractNow?.itemContracts?.[input.snapshot.itemId]?.prompt ?? (openWord ? `Spell the word "${openWord}"` : undefined) : undefined;
+  const openWord = openItemId ? openContractNow?.spellingItems?.[openItemId]?.word : undefined;
+  const openProblem = openItemId ? openContractNow?.itemContracts?.[openItemId]?.prompt ?? (openWord ? `Spell the word "${openWord}"` : undefined) : undefined;
   const problemText = openProblem ? `[The problem she has open, as Sunny saved it]\n"${openProblem}"` : "";
   // A game with problems that has not said which one is open: the companion is told it cannot see it (2026-11-10:
   // Elli guessed from Ila counting aloud and told her a wrong answer three times). Code-owned fact, no script.
@@ -248,10 +250,10 @@ export function buildActivityCompanionContext(input: {
   // Pace facts in every game, for her companion's judgment (2026-11-10); talking to her companion in a game is help asked.
   if (input.presence === "summoned" && input.snapshot?.nodeId) noteGamePace(input.childId, input.snapshot.nodeId, "help");
   // Her tries on the open problem and her pace from her chart (2026-11-10): facts, the companion judges.
-  const pace = activityOnScreen ? [gamePaceFacts(input.childId, input.snapshot?.nodeId), itemAttemptFacts(input.childId, input.snapshot?.nodeId, input.snapshot?.itemId),
+  const pace = activityOnScreen ? [gamePaceFacts(input.childId, input.snapshot?.nodeId), itemAttemptFacts(input.childId, input.snapshot?.nodeId, openItemId),
     input.snapshot?.nodeId ? childPaceFacts(chart?.demographics, cycle) : ""].filter(Boolean).join("\n") : "";
   // Her companion answering while a problem is open is help on that problem: saved with its answer (2026-11-10).
-  if (openProblem && input.presence === "summoned" && input.snapshot?.nodeId && input.snapshot.itemId) noteCompanionHelpOnItem(input.childId, input.snapshot.nodeId, input.snapshot.itemId);
+  if (openProblem && input.presence === "summoned" && input.snapshot?.nodeId && openItemId) noteCompanionHelpOnItem(input.childId, input.snapshot.nodeId, openItemId);
   const remembered = buildShowroomTalkMemoryPrompt(
     withoutRememberedPosition(readCompanionCareMemoryForPrompt(input.childId, input.companionId)),
   );
@@ -278,7 +280,7 @@ export function buildActivityCompanionContext(input: {
   const health = sunnyHealthFacts(input.childId);
   const recent = recentRepliesFact(input.childId);
   // A pet she caught and has not named yet (Ila 11/22): a fact each turn, gone once she names it.
-  const unnamedPets = unnamedPetFacts(input.childId);
+  const unnamedPets = unnamedPetFacts(input.childId, chart);
   // What she can hear and who Sunny hears (Saori 11/22–11/25: 60 of 62 replies unheard; adults answered as her). Facts only.
   const speechMuted = isCompanionSpeechMuted(input.childId);
   if (speechMuted) console.log(` 🎮 [companion-context] [voice-muted] child=${input.childId} node=${input.snapshot?.nodeId ?? "none"}`);
