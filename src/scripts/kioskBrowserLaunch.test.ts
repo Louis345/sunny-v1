@@ -153,3 +153,59 @@ describe("macOS kiosk comes to the front", () => {
     expect(fs.readFileSync(path.join(process.cwd(), "src/scripts/kioskBrowserLaunch.ts"), "utf8")).toContain("[kiosk] [bring-to-front]");
   });
 });
+
+describe("kiosk shows only Sunny (2026-11-28: a child opened poki.com in a new tab while Sunny hid behind it)", () => {
+  // Why the human caught it: the owner saw an ad-filled game site on the kiosk. Logs could not: nothing
+  // watched which pages the kiosk browser held. The lab missed it: tests only ever loaded Sunny's own page.
+  const sunny = { id: "sunny", type: "page", url: "http://localhost:3001/?sunnyKioskToken=t" };
+  const targets = [
+    sunny,
+    { id: "poki", type: "page", url: "https://poki.com/en/g/subway-surfers?utm=kid" },
+    { id: "preview", type: "page", url: "http://127.0.0.1:3001/?homeworkPreview=1&childId=ila" },
+    { id: "frame", type: "iframe", url: "https://ads.example.com/frame" },
+    { id: "worker", type: "service_worker", url: "https://poki.com/sw.js" },
+    { id: "devtools", type: "page", url: "devtools://devtools/bundled/inspector.html" },
+    { id: "internal", type: "page", url: "chrome://newtab/" },
+    { id: "other-port", type: "page", url: "http://localhost:5173/" },
+  ];
+  it("closes foreign pages, keeps every same-origin Sunny page, ignores frames, workers and browser internals", async () => {
+    const { kioskForeignTabPlan } = await import("./kioskBrowserLaunch");
+    expect(kioskForeignTabPlan(targets, 3001)).toEqual({
+      closeIds: ["poki", "other-port"],
+      closeOrigins: ["https://poki.com", "http://localhost:5173"],
+      sunnyId: "sunny",
+    });
+  });
+  it("closes nothing when no Sunny page is present, so the watchdog never closes the kiosk window itself", async () => {
+    const { kioskForeignTabPlan } = await import("./kioskBrowserLaunch");
+    expect(kioskForeignTabPlan(targets.filter(t => !t.url.includes(":3001")), 3001)).toEqual({ closeIds: [], closeOrigins: [], sunnyId: undefined });
+  });
+  it("has a counter guard: one check closes at most the guard's number of tabs", async () => {
+    const { kioskForeignTabPlan, KIOSK_FOREIGN_TAB_CLOSE_GUARD } = await import("./kioskBrowserLaunch");
+    const many = Array.from({ length: 25 }, (_, i) => ({ id: `ad${i}`, type: "page", url: `https://ad${i}.example.com/` }));
+    expect(kioskForeignTabPlan([sunny, ...many], 3001).closeIds).toHaveLength(KIOSK_FOREIGN_TAB_CLOSE_GUARD);
+  });
+  it("closes the planned tabs over the debug port, brings Sunny forward, and degrades quietly when the port is down", async () => {
+    const { closeKioskForeignTabs } = await import("./kioskBrowserLaunch");
+    const calls: string[] = [];
+    const fetchOk = (async (url: string) => {
+      calls.push(url);
+      return { ok: true, json: async () => targets } as Response;
+    }) as unknown as typeof fetch;
+    expect(await closeKioskForeignTabs("9222", 3001, fetchOk)).toBe(2);
+    expect(calls).toEqual([
+      "http://127.0.0.1:9222/json/list",
+      "http://127.0.0.1:9222/json/close/poki",
+      "http://127.0.0.1:9222/json/close/other-port",
+      "http://127.0.0.1:9222/json/activate/sunny",
+    ]);
+    const fetchDown = (async () => { throw new Error("ECONNREFUSED"); }) as unknown as typeof fetch;
+    expect(await closeKioskForeignTabs("9222", 3001, fetchDown)).toBe(0);
+  });
+  it("is run by the launcher and logs only the origin", () => {
+    const source = fs.readFileSync(path.join(process.cwd(), "src/scripts/launch-kiosk.ts"), "utf8");
+    expect(source).toContain("watchKioskForeignTabs(");
+    const helper = fs.readFileSync(path.join(process.cwd(), "src/scripts/kioskBrowserLaunch.ts"), "utf8");
+    expect(helper).toContain("[kiosk] [foreign-tab] [closed] origin=${");
+  });
+});
