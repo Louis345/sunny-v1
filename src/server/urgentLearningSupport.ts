@@ -278,7 +278,7 @@ export function buildActivityCompanionContext(input: {
   const health = sunnyHealthFacts(input.childId);
   const recent = recentRepliesFact(input.childId);
   // A pet she caught and has not named yet (Ila 11/22): a fact each turn, gone once she names it.
-  const unnamedPets = unnamedPetFacts(input.childId);
+  const unnamedPets = unnamedPetFacts(input.childId, chart);
   // What she can hear and who Sunny hears (Saori 11/22–11/25: 60 of 62 replies unheard; adults answered as her). Facts only.
   const speechMuted = isCompanionSpeechMuted(input.childId);
   if (speechMuted) console.log(` 🎮 [companion-context] [voice-muted] child=${input.childId} node=${input.snapshot?.nodeId ?? "none"}`);

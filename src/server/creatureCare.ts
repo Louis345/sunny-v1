@@ -232,9 +232,10 @@ function namePet(childId: string, roster: DenRosterRow[], input: { newName?: str
  * A pet she caught and has not named yet, as a fact for her companion each turn (Ila 11/22). No line to say: the
  * companion decides whether and when to ask, and saves her answer with the pet tool. Empty when every pet has her name.
  */
-export function unnamedPetFacts(childId: string): string {
+export function unnamedPetFacts(childId: string, chart?: Pick<ReturnType<typeof getChildChart>, "companionCare">): string {
   try {
-    const unnamed = unnamedOf(denRoster(denStateOf(getChildChart(childId).companionCare.plan)));
+    // The turn's own chart when the caller has one, so one companion turn reads one snapshot.
+    const unnamed = unnamedOf(denRoster(denStateOf((chart ?? getChildChart(childId)).companionCare.plan)));
     if (!unnamed.length) return "";
     return ["[Her pets she has not named yet]",
       ...unnamed.map((row) => `- A ${row.species.speciesName} she caught${row.creature.caughtAt ? ` on ${familyDay(new Date(row.creature.caughtAt))}` : ""}; it is called "${row.species.defaultNickname}" only because that is its kind's starting name.`),
