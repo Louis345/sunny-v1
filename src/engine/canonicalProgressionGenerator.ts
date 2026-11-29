@@ -610,12 +610,17 @@ export async function retryCutOffStop(
   const lostBind = Boolean(node?.notReadyReason?.startsWith(LOST_BIND_STOP_REASON));
   // A refused build was never billed; its rejected receipt is set aside like a cut-off one (S29).
   const refused = Boolean(node?.notReadyReason?.startsWith(REFUSED_STOP_REASON));
+  // A built-in stop (explainer, Word Radar, Mystery…) has no build and no provider: one that lost its save is set up
+  // again at $0 (Ila 2026-11-29, board 4 explainer). Same test the board builder uses to pick the built-in path.
+  const builtIn = Boolean(node && !node.libraryGame && !(node.implementationType === "generated-game" && !node.reusedFrom)
+    && (cycle.domain === "spelling" || node.implementationType === "mystery"));
   const refusal = !node ? "no_such_node"
     : !cycle.boards || !currentBoardInstance(cycle).nodeIds.includes(node.nodeId) ? "not_on_current_board"
     : !node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) && !lostBind && !refused ? `not_ready_reason_is_not_provider_outcome_uncertain:${node.notReadyReason ?? "ready"}`
     : node.artifactBinding ? "already_bound"
     // A library game (Classroom, 3D Quest/Boss) that lost its bind is served again: no build, no provider (Reina 11/28).
     : node.libraryGame ? (lostBind ? "" : `library_game_not_lost_bind:${node.libraryGame}`)
+    : builtIn ? (lostBind ? "" : `built_in_not_lost_bind:${node.implementationType ?? "none"}`)
     : node.implementationType !== "generated-game" || node.reusedFrom || !node.generationPrompt ? `not_a_built_game:${node.implementationType ?? "none"}`
     : !lostBind && !refused && !["in_flight", "outcome_uncertain"].includes(cutOffStatus ?? "") ? `cut_off_receipt_not_uncertain:${cutOffStatus ?? "missing"}:${cutOffReceipt}`
     : !input.reason.trim() ? "reason_required" : "";
@@ -649,8 +654,9 @@ export async function retryCutOffStop(
     const pending = current.nodes.find(candidate => candidate.nodeId === input.nodeId)!;
     let failure = "";
     try {
-      log("retry-cut-off-stop", "building", lostBind ? "attempts=1 paid=false binds=saved-build" : "attempts=1 paid=true");
+      log("retry-cut-off-stop", "building", builtIn ? "attempts=1 paid=false binds=built-in" : lostBind ? "attempts=1 paid=false binds=saved-build" : "attempts=1 paid=true");
       const next = pending.libraryGame ? bindLibraryGame(current, pending, opts)
+        : builtIn ? launchBuiltInActivity(input.childId, input.homeworkId, current, pending, opts)
         : lostBind ? bindSavedSpellingGame({ cycle: current, node: pending, draftDir }, opts)
         : await prepareGeneratedSpellingGame({ cycle: current, node: pending, client: input.client ?? prebuiltGameClient(input.childId, input.homeworkId, pending.nodeId, opts), draftDir }, opts);
       if (next.revision === current.revision) failure = latestQualityFailure(rootDir, current, pending) ?? "human_review_required";
