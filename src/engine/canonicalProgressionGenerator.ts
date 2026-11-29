@@ -703,7 +703,7 @@ export async function autoRepairNotReadyStops(
  */
 /** Launch a built-in spelling game for this node's fresh items: the earlier activity the Planner named,
  * or a game and mode from the menu set up from the node's own contract. No build, no provider. */
-function launchBuiltInActivity(childId: string, homeworkId: string, cycle: LearningCycleRecordV2, node: LearningCycleNodeContract, opts: LearningCycleRepositoryOptions): LearningCycleRecordV2 {
+export function launchBuiltInActivity(childId: string, homeworkId: string, cycle: LearningCycleRecordV2, node: LearningCycleNodeContract, opts: LearningCycleRepositoryOptions): LearningCycleRecordV2 {
   const rootDir = opts.rootDir ?? process.cwd();
   const source = node.reusedFrom ? cycle.nodes.find((candidate) => candidate.nodeId === node.reusedFrom) : undefined;
   if (node.reusedFrom && !source?.artifactBinding) throw new Error(`reused_activity_missing:${node.reusedFrom}`);
@@ -725,7 +725,10 @@ function launchBuiltInActivity(childId: string, homeworkId: string, cycle: Learn
     activityConfigPath = `/api/activity-config/${childId}/${homeworkId}/${filename}`;
   }
   console.log(` 🎮 [learning-board] [successor-preparation] [${source ? "reused" : "fresh"}] node=${node.nodeId} from=${source?.nodeId ?? "menu"} type=${node.implementationType}`);
-  return transitionLearningCycle(childId, homeworkId, cycle.revision, { type: "artifact_bound", nodeId: node.nodeId, artifact: {
+  // Saved against the latest record: stop pictures save while stops are set up (Ila 2026-11-29, board 4 explainer).
+  const latest = getLearningCycle(childId, homeworkId, opts) ?? cycle;
+  if (latest.revision !== cycle.revision) console.log(` 🎮 [learning-board] [successor-preparation] [rebased] node=${node.nodeId} from=${cycle.revision} to=${latest.revision}`);
+  return transitionLearningCycle(childId, homeworkId, latest.revision, { type: "artifact_bound", nodeId: node.nodeId, artifact: {
     contentId: `${homeworkId}:${node.nodeId}`, artifactId: `${homeworkId}:${node.nodeId}:native`,
     localArtifactPath: node.implementationType === "visual-explainer" ? "/games/spelling-visual-explainer.html" : `/${path.relative(contextDir, fileFor(node.nodeId)).split(path.sep).join("/")}`,
     localArtworkPath: source?.artifactBinding?.localArtworkPath ?? thumbnailUrlForActivity(node.implementationType ?? "word-radar"), contractFingerprint: hashDiscoveryContract(configuration), validationStatus: "passed",
