@@ -725,6 +725,8 @@ export type LearningCycleEvent =
   | { type: "school_forecast_locked" }
   | { type: "engagement_noted"; evidenceId: string; summary: string }
   | { type: "observation_rescored"; reason: string; source: string; rescores: Array<{ observationId: string; childResponse?: string; result: LearningObservation["result"]; addConfounds: string[] }> }
+  /** Contract 65: help heard in the room. Only support is added; the answer and its score are unchanged. */
+  | { type: "observation_help_added"; reason: string; source: string; rows: Array<{ observationId: string; scaffold: string; addConfounds: string[] }> }
   | {
       type: "plan_reconciled";
       boardDefinition?: AdventureBoardDefinition;
@@ -2113,6 +2115,18 @@ export function transitionLearningCycle(
       || !event.reason.trim()) throw new Error("planner_retry_not_eligible");
     next.lifecycle = blocked.fromLifecycle;
     reason = `Replacement authorized for ${event.blockedDecisionId}: ${event.reason.trim()}`;
+  } else if (event.type === "observation_help_added") {
+    // Support only goes up: an answer becomes assisted, its response, result, exposure and role stay as saved (contract 65).
+    if (!event.reason.trim() || !event.source.trim() || !event.rows.length) throw new Error("observation_help_reason_required");
+    for (const row of event.rows) {
+      const observation = next.observations.find((candidate) => candidate.observationId === row.observationId);
+      if (!observation) throw new Error(`observation_help_missing:${row.observationId}`);
+      const was = observation.assistance.status;
+      observation.assistance = { status: "assisted", scaffolds: [...new Set([...observation.assistance.scaffolds, row.scaffold])] };
+      observation.confounds = [...new Set([...observation.confounds, ...row.addConfounds, "assistance_assisted", `assistance_was:${was}`])];
+      evidenceIds.push(observation.observationId);
+    }
+    reason = `Help added by ${event.source.trim()}: ${event.reason.trim()}`;
   } else if (event.type === "observation_rescored") {
     // An explicit operator re-score: the old answer and result are kept in the record; lifecycle and boards are unchanged.
     if (!event.reason.trim() || !event.source.trim() || !event.rescores.length) throw new Error("observation_rescore_reason_required");

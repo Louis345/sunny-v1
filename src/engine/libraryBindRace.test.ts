@@ -82,3 +82,17 @@ it("sets up a built-in stop against the latest record when a picture or another 
   expect(bound.nodes.find(node => node.nodeId === "explainer")?.artifactBinding?.localArtifactPath).toBe("/games/spelling-visual-explainer.html");
   expect(bound.nodes.find(node => node.nodeId === "practice")?.state).toBe("completed");
 });
+
+// Ila 2026-11-29: the board 4 explainer stayed Not ready because auto-repair refused it ("not_a_built_game:visual-explainer").
+// A built-in stop has no build and no provider, so one that lost its save is set up again at $0, like a library game.
+it("retries a built-in stop that lost its save, with no build and no provider call", async () => {
+  const { transitionLearningCycle } = await import("./learningCycleRepository");
+  const { retryCutOffStop } = await import("./canonicalProgressionGenerator");
+  const f = lab();
+  const cycle = getLearningCycle(f.childId, f.homeworkId, { rootDir: f.rootDir })!;
+  transitionLearningCycle(f.childId, f.homeworkId, cycle.revision, { type: "artifact_generation_attention_required", nodeId: "explainer",
+    reason: "successor_node_failed:learning_cycle_revision_conflict:expected=201:actual=202", notReady: true }, { rootDir: f.rootDir });
+  const out = await retryCutOffStop({ childId: f.childId, homeworkId: f.homeworkId, nodeId: "explainer", reason: "auto-repair" }, { rootDir: f.rootDir });
+  expect(out.rebuilt).toBe(true);
+  expect(out.cycle.nodes.find(node => node.nodeId === "explainer")?.artifactBinding?.localArtifactPath).toBe("/games/spelling-visual-explainer.html");
+});

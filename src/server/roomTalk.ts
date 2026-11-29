@@ -11,9 +11,11 @@ import path from "node:path";
 import { requestForModel } from "../engine/plannerTransport";
 import { resolveChildContextDir } from "../utils/contextRoot";
 import { familyDay } from "../utils/familyCalendar";
+import { getLearningCycle, transitionLearningCycle } from "../engine/learningCycleRepository";
+import { getChildChart } from "../profiles/childChart";
 
 export type RoomLine = { at: string; text: string };
-type Quote = { quote: string; shows?: string; what?: string };
+type Quote = { quote: string; shows?: string; what?: string; helps_answer?: boolean };
 export type RoomTalkDigestInput = { summary: string; her_words: Quote[]; adults_teaching: Quote[]; feelings: Quote[] };
 export type RoomTalkDigest = { id: string; sessionId: string; at: string; heardLines: number; model: string; summary: string;
   herWords: Quote[]; adultsTeaching: Quote[]; feelings: Quote[]; droppedQuotes: number };
@@ -42,8 +44,8 @@ const DIGEST_TOOL = "save_room_talk_digest";
 async function summarizeWithHaiku(lines: RoomLine[]): Promise<RoomTalkDigestInput> {
   const client = new Anthropic();
   const heard = lines.map(row => `[${row.at.slice(11, 19)}] ${row.text}`).join("\n").slice(-MAX_CHARS);
-  const quoteList = (description: string) => ({ type: "array", maxItems: 8, items: { type: "object", additionalProperties: false,
-    properties: { quote: { type: "string", description: "Exact words copied from what was heard." }, shows: { type: "string", description } }, required: ["quote", "shows"] } });
+  const quoteList = (description: string, extra: Record<string, unknown> = {}) => ({ type: "array", maxItems: 8, items: { type: "object", additionalProperties: false,
+    properties: { quote: { type: "string", description: "Exact words copied from what was heard." }, shows: { type: "string", description }, ...extra }, required: ["quote", "shows", ...Object.keys(extra)] } });
   const message = await client.messages.create(requestForModel({
     model: MODEL,
     max_tokens: 900,
@@ -52,7 +54,8 @@ async function summarizeWithHaiku(lines: RoomLine[]): Promise<RoomTalkDigestInpu
     tools: [{ name: DIGEST_TOOL, description: "Save the digest for her tutor.", input_schema: { type: "object", additionalProperties: false, properties: {
       summary: { type: "string", description: "Two or three sentences: what happened at the table during the work." },
       her_words: quoteList("What it shows about how she thinks about the work (her reasoning, questions, confusion)."),
-      adults_teaching: quoteList("What an adult explained or how."),
+      adults_teaching: quoteList("What an adult explained or how.", { helps_answer: { type: "boolean",
+        description: "True only when the adult gives or explains part of how to solve the problem she is working on: a number, letter, step or method. False for praise, encouragement, offers of a break, or talk about the app." } }),
       feelings: quoteList("How she felt about the work or Sunny."),
     }, required: ["summary", "her_words", "adults_teaching", "feelings"] } }],
     tool_choice: { type: "tool", name: DIGEST_TOOL },
@@ -68,7 +71,7 @@ export function roomTalkDir(childId: string, opts: { rootDir?: string } = {}): s
 
 /** Session end: one digest of the room talk, saved to her record. Nothing heard is nothing saved and no model call. */
 export async function summarizeAndSaveRoomTalk(
-  input: { childId: string; sessionId: string; lines: RoomLine[]; summarize?: (lines: RoomLine[]) => Promise<RoomTalkDigestInput> },
+  input: { childId: string; sessionId: string; lines: RoomLine[]; homeworkId?: string; summarize?: (lines: RoomLine[]) => Promise<RoomTalkDigestInput> },
   opts: { rootDir?: string } = {},
 ): Promise<RoomTalkDigest | undefined> {
   if (!input.lines.length) return undefined;
@@ -91,5 +94,36 @@ export async function summarizeAndSaveRoomTalk(
   fs.mkdirSync(dir, { recursive: true });
   fs.appendFileSync(path.join(dir, `${familyDay(at)}.ndjson`), `${JSON.stringify(digest)}\n`);
   console.log(` 🎮 [room-talk] [digest] [saved] child=${input.childId} session=${input.sessionId} heard=${input.lines.length} her_words=${digest.herWords.length} dropped_quotes=${dropped}`);
+  try { addRoomHelp({ childId: input.childId, homeworkId: input.homeworkId, digest, lines: input.lines }, opts); }
+  catch (error) { console.warn(` 🎮 [room-help] [unavailable] child=${input.childId} reason=${error instanceof Error ? error.message : String(error)}`); }
   return digest;
+}
+
+const HELP_WINDOW_MS = 120_000;
+
+/**
+ * Contract 65 (E1, Ila 11/28): an adult quote that helps with the answer marks this session's answers saved within two
+ * minutes after it as assisted. Code finds when the quote was heard from the session's own lines; the model only says
+ * whether the words help. Her own words never count. Nothing to mark is no write.
+ */
+export function addRoomHelp(input: { childId: string; homeworkId?: string; digest: RoomTalkDigest; lines: RoomLine[] }, opts: { rootDir?: string } = {}): number {
+  const helping = input.digest.adultsTeaching.filter(row => row.helps_answer === true);
+  if (!helping.length) return 0;
+  const heardAt = helping.map(row => input.lines.find(line => plain(line.text).includes(plain(row.quote)))?.at).filter((value): value is string => Boolean(value)).map(value => Date.parse(value));
+  if (!heardAt.length) return 0;
+  const homeworkId = input.homeworkId ?? getChildChart(input.childId).learningCycle?.homeworkId;
+  const cycle = homeworkId ? getLearningCycle(input.childId, homeworkId, opts) : null;
+  if (!cycle || !homeworkId) return 0;
+  const rows = cycle.observations.filter(row => row.assistance.status !== "assisted" && heardAt.some(t => {
+    const answeredAt = Date.parse(row.observedAt);
+    return answeredAt > t && answeredAt - t <= HELP_WINDOW_MS;
+  })).map(row => ({ observationId: row.observationId, scaffold: "adult_in_room", addConfounds: [`adult_help_heard:${input.digest.id}`] }));
+  if (!rows.length) {
+    console.log(` 🎮 [room-help] [none] child=${input.childId} homework=${homeworkId} adult_help_lines=${heardAt.length}`);
+    return 0;
+  }
+  transitionLearningCycle(input.childId, homeworkId, cycle.revision, { type: "observation_help_added", source: "room_talk_digest",
+    reason: `An adult explained part of the answer in the room (${input.digest.id}); answers within two minutes after are helped.`, rows }, opts);
+  console.log(` 🎮 [room-help] [marked] child=${input.childId} homework=${homeworkId} answers=${rows.length} adult_help_lines=${heardAt.length} digest=${input.digest.id}`);
+  return rows.length;
 }
