@@ -232,8 +232,11 @@ export function buildActivityCompanionContext(input: {
   const liveBoard = cycle ? describeLiveBoardForCompanion(cycle) : "";
   const tutorPlan = cycle ? describeTutorPlanForCompanion(cycle, input.snapshot?.nodeId) : "";
   // The problem she has open, as saved (never its answer), so the companion knows what is really there (BUGS.md 2026-11-09).
-  const openProblem = input.snapshot?.itemId
-    ? cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.evidenceContract.itemContracts?.[input.snapshot.itemId]?.prompt : undefined;
+  const openContractNow = input.snapshot?.itemId ? cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.evidenceContract : undefined;
+  // Ila 2026-11-28: a built spelling game's open word counts as the open problem too. Read only math problems, Elli
+  // was told Sunny could not see the screen and refused help four times on her 7th try at "suddenly".
+  const openWord = input.snapshot?.itemId ? openContractNow?.spellingItems?.[input.snapshot.itemId]?.word : undefined;
+  const openProblem = input.snapshot?.itemId ? openContractNow?.itemContracts?.[input.snapshot.itemId]?.prompt ?? (openWord ? `Spell the word "${openWord}"` : undefined) : undefined;
   const problemText = openProblem ? `[The problem she has open, as Sunny saved it]\n"${openProblem}"` : "";
   // A game with problems that has not said which one is open: the companion is told it cannot see it (2026-11-10:
   // Elli guessed from Ila counting aloud and told her a wrong answer three times). Code-owned fact, no script.
