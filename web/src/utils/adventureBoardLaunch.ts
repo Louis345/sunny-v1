@@ -389,10 +389,14 @@ export function resolvePlannerBoardLaunchNode(
   const type = nodeType(planNode?.type ?? boardNode.activityId ?? boardNode.kind);
   if (!type) return null;
 
-  const words = uniqueWords([
+  const plannedWords = uniqueWords([
     ...(planNode?.targets ?? []),
     ...(boardNode.target?.words ?? []),
   ]);
+  // Ila 2026-11-28: a reopened built spelling game started over at word 1. The server sends the words the stop still
+  // needs (her record is the source of truth); a built game gets exactly those, so it resumes and every word binds.
+  const remaining = type === "generated-game" ? packet.spellingInstruments?.[planNode?.id ?? boardNode.id]?.items.map(item => item.display) : undefined;
+  const words = remaining?.length ? uniqueWords(remaining) : plannedWords;
   const radarItems =
     type === "word-radar"
       ? packet.spellingInstruments?.[planNode?.id ?? boardNode.id]?.items ?? words.map((word) => ({

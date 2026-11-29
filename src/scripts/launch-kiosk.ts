@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { acceptVisibleMacKiosk, bringKioskToFront, countMacWindows, kioskBrowserCommand, kioskBrowserExitAction, kioskWindowWatchAction, macShutdownBrowserTargets, kioskDebugArgs, KIOSK_DISK_CACHE_ARG, nextEmptyWindowChecks } from "./kioskBrowserLaunch";
+import { acceptVisibleMacKiosk, bringKioskToFront, countMacWindows, kioskBrowserCommand, kioskBrowserExitAction, kioskWindowWatchAction, macShutdownBrowserTargets, kioskDebugArgs, KIOSK_DISK_CACHE_ARG, nextEmptyWindowChecks, watchKioskForeignTabs } from "./kioskBrowserLaunch";
 import { writeCanvasCapabilities } from "../utils/generateCanvasCapabilities";
 writeCanvasCapabilities();
 
@@ -371,6 +371,8 @@ async function main() {
       timer.unref();
     };
     await openVisibleBrowser();
+    // One watchdog for the whole run: it reads the debug port, so it keeps working across kiosk reopens.
+    watchKioskForeignTabs(process.env, PORT, () => shuttingDown);
   } catch (error) {
     console.error(" 🎮 [kiosk] [startup] [failed]", error);
     await shutdown("startup-failed", 1);

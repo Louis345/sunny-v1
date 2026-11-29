@@ -190,6 +190,19 @@ describe("buildChildExperiencePacket", () => {
     expect(packet.spellingInstruments?.check).toMatchObject({ assessment: true, items: [{ itemId: "i2", display: "light" }] });
     expect(JSON.stringify(packet)).not.toContain("private");
   });
+  // Ila 2026-11-28: she left Kiko's Memory Stitches mid-game (stitch 9 of 12) and reopening it started over at word 1:
+  // her answers were saved, but a practice stop came back with every word. A reopened practice stop now comes back with
+  // only the words she has not yet got right there; with all of them right, it comes back whole so she can finish it.
+  it("resumes an unfinished practice stop with only the words she has not yet got right there", () => {
+    const word = (id: string, text: string) => ({ id, word: text, lineage: { measurementRole: "practice" }, response: { acceptedForms: [text] } });
+    const cycle = (observations: unknown[], state = "active") => ({ childId: "lab", companion: {}, homework: {}, learningCycle: { domain: "spelling", homeworkId: "hw", revision: 1, lifecycle: "baseline_ready", observations,
+      nodes: [{ nodeId: "kiko", role: "baseline", state, evidenceContract: { spellingItems: { k1: word("k1", "basket"), k2: word("k2", "suddenly"), k3: word("k3", "challenge") } } }] } }) as never;
+    const right = (itemId: string) => ({ itemId, sourceId: "activity:kiko:recall", result: { correct: true } });
+    const miss = (itemId: string) => ({ itemId, sourceId: "activity:kiko:recall", result: { correct: false } });
+    expect(buildChildExperiencePacket(cycle([right("k1"), miss("k2"), miss("k3")])).spellingInstruments?.kiko.items.map(item => item.display)).toEqual(["suddenly", "challenge"]);
+    expect(buildChildExperiencePacket(cycle([right("k1"), right("k2"), right("k3")])).spellingInstruments?.kiko.items).toHaveLength(3);
+    expect(buildChildExperiencePacket(cycle([right("k1")], "completed")).spellingInstruments?.kiko.items).toHaveLength(3);
+  });
   it("projects frozen spelling recall identities without sharing raw responses", () => {
     const packet = buildChildExperiencePacket({ childId: "lab-child", companion: {}, homework: {}, learningCycle: { domain: "spelling", homeworkId: "hw", revision: 1, lifecycle: "evaluation_active", observations: [{ itemId: "i1", childResponse: "private response" }], nodes: [{ nodeId: "opening", role: "evaluation", evidenceContract: { spellingItems: { i1: { id: "i1", word: "night", response: { acceptedForms: ["night"] } }, i2: { id: "i2", word: "light", response: { acceptedForms: ["light"] } } } } }] } } as never);
     expect(packet.spellingDiscovery).toEqual({ nodeId: "opening", items: [{ itemId: "i2", display: "light", acceptedResponses: ["light"], label: "Spelling", subject: "spelling" }] });

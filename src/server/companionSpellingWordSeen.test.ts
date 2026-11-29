@@ -1,0 +1,25 @@
+import { expect, it, vi } from "vitest";
+
+// Ila 2026-11-28 (human-caught): stuck on "suddenly" and "challenge" for 10 minutes in a built spelling game, she asked
+// Elli four times "what's the word?" / "can you help me?". Elli answered "I can't peek at your screen" each time. Sunny
+// knew the open word (the game opened it, the narrator spoke it), but the open-problem fact only read math problems,
+// so Elli was told "Sunny cannot see which problem is on her screen". The logs showed the bound item; the lab only
+// tested math games. Elli is told the word she is spelling and her tries on it: facts for her judgment, no rule.
+const word = { id: "w-sud", word: "suddenly", wordId: "suddenly", lineage: { measurementRole: "practice" }, response: { mode: "spelling_letters", acceptedForms: ["suddenly"], caseSensitive: false } };
+const cycle = { childId: "ila-lab", homeworkId: "hw-sp", domain: "spelling", lifecycle: "baseline_ready", boards: [], observations: [], decisionHistory: [],
+  nodes: [{ nodeId: "kiko", title: "Kiko's Memory Stitches", role: "baseline", state: "active", evidenceIds: [], openingScreen: { purpose: "Spelling" }, evidenceContract: { spellingItems: { "w-sud": word } } }] };
+vi.mock("../profiles/childChart", () => ({ getChildChart: () => ({ learningCycle: cycle, homework: { waterfall: { current: { testDate: null } } } }) }));
+vi.mock("./companionInteractionMemory", () => ({ maybeCompactCompanionInteractionMemory: vi.fn(), recordCompanionInteractionEvent: vi.fn(), readCompanionCareMemoryForPrompt: () => null }));
+
+it("tells the companion the word she is spelling and her tries on it, never that it cannot see it", async () => {
+  const { noteItemOpened, noteItemAnswer } = await import("./itemAttemptFacts");
+  const { buildActivityCompanionContext } = await import("./urgentLearningSupport");
+  const t0 = Date.parse("2026-11-28T22:21:00Z");
+  noteItemOpened("ila-lab", "kiko", "w-sud", t0);
+  for (const [i, value] of ["subentle", "subently", "suddle", "suddently", "suddentle", "sudentle"].entries()) noteItemAnswer("ila-lab", "kiko", "w-sud", value, cycle as never, t0 + i * 60_000);
+  const context = buildActivityCompanionContext({ childId: "ila-lab", companionId: "Elli", presence: "summoned",
+    snapshot: { childId: "ila-lab", sessionId: "s", nodeId: "kiko", itemId: "w-sud", game: "generated-game", targetIsSpeakable: true, answerVisibility: "hidden", allowedActivities: [], updatedAt: "2026-11-28T22:36:09.000Z" } as never });
+  expect(context).not.toMatch(/cannot see which problem/);
+  expect(context).toContain('"suddenly"');
+  expect(context).toMatch(/subentle \(not right\).*sudentle \(not right\)/s);
+});

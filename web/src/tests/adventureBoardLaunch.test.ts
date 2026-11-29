@@ -171,6 +171,17 @@ describe("direct Discovery entry", () => {
     const node = current.activeSessionPlan!.adventureBoard!.nodes[0]; node.state = "available"; node.action = { type: "launch-activity", payloadId: "wheel" };
     expect(resolvePlannerBoardLaunchNode(current, node)?.spellingItemBindings).toEqual([{ itemId: "frozen-night", word: "night" }]);
   });
+  // Ila 2026-11-28: a reopened practice game started over at word 1. When the server sends a stop's remaining words,
+  // a built spelling game gets only those words, so it opens where she left off and every word still binds.
+  it("gives a reopened built spelling game only the words the stop still needs", () => {
+    const current = packet("targeted:hw-1", [{ id: "kiko", type: "generated-game", targets: ["basket", "suddenly", "challenge"] }]);
+    current.activeSessionPlan!.domain = "spelling";
+    current.spellingInstruments = { kiko: { assessment: false, items: ["suddenly", "challenge"].map(word => ({ itemId: `k-${word}`, display: word, acceptedResponses: [word], label: "Spelling", subject: "spelling" })) } };
+    const node = current.activeSessionPlan!.adventureBoard!.nodes[0]; node.state = "available"; node.action = { type: "launch-activity", payloadId: "kiko" };
+    const launch = resolvePlannerBoardLaunchNode(current, node)!;
+    expect(launch.words).toEqual(["suddenly", "challenge"]);
+    expect(launch.spellingItemBindings?.map(item => item.word)).toEqual(["suddenly", "challenge"]);
+  });
   // One pipeline (owner, 2026-11-08): a math game opens each problem through the contract's openItem.
   it("passes each built math game its problems to open, and puts them in the game's launch URL", () => {
     const current = packet("learning-cycle:hw-1", [{ id: "camp", type: "generated-game", targets: ["7 + 6"], gameHtmlPath: "/homework/games/hw-1/camp.html", date: "hw-1" }]);
