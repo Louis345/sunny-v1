@@ -1323,27 +1323,13 @@ describe("call clock events", () => {
     expect(notCall.ok && "callClockEvent" in notCall.request).toBe(false);
   });
 
-  it("tells her the saved facts and that the clock, not the child, spoke", () => {
+  // The coin and price facts these tests expected were removed on purpose on 11/22 (Reina's call became a sales
+  // pitch); companionCallClockPrompt.test.ts guards that. What stays here: the clock, not the child, spoke.
+  it("tells her the clock, not the child, spoke", () => {
     const prompt = buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "crystal", personality: "warm", mode: "video_call",
       callClock: { event: "time_up", minutesLeft: 0, coins: 12, price: 30, minutes: 5 } });
     expect(prompt).toContain("Live call clock event: call time is up");
-    expect(prompt).toContain("12 coins");
-    expect(prompt).toContain("5 more minutes cost 30 coins");
     expect(prompt).toContain("This event came from the call clock, not from words the child spoke.");
-  });
-
-  it("counts the minute she is using when she buys more time", () => {
-    const prompt = buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "crystal", personality: "warm", mode: "video_call",
-      callClock: { event: "minutes_bought", minutesLeft: 4, coins: 10, price: 30, minutes: 5 } });
-    expect(prompt).toContain("about 5 minutes are left now");
-  });
-
-  it("tells her plainly when the child cannot afford more time", () => {
-    const prompt = buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "crystal", personality: "warm", mode: "video_call",
-      callClock: { event: "time_up", minutesLeft: 0, coins: 12, price: 30, minutes: 5 } });
-    expect(prompt).toContain("She cannot afford more time yet; she needs 18 more coins. Do not offer to buy time");
-    expect(buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "crystal", personality: "warm", mode: "video_call",
-      callClock: { event: "time_up", minutesLeft: 0, coins: 40, price: 30, minutes: 5 } })).toContain("She can afford more time.");
   });
 });
 
