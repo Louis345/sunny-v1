@@ -9,6 +9,11 @@
 .try-on-tray__locked[data-chest="legendary"] { border-color: #c9a227; }
 .try-on-tray__locked[data-chest="epic"] { border-color: #9d6bff; }
 .try-on-tray__locked:active { animation: try-on-shake 300ms; }
+/* Hers, but not for this companion: dimmed, shakes on a tap, a tiny face-tag says who can wear it (2026-11-28). */
+.try-on-tray__nofit { position: relative; opacity: 0.5; filter: grayscale(0.7); cursor: default; }
+.try-on-tray__nofit:active { animation: try-on-shake 300ms; }
+.fits-on-tags { position: absolute; right: -4px; bottom: -4px; display: flex; gap: 2px; }
+.fits-on-tag { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; background: #534ab7; color: #fff; font: 900 14px/22px Lexend, system-ui, sans-serif; text-align: center; }
 .try-on-tray__original { background: #ffffff; font-size: 30px; }
 @keyframes try-on-shake { 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
-@media (prefers-reduced-motion: reduce) { .try-on-tray__item { transition: none; } .try-on-tray__locked:active { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .try-on-tray__item { transition: none; } .try-on-tray__locked:active, .try-on-tray__nofit:active { animation: none; } }

@@ -18,6 +18,7 @@ import {
   equipWardrobeItem,
   getCompatibleWardrobeItems,
   getWardrobeBalance,
+  isWardrobeStoreItemCompatible,
   parseWardrobeStoreState,
   purchaseWardrobeItem,
   recordWardrobeInteraction,
@@ -32,11 +33,29 @@ import {
   type WardrobeStoreState,
 } from "../lib/wardrobeStore";
 import { collectionView, type RewardItem } from "../../../src/shared/rewardCatalog";
-import { TryOnTray } from "./TryOnTray";
+import { TryOnTray, type FitsOnCompanion } from "./TryOnTray";
+import { COMPANION_MANIFEST } from "../companion/companions.generated";
+import { resolvePreparedWardrobePresentation } from "../lib/wardrobeBodyProfiles";
 import { postChartWearing, rewardForWardrobeItem, walletShopItems, withServerWallet, type ServerWallet } from "../lib/wardrobeWallet";
 import { COINS_CHANGED_EVENT, type CoinsChangedDetail } from "./CallClock";
 import { RewardCollection } from "./RewardCollection";
 import "./WardrobeStoreLab.css";
+
+/** Every companion she can call, on the body the dressing room dresses (same rule as the showroom's wardrobe model). */
+const WARDROBE_FIT_ROSTER = COMPANION_MANIFEST.filter((entry) => !entry.introOnly).map((entry) => ({
+  id: entry.id,
+  name: entry.name,
+  modelUrl: resolvePreparedWardrobePresentation(entry.id)?.bodyModelUrl ?? entry.companionConfig?.vrmUrl ?? entry.vrmUrl,
+}));
+
+/** Which other companions can wear this reward, by the same fit check the shop uses (owner 11/12: only what renders). */
+export function companionsWhoCanWear(reward: RewardItem, exceptCompanionId: string): FitsOnCompanion[] {
+  const item = WARDROBE_STORE_CATALOG.find((row) => row.id === reward.wardrobeItemId);
+  if (!item || reward.kind !== "outfit") return [];
+  return WARDROBE_FIT_ROSTER
+    .filter((companion) => companion.id !== exceptCompanionId && isWardrobeStoreItemCompatible(item, companion.modelUrl, companion.id))
+    .map(({ id, name }) => ({ id, name }));
+}
 
 export type WardrobeStoreCompanion = {
   id: string;
@@ -981,7 +1000,7 @@ export function WardrobeStoreLab({
                 <h2>What should we look at?</h2>
                 {wallet && ownedRewardIds && (
                   <div className="wardrobe-store-lab__collection" data-testid="wardrobe-store-collection">
-                    <RewardCollection ownedIds={ownedRewardIds} onUse={wearFromCollection} canUse={canWearFromCollection} tintOf={rewardTint} />
+                    <RewardCollection ownedIds={ownedRewardIds} onUse={wearFromCollection} canUse={canWearFromCollection} tintOf={rewardTint} fitsOnOf={(reward) => companionsWhoCanWear(reward, companion.id)} />
                   </div>
                 )}
               </div>
@@ -1245,11 +1264,13 @@ export function WardrobeStoreLab({
           companionName={companion.name}
           entries={collectionView(ownedRewardIds).filter((entry) => entry.item.kind === "outfit").map((entry) => ({
             item: entry.item, owned: entry.owned, fits: canWearFromCollection(entry.item), tint: rewardTint(entry.item),
+            ...(entry.owned && !canWearFromCollection(entry.item) ? { fitsOn: companionsWhoCanWear(entry.item, companion.id) } : {}),
             ...(entry.bestChest ? { chest: entry.bestChest } : {}),
             worn: [storeState.equippedByCompanion[companion.id]?.outfitItemId, storeState.equippedByCompanion[companion.id]?.accessoryItemId].includes(entry.item.wardrobeItemId),
           }))}
           onWear={wearFromCollection}
           onLocked={(entry) => console.log(` 🎮 [wardrobe-store] [try-on] [locked-tap] companion=${companion.id} reward=${entry.item.id} chest=${entry.chest ?? "none"}`)}
+          onNoFit={(entry) => console.log(` 🎮 [wardrobe-store] [try-on] [no-fit-tap] companion=${companion.id} reward=${entry.item.id} fits=${entry.fitsOn?.map((row) => row.id).join(",") || "none"}`)}
           onOriginal={wearOriginalLook}
           onClose={() => setClosetOpen(false)}
         />
@@ -1292,7 +1313,7 @@ export function WardrobeStoreLab({
             )}
             {wallet && ownedRewardIds && (
               <div className="wardrobe-store-lab__collection">
-                <RewardCollection ownedIds={ownedRewardIds} onUse={wearFromCollection} canUse={canWearFromCollection} tintOf={rewardTint} />
+                <RewardCollection ownedIds={ownedRewardIds} onUse={wearFromCollection} canUse={canWearFromCollection} tintOf={rewardTint} fitsOnOf={(reward) => companionsWhoCanWear(reward, companion.id)} />
               </div>
             )}
             <button type="button" className="wardrobe-store-lab__original" onClick={wearOriginalLook}>

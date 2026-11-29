@@ -38,6 +38,14 @@ describe("only buttons that work, and dresses in their real colour", () => {
     expect(screen.getByTestId("reward-tile-outfit:sky-ribbon-dress").querySelector("button")?.textContent).toBe("Wear");
   });
 
+  // 2026-11-28 (Ila on Yukari): a dimmed owned item says, in a picture, which companion can wear it.
+  it("tags an owned item that does not fit with the companions it does fit", () => {
+    render(<RewardCollection ownedIds={["outfit:cat-ears"]} canUse={() => false} fitsOnOf={() => [{ id: "elli", name: "Elli" }]} />);
+    const ears = screen.getByTestId("reward-tile-outfit:cat-ears");
+    expect(within(ears).getByTestId("fits-on-elli").getAttribute("aria-label")).toBe("Fits Elli");
+    expect(within(screen.getByTestId("reward-tile-outfit:rose-ribbon-dress")).queryByTestId("fits-on-elli")).toBeNull();
+  });
+
   it("paints each outfit's icon in its real colour", () => {
     render(<RewardCollection ownedIds={[]} tintOf={(item) => (item.id === "outfit:sky-ribbon-dress" ? "#7cc8ff" : undefined)} />);
     const icon = screen.getByTestId("reward-tile-outfit:sky-ribbon-dress").querySelector(".reward-tile__icon") as HTMLElement;
