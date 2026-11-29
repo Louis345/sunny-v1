@@ -30,3 +30,5 @@
 .reward-tile__icon[style] { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 50%; }
 /* Owned but not for this companion yet: dimmed, with no button that would do nothing (2026-11-15). */
 .reward-tile[data-fits="false"] { opacity: 0.45; }
+/* Who can wear a dimmed owned item: the same tiny face-tags as the try-on row (2026-11-28). */
+.reward-tile__fits-on { position: relative; display: block; width: 84px; height: 30px; }
