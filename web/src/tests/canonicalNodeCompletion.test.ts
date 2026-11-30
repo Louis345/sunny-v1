@@ -12,6 +12,7 @@ import {
   runDiscoveryAcademicCompletion,
   completionKeyAfterSave,
 } from "../utils/canonicalNodeCompletion";
+import { stopOpensRewardScreen } from "../components/PostActivityEngagementOverlay";
 
 describe("canonical node completion handoff", () => {
   // 2026-11-10: Reina saw "Progress could not be saved" ten times. The server now holds refused answers; the
@@ -184,7 +185,7 @@ describe("canonical node completion handoff", () => {
       completion: { nodeState, outcome: { completed: nodeState === "completed" } },
       launch: { node: { id: "native" } }, plannerBoardPacket: { childChart: { learningCycle: {} } }, hasCanonicalLearningCycle,
       refreshPlannerBoardPacket: async () => {}, setLocallyCompletedPlannerNodeIds: (update: (current: string[]) => string[]) => { local = update(local); },
-      setProfileCompanionCurrency: vi.fn(), showPlannerBoardEngagementOverlay: vi.fn(), console,
+      setProfileCompanionCurrency: vi.fn(), stopOpensRewardScreen, closePlannerBoardLaunch: vi.fn(), payload: { completed: true }, showPlannerBoardEngagementOverlay: vi.fn(), console,
       plannerBoardIframeCompletionKeyRef: { current: "native:0" }, key: "native:0", completionKeyAfterSave,
     });
     expect(local).toEqual(nodeState === "completed" ? ["native"] : []);
@@ -218,7 +219,7 @@ describe("canonical node completion handoff", () => {
       launch: { node: { id: "visual" } }, plannerBoardPacket: { childChart: { learningCycle: {} } }, hasCanonicalLearningCycle, plannerBoardIframeCompletionKeyRef: { current: "visual:0" }, key: "visual:0", completionKeyAfterSave,
       refreshPlannerBoardPacket: async () => { throw new Error("temporary_refresh_failure"); },
       setLocallyCompletedPlannerNodeIds: vi.fn(), setProfileCompanionCurrency: vi.fn(),
-      showPlannerBoardEngagementOverlay: showOverlay, console,
+      stopOpensRewardScreen, closePlannerBoardLaunch: vi.fn(), payload: { completed: true }, showPlannerBoardEngagementOverlay: showOverlay, console,
     });
     expect(showOverlay).toHaveBeenCalledOnce();
   });
@@ -314,7 +315,7 @@ it.each([["active", null], ["completed", "monster-chase:0"]] as const)("lets the
     completion: { nodeState, outcome: { completed: nodeState === "completed", ended: false, won: false } },
     launch: { node: { id: "monster-chase" } }, plannerBoardPacket: { childChart: { learningCycle: {} } }, hasCanonicalLearningCycle,
     refreshPlannerBoardPacket: async () => {}, setLocallyCompletedPlannerNodeIds: vi.fn(),
-    setProfileCompanionCurrency: vi.fn(), showPlannerBoardEngagementOverlay: vi.fn(), console,
+    setProfileCompanionCurrency: vi.fn(), stopOpensRewardScreen, closePlannerBoardLaunch: vi.fn(), payload: { completed: true }, showPlannerBoardEngagementOverlay: vi.fn(), console,
     plannerBoardIframeCompletionKeyRef: guard, key: "monster-chase:0", completionKeyAfterSave,
   });
   // Open: her winning run on the same launch is sent. Closed: a finished stop still takes one completion per launch.
