@@ -431,13 +431,13 @@ describe("PsychologistChartPacket", () => {
 
     const audit = buildPsychologistPacketAudit(input, {
       aiEnabled: true,
-      model: "claude-sonnet-4-5",
+      model: "claude-sonnet-5",
     });
 
     expect(audit.childId).toBe("reina");
     expect(audit.provider).toBe("Anthropic");
     expect(audit.aiEnabled).toBe(true);
-    expect(audit.model).toBe("claude-sonnet-4-5");
+    expect(audit.model).toBe("claude-sonnet-5");
     expect(audit.packetBytes).toBeGreaterThan(100);
     expect(audit.fieldsSent).toContain("currentCarePlan");
     expect(audit.filesRead.some((file) => file.includes("care_plan/current.json"))).toBe(true);
@@ -464,7 +464,7 @@ describe("PsychologistChartPacket", () => {
     const packet = buildPsychologistChartPacket(input);
     const audit = buildPsychologistPacketAudit(input, {
       aiEnabled: false,
-      model: "claude-sonnet-4-5",
+      model: "claude-sonnet-5",
     });
 
     expect(packet.decisionTrace?.eventType).toBe("session_plan_write");
@@ -475,7 +475,7 @@ describe("PsychologistChartPacket", () => {
   });
 
   it("defaults AI psychologist planning to the stronger Sonnet model unless overridden", () => {
-    expect(resolveExperiencePlannerModel({})).toBe("claude-sonnet-4-5");
+    expect(resolveExperiencePlannerModel({})).toBe("claude-sonnet-5");
     expect(resolveExperiencePlannerModel({ model: "claude-custom" })).toBe("claude-custom");
     expect(resolveExperiencePlannerModel({}, { SUNNY_EXPERIENCE_PLANNER_MODEL: "claude-env" }))
       .toBe("claude-env");

@@ -512,7 +512,7 @@ export async function extractHomeworkProblems(
       },
     ];
     const response = await client.messages.create({
-      model: "claude-sonnet-4-5",
+      model: "claude-sonnet-5",
       max_tokens: 4096,
       system: GENERIC_EXTRACTOR_SYSTEM,
       messages: [{ role: "user", content }],
@@ -556,7 +556,7 @@ export async function runPsychologist(
 
   const companionName = getCompanionConfig(childName).name;
   const { text, steps } = await generateText({
-    model: anthropic("claude-sonnet-4-5"),
+    model: anthropic("claude-sonnet-5"),
     system: PSYCHOLOGIST_PROMPT(childName, hasNatalie, companionName),
     prompt,
     tools,

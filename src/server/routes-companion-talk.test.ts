@@ -32,7 +32,7 @@ vi.mock("@elevenlabs/elevenlabs-js", () => ({
 import { setupRoutes } from "./routes";
 
 const GAME_MODEL = "claude-haiku-4-5-20251001";
-const SOCIAL_MODEL = "claude-sonnet-4-5";
+const SOCIAL_MODEL = "claude-sonnet-5";
 const FLASH_TTS_MODEL = "eleven_flash_v2_5";
 
 const companionActToolUse = {
