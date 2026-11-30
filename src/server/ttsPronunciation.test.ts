@@ -13,6 +13,9 @@ import { pronounceForTts, THEME_WORD_PRONUNCIATIONS } from "./ttsPronunciation";
 // Why the lab missed it: Elli's path hard-coded "EYE-lah" in its TTS normalizer, while game narration used the
 // config's ttsName ("Ayla"); the two never met in a test, and no test heard a theme word.
 
+// Owner 2026-11-30: Ila heard six clips of Elli saying her name and picked the plain spelling, with no help for the
+// voice ("she likes that"). Her chart's spoken name is now "Ila", so every path says it as written.
+
 async function gameNarrationSpoken(text: string): Promise<string> {
   const sent: string[] = [];
   const bridge = { connect: async () => {}, sendText: (chunk: string) => { sent.push(chunk); }, finish: async () => {}, hadAudioThisTurn: () => true };
@@ -22,18 +25,18 @@ async function gameNarrationSpoken(text: string): Promise<string> {
 }
 
 describe("game narration says her name the way Elli does", () => {
-  it("speaks Ila as EYE-lah from her chart's pronunciation, never Ayla", async () => {
+  it("speaks Ila as she picked it (plain Ila) from her chart, never Ayla or EYE-lah", async () => {
     const spoken = await gameNarrationSpoken("Great job, Ila! Ready for the next word?");
-    expect(spoken).toContain("EYE-lah");
-    expect(spoken).not.toContain("Ayla");
+    expect(spoken).toContain("Great job, Ila!");
+    expect(spoken).not.toMatch(/Ayla|EYE-lah/);
   });
 
   it("fixes games generated with the old spelling of her spoken name", async () => {
-    expect(await gameNarrationSpoken("Ayla, the kappa is waiting!")).toContain("EYE-lah");
+    expect(await gameNarrationSpoken("Ayla, the kappa is waiting!")).toMatch(/^Ila,/);
   });
 
   it("the companion's own speech uses the same per-child pronunciation", () => {
-    expect(pronounceForTts("Hi Ila, nice work.")).toContain("EYE-lah");
+    expect(pronounceForTts("Hi Ila, nice work.")).toBe("Hi Ila, nice work.");
     expect(pronounceForTts("Hi Reina!")).toContain(getTtsNameForSessionChild("Reina"));
   });
 });

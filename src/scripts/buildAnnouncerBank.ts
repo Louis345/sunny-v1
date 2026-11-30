@@ -30,7 +30,7 @@ interface ChildSetup {
 
 const CHILDREN: Record<string, ChildSetup> = {
   ila: {
-    sayName: "Eye-lah",
+    sayName: "Ila",
     world: "a warm yokai festival night: lanterns, a torii gate, fireflies, friendly spirits. Narrator, not a shouting host: playful, cozy, proud.",
     announcerVoice: "cgSgspJ2msm6clMCkdW9",
     companionVoiceEnv: "ELEVENLABS_VOICE_ID_ILA",
