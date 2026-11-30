@@ -72,7 +72,8 @@ export class GameNarrationRouter {
     }
     const word = typeof metadata.word === "string" ? words(metadata.word) : "";
     const said = words(line);
-    if (metadata.assessmentMode === true || (word && said && word.includes(said))) {
+    // Her word, bare, repeated ("button. button.") or inside a short line, is always read (Ila's Quest, 11/30).
+    if (metadata.assessmentMode === true || (word && said && (word.includes(said) || said.includes(word)))) {
       console.log(` 🎮 [game-narration] [routed] [narrator] kind=test_word`);
       return { to: "narrator", kind: "test_word", text: line, fact: `The game's narrator just read her word aloud.` };
     }
