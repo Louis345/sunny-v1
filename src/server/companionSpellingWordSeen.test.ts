@@ -40,3 +40,16 @@ it("knows the word the game opened even when the screen report does not name it"
   expect(context).toContain('"suddenly"');
   expect(context).toMatch(/suddnly \(not right\)/);
 });
+
+// Ila 2026-11-29 21:17, after the fix above was deployed: "Ellie, can you help me?" and `[problem-unseen]` again on Beat
+// Bridge Again, while the game had opened a word that is in her record. The screen report's item id is trusted first;
+// when it names nothing in her record, the game's own opened item is the open problem.
+it("uses the game's opened word when the screen report names an item that is not in her record", async () => {
+  const { noteItemOpened } = await import("./itemAttemptFacts");
+  const { buildActivityCompanionContext } = await import("./urgentLearningSupport");
+  noteItemOpened("ila-lab-3", "kiko", "w-sud", Date.parse("2026-11-29T21:16:00Z"));
+  const context = buildActivityCompanionContext({ childId: "ila-lab-3", companionId: "Elli", presence: "summoned",
+    snapshot: { childId: "ila-lab-3", sessionId: "s", nodeId: "kiko", itemId: "plank-3", game: "generated-game", targetIsSpeakable: true, answerVisibility: "hidden", allowedActivities: [], updatedAt: "2026-11-29T21:17:00.000Z" } as never });
+  expect(context).not.toMatch(/cannot see which problem/);
+  expect(context).toContain('"suddenly"');
+});

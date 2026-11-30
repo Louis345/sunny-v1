@@ -87,6 +87,19 @@ describe("the narrator never repeats the same line in a game unless she taps rep
     expect(r.route("Type where the kappa lands next.", { ...game, reason: "replay" }, names).to).toBe("narrator");
   });
 
+  // Ila 2026-11-29 (human-caught): in "Two Doors, Two Letters" she tapped the chunks of "challenge" to hear them, and
+  // the sound played only sometimes. Logs: 13 taps read, 10 `[routed] [skipped] reason=repeat`. A chunk's spoken form
+  // ("lenj") is not spelled inside the word, so it was routed as a screen line, and a second tap of the same line was
+  // skipped as a repeat. Why the lab missed it: the chunk test used a chunk spelled inside the word. A tap is her asking.
+  it("a chunk she taps again is read again, even when its sound is not spelled inside the word", () => {
+    const r = new GameNarrationRouter();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const tap = { launchToken: "launch-x", nodeId: "explainer", activityId: "visual-explainer", word: "challenge", reason: "spelling_chunk" };
+    expect(r.route("lenj.", tap, names).to).toBe("narrator");
+    expect(r.route("lenj.", tap, names).to).toBe("narrator");
+    expect(r.route("lenj.", tap, names).to).toBe("narrator");
+  });
+
   it("the same line in a new game is read again", () => {
     const r = router();
     r.route("Type where the kappa lands next.", game, names);

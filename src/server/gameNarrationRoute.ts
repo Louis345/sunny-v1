@@ -11,7 +11,8 @@ export type NarrationRoute =
   | { to: "skip"; reason: "repeat" };
 
 const MAX_LINES = 60;
-const REPLAY = /replay|repeat|again|hear/i;
+// Her asking to hear something (replay, a tapped chunk or letter): never skipped as a repeat (Ila 2026-11-29).
+const REPLAY = /replay|repeat|again|hear|chunk|tap/i;
 
 const tokens = (text: string): string[] => text.toLowerCase().normalize("NFC").match(/[\p{L}\p{N}]+|[+\-×x÷*/=?<>]/gu) ?? [];
 const words = (text: string): string => text.toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "");
