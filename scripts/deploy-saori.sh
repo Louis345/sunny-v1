@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-command deploy to the Saori kiosk. Run from a dev Mac:  scripts/deploy-saori.sh <commit-sha>
 # Steps (the recipe used for every deploy since 2026-11-09):
-#   1. Saori is reachable and idle (no server log write in the last 10 minutes; never restart during a session).
+#   1. Saori is reachable and idle (no session or board-build write in the last 10 minutes; never restart during a session).
 #   2. Back up ~/SunnyData/*.db and the girls' context into ~/SunnyData/backups/<timestamp>.
 #   3. Fast-forward Saori's checkout to <sha> (never a merge commit, never a reset).
 #   4. Build. A failed build stops here and the running kiosk is left untouched.
@@ -24,12 +24,13 @@ if ! remote 'true' 2>/dev/null; then
   exit 1
 fi
 
-idle=$(remote "f=\$(ls -t logs/server/*.log 2>/dev/null | head -1); [ -z \"\$f\" ] && echo 9999 || echo \$(( (\$(date +%s) - \$(stat -f %m \"\$f\")) / 60 ))")
+# Idle is her session or a board build, never the server log (weather and the waiting screen write it with nobody there).
+idle=$(ssh -o ConnectTimeout=8 -o BatchMode=yes "$HOST" "export PATH=/opt/homebrew/bin:\$PATH; cd ~/Development/sunny && bash -s" < "$(dirname "$0")/saori-idle-minutes.sh")
 if (( idle < IDLE_MINUTES )) && [[ "${FORCE_BUSY:-}" != "1" ]]; then
-  say "[idle] [busy] the server log was written ${idle} min ago; a child may be playing. Nothing changed."
+  say "[idle] [busy] a session or board build wrote ${idle} min ago; a child may be playing. Nothing changed."
   exit 1
 fi
-say "[idle] [ok] last server log write ${idle} min ago"
+say "[idle] [ok] last session or board-build write ${idle} min ago"
 
 # Standing rule (owner, 2026-11-18: "fix the backups issue permanently"): keep the newest 5 deploy backups and
 # delete older ones before every deploy. Only timestamped deploy backups; a backup taken before a record change

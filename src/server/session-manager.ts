@@ -215,6 +215,8 @@ export class SessionManager {
   private lastInstructionReadRequestKey: string | null = null;
   private pendingGameNarrationPlayback: Record<string, unknown> | null = null;
   private activeGameNarrationRequestId: string | null = null;
+  /** What the narrator is reading now, so her word can cut in over a different line (Ila 2026-11-30). */
+  private activeGameNarrationText: string | null = null;
   private gameNarrationPlaybackTimer: ReturnType<typeof setTimeout> | null = null;
   private companionPresence: "collapsed" | "summoned" = "collapsed";
   /** What the mic hears while her companion is minimized; one digest goes to her record at session end (2026-11-23). */
@@ -1150,7 +1152,12 @@ export class SessionManager {
     text: string,
     metadata: Record<string, unknown> = {},
   ): Promise<void> { if (this.voiceFloor?.narratorMayStart(text, metadata) === false) return; // she has the floor: it waits
-    if (this.activeGameNarrationRequestId || this.pendingGameNarrationPlayback) {
+    const busy = Boolean(this.activeGameNarrationRequestId || this.pendingGameNarrationPlayback);
+    // Her word (a tap or the test word) cuts in over any other line; the same line already playing is not restarted.
+    if (busy && metadata.narration === "test_word" && this.activeGameNarrationText !== text) {
+      console.log(`  🎮 [game-narration] [cut-in] her word replaces the line still playing`);
+      this.bargeIn();
+    } else if (busy) {
       this.debugRecorder.recordEvent("game_narration", "request_suppressed", {
         reason: "playback_in_progress",
         requestId: this.activeGameNarrationRequestId ?? this.pendingGameNarrationPlayback?.requestId,
@@ -1163,6 +1170,7 @@ export class SessionManager {
     const requestId = randomUUID();
     if (this.currentAbort || this.turnSM?.getState?.() === "SPEAKING") this.bargeIn();
     this.activeGameNarrationRequestId = requestId;
+    this.activeGameNarrationText = text;
     const assessment = metadata.assessmentMode === true ? this.spellingAssessment : undefined;
     let spoken = false;
     this.ttsBridge?.beginPlayback(requestId, String(metadata.itemId ?? assessment?.itemId ?? ""), Boolean(assessment), true, typeof metadata.launchToken === "string" ? metadata.launchToken : this.currentBoardSnapshot?.launchToken ?? this.spellingLaunch?.launchToken, Boolean(assessment) || metadata.narration === "test_word");

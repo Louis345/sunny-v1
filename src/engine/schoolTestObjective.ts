@@ -31,7 +31,7 @@ export function schoolTestFacts(homework: HomeworkSources | undefined, homeworkI
 export function schoolTestLine(facts: SchoolTestFacts | null): string {
   if (!facts) return "School test date: not recorded.";
   const when = facts.daysLeft > 0 ? `${facts.daysLeft} day${facts.daysLeft === 1 ? "" : "s"} from today` : facts.daysLeft === 0 ? "today" : `${-facts.daysLeft} day${facts.daysLeft === -1 ? "" : "s"} ago`;
-  return `School test: ${facts.weekday} ${facts.testDate}, ${when}.`;
+  return `Today is ${facts.today}. School test: ${facts.weekday} ${facts.testDate}, ${when}.`;
 }
 
 /**

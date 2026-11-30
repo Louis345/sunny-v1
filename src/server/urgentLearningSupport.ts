@@ -337,10 +337,23 @@ export function describeLiveBoardForCompanion(cycle: CompanionCycle): string {
     const board = currentBoardInstance(cycle);
     if (board.publishedAt === null) return "";
     const nodes = new Map(cycle.nodes.map(node => [node.nodeId, node]));
+    // What a finished stop saved, so she never claims more than her record holds (11/29: "all twelve words" when 6 were saved).
+    const byLength = [...cycle.nodes].sort((a, b) => b.nodeId.length - a.nodeId.length);
+    const latest = new Map<string, Map<string, boolean | undefined>>();
+    for (const row of cycle.observations ?? []) {
+      const owner = byLength.find(node => row.sourceId.includes(node.nodeId) || row.itemId.includes(node.nodeId));
+      if (owner) (latest.get(owner.nodeId) ?? latest.set(owner.nodeId, new Map()).get(owner.nodeId)!).set(row.itemId, row.result.correct);
+    }
+    const saved = (node: (typeof cycle.nodes)[number]) => {
+      const answers = latest.get(node.nodeId) ?? new Map();
+      const right = [...answers.values()].filter(Boolean).length;
+      const planned = Object.keys(node.evidenceContract?.spellingItems ?? {}).length;
+      return planned ? `${answers.size} of ${planned} words answered and saved, ${right} right` : `${answers.size} answers saved, ${right} right`;
+    };
     const status = (nodeId: string) => {
       const node = nodes.get(nodeId);
       if (!node) return "missing";
-      if (node.state === "completed") return "completed";
+      if (node.state === "completed") return `completed: ${saved(node)}`;
       return canonicalJourneyLaunchable(cycle, nodeId) === false ? "locked until an earlier step is done" : "open now";
     };
     const activity = (nodeId: string) => `${nodes.get(nodeId)?.title ?? nodeId} (${status(nodeId)})`;
