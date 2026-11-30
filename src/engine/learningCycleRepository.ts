@@ -2146,9 +2146,14 @@ export function transitionLearningCycle(
       evidenceIds.push(rescoreId);
     }
     reason = `Saved answers re-scored by ${event.source.trim()}: ${event.reason.trim()}`;
-  } else {
+  } else if (event.type === "block") {
     next.lifecycle = "blocked";
     reason = event.reason;
+  } else {
+    // An unknown step is refused out loud, never saved as a silent block (11/29, Law 4).
+    const type = String((event as { type?: unknown }).type);
+    console.error(` 🎮 [learning-cycle] [transition] [unknown] type=${type} child=${childId} homework=${homeworkId}`);
+    throw new Error(`learning_cycle_transition_unknown:${type}`);
   }
 
   next.revision += 1;
