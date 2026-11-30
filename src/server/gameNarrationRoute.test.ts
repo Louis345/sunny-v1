@@ -125,3 +125,17 @@ describe("every game narration request goes through the router", () => {
     expect(session).toMatch(/gameNarration\?\.noteScreen\(state\)/);
   });
 });
+
+// Ila 11/30 afternoon, her Quest (owner: "they are complaining about the quest"): the 3D Quest asked for her word as
+// "button. button." 17 times and it was never read; she asked "What's the word?" and Elli's replay failed too.
+// Why the human caught it: they heard her ask for a word nobody said. Why the logs did not: each request logged
+// `[routed] [companion-fact] reason=not_on_screen` or `[debounced]`, normal lines. Why the lab missed it: test words
+// were only ever sent as the bare word, never repeated or inside a short line.
+describe("a game's line that carries her test word", () => {
+  it("is read by the narrator, even repeated, never turned into a silent fact", () => {
+    const router = new GameNarrationRouter();
+    router.noteScreen({ launchToken: "quest", instruction: "Catch the right spelling!" });
+    const route = router.route("button. button.", { launchToken: "quest", word: "button", reason: "library_game_word" }, ["Ila"]);
+    expect(route).toMatchObject({ to: "narrator", kind: "test_word" });
+  });
+});
