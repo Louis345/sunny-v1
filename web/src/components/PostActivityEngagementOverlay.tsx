@@ -24,6 +24,11 @@ export type PostActivityStat = {
 /** A finished stop's reward waits this long so the game's own last result (right or wrong) shows first (owner, 2026-11-30). */
 export const LAST_RESULT_HOLD_MS = 2000;
 
+/** A dopamine break is the reward, so its end opens no reward screen (owner, 2026-11-30). */
+export function stopOpensRewardScreen(result: Record<string, unknown>): boolean {
+  return result.rewardBreak === undefined;
+}
+
 export type PostActivityEngagementOverlayProps = {
   title: string;
   outcome: PostActivityOutcome;

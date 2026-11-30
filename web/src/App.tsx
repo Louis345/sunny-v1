@@ -38,6 +38,7 @@ import { KaraokeReadingCanvas } from "./components/KaraokeReadingCanvas";
 import { PronunciationGameCanvas } from "./components/PronunciationGameCanvas";
 import {
   PostActivityEngagementOverlay,
+  stopOpensRewardScreen,
   type PostActivityOutcome,
 } from "./components/PostActivityEngagementOverlay";
 import {
@@ -1758,7 +1759,10 @@ function App() {
       if (completion?.bossDrop) setBossDrop(completion.bossDrop);
       if (completion?.nodeChest) setNodeChest(completion.nodeChest);
       if (completion?.creatureEncounter) setCreatureEncounter(completion.creatureEncounter);
-      showPlannerBoardEngagementOverlay(launch.node, completion ? completion.outcome : payload, completion?.coinAward, completion?.videoCallTicket);
+      if (!stopOpensRewardScreen(payload)) {
+        console.log(" 🎮 [reward-break] [finish] [no-reward-screen]", { nodeId: launch.node.id });
+        closePlannerBoardLaunch();
+      } else showPlannerBoardEngagementOverlay(launch.node, completion ? completion.outcome : payload, completion?.coinAward, completion?.videoCallTicket);
       console.log(" 🎮 [AdventureBoard] [canonical-completion] [saved]", { nodeId: launch.node.id, nodeState: completion?.nodeState, completed });
     }).catch((error: unknown) => {
       plannerBoardIframeCompletionKeyRef.current = null;
@@ -1767,7 +1771,7 @@ function App() {
       const held = error instanceof Error && error.message === "canonical_node_completion_held";
       setPostActivityEngagement({ node: launch.node, outcome: { completed: false }, title: held ? "Your work is kept safe. A grown-up will finish saving it." : "Progress could not be saved", stats: [], canTryHarder: false });
     });
-  }, [adventureChildId, plannerBoardLaunch, plannerBoardPacket, refreshPlannerBoardPacket, showPlannerBoardEngagementOverlay, state.voiceSessionId]);
+  }, [adventureChildId, closePlannerBoardLaunch, plannerBoardLaunch, plannerBoardPacket, refreshPlannerBoardPacket, showPlannerBoardEngagementOverlay, state.voiceSessionId]);
 
   /** Her reward break ends when she leaves (time up or the back button): the stop is finished, once. */
   const finishRewardBreak = useCallback(() => {
