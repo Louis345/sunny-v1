@@ -360,7 +360,7 @@ export function learningRouteShouldPersist(
 const GAME_GRADE_HAIKU_MODEL = "claude-haiku-4-5-20251001";
 const HOMEWORK_SONNET_MODEL = process.env.SUNNY_HOMEWORK_MODEL ?? "claude-sonnet-5";
 const COMPANION_TALK_SONNET_MODEL =
-  process.env.SUNNY_COMPANION_TALK_MODEL ?? "claude-sonnet-4-5";
+  process.env.SUNNY_COMPANION_TALK_MODEL ?? "claude-sonnet-5";
 const DEFAULT_ELEVENLABS_MODEL = "eleven_multilingual_v2";
 const VIDEO_CALL_FLASH_TTS_MODEL = "eleven_flash_v2_5";
 const COMPANION_VIDEO_CALL_TRACE_EVENTS = new Set<CompanionVideoCallTraceEventName>([

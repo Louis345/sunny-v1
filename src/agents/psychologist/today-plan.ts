@@ -297,7 +297,7 @@ export async function buildTodaysPlan(
   const prompt = `## Evaluation profile\n${soul}\n\n${evidence}`;
 
   const { object } = await generateObject({
-    model: anthropic("claude-sonnet-4-5"),
+    model: anthropic("claude-sonnet-5"),
     schema: psychologistStructuredOutputSchema,
     system: planSystemPrompt(childName, hasNatalie),
     prompt,

@@ -161,7 +161,7 @@ describe("POST /api/companions/:companionId/talk/stream", () => {
     expect(events[events.length - 1]).toBe("done");
 
     const meta = frames.find((frame) => frame.event === "meta")?.data;
-    expect(meta?.model).toBe("claude-sonnet-4-5");
+    expect(meta?.model).toBe("claude-sonnet-5");
     expect(meta?.pcmSampleRate).toBe(24000);
 
     const done = frames.find((frame) => frame.event === "done")?.data;
@@ -173,7 +173,7 @@ describe("POST /api/companions/:companionId/talk/stream", () => {
     expect(spans.toolFollowupMs).toBe(0);
 
     expect(anthropicState.streamCalls).toHaveLength(1);
-    expect(anthropicState.streamCalls[0]?.model).toBe("claude-sonnet-4-5");
+    expect(anthropicState.streamCalls[0]?.model).toBe("claude-sonnet-5");
     expect(anthropicState.createCalls).toHaveLength(0);
     expect(speakerState.created).toHaveLength(1);
     expect(speakerState.created[0]?.sent.join("")).toContain("Hi friend!");

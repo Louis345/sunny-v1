@@ -174,10 +174,10 @@ function run(overrides: Partial<PlannerScenarioRun> & { childId: string; output:
   return {
     scenarioId: "silent-letters-adaptive",
     childId,
-    model: "claude-sonnet-4-5",
+    model: "claude-sonnet-5",
     latencyMs: 1200,
     telemetry: {
-      model: "claude-sonnet-4-5",
+      model: "claude-sonnet-5",
       latencyMs: 1200,
     },
     tokenEstimate: {
@@ -295,7 +295,7 @@ describe("planner scenario lab", () => {
   });
 
   it("estimates cost and creates model-comparable result filenames", () => {
-    expect(DEFAULT_BASELINE_PLANNER_MODEL).toBe("claude-sonnet-4-5");
+    expect(DEFAULT_BASELINE_PLANNER_MODEL).toBe("claude-sonnet-5");
     expect(DEFAULT_STRONGER_PLANNER_MODEL).toBe("claude-opus-4-5");
     expect(estimatePlannerCostUsd({
       model: "claude-haiku-4-5",
@@ -311,9 +311,9 @@ describe("planner scenario lab", () => {
     expect(plannerScenarioResultFilename({
       scenarioId: "Silent Letters: Adaptive!",
       childId: "Reina",
-      model: "claude-sonnet-4-5",
+      model: "claude-sonnet-5",
       createdAt: "2026-05-27T12:34:56.000Z",
-    })).toBe("silent-letters-adaptive/reina/claude-sonnet-4-5/2026-05-27T12-34-56-000Z.json");
+    })).toBe("silent-letters-adaptive/reina/claude-sonnet-5/2026-05-27T12-34-56-000Z.json");
   });
 
   it("passes spelling ability-band fixtures when plans adapt by evidence and instrument need", () => {
@@ -611,8 +611,8 @@ describe("planner scenario lab", () => {
 
     const comparison = comparePlannerScenarioRunSets({
       scenarioId: "spelling-ability-bands",
-      baselineLabel: "first-full:claude-sonnet-4-5",
-      candidateLabel: "latest-full:claude-sonnet-4-5",
+      baselineLabel: "first-full:claude-sonnet-5",
+      candidateLabel: "latest-full:claude-sonnet-5",
       baselineRuns: [baseline],
       candidateRuns: [candidate],
     });
@@ -694,7 +694,7 @@ describe("planner scenario lab", () => {
     expect(selectPlannerScenarioRunSet({
       runs: [latestReina, firstIla, firstReina],
       scenarioId: "spelling-ability-bands",
-      selector: "first-full:claude-sonnet-4-5",
+      selector: "first-full:claude-sonnet-5",
     }).map((selected) => selected.createdAt)).toEqual([
       "2026-05-27T22:10:00.000Z",
       "2026-05-27T22:00:00.000Z",
@@ -702,7 +702,7 @@ describe("planner scenario lab", () => {
     expect(selectPlannerScenarioRunSet({
       runs: [firstReina, firstIla, latestReina],
       scenarioId: "spelling-ability-bands",
-      selector: "latest-full:claude-sonnet-4-5",
+      selector: "latest-full:claude-sonnet-5",
     }).map((selected) => selected.createdAt)).toEqual([
       "2026-05-27T22:10:00.000Z",
       "2026-05-27T23:00:00.000Z",
@@ -732,7 +732,7 @@ describe("planner scenario lab", () => {
     expect(selectPlannerScenarioRunSet({
       runs: [latest, first, previous],
       scenarioId: "spelling-ability-bands",
-      selector: "previous-full:claude-sonnet-4-5",
+      selector: "previous-full:claude-sonnet-5",
     }).map((selected) => selected.createdAt)).toEqual(["2026-05-27T23:00:00.000Z"]);
   });
 
@@ -756,9 +756,9 @@ describe("planner scenario lab", () => {
     const report = buildPlannerScenarioLabReport(runs);
 
     const metadata = buildPlannerScenarioBatchMetadata({
-      batchId: "spelling-ability-bands-claude-sonnet-4-5-2026-05-27T23-00-00-000Z",
+      batchId: "spelling-ability-bands-claude-sonnet-5-2026-05-27T23-00-00-000Z",
       createdAt: "2026-05-27T23:00:00.000Z",
-      model: "claude-sonnet-4-5",
+      model: "claude-sonnet-5",
       scenarioId: "spelling-ability-bands",
       promptVersion: "activity-evidence-contract-v1",
       runs,
@@ -766,8 +766,8 @@ describe("planner scenario lab", () => {
     });
 
     expect(metadata).toMatchObject({
-      batchId: "spelling-ability-bands-claude-sonnet-4-5-2026-05-27T23-00-00-000Z",
-      model: "claude-sonnet-4-5",
+      batchId: "spelling-ability-bands-claude-sonnet-5-2026-05-27T23-00-00-000Z",
+      model: "claude-sonnet-5",
       scenarioId: "spelling-ability-bands",
       promptVersion: "activity-evidence-contract-v1",
       runCount: 1,

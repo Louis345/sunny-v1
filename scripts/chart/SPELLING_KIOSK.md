@@ -149,7 +149,7 @@ Saori is now reachable through verified SSH. Its running kiosk still uses the ol
 checkout; installation has not occurred. Preserve an explicit backup before
 switching the launcher. Never migrate/delete an older chart or reuse a live child
 directory for synthetic tests. The installation will explicitly retain the current
-Planner model, `claude-sonnet-4-5`. A clean local test does not establish that the
+Planner model, `claude-sonnet-5`. A clean local test does not establish that the
 family computer has this code.
 
 ## Milestones 2/3 review round 1 follow-up
