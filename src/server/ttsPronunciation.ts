@@ -41,7 +41,8 @@ function childNamePronunciations(): SpokenName[] {
     const written = id.charAt(0).toUpperCase() + id.slice(1);
     return [written, ...(row?.ttsAliases ?? [])]
       .map(name => name.trim())
-      .filter(name => name && name.toLowerCase() !== spoken.toLowerCase())
+      // Even when she says it as written, the name is passed on in her spelling: a lowercase "ila" reads as "Ella" (11/30).
+      .filter(name => Boolean(name))
       .map(name => ({ written: name, spoken }));
   });
 }

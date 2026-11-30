@@ -35,6 +35,14 @@ describe("game narration says her name the way Elli does", () => {
     expect(await gameNarrationSpoken("Ayla, the kappa is waiting!")).toMatch(/^Ila,/);
   });
 
+  // Ila 11/30 afternoon: "it's not Ella, it's Ila, I-L-A". Elli wrote "ila" in lowercase; once her spoken name equalled
+  // her written name the swap was skipped, so the voice got "ila" and said "Ella". Her name always reaches the voice
+  // spelled exactly as she picked it.
+  it("her name in any case reaches the voice spelled as she picked it", () => {
+    expect(pronounceForTts("Go for it, ila!")).toBe("Go for it, Ila!");
+    expect(pronounceForTts("ILA, look!")).toBe("Ila, look!");
+  });
+
   it("the companion's own speech uses the same per-child pronunciation", () => {
     expect(pronounceForTts("Hi Ila, nice work.")).toBe("Hi Ila, nice work.");
     expect(pronounceForTts("Hi Reina!")).toContain(getTtsNameForSessionChild("Reina"));
