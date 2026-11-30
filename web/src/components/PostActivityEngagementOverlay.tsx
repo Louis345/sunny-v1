@@ -21,6 +21,9 @@ export type PostActivityStat = {
   value: string | number;
 };
 
+/** A finished stop's reward waits this long so the game's own last result (right or wrong) shows first (owner, 2026-11-30). */
+export const LAST_RESULT_HOLD_MS = 2000;
+
 export type PostActivityEngagementOverlayProps = {
   title: string;
   outcome: PostActivityOutcome;
@@ -72,12 +75,21 @@ export function PostActivityEngagementOverlay({
   const finishedRef = useRef(false);
   const finishesByItself = Boolean(outcome.completed && onFinished);
   const treasureShowing = Boolean(treasure && !treasureDone);
+  const [lastResultShown, setLastResultShown] = useState(!outcome.completed);
   useEffect(() => {
-    if (!finishesByItself || holdFinish || treasureShowing || finishedRef.current) return;
+    if (lastResultShown) return;
+    const timer = window.setTimeout(() => {
+      console.log(` 🎮 [post-activity] [last-result] [shown] title=${title} held_ms=${LAST_RESULT_HOLD_MS}`);
+      setLastResultShown(true);
+    }, LAST_RESULT_HOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [lastResultShown, title]);
+  useEffect(() => {
+    if (!lastResultShown || !finishesByItself || holdFinish || treasureShowing || finishedRef.current) return;
     finishedRef.current = true;
     console.log(` 🎮 [post-activity] [finished] [back-to-map] title=${title}`);
     onFinished?.();
-  }, [finishesByItself, holdFinish, onFinished, title, treasureShowing]);
+  }, [finishesByItself, holdFinish, lastResultShown, onFinished, title, treasureShowing]);
   const fallbackStats: PostActivityStat[] = [
     ...(accuracyLabel(outcome.accuracy)
       ? [{ label: "accuracy", value: accuracyLabel(outcome.accuracy)! }]
@@ -87,6 +99,9 @@ export function PostActivityEngagementOverlay({
       : []),
   ];
   const visibleStats = stats ?? fallbackStats;
+
+  // The game stays on screen, uncovered, until her last result has shown.
+  if (!lastResultShown) return null;
 
   if (treasure && !treasureDone) {
     return (
