@@ -2,7 +2,7 @@
 
 ## Who She Is
 
-- Name: Ila (pronounced EYE-lah)
+- Name: Ila (said as written; she picked it from voice samples, 2026-11-30)
 - Age: 8 years, 3 months (DOB: 11/21/2017)
 - Grade: 2nd (Teacher: M. Bowker)
 - Twin sister to Reina
