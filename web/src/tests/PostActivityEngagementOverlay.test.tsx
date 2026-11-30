@@ -1,6 +1,16 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import { PostActivityEngagementOverlay } from "../components/PostActivityEngagementOverlay";
+import { act, fireEvent, render as rtlRender, screen } from "@testing-library/react";
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
+import { LAST_RESULT_HOLD_MS, PostActivityEngagementOverlay } from "../components/PostActivityEngagementOverlay";
+
+// A finished stop's reward waits LAST_RESULT_HOLD_MS (rewardAfterLastResult.test.tsx); these tests start after that hold.
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+function render(...args: Parameters<typeof rtlRender>) {
+  const result = rtlRender(...args);
+  act(() => { vi.advanceTimersByTime(LAST_RESULT_HOLD_MS); });
+  return result;
+}
+
 
 describe("PostActivityEngagementOverlay", () => {
   it("renders completion evidence and emits replay/back actions", () => {
