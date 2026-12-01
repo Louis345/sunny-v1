@@ -106,6 +106,50 @@ const pickFrom = (values: readonly string[], fallback: string, what: string, des
   return z.string().refine(value => accepted.has(value), { error: issue => `${String(issue.input)} is not one of ${what}; valid: ${shown}` })
     .describe(`${description} ${VALID_VALUES} ${JSON.stringify(valid)}`);
 };
+/** Her whole record, one door for every Planner stage (owner 2026-12-01): a new assignment's first board reads the
+ * same record, notes, her words and past weeks as every later board. */
+export function recordDoorTools<S>(facts: Pick<SuccessorFacts, "record" | "childEvidence" | "pastWeeks">): PlannerTool<S>[] {
+  const tool = toolFor<S>();
+  return [
+    ...(facts.record ? [tool({ name: "read_record", description: `Read any part of her full record, a page at a time. Lists come back in pages: give offset and limit.${facts.childEvidence ? ` Read from her files as of this question: ${LIVE_RECORD_SECTIONS.join(", ")}. Her talk and transcripts are speech-to-text of the room, so another person's words can appear as hers.` : ""}`,
+      schema: z.object({ section: enumOf([...Object.keys(facts.record), ...(facts.childEvidence ? LIVE_RECORD_SECTIONS.filter(name => !(name in facts.record!)) : [])], "none"), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional() }).strict(),
+      run: (_state, input) => {
+        const live = facts.childEvidence && (LIVE_RECORD_SECTIONS as readonly string[]).includes(input.section) && !(input.section in facts.record!);
+        const value = live ? readChildEvidenceSection(input.section as LiveRecordSection, facts.childEvidence!) : facts.record![input.section];
+        if (!Array.isArray(value)) return { ok: true, result: { section: input.section, value: value ?? null } };
+        const offset = input.offset ?? 0, limit = input.limit ?? 40;
+        return { ok: true, result: { section: input.section, total: value.length, offset, rows: value.slice(offset, offset + limit) } };
+      } })] : []),
+    ...(facts.childEvidence ? [tool({ name: "read_board_wording", description: "The exact words a board showed her: each stop's title, story, aim and opening screen as you wrote them, and the words inside each built game.",
+      schema: z.object({ board: z.number().int().min(1).describe("The board number on this assignment, 1 = her first.") }).strict(),
+      run: (_state, input) => {
+        const cycle = getLearningCycle(facts.childEvidence!.childId, facts.childEvidence!.homeworkId, { rootDir: facts.childEvidence!.rootDir });
+        if (!cycle) return { ok: false, error: "her record for this assignment is not readable now" };
+        const wording = boardWording(cycle, input.board, { rootDir: facts.childEvidence!.rootDir });
+        return "stops" in wording ? { ok: true as const, result: wording } : { ok: false as const, error: String(wording.error) };
+      } })] : []),
+    // Owner 2026-11-24 (contract 63): a tutor tells the parents what they saw and what to try; parents are not always
+    // there, so it never waits for a reply and never blocks a board. The note lands in her planner journal.
+    ...(facts.childEvidence ? [tool({ name: "ask_parents", description: "Leave a dated note or question for her parents: what you see in her work, or what you want to know from them. Teaching her is Sunny's job. It is saved in your journal for them; it never waits for a reply.",
+      schema: z.object({ note: text("The note or question, in plain words for a parent.") }).strict(),
+      run: (_state, input) => {
+        const file = plannerJournalFile({ childId: facts.childEvidence!.childId, homeworkId: facts.childEvidence!.homeworkId }, { rootDir: facts.childEvidence!.rootDir });
+        try {
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.appendFileSync(file, `\n## Note for her parents (${familyClock(new Date())})\n\n${input.note.trim()}\n`);
+        } catch (error) {
+          console.error(` 🎮 [planner] [ask-parents] [failed] homework=${facts.childEvidence!.homeworkId}`, error);
+          return { ok: false, error: "the note could not be saved now" };
+        }
+        console.log(` 🎮 [planner] [ask-parents] [saved] child=${facts.childEvidence!.childId} homework=${facts.childEvidence!.homeworkId}`);
+        return { ok: true, result: { saved: true } };
+      } })] : []),
+    ...(facts.pastWeeks?.weeks.length ? [pastWeeksTool<S>(facts.pastWeeks)] : []),
+    ...(facts.pastWeeks?.claims ? [claimHowSheLearnsTool<S>(facts.pastWeeks)!] : []),
+    ...(facts.pastWeeks?.claims?.asOfSequence !== undefined ? [queryRecordTool<S>(facts.pastWeeks.childId, facts.pastWeeks.claims.asOfSequence)] : []),
+  ];
+}
+
 export function spellingSuccessorToolkit(facts: SuccessorFacts) {
   const tool = toolFor<SuccessorState>();
   // Only what the re-run step can prepare is on the menu: a built-in it cannot re-run at all never appears.
@@ -378,42 +422,7 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
       state.result = undefined;
       return { ok: true, result: { step_id: id, words: 0, role: "reward" } };
     } })] : []),
-    ...(facts.record ? [tool({ name: "read_record", description: `Read any part of her full record, a page at a time. Lists come back in pages: give offset and limit.${facts.childEvidence ? ` Read from her files as of this question: ${LIVE_RECORD_SECTIONS.join(", ")}. Her talk and transcripts are speech-to-text of the room, so another person's words can appear as hers.` : ""}`,
-      schema: z.object({ section: enumOf([...Object.keys(facts.record), ...(facts.childEvidence ? LIVE_RECORD_SECTIONS.filter(name => !(name in facts.record!)) : [])], "none"), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(100).optional() }).strict(),
-      run: (_state, input) => {
-        const live = facts.childEvidence && (LIVE_RECORD_SECTIONS as readonly string[]).includes(input.section) && !(input.section in facts.record!);
-        const value = live ? readChildEvidenceSection(input.section as LiveRecordSection, facts.childEvidence!) : facts.record![input.section];
-        if (!Array.isArray(value)) return { ok: true, result: { section: input.section, value: value ?? null } };
-        const offset = input.offset ?? 0, limit = input.limit ?? 40;
-        return { ok: true, result: { section: input.section, total: value.length, offset, rows: value.slice(offset, offset + limit) } };
-      } })] : []),
-    ...(facts.childEvidence ? [tool({ name: "read_board_wording", description: "The exact words a board showed her: each stop's title, story, aim and opening screen as you wrote them, and the words inside each built game.",
-      schema: z.object({ board: z.number().int().min(1).describe("The board number on this assignment, 1 = her first.") }).strict(),
-      run: (_state, input) => {
-        const cycle = getLearningCycle(facts.childEvidence!.childId, facts.childEvidence!.homeworkId, { rootDir: facts.childEvidence!.rootDir });
-        if (!cycle) return { ok: false, error: "her record for this assignment is not readable now" };
-        const wording = boardWording(cycle, input.board, { rootDir: facts.childEvidence!.rootDir });
-        return "stops" in wording ? { ok: true as const, result: wording } : { ok: false as const, error: String(wording.error) };
-      } })] : []),
-    // Owner 2026-11-24 (contract 63): a tutor tells the parents what they saw and what to try; parents are not always
-    // there, so it never waits for a reply and never blocks a board. The note lands in her planner journal.
-    ...(facts.childEvidence ? [tool({ name: "ask_parents", description: "Leave a dated note or question for her parents: what you see in her work, or what you want to know from them. Teaching her is Sunny's job. It is saved in your journal for them; it never waits for a reply.",
-      schema: z.object({ note: text("The note or question, in plain words for a parent.") }).strict(),
-      run: (_state, input) => {
-        const file = plannerJournalFile({ childId: facts.childEvidence!.childId, homeworkId: facts.childEvidence!.homeworkId }, { rootDir: facts.childEvidence!.rootDir });
-        try {
-          fs.mkdirSync(path.dirname(file), { recursive: true });
-          fs.appendFileSync(file, `\n## Note for her parents (${familyClock(new Date())})\n\n${input.note.trim()}\n`);
-        } catch (error) {
-          console.error(` 🎮 [planner] [ask-parents] [failed] homework=${facts.childEvidence!.homeworkId}`, error);
-          return { ok: false, error: "the note could not be saved now" };
-        }
-        console.log(` 🎮 [planner] [ask-parents] [saved] child=${facts.childEvidence!.childId} homework=${facts.childEvidence!.homeworkId}`);
-        return { ok: true, result: { saved: true } };
-      } })] : []),
-    ...(facts.pastWeeks?.weeks.length ? [pastWeeksTool<SuccessorState>(facts.pastWeeks)] : []),
-    ...(facts.pastWeeks?.claims ? [claimHowSheLearnsTool<SuccessorState>(facts.pastWeeks)!] : []),
-    ...(facts.pastWeeks?.claims?.asOfSequence !== undefined ? [queryRecordTool<SuccessorState>(facts.pastWeeks.childId, facts.pastWeeks.claims.asOfSequence)] : []),
+    ...recordDoorTools<SuccessorState>(facts),
     ...(writeProblems ? [tool({ name: "add_problem", description: "Write a new problem for her, harder or different from her worksheet, to push her past what she has done. Give the arithmetic that produces its answer: Sunny computes the answer from it and scores her against that, so a wrong key can never mark her wrong. Returns the problem's id for add_step; it counts as unseen.",
       schema: z.object({ based_on: z.string().min(1).describe("The recorded problem this one grows from: an id from Her recorded problems in the question (a step id names a stop, not a problem)."), prompt: text("The problem exactly as she will see it, with every number she needs."),
         answer_expression: z.string().min(1).max(200).describe("Numbers and + - * / ( ) only, giving the answer, for example 298 + 171 - 402."),

@@ -108,6 +108,37 @@ it("an older frozen next-board question, saved without past weeks, keeps its exa
   expect(spellingSuccessorToolkit({ ...facts, pastWeeks: { version: 1, childId: "x", weeks: [] } }).tools.map(tool => tool.name)).not.toContain("read_past_weeks");
 });
 
+// Owner 2026-12-01: a new assignment's first board must open her whole chart through the same door as every later
+// board. Human caught it: asked what the Planner sees when division arrives, and the first board had no way to read
+// his teaching notes or her own words ("I don't understand" on rounding). Logs could not show it: a question that
+// lacks a section logs nothing missing. The lab missed it because pastWeeksPlanner tested only past weeks on intake
+// and the record tools only on boards 2+; no test asked whether every stage opens the same record.
+it("a new assignment's first math board reads her teaching notes and her own words, like every later board", async () => {
+  const { rootDir } = lab(["night"]);
+  const childDir = path.join(rootDir, "src/context", PAST_WEEKS_CHILD);
+  fs.writeFileSync(path.join(childDir, "teaching_notes.md"), "## 2026-11-22 Dad\nShe rounds by the rule but cannot say why; start from meaning.\n");
+  fs.mkdirSync(path.join(childDir, "companion_interactions"), { recursive: true });
+  fs.writeFileSync(path.join(childDir, "companion_interactions", "2026-11-22.ndjson"),
+    `${JSON.stringify({ id: "talk-1", createdAt: "2026-11-22T20:00:00.000Z", callSource: "play_help", questionText: "I don't understand rounding", companionText: "Let's look at the number line." })}\n`);
+  const sourceFile = path.join(rootDir, "divide.txt");
+  fs.writeFileSync(sourceFile, "Represent division\n1. 12 ÷ 2 = ___\n");
+  const sent: ToolLoopRequest[] = [];
+  const send = async (request: ToolLoopRequest, turn: number) => { sent.push(request); return message(turn, turn === 1 ? [
+    { name: "read_record", input: { section: "her_talk" } }, { name: "read_record", input: { section: "teaching_notes" } }] : [
+    { name: "record_items", input: { items: [{ id: "p1", problem: "12 ÷ 2 =", page_number: 1, answer: { kind: "number", value: 6 } }], source_notes: [] } },
+    { name: "add_stop", input: { title: "Share Shack", story: "Sharing snacks", picture: "Two plates", purpose: "Division as sharing", item_ids: ["p1"], check_first: true,
+      prediction: { expected_correct_min: 0.3, expected_correct_max: 0.7, confidence: 0.5, why: "Rounding was procedure without meaning." } } },
+    { name: "finish_intake", input: { title: "Represent division", theory: "Start from meaning, as with rounding." } }]); };
+  const game = { messages: { stream: () => ({ finalMessage: async () => ({ content: [{ type: "text", text: "<html><body>game</body></html>" }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: "end_turn" }) }) } } as never;
+  const { runItemsIntake } = await import("../scripts/itemsIntake");
+  await runItemsIntake({ childId: PAST_WEEKS_CHILD, sourceFile, rootDir }, { send, draw: plainDraw, gameClient: game }).catch(() => undefined);
+  expect(promptOf(sent[0])).toContain("She rounds by the rule but cannot say why; start from meaning.");
+  expect(sent[0].tools.map(tool => tool.name)).toEqual(expect.arrayContaining(["read_record", "read_past_weeks", "ask_parents"]));
+  const [talk, notes] = results(sent[1]);
+  expect(JSON.stringify(talk.value)).toContain("I don't understand rounding");
+  expect(JSON.stringify(notes.value)).toContain("start from meaning");
+}, 60000);
+
 it("week 3's first math board: the math intake question carries the line and read_past_weeks", async () => {
   const { rootDir } = lab(["night"]);
   const sourceFile = path.join(rootDir, "subtract.txt");
