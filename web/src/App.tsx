@@ -1760,7 +1760,9 @@ function App() {
       if (completion?.nodeChest) setNodeChest(completion.nodeChest);
       if (completion?.creatureEncounter) setCreatureEncounter(completion.creatureEncounter);
       if (!stopOpensRewardScreen(payload)) {
-        console.log(" 🎮 [reward-break] [finish] [no-reward-screen]", { nodeId: launch.node.id });
+        // The map's Call button still needs the ticket the reward screen used to carry (Reina, 2026-12-01).
+        if (completion?.videoCallTicket) setLastServerCallTicket(completion.videoCallTicket);
+        console.log(" 🎮 [reward-break] [finish] [no-reward-screen]", { nodeId: launch.node.id, callTicket: Boolean(completion?.videoCallTicket) });
         closePlannerBoardLaunch();
       } else showPlannerBoardEngagementOverlay(launch.node, completion ? completion.outcome : payload, completion?.coinAward, completion?.videoCallTicket);
       console.log(" 🎮 [AdventureBoard] [canonical-completion] [saved]", { nodeId: launch.node.id, nodeState: completion?.nodeState, completed });
