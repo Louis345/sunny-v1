@@ -37,6 +37,8 @@ There is one source of truth for each fact. New Planner, generator, care-plan an
 
 The canvas, the runtime and Elli carry out the order faithfully. They never veto, reorder, rewrite or second-guess it, and they never send it back. What physically cannot load is left off the child's screen and logged as ` 🎮 [board] [portal] [not-ready] reason=...`; the board always publishes. Elli talks from live screen state and context, never from canned scripts. Wrong orders belong to the Planner; unfaithful execution belongs to the nurse; a mismatch between tool and runtime belongs to the shared contract.
 
+- **Quest and Boss are revealed, never shown locked [Law 17]:** she never sees a Quest or Boss before her path reaches it. Until then it is absent from her map (no padlock, no path drawn to it); when her path reaches it, it bursts out through the unlock ceremony. The Planner decides whether a board has one; code only decides when she sees it. `questBossHidden.test.ts` enforces it.
+
 ## 4. The children are real
 
 - Never modify Reina's or Ila's data or charts from tests, labs or verification.

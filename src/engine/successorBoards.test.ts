@@ -285,7 +285,8 @@ describe("successor boards (contract 21)", () => {
     const questNode = projected.adventureBoard.nodes.find((node) => node.activityNodeId === quest.nodeId)!;
     // Owner, 2026-11-05: an authorized Quest looks like one on her map (star, unlock ceremony).
     expect(questNode.kind).toBe("quest");
-    expect(questNode.state).toBe("locked");
+    // Law 17 (owner 2026-12-01): until her path reaches it, it is off her map; the ceremony reveals it.
+    expect(questNode.state).toBe("hidden");
     complete(rootDir,published.nodes.find(node=>node.nodeId.endsWith(":warmup"))!.nodeId,"s2","s-1");
     expect(projectLearningCycle(getLearningCycle(CHILD,HW,{rootDir})!).adventureBoard.nodes.find(node=>node.activityNodeId===quest.nodeId)?.state).toBe("available");
     expect(questNode.action?.type).toBe("launch-activity");
