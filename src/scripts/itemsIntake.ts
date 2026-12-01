@@ -1,4 +1,5 @@
-import { queryRecordTool } from "../engine/recordQuery";
+import { recordDoorTools } from "../engine/spellingSuccessorTools";
+import { teachingNotesSection } from "../engine/teachingNotes";
 import fs from "fs";
 import path from "path";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -9,7 +10,7 @@ import { assignmentPlannerContent, assignmentSourceFileHash, loadOrExtractAssign
 import { prepareSuccessorBoard } from "../engine/canonicalProgressionGenerator";
 import { drawJourney } from "../engine/directMathExperience";
 import { writeActiveHomeworkLane } from "../engine/homeworkLanes";
-import { buildItemIntakePrompt, itemIntakeToolkit, type ItemIntakeResult } from "../engine/itemIntakeTools";
+import { buildItemIntakePrompt, itemIntakeToolkit, type ItemIntakeResult, type ItemIntakeState } from "../engine/itemIntakeTools";
 import { preparingBoardInstance, withInitialBoard } from "../engine/learningBoardInstances";
 import { createLearningCycle, getLearningCycle, projectLearningCycle, type CreateLearningCycleInput, type LearningCycleNodeContract } from "../engine/learningCycleRepository";
 import { runPlannerToolLoop, type ToolLoopRequest } from "../engine/plannerToolLoop";
@@ -17,7 +18,7 @@ import { providerTurnSender } from "../engine/plannerToolProvider";
 import { writeActiveSessionPlan } from "../engine/sessionPlanFromChart";
 import type { SpellingGameClient } from "../engine/spellingGameBuilder";
 import { getChildChart } from "../profiles/childChart";
-import { pastWeeksForDraft, pastWeeksLine, pastWeeksTool, readPastWeeks, type PastWeeksArchive } from "../engine/pastWeeks";
+import { pastWeeksForDraft, pastWeeksLine, readPastWeeks, type PastWeeksArchive } from "../engine/pastWeeks";
 import type { HomeworkSources } from "../engine/schoolTestObjective";
 
 /**
@@ -35,15 +36,19 @@ type IntakeOutput = { intake: ItemIntakeResult; boardDefinition: AdventureBoardD
 
 const stopNodeId = (homeworkId: string, stopId: string) => `${homeworkId}:${stopId}`;
 
-async function planItemIntake(packet: AssignmentPlanningPacket, homeworkId: string, draftDir: string, options: ItemsIntakeOptions, pastWeeks?: PastWeeksArchive): Promise<IntakeOutput> {
+type RecordDoor = { pastWeeks: PastWeeksArchive; notes: string; learningHistory: unknown; rootDir: string };
+
+async function planItemIntake(packet: AssignmentPlanningPacket, homeworkId: string, draftDir: string, options: ItemsIntakeOptions, door?: RecordDoor): Promise<IntakeOutput> {
   const model = resolveAssignmentPlannerModel({ model: options.model });
   const kit = itemIntakeToolkit(packet);
-  // Her earlier weeks (owner, 2026-11-10): one line in the question, the rest behind read_past_weeks.
-  const past = pastWeeks?.weeks.length ? pastWeeks : undefined;
+  // Her whole record through the same door as every later board (owner 2026-12-01): teaching notes and her earlier
+  // weeks in the question, everything else behind read_record. An intake begun before the door replays without it.
+  const past = door?.pastWeeks.weeks.length ? door.pastWeeks : undefined;
   const loop = await runPlannerToolLoop({
-    label: "math-intake", prompt: `${buildItemIntakePrompt(packet)}${past ? `\n${pastWeeksLine(past)}` : ""}`, system: ASSIGNMENT_PLANNER_PERSONA,
+    label: "math-intake", prompt: `${buildItemIntakePrompt(packet)}${door ? `\n${door.notes}` : ""}${past ? `\n${pastWeeksLine(past)}` : ""}`, system: ASSIGNMENT_PLANNER_PERSONA,
     content: prompt => assignmentPlannerContent(packet.sourceDocument, prompt),
-    model, maxTokens: 16000, tools: past ? [...kit.tools, pastWeeksTool(past), ...(past.claims?.asOfSequence !== undefined ? [queryRecordTool(past.childId, past.claims.asOfSequence)] : [])] : kit.tools, state: kit.initialState(), finished: kit.finished,
+    model, maxTokens: 16000, tools: door ? [...kit.tools, ...recordDoorTools<ItemIntakeState>({ pastWeeks: door.pastWeeks, record: { learning_history: door.learningHistory },
+      childEvidence: { childId: packet.childId, homeworkId, asOf: new Date().toISOString(), rootDir: door.rootDir } })] : kit.tools, state: kit.initialState(), finished: kit.finished,
     send: options.send ?? providerTurnSender({ label: "math-intake", stagePrefix: "math-intake-tools", draftDir }),
   });
   // Without recorded problems there is nothing to build; the intake stays unpublished and says why.
@@ -137,8 +142,9 @@ export async function runItemsIntake(args: { childId: string; sourceFile: string
     const saved = fs.existsSync(responseFile) ? JSON.parse(fs.readFileSync(responseFile, "utf8")) as { output: IntakeOutput; requestHash: string; outputHash: string } : null;
     const requestHash = hashDiscoveryContract(packet);
     if (saved && (saved.requestHash !== requestHash || saved.outputHash !== hashDiscoveryContract(saved.output))) throw new Error("math_intake_checkpoint_hash_mismatch");
+    const pastWeeks = saved ? undefined : pastWeeksForDraft({ draftDir: draft, stagePrefix: "math-intake-tools", build: () => readPastWeeks(args.childId, { rootDir, homework: chart.homework as HomeworkSources, excludeHomeworkIds: [homeworkId] }) });
     const output = saved?.output ?? await planItemIntake(packet, homeworkId, draft, options,
-      pastWeeksForDraft({ draftDir: draft, stagePrefix: "math-intake-tools", build: () => readPastWeeks(args.childId, { rootDir, homework: chart.homework as HomeworkSources, excludeHomeworkIds: [homeworkId] }) }));
+      pastWeeks && { pastWeeks, notes: teachingNotesSection(chart.teachingNotes ?? []), learningHistory: chart.learningHistory, rootDir });
     if (!saved) save("math-intake-response.json", { output, requestHash, outputHash: hashDiscoveryContract(output) });
     console.log(` 🎮 [math-intake] [assignment-capture] [${saved ? "reused" : "saved"}] problems=${output.intake.items.length} stops=${output.intake.stops.length}`);
     if (!getLearningCycle(args.childId, homeworkId, { rootDir })) {
