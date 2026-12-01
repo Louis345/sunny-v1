@@ -356,6 +356,8 @@ export function renderBoardDefinition(definition:AdventureBoardDefinition, input
       ...(state === 'locked' ? {lock:frontier.complete && portal.activityNodeId ? {reason:'route-not-taken',label:'Not taken'} : {reason:verified ? 'planner-sequence' : 'artifact-not-ready',label:verified ? 'Keep going' : 'Locked'}} : {}),
     };
   });
+  // Law 17: a Quest or Boss her path has not reached is off her map, not a padlock; the ceremony reveals it.
+  for (const node of nodes) if ((node.kind === 'quest' || node.kind === 'boss') && node.state === 'locked') { node.state = 'hidden'; delete node.lock; hidden.add(node.id); }
   const states = new Map(nodes.map(node => [node.id,node.state]));
   return {schemaVersion:1, definition, boardId:input.boardId,planId:input.planId,childId:input.childId,
     domain:(['spelling','math','reading','science'].includes(input.domain) ? input.domain : 'generic') as import('./adventureBoardJson').AdventureBoardDomain,
