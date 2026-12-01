@@ -224,6 +224,30 @@ describe("canonical node completion handoff", () => {
     expect(showOverlay).toHaveBeenCalledOnce();
   });
 
+  // 2026-12-01 (Reina): her board's last stop was a dopamine break. 661aef85 skipped the reward screen after a break,
+  // and only that screen handed the map the server's call ticket, so no Call button showed while board 10 built and
+  // she left without the FaceTime she earned. Why the human caught it: she was upset. Why the logs did not: the
+  // ticket was saved (earnedAt, never openedAt) and nothing logs a ticket that no button offers. Why the lab missed
+  // it: the break test checked only that the reward screen stayed shut, not what the screen used to carry.
+  it("gives the map her call ticket when a break ends the board, though no reward screen opens", async () => {
+    const source = readFileSync(resolve(process.cwd(), "src/App.tsx"), "utf8");
+    const block = source.slice(source.indexOf("const completePlannerBoardActivity ="), source.indexOf("const handlePlannerBoardPostActivityAction ="));
+    const handler = block.slice(block.indexOf("void write().then(") + "void write().then(".length, block.indexOf(").catch("));
+    const ticket = { homeworkId: "hw-math", earnedAt: "2026-12-01T01:12:12.617Z" };
+    const setTicket = vi.fn();
+    const showOverlay = vi.fn();
+    await vm.runInNewContext(`(${handler})(completion)`, {
+      homeworkSessionFinishedRef: { current: false },
+      completion: { nodeState: "completed", outcome: { completed: true }, videoCallTicket: ticket },
+      launch: { node: { id: "break" } }, plannerBoardPacket: { childChart: { learningCycle: {} } }, hasCanonicalLearningCycle, plannerBoardIframeCompletionKeyRef: { current: "break:0" }, key: "break:0", completionKeyAfterSave,
+      refreshPlannerBoardPacket: async () => undefined,
+      setLocallyCompletedPlannerNodeIds: vi.fn(), setProfileCompanionCurrency: vi.fn(), setLastServerCallTicket: setTicket,
+      stopOpensRewardScreen, closePlannerBoardLaunch: vi.fn(), payload: { completed: true, rewardBreak: { kind: "arcade" } }, showPlannerBoardEngagementOverlay: showOverlay, console,
+    });
+    expect(showOverlay).not.toHaveBeenCalled();
+    expect(setTicket).toHaveBeenCalledWith(ticket);
+  });
+
   it("uses one host launch identity for retries and a different one for genuine replay", async () => {
     const fetchMock=vi.fn(async()=>new Response(JSON.stringify({lifecycle:"baseline_active",revision:3}),{status:200}));
     vi.stubGlobal("fetch",fetchMock);
