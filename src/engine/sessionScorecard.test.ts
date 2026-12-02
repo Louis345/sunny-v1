@@ -48,6 +48,14 @@ describe("session scorecard with retries", () => {
       fs.writeFileSync(path.join(sessionDir, "transcript.md"), ["the help button is blue", "Help is a funny word", "I don't get it"]
         .map((text, index) => `### ${at(2 + index)}\n\n**user:** ${text}\n`).join("\n"));
       expect(writeSessionScorecard({ childId: "lab-child", homeworkId: "hw-math", sessionDir }, { rootDir }) as unknown as Record<string, unknown>).not.toHaveProperty("helpRequests");
+      // 2026-12-02: a game from her other subject (after a door switch) is not this subject's: 14 spelling answers raised
+      // a false "0 saved" parent alert on the math card.
+      const switched = path.join(rootDir, "logs/sessions/s3"); fs.mkdirSync(switched, { recursive: true });
+      fs.writeFileSync(path.join(switched, "metadata.json"), JSON.stringify({ sessionId: "s3", startedAt }));
+      fs.copyFileSync(path.join(sessionDir, "game-traces.ndjson"), path.join(switched, "game-traces.ndjson"));
+      fs.appendFileSync(path.join(switched, "game-traces.ndjson"), "\n" + [0, 1, 2].map(index => JSON.stringify({ ts: at(2 + index / 10), nodeId: "other-subject-stop", activityTitle: "Letter Rush", type: "attempt_event" })).join("\n"));
+      expect(writeSessionScorecard({ childId: "lab-child", homeworkId: "hw-math", sessionDir: switched }, { rootDir })!.answers.given).toBe(5);
+      expect(fs.existsSync(path.join(rootDir, "src/context/lab-child/sunny_health/parent-alerts.ndjson"))).toBe(false);
       // 2026-12-02: another subject's lane after a door switch gets a card only when she answered there this session.
       const later = path.join(rootDir, "logs/sessions/s2"); fs.mkdirSync(later, { recursive: true });
       fs.writeFileSync(path.join(later, "metadata.json"), JSON.stringify({ sessionId: "s2", startedAt: new Date(Date.now() + 60_000).toISOString() }));

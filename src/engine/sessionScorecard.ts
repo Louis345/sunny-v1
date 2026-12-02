@@ -50,13 +50,16 @@ export function writeSessionScorecard(input: { childId: string; homeworkId?: str
     const retry = (row: (typeof rows)[number]) => isRetry(row);
     // On her own means her first try without help; a retry is practice (owner, 2026-11-10).
     const own = rows.filter(isFirstTryOnHerOwn);
+    // This subject's games only: after a door switch the session also holds her other subject's games (2026-12-02).
+    const stops = new Set((cycle.nodes ?? []).map(node => node.nodeId));
+    const games = sessionGames(input.sessionDir, cycle).filter(game => stops.has(game.nodeId));
     const card: SessionScorecard = {
       sessionId: metadata.sessionId ?? path.basename(input.sessionDir), startedAt: metadata.startedAt, homeworkId: cycle.homeworkId,
       answers: { total: known.length, right: known.filter(row => row.result.correct).length, onHerOwn: own.length, onHerOwnRight: own.filter(row => row.result.correct).length,
         withHelp: rows.filter(row => row.assistance.status === "assisted").length, helpNotRecorded: rows.length - known.length,
-        given: sessionGames(input.sessionDir, cycle).reduce((sum, game) => sum + game.answers, 0),
+        given: games.reduce((sum, game) => sum + game.answers, 0),
         firstTries: rows.filter(row => !retry(row)).length, firstTryRight: rows.filter(row => !retry(row) && row.result.correct).length, retries: rows.filter(retry).length },
-      games: sessionGames(input.sessionDir, cycle).map(game => ({ title: game.title, answers: game.answers, right: game.right, finished: game.finished,
+      games: games.map(game => ({ title: game.title, answers: game.answers, right: game.right, finished: game.finished,
         minutesToFirstAnswer: game.firstAnswerMin === null ? null : round1(game.firstAnswerMin - game.openedMin) })),
       bugsReported: listChildProductIssues(input.childId, { rootDir: opts.rootDir, limit: 200 }).filter(row => Date.parse(row.createdAt) >= from).length,
       // The Planner's calls answered in this session, checked by code (2026-11-10).
