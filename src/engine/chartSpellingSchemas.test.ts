@@ -21,6 +21,10 @@ const samples: Record<FactType, Record<string, unknown>> = {
     'child.fact_learned': { factId: 'f', topic: 'wrestling', statement: 'She does not like wrestling now.', kind: 'dislike', quote: 'I got hurt', speaker: 'caller_child', sessionId: 'call', companionId: 'hikari', sourceEventIds: ['e'] },
     'child.fact_retracted': { factId: 'f', reason: 'her sister said it' },
     'correction.recorded': { target_event_id: 'target', reason: 'typo', replacement_payload: { displayName: 'New' } },
+    'document.ingested': { documentId: 'd', kind: 'graded_test', subject: 'math', documentDate: '2026-12-01', author: 'teacher', fileHash: 'a'.repeat(64), fileName: 'q.pdf', keptAt: 'archive/q.pdf', pages: 1 },
+    'graded_test.recorded': { testId: 't', assignmentId: null, subject: 'math', title: 'Quiz', testDate: '2026-12-01', documentId: 'd', score: null, accommodations: [], items: [{ n: '1', skill: null, prompt: null, points: 1, response: '5', key: '5', teacherMark: 'right', help: [], ownWork: true }] },
+    'teacher.note': { noteId: 'n', documentId: 'd', testId: 't', item: '1', text: 'broke down into steps', kind: 'intervention', skill: null },
+    'paper.read': { testId: 't', item: '1', readerMark: 'wrong', teacherMark: 'right', disagrees: true, reason: 'she added', modelId: 'm' },
 };
 describe.each(Object.entries(samples) as [
     FactType,
