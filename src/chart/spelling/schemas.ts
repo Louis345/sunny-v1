@@ -55,7 +55,8 @@ export const schemas = {
     // The newest fact on a topic is what companions and the Planner read; a parent can retract a wrong one.
     'child.fact_learned': z.strictObject({ factId: text, topic: z.string().trim().min(1).max(80), statement: text,
         kind: z.enum(['like', 'dislike', 'life_event', 'school', 'friends', 'family', 'feeling', 'health', 'other']),
-        quote: z.string().trim().min(1).max(600), speaker: z.literal('caller_child'), sessionId: text, companionId: text, sourceEventIds: strings.min(1) }),
+        quote: z.string().trim().min(1).max(600), speaker: z.literal('caller_child'), sessionId: text, companionId: text, sourceEventIds: strings.min(1),
+        judgment: z.enum(['consistent', 'new', 'contradicts', 'playful']).optional() }),
     'child.fact_retracted': z.strictObject({ factId: text, reason: text }),
     'school_test.recorded': z.strictObject({ ...aid, testDate: date, photoHash: hash, sourceKind: z.enum(['image','parent_transcription']).optional(), results: z.array(z.strictObject({ word, correct: z.boolean(), writtenResponse: z.string().max(4096).nullable() })).min(1).max(1000) }),
     // Owner 2026-11-12: the Planner's locked predictions and the graded test, bonded in her chart so any model can read

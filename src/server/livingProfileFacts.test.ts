@@ -28,13 +28,13 @@ it("records only facts whose quote is her own words in the call, from her, and e
   talk("lab-reina", "hikari", "Daddy here, she also loves sushi", 1);
   await maybeCompactCompanionInteractionMemory({ childId: "lab-reina", companionId: "hikari" }, { rootDir: root, minEvents: 1,
     summarize: async () => ({
-      lastSessionSummary: "Reina told Hikari about wrestling.", lastEmotionalMoment: "She got hurt.", relationshipFacts: [], favoriteMoments: [], companionSelfNotes: [],
-      childFacts: [
+      lastSessionSummary: "Reina told Hikari about wrestling.", lastEmotionalMoment: "She got hurt.", relationshipFacts: [], favoriteMoments: [], companionSelfNotes: [] }),
+    extractFacts: async () => [
         { topic: "wrestling", kind: "dislike", statement: "Reina doesn't like wrestling anymore; she got hurt at practice.", quote: "I don't like wrestling anymore, I got hurt", speaker: "child" },
         { topic: "sushi", kind: "like", statement: "Reina loves sushi.", quote: "she also loves sushi", speaker: "someone_else" },
         { topic: "ponies", kind: "like", statement: "Reina loves ponies.", quote: "I love ponies so much", speaker: "child" },
       ],
-    }) as never });
+    } as never);
 
   const profile = readLivingProfile("lab-reina")!;
   expect(profile.current.map(fact => fact.topic)).toEqual(["wrestling"]);
@@ -49,8 +49,8 @@ it("a summary without facts, or no chart database, changes nothing and still sav
   vi.stubEnv("SUNNY_CHART_DIR", "");
   talk("lab-ila", "elli", "I love space", 0);
   const result = await maybeCompactCompanionInteractionMemory({ childId: "lab-ila", companionId: "elli" }, { rootDir: root, minEvents: 1,
-    summarize: async () => ({ lastSessionSummary: "Space talk.", lastEmotionalMoment: "Excited.", relationshipFacts: [], favoriteMoments: [], companionSelfNotes: [],
-      childFacts: [{ topic: "space", kind: "like", statement: "Ila loves space.", quote: "I love space", speaker: "child" }] }) as never });
+    summarize: async () => ({ lastSessionSummary: "Space talk.", lastEmotionalMoment: "Excited.", relationshipFacts: [], favoriteMoments: [], companionSelfNotes: [] }),
+    extractFacts: async () => [{ topic: "space", kind: "like", statement: "Ila loves space.", quote: "I love space", speaker: "child" }] } as never);
   expect(result).toMatchObject({ compacted: true });
   expect(readLivingProfile("lab-ila")).toBeNull();
   vi.stubEnv("SUNNY_CHART_DIR", path.join(root, "charts"));
