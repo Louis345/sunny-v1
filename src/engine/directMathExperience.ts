@@ -2213,7 +2213,8 @@ async function askSpellingTeachingThroughTools(input:{client:Anthropic;model:str
   if(!kit.finished(loop.state))throw new Error(`learning_planner_tools_unfinished:${loop.stats.stop}`);
   const program=kit.program(loop.state);
   if(input.rawResponseFile){fs.mkdirSync(path.dirname(input.rawResponseFile),{recursive:true});fs.writeFileSync(input.rawResponseFile,`${JSON.stringify({model:input.model,program,stats:loop.stats},null,2)}\n`,"utf8");}
-  const output=hydrateNativeLearningProgram(program,input.packet);
+  const goal=kit.dailyGoal(loop.state);
+  const output={...hydrateNativeLearningProgram(program,input.packet),...(goal?{dailyGoal:goal}:{})};
   console.log(` 🎮 [learning-planner] [tools] [finished] plan=${output.activeSessionPlan.planId} activities=${output.activeSessionPlan.nodePlan.length} turns=${loop.stats.turns} calls=${loop.stats.calls} errors=${loop.stats.errors}`);
   return {domain:"spelling",planId:output.activeSessionPlan.planId,journey:output.activeSessionPlan.journey!,plan:output.activeSessionPlan,planningResult:{output,telemetry:{model:input.model,latencyMs:Date.now()-input.started},receivedAt:output.activeSessionPlan.createdAt}};
 }

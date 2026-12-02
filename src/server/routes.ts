@@ -26,7 +26,7 @@ import { ELLI, MATILDA } from "../companions/loader";
 import { generateStoryImage } from "../utils/generateStoryImage";
 import { generateStoryVideo } from "../utils/generateStoryVideo";
 import { buildProfile } from "../profiles/buildProfile";
-import { openSubjectDoor, requiresCanonicalCycle, subjectDoorsFromChart } from "./subjectDoors";
+import { openSubjectDoor, openSurpriseRoom, requiresCanonicalCycle, subjectDoorsFromChart, surpriseRoomFromChart } from "./subjectDoors";
 import { getChildChart } from "../profiles/childChart";
 import { buildChildExperiencePacket } from "../profiles/childExperiencePacket";
 import {
@@ -1521,9 +1521,10 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       catch (error) { console.warn(` 🎮 [AdventureBoard] [stops-left] [unavailable] child=${childId}`, error); }
       // Her subject doors, from the same chart lanes (owner, 2026-12-01); her board still opens if they cannot be read.
       let subjects: ReturnType<typeof subjectDoorsFromChart> = [];
-      try { subjects = subjectDoorsFromChart(chart); }
+      let surpriseRoom: ReturnType<typeof surpriseRoomFromChart> | undefined;
+      try { subjects = subjectDoorsFromChart(chart); surpriseRoom = surpriseRoomFromChart(chart, subjects); }
       catch (error) { console.warn(` 🎮 [subject-door] [list] [unavailable] child=${childId}`, error); }
-      res.json({ ...buildChildExperiencePacket(chart), ...(stopsLeft !== undefined ? { boardProgress: { stopsLeft } } : {}), subjects });
+      res.json({ ...buildChildExperiencePacket(chart), ...(stopsLeft !== undefined ? { boardProgress: { stopsLeft } } : {}), subjects, ...(surpriseRoom ? { surpriseRoom } : {}) });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       res.status(500).json({ error: message });
@@ -1541,6 +1542,20 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       console.error(` 🎮 [subject-door] [open] [failed] child=${childId}`, message);
+      return res.status(500).json({ ok: false, error: message });
+    }
+  });
+
+  // The grand door (owner, 2026-12-01): the server alone decides whether today's surprise opens, once a family day.
+  app.post("/api/child-experience/:childId/surprise-room", (req: Request, res: Response) => {
+    const childId = typeof req.params.childId === "string" ? req.params.childId.trim().toLowerCase() : "";
+    if (!childId) return res.status(400).json({ ok: false, error: "Missing childId" });
+    try {
+      const result = openSurpriseRoom(childId);
+      return res.status(result.ok ? 200 : 409).json(result);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(` 🎮 [subject-door] [surprise] [failed] child=${childId}`, message);
       return res.status(500).json({ ok: false, error: message });
     }
   });

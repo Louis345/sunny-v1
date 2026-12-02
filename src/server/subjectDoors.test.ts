@@ -98,8 +98,8 @@ describe("her subject doors", () => {
   it("lists her lanes with readiness, test dates and the open one", () => {
     seed({ spelling, math }, "math");
     expect(subjectDoorsFromChart(getChildChart(childId))).toEqual([
-      { domain: "spelling", ready: true, building: false, testDate: "2026-12-04", current: false },
-      { domain: "math", ready: false, building: true, testDate: "2026-12-05", current: true },
+      { domain: "spelling", ready: true, building: false, testDate: "2026-12-04", current: false, goal: null, repsToday: 0 },
+      { domain: "math", ready: false, building: true, testDate: "2026-12-05", current: true, goal: null, repsToday: 0 },
     ]);
   });
 
@@ -165,8 +165,8 @@ describe("subject doors over HTTP", () => {
     expect(before.status).toBe(200);
     expect(before.body.activeSessionPlan.activeHomeworkId).toBe(math.homeworkId);
     expect(before.body.subjects).toEqual([
-      { domain: "spelling", ready: true, building: false, testDate: "2026-12-04", current: false },
-      { domain: "math", ready: true, building: false, testDate: "2026-12-05", current: true },
+      { domain: "spelling", ready: true, building: false, testDate: "2026-12-04", current: false, goal: null, repsToday: 0 },
+      { domain: "math", ready: true, building: false, testDate: "2026-12-05", current: true, goal: null, repsToday: 0 },
     ]);
     const opened = await call(`/api/child-experience/${childId}/subject`, { domain: "spelling", via: "tap" });
     expect(opened).toEqual({ status: 200, body: { ok: true, domain: "spelling", switched: true } });

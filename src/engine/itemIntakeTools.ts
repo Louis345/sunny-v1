@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { AssignmentPlanningPacket } from "./assignmentPlanner";
 import type { LearningCycleMathItem } from "./learningCycleRepository";
 import { plannerMenu, rewardBreakTool } from "./plannerMenu";
+import { dailyGoalTool, type DailyGoalOrder } from "./dailyGoals";
 import { toolFor, type PlannerTool } from "./plannerToolLoop";
 
 /**
@@ -15,8 +16,8 @@ export type IntakeStop = {
   prediction: { min: number; max: number; confidence: number; why: string } | null;
   reward?: true;
 };
-export type ItemIntakeState = { items?: LearningCycleMathItem[]; sourceNotes: string[]; stops: IntakeStop[]; finished?: { title: string; theory: string } };
-export type ItemIntakeResult = { title: string; theory: string; items: LearningCycleMathItem[]; stops: IntakeStop[]; sourceNotes: string[] };
+export type ItemIntakeState = { items?: LearningCycleMathItem[]; sourceNotes: string[]; stops: IntakeStop[]; finished?: { title: string; theory: string }; dailyGoal?: DailyGoalOrder };
+export type ItemIntakeResult = { title: string; theory: string; items: LearningCycleMathItem[]; stops: IntakeStop[]; sourceNotes: string[]; dailyGoal?: DailyGoalOrder };
 
 const text = (description: string) => z.string().min(1).describe(description);
 const answerSchema = z.union([
@@ -114,6 +115,7 @@ export function itemIntakeToolkit(packet: AssignmentPlanningPacket) {
       state.finished = undefined;
       return { ok: true, result: { stop_id: id } };
     } })] : []),
+    dailyGoalTool<ItemIntakeState>(),
     tool({ name: "finish_intake", description: "Finish when the problems are recorded and her first board has its stops. Sunny replies accepted, or says what to fix.",
       schema: z.object({ title: text("The assignment's title."), theory: text("Your theory of where she is with this work.") }).strict(),
       run: (state, input) => {
@@ -129,7 +131,7 @@ export function itemIntakeToolkit(packet: AssignmentPlanningPacket) {
     finished: (state: ItemIntakeState) => Boolean(state.finished),
     result: (state: ItemIntakeState): ItemIntakeResult => {
       if (!state.finished || !state.items) throw new Error("item_intake_unfinished");
-      return { ...state.finished, items: state.items, stops: state.stops, sourceNotes: state.sourceNotes };
+      return { ...state.finished, items: state.items, stops: state.stops, sourceNotes: state.sourceNotes, ...(state.dailyGoal ? { dailyGoal: state.dailyGoal } : {}) };
     },
   };
 }

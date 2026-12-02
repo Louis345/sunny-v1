@@ -78,6 +78,8 @@ export function successorMenuFacts(catalog: AssignmentPlanningPacket["activityCa
     activities: stageChoices(menu, stage).map(id => ({ id, checkpoint: menu.roles(id).includes("fresh_checkpoint"), setup: menu.setup(id) })),
     ...(menu.offered.has("visual-explainer") && !removed.has("visual-explainer") ? { explainer } : {}),
     ...(menu.rewardBreak ? { rewardBreak: true } : {}),
+    // Subject doors (owner, 2026-12-01): every board decision may set today's goal (dailyGoals.ts).
+    dailyGoal: true,
   };
 }
 

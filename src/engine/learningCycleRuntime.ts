@@ -1,5 +1,6 @@
 import { childCycles, shelfFrom, verdictTrackRecord, type GameVerdict } from "./gameTrackRecord";
 import { ANSWER_SHOWN, answerShown, logAnswerShown } from "./answerInWording";
+import type { DailyGoalOrder } from "./dailyGoals";
 import {isDeepStrictEqual} from "node:util";
 import type { SchoolForecast } from "./schoolForecast";
 import { readyOnPaperSection, type PaperReadinessCall } from "./readyOnPaper";
@@ -167,6 +168,8 @@ export type CanonicalProgressionDecision = {
   schoolForecast?: SchoolForecast;
   readyOnPaper?: PaperReadinessCall[];
   gameNotes?: Array<{ nodeId: string; verdict: "keep" | "fix" | "retire" | "repair" | "rebuild" | "demote" | "not_enough_yet"; why: string; change?: string; playLine?: string; learningLine?: string }>;
+  /** Today's goal for this subject, when the Planner set one with this board (subject doors, 2026-12-01). */
+  dailyGoal?: DailyGoalOrder;
   /** The one complete successor board program. Absent only for await_calibration. */
   successor?: SuccessorProgram;
 };
@@ -768,9 +771,16 @@ export function parseCanonicalProgressionDecision(value: unknown): CanonicalProg
         ...(["change", "playLine", "learningLine"] as const).reduce((out, key) => typeof note[key] === "string" && String(note[key]).trim() ? { ...out, [key]: String(note[key]).trim() } : out, {}) })) } : {}),
     ...(row.schoolForecast && typeof row.schoolForecast === "object" ? { schoolForecast: row.schoolForecast as SchoolForecast } : {}),
     ...(Array.isArray(row.readyOnPaper) ? { readyOnPaper: (row.readyOnPaper as PaperReadinessCall[]).filter(call => typeof call?.concept === "string" && typeof call.chance === "number") } : {}),
+    ...(dailyGoalOf(row.dailyGoal) ? { dailyGoal: dailyGoalOf(row.dailyGoal) } : {}),
     ...(Array.isArray(row.expectations) ? { expectations: (row.expectations as Array<Record<string, unknown>>).filter(call => typeof call?.itemId === "string" && typeof call.onHerOwn === "boolean").map(call => ({ itemId: String(call.itemId), onHerOwn: Boolean(call.onHerOwn) })) } : {}),
     ...(action !== "await_calibration" ? { successor: { instruments, boardDefinition } } : {}),
   };
+}
+
+/** A goal as the goal tool saves it; anything else reads as none. */
+function dailyGoalOf(value: unknown): DailyGoalOrder | undefined {
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : null;
+  return row && Number.isInteger(row.reps) && Number(row.reps) >= 1 && typeof row.why === "string" && row.why.trim() ? { reps: Number(row.reps), why: row.why.trim() } : undefined;
 }
 
 /** A saved self-review with all four of its fields; anything else reads as none (decisions before contract 56). */

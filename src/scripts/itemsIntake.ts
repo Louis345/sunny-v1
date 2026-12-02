@@ -12,7 +12,7 @@ import { drawJourney } from "../engine/directMathExperience";
 import { writeActiveHomeworkLane } from "../engine/homeworkLanes";
 import { buildItemIntakePrompt, itemIntakeToolkit, type ItemIntakeResult, type ItemIntakeState } from "../engine/itemIntakeTools";
 import { preparingBoardInstance, withInitialBoard } from "../engine/learningBoardInstances";
-import { createLearningCycle, getLearningCycle, projectLearningCycle, type CreateLearningCycleInput, type LearningCycleNodeContract } from "../engine/learningCycleRepository";
+import { createLearningCycle, getLearningCycle, lockDailyGoal, projectLearningCycle, type CreateLearningCycleInput, type LearningCycleNodeContract } from "../engine/learningCycleRepository";
 import { runPlannerToolLoop, type ToolLoopRequest } from "../engine/plannerToolLoop";
 import { providerTurnSender } from "../engine/plannerToolProvider";
 import { writeActiveSessionPlan } from "../engine/sessionPlanFromChart";
@@ -152,6 +152,8 @@ export async function runItemsIntake(args: { childId: string; sourceFile: string
       createLearningCycle(withInitialBoard(itemCycleInput({ childId: args.childId, homeworkId, fingerprint, rawText: extraction.fullText, filename: extraction.filename, output, now }), "teaching", now), { rootDir });
       console.log(` 🎮 [math-intake] [cycle] [created] homework=${homeworkId} lifecycle=board_generating`);
     }
+    // Today's goal the Planner set with her first math board (subject doors); recorded once.
+    if (output.intake.dailyGoal) lockDailyGoal(args.childId, homeworkId, output.intake.dailyGoal, "math-intake", { rootDir });
     const cycle = await prepareSuccessorBoard({ childId: args.childId, homeworkId, ...(options.gameClient ? { spellingGameClient: options.gameClient } : {}) }, { rootDir });
     if (preparingBoardInstance(cycle)) throw new Error(`math_intake_board_unpublished:${homeworkId}`);
     // What the kiosk reads: math is her current homework, and the plan is the cycle's own projection.

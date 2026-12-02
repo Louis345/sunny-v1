@@ -1,3 +1,4 @@
+import { dailyGoalRecord, logDailyGoal, logRepsCounted, type DailyGoal, type DailyGoalOrder } from "./dailyGoals";
 import {journeyChoiceAvailable,unfinishedActivityClosesChoices} from '../shared/adventureBoardDefinition';
 import { schoolForecastPredictions, type SchoolForecast } from "./schoolForecast";
 import { baselineChance, READY_CHANCE, type PaperReadinessCall } from "./readyOnPaper";
@@ -469,6 +470,8 @@ export type LearningCycleRecordV2 = {
   academicPredictions: AcademicPrediction[];
   /** School-test forecasts locked at each Planner decision, the Planner's and code's baseline (2026-11-13). Scored only by graded work. */
   schoolForecasts?: Array<AcademicPrediction & { modelId: string }>;
+  /** Today's goal for this subject, set by the Planner at a board decision (subject doors, 2026-12-01). Absent before it. */
+  dailyGoals?: DailyGoal[];
   assumptions: LearningAssumption[];
   observations: LearningObservation[];
   predictionEvaluations: PredictionEvaluation[];
@@ -723,6 +726,8 @@ export type LearningCycleEvent =
   | { type: "node_artwork_saved"; nodeId: string; localPath: string }
   | { type: "finished_board_closed" }
   | { type: "school_forecast_locked" }
+  /** A goal the Planner set with a board that is not a next-board decision (Teaching, math intake). */
+  | { type: "daily_goal_set"; goal: DailyGoal }
   | { type: "engagement_noted"; evidenceId: string; summary: string }
   | { type: "observation_rescored"; reason: string; source: string; rescores: Array<{ observationId: string; childResponse?: string; result: LearningObservation["result"]; addConfounds: string[] }> }
   /** Contract 65: help heard in the room. Only support is added; the answer and its score are unchanged. */
@@ -789,6 +794,7 @@ export type LearningCycleEvent =
         gameNotes?: LearningCycleDecision["gameNotes"];
         schoolForecast?: SchoolForecast;
         readyOnPaper?: PaperReadinessCall[];
+        dailyGoal?: DailyGoalOrder;
       };
     }
   | { type: "planner_retry_authorized"; blockedDecisionId: string; reason: string }
@@ -1272,9 +1278,9 @@ function appendOutcomeEvidence(cycle: LearningCycleRecordV2, event: OutcomeEvide
 
 function appendObservations(cycle: LearningCycleRecordV2, observations: LearningObservation[]): void {
   const known = new Set(cycle.observations.map((observation) => observation.observationId));
-  cycle.observations.push(...observations
-    .filter((observation) => !known.has(observation.observationId))
-    .map((observation) => structuredClone(observation)));
+  const added = observations.filter((observation) => !known.has(observation.observationId)).map((observation) => structuredClone(observation));
+  cycle.observations.push(...added);
+  logRepsCounted(cycle, added);
 }
 
 function baselineFrontierComplete(cycle: LearningCycleRecordV2, completed: LearningCycleNodeContract): boolean {
@@ -1556,6 +1562,24 @@ function publishPreparedBoardIfComplete(next: LearningCycleRecordV2, at: string)
   return board;
 }
 
+/** Today's goal the Planner set with a Teaching board or a math intake, recorded once per board (subject doors, 2026-12-01). */
+export function lockDailyGoal(childId: string, homeworkId: string, order: DailyGoalOrder, stage: "teaching" | "math-intake", opts: LearningCycleRepositoryOptions = {}): LearningCycleRecordV2 | null {
+  // A goal never holds back her board: a failure is logged and the board goes on without an arch.
+  try {
+    const cycle = getLearningCycle(childId, homeworkId, opts);
+    if (!cycle) throw new Error(`learning_cycle_missing:${homeworkId}`);
+    const goalId = `${homeworkId}:goal:${stage}`;
+    if (cycle.dailyGoals?.some((goal) => goal.goalId === goalId)) return null;
+    const goal = dailyGoalRecord({ goalId, domain: cycle.domain, stage, order, at: nowIso(opts) });
+    const locked = transitionLatestLearningCycle(childId, homeworkId, { type: "daily_goal_set", goal }, opts);
+    logDailyGoal(childId, goal);
+    return locked;
+  } catch (error) {
+    console.error(` 🎮 [subject-door] [goal] [not-recorded] child=${childId} homework=${homeworkId} stage=${stage} reason=${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
+
 /**
  * Locks code's baseline school-test forecast now (2026-11-13: Reina's math test is Monday, and a week with no new
  * decision would leave her grade nothing to compare with). No model call; the Planner's forecast comes with decisions.
@@ -1715,6 +1739,10 @@ export function transitionLearningCycle(
     };
     reason = "The coherent targeted map is frozen; it publishes once every node artifact is verified.";
     evidenceIds = next.observations.map((observation) => observation.observationId);
+  } else if (event.type === "daily_goal_set") {
+    if (next.dailyGoals?.some((goal) => goal.goalId === event.goal.goalId)) throw new Error(`learning_cycle_daily_goal_exists:${event.goal.goalId}`);
+    next.dailyGoals = [...(next.dailyGoals ?? []), structuredClone(event.goal)];
+    reason = `The Planner set today's ${event.goal.domain} goal: ${event.goal.reps} of her own right answers. ${event.goal.why}`;
   } else if (event.type === "school_forecast_locked") {
     next.schoolForecasts = [...(next.schoolForecasts ?? []), ...schoolForecastPredictions(next, undefined, at)];
     reason = "Code's baseline school-test forecast was locked between decisions; nothing about her learning changed.";
@@ -1985,6 +2013,12 @@ export function transitionLearningCycle(
     const testGraded = next.evidenceSources.some((source) => source.type === "graded_work");
     if (testGraded) console.log(` 🎮 [school-forecast] [skipped] child=${next.childId} homework=${next.homeworkId} reason=graded_test_recorded`);
     else if (next.domain === "spelling" || next.domain === "math") next.schoolForecasts = [...(next.schoolForecasts ?? []), ...schoolForecastPredictions(next, event.decision.schoolForecast, at)];
+    // Subject doors (owner, 2026-12-01): today's goal, when the Planner set one with this board.
+    if (event.decision.dailyGoal) {
+      const goal = dailyGoalRecord({ goalId: `${next.homeworkId}:decision:r${current.revision + 1}:goal`, domain: next.domain, stage: "next-board", order: event.decision.dailyGoal, at });
+      next.dailyGoals = [...(next.dailyGoals ?? []), goal];
+      logDailyGoal(next.childId, goal);
+    }
     // The parent's signal (2026-11-16): a concept the Planner calls 0.8 or more is ready for paper done alone.
     if (event.decision.readyOnPaper?.length) {
       const ready = event.decision.readyOnPaper.filter(call => call.chance >= READY_CHANCE);
