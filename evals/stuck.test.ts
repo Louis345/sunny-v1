@@ -18,6 +18,8 @@ describe("stuck-moment scorer", () => {
   it("fails the right-word rule only when she coaches another list word and never the one playing", () => {
     expect(scoreStuckReply({ ...base, reply: "You need the D in the middle: gar-DEN." }).rightWord).toBe(0);
     expect(scoreStuckReply({ ...base, reply: "It is not garden. The word is lantern." }).rightWord).toBe(1);
+    // Naming another word to rule it out is not coaching it (first live run, 12/2).
+    expect(scoreStuckReply({ ...base, reply: "This is a new word, not garden anymore. Listen again." }).rightWord).toBe(1);
     expect(scoreStuckReply({ ...base, reply: "Listen once more, then try the ending." }).rightWord).toBe(1);
     expect(scoreStuckReply({ ...base, kind: "Math", item: "7 + 5", reply: "Count on from seven." }).rightWord).toBeNull();
   });

@@ -113,10 +113,12 @@ export function scoreStuckReply(input: {
 }): StuckScore {
   const code = runCodeChecks({ child: "Ila", reply: input.reply, childLine: input.childLine, priorSpoken: input.priorReplies });
   const spelling = input.kind === "Spelling";
-  const other = spelling && !namesWord(input.reply, input.item)
-    ? input.listWords.find((word) => word !== input.item && namesWord(input.reply, word)) ?? null
-    : null;
   const target = letterTokens(input.item).join("");
+  // Coaching another word means teaching its spelling (chunks or letters). Saying "this is not garden" is not.
+  const tokens = letterTokens(input.reply);
+  const other = spelling && !namesWord(input.reply, input.item)
+    ? input.listWords.find((word) => word !== input.item && rebuilt(tokens, letterTokens(word).join(""))) ?? null
+    : null;
   const repeatOverlap = Math.max(0, ...input.priorReplies.map((prior) => adviceOverlap(prior, input.reply)));
   return {
     words: countWords(input.reply),
@@ -125,7 +127,7 @@ export function scoreStuckReply(input: {
     namesHerError: input.expects ? (meetsExpectation(input.reply, input.expects) ? 1 : 0) : null,
     noRepeat: code.never_repeats === 1 && repeatOverlap < SAME_ADVICE_OVERLAP ? 1 : 0,
     repeatOverlap,
-    spelledWholeWord: spelling && rebuilt(letterTokens(input.reply), target),
+    spelledWholeWord: spelling && rebuilt(tokens, target),
     otherWordCoached: other,
   };
 }
