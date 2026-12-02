@@ -48,6 +48,11 @@ describe("session scorecard with retries", () => {
       fs.writeFileSync(path.join(sessionDir, "transcript.md"), ["the help button is blue", "Help is a funny word", "I don't get it"]
         .map((text, index) => `### ${at(2 + index)}\n\n**user:** ${text}\n`).join("\n"));
       expect(writeSessionScorecard({ childId: "lab-child", homeworkId: "hw-math", sessionDir }, { rootDir }) as unknown as Record<string, unknown>).not.toHaveProperty("helpRequests");
+      // 2026-12-02: another subject's lane after a door switch gets a card only when she answered there this session.
+      const later = path.join(rootDir, "logs/sessions/s2"); fs.mkdirSync(later, { recursive: true });
+      fs.writeFileSync(path.join(later, "metadata.json"), JSON.stringify({ sessionId: "s2", startedAt: new Date(Date.now() + 60_000).toISOString() }));
+      expect(writeSessionScorecard({ childId: "lab-child", homeworkId: "hw-math", sessionDir: later, onlyIfAnswered: true }, { rootDir })).toBeUndefined();
+      expect(writeSessionScorecard({ childId: "lab-child", homeworkId: "hw-math", sessionDir, onlyIfAnswered: true }, { rootDir })).toBeDefined();
     } finally { fs.rmSync(rootDir, { recursive: true, force: true }); }
   });
 });

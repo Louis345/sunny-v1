@@ -22,8 +22,8 @@ export type DailyGoal = DailyGoalOrder & {
 /** The one goal tool every Planner stage offers (plannerMenuParity). */
 export function dailyGoalTool<State extends { dailyGoal?: DailyGoalOrder }>(): PlannerTool<State> {
   return { name: "set_daily_goal",
-    description: `Set today's goal for this subject: how many answers she gets right on her own today, and one line why. It is your bet, locked and scored later like your predictions. A right answer counts when it is hers alone: no help, the answer not on her screen; finishing a game is not one. Her subject door shows it as stars that light as she earns them (at most ${MAX_DAILY_REPS}). Optional; calling it again replaces it.`,
-    schema: z.object({ reps: z.number().int().min(1).max(MAX_DAILY_REPS).describe("Her own right answers today."), why: z.string().min(1).describe("One line: why this number, from her record.") }).strict(),
+    description: `Set today's goal for this subject: how many answers she gets right on her own from now until the end of today (answers she already gave today do not count), and one line why. It is your bet, locked and scored later like your predictions. A right answer counts when it is hers alone: no help, the answer not on her screen; finishing a game is not one. Her subject door shows it as stars that light as she earns them (at most ${MAX_DAILY_REPS}). Optional; calling it again replaces it.`,
+    schema: z.object({ reps: z.number().int().min(1).max(MAX_DAILY_REPS).describe("Her own right answers from now until the end of today."), why: z.string().min(1).describe("One line: why this number, from her record.") }).strict(),
     run: (state: State, input: DailyGoalOrder) => {
       state.dailyGoal = { reps: input.reps, why: input.why.trim() };
       return { ok: true, result: { goal_set: input.reps } };
@@ -56,13 +56,19 @@ export function repsToday(cycle: { domain: string; observations: LearningObserva
   return cycle.observations.filter((observation) => isOwnRep(observation) && familyDay(observation.observedAt) === day);
 }
 
+/** Her reps that count toward a goal: that day, after the Planner locked it (a bet on what comes next, 2026-12-02). */
+export function repsTowardGoal(cycle: { domain: string; observations: LearningObservation[] }, goal: Pick<DailyGoal, "domain" | "day" | "lockedAt">): LearningObservation[] {
+  const locked = Date.parse(goal.lockedAt);
+  return repsToday(cycle, goal.domain, goal.day).filter((observation) => Date.parse(observation.observedAt) >= locked);
+}
+
 /** Logs each new rep against its day's goal, and the arch filling (called as answers are saved). */
 export function logRepsCounted(cycle: { childId: string; domain: string; observations: LearningObservation[]; dailyGoals?: DailyGoal[] }, added: LearningObservation[]): void {
   for (const observation of added) {
     if (!isOwnRep(observation)) continue;
     const day = familyDay(observation.observedAt), goal = goalToday(cycle, day);
     if (!goal) continue;
-    const reps = repsToday(cycle, cycle.domain, day), count = reps.findIndex((row) => row.observationId === observation.observationId) + 1;
+    const reps = repsTowardGoal(cycle, goal), count = reps.findIndex((row) => row.observationId === observation.observationId) + 1;
     if (count < 1) continue;
     console.log(` 🎮 [subject-door] [rep] [counted] child=${cycle.childId} subject=${cycle.domain} count=${count}/${goal.reps} observation=${observation.observationId}`);
     if (count === goal.reps) console.log(` 🎮 [subject-door] [arch] [full] child=${cycle.childId} subject=${cycle.domain} goal=${goal.reps} day=${day}`);
