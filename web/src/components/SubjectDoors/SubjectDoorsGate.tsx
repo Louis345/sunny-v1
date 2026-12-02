@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { SubjectDoor, SurpriseRoom } from "../../../../src/shared/subjectDoor";
+import { REWARD_CATALOG } from "../../../../src/shared/rewardCatalog";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../NodeTreasureChest";
 import { prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
 import { SubjectHallway, type HallwayArch, type HallwayCompanion } from "./SubjectHallway";
@@ -243,7 +244,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
         <button type="button" data-testid="goal-unlocked" aria-label={`${unlocked.name} unlocked`} onClick={() => setUnlocked(null)}
           className="fixed inset-0 z-40 grid place-items-center" style={{ background: "rgba(40,20,70,.55)", border: 0 }}>
           <span className="grid place-items-center gap-3 rounded-3xl px-10 py-8" style={{ background: "linear-gradient(160deg,#fff6d8,#ffd6e4)", boxShadow: "0 0 60px 12px rgba(255,211,77,.8)" }}>
-            <span aria-hidden="true" style={{ fontSize: 120, lineHeight: 1 }} className="motion-safe:animate-bounce">👘</span>
+            <span aria-hidden="true" style={{ fontSize: 120, lineHeight: 1 }} className="motion-safe:animate-bounce">{REWARD_CATALOG.find((row) => row.id === unlocked.itemId)?.icon ?? "🎁"}</span>
             <strong style={{ fontSize: 34, color: "#5a0f1c" }}>{unlocked.name}</strong>
             <span aria-hidden="true" style={{ fontSize: 40 }}>🔓✨</span>
           </span>

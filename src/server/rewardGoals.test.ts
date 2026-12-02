@@ -47,11 +47,15 @@ afterEach(() => { vi.useRealTimers(); });
 
 
 const SAKURA = "outfit:sakura-kimono", WAVE = "outfit:wave-kimono";
+const PIN = "outfit:sakura-pin", FAN = "outfit:fan-clip", MASK = "outfit:fox-mask";
 
 describe("goal items in the catalog", () => {
-  it("lists the kimonos as goal items, Sakura first, at 1,500 coins each", () => {
-    expect(GOAL_ITEM_IDS).toEqual([SAKURA, WAVE]);
-    for (const id of GOAL_ITEM_IDS) {
+  it("lists the kimonos (1,500 coins) then the kimono hair pieces (500 coins) as goal items, in unlock order", () => {
+    expect(GOAL_ITEM_IDS).toEqual([SAKURA, WAVE, PIN, FAN, MASK]);
+    for (const [id, wardrobeItemId] of [[PIN, "sakura-pin"], [FAN, "fan-clip"], [MASK, "fox-mask"]]) {
+      expect(REWARD_CATALOG.find(row => row.id === id)).toMatchObject({ kind: "outfit", price: 500, goal: true, slot: "head", wardrobeItemId });
+    }
+    for (const id of [SAKURA, WAVE]) {
       const item = REWARD_CATALOG.find(row => row.id === id)!;
       expect(item).toMatchObject({ kind: "outfit", price: 1500, goal: true, slot: "body" });
     }
@@ -61,7 +65,8 @@ describe("goal items in the catalog", () => {
 
   it("never drops from a chest: she unlocks it, then buys it", () => {
     for (const chest of ["common", "rare", "epic", "legendary"] as const) {
-      expect(eligibleDrops(chest, [], "2026-12-02T18:00:00.000Z").map(row => row.id)).not.toContain(SAKURA);
+      const drops = eligibleDrops(chest, [], "2026-12-02T18:00:00.000Z").map(row => row.id);
+      for (const id of [SAKURA, WAVE, PIN, FAN, MASK]) expect(drops).not.toContain(id);
     }
   });
 
@@ -108,7 +113,7 @@ describe("the surprise room unlocks the next goal item", () => {
     lockDailyGoal(CHILD, `hw-spell-${n}`, { reps: 2, why: "w" }, "teaching", { rootDir });
   };
 
-  it("Sakura on the first full day, Wave on the next, then only the chest; saved and logged", () => {
+  it("Sakura Kimono, Wave Kimono, then the three hair pieces, one per full day, then only the chest; saved and logged", () => {
     const { rootDir, subject } = lab();
     const log = vi.spyOn(console, "log");
     fullDay(rootDir, subject, "2026-12-01", 1);
@@ -124,11 +129,16 @@ describe("the surprise room unlocks the next goal item", () => {
     fullDay(rootDir, subject, "2026-12-02", 2);
     expect(openSurpriseRoom(CHILD, { rootDir, roll: () => 0.5 })).toMatchObject({ ok: true, granted: true, unlocked: { itemId: WAVE, name: "Wave Kimono" } });
 
-    fullDay(rootDir, subject, "2026-12-03", 3);
-    const third = openSurpriseRoom(CHILD, { rootDir, roll: () => 0.5 });
-    expect(third).toMatchObject({ ok: true, granted: true });
-    expect((third as { unlocked?: unknown }).unlocked).toBeUndefined();
-    expect(getChildChart(CHILD, { rootDir }).companionCare.plan.economy.unlockedItemIds).toEqual([SAKURA, WAVE]);
-    expect(walletForChild(CHILD, { rootDir }).unlockedRewardIds).toEqual([SAKURA, WAVE]);
+    // Then the hair pieces, one per full day: Sakura Pin, Fan Clip, Fox Mask.
+    for (const [n, day, id, name] of [[3, "2026-12-03", PIN, "Sakura Pin"], [4, "2026-12-04", FAN, "Fan Clip"], [5, "2026-12-05", MASK, "Fox Mask"]] as const) {
+      fullDay(rootDir, subject, day, n);
+      expect(openSurpriseRoom(CHILD, { rootDir, roll: () => 0.5 })).toMatchObject({ ok: true, granted: true, unlocked: { itemId: id, name } });
+    }
+    fullDay(rootDir, subject, "2026-12-06", 6);
+    const last = openSurpriseRoom(CHILD, { rootDir, roll: () => 0.5 });
+    expect(last).toMatchObject({ ok: true, granted: true });
+    expect((last as { unlocked?: unknown }).unlocked).toBeUndefined();
+    expect(getChildChart(CHILD, { rootDir }).companionCare.plan.economy.unlockedItemIds).toEqual([SAKURA, WAVE, PIN, FAN, MASK]);
+    expect(walletForChild(CHILD, { rootDir }).unlockedRewardIds).toEqual([SAKURA, WAVE, PIN, FAN, MASK]);
   });
 });

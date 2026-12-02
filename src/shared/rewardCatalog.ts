@@ -82,6 +82,10 @@ export const REWARD_CATALOG: readonly RewardItem[] = [
   // Goal items (owner approved the kimonos, 2026-12-02): unlocked by the surprise room in this order, then bought.
   { id: "outfit:sakura-kimono", kind: "outfit", name: "Sakura Kimono", icon: "👘", rarity: "legendary", wardrobeItemId: "sakura-kimono", price: 1500, slot: "body", goal: true },
   { id: "outfit:wave-kimono", kind: "outfit", name: "Wave Kimono", icon: "👘", rarity: "legendary", wardrobeItemId: "wave-kimono", price: 1500, slot: "body", goal: true },
+  // The kimono hair pieces (owner approved 2026-12-02, "the same procedure"): won after the kimonos, then 500 coins.
+  { id: "outfit:sakura-pin", kind: "outfit", name: "Sakura Pin", icon: "🌸", rarity: "epic", wardrobeItemId: "sakura-pin", price: 500, slot: "head", goal: true },
+  { id: "outfit:fan-clip", kind: "outfit", name: "Fan Clip", icon: "🪭", rarity: "epic", wardrobeItemId: "fan-clip", price: 500, slot: "head", goal: true },
+  { id: "outfit:fox-mask", kind: "outfit", name: "Fox Mask", icon: "🦊", rarity: "epic", wardrobeItemId: "fox-mask", price: 500, slot: "head", goal: true },
 ];
 
 /** Goal items in unlock order: each full-goal day's surprise room unlocks the next one she has not unlocked. */

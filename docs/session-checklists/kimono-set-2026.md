@@ -3,8 +3,9 @@
 Owner, 2026-12-02: both girls keep asking for a kimono for their companions. Branch `wardrobe/kimono-set` (from
 `christmas/drop-2026`). Not deployed, not merged. Rewards never touch learning records.
 
-**Status: candidate. Every piece waits for Saori's try-on** (`AWAITING_TRY_ON_ITEM_IDS`): the testing closet lends
-it; the kids' shop and chests do not have it until it is approved.
+**Status: approved by the owner 2026-12-02 as goal items** ("the same procedure" as the kimonos): each is a dark
+shape in her closet's goal row until a surprise-room opening unlocks it (after both kimonos: Sakura Pin, then Fan Clip,
+then Fox Mask), then 500 coins. Never in chests. Still offered only on the bodies it fits (table below).
 
 ## What is in it, and why only this
 

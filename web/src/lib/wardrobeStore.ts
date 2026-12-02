@@ -287,16 +287,16 @@ export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
       compatibility: { kind: "universal" as const },
     };
   }),
-  // Kimono set (owner, 2026-12-02), built in code and worn with the crown's fit. Year-round, so once Saori approves
-  // a piece it is sold at this price and drops from chests like the crown (planned tier: pin and fan common, mask rare).
+  // Kimono set (owner, 2026-12-02), built in code and worn with the crown's fit. Owner approved them the same day as
+  // goal items: won by the surprise room after the kimonos, then 500 coins each; never in chests.
   // Offered only on the bodies where the review photos show it fitting (docs/wardrobe/kimono-review): it floats off
   // Melty's and Towa's smaller heads (pin, mask), hides in Kefla's hair, and half-hides in Tene's buns (fan).
   ...([
-    { id: "sakura-pin", name: "Sakura Pin", icon: "🌸", price: 45, styleTags: ["kimono", "pink", "cute", "flower"],
+    { id: "sakura-pin", name: "Sakura Pin", icon: "🌸", price: 500, styleTags: ["kimono", "pink", "cute", "flower"],
       fitsOn: ["sunny-standard-v1", "vroid-slim-v1", "princess-tall-v1", "yukari-long-leg-v1", "tene-long-arm-v1"] },
-    { id: "fan-clip", name: "Fan Clip", icon: "🪭", price: 50, styleTags: ["kimono", "red", "elegant", "dance"],
+    { id: "fan-clip", name: "Fan Clip", icon: "🪭", price: 500, styleTags: ["kimono", "red", "elegant", "dance"],
       fitsOn: ["sunny-standard-v1", "vroid-slim-v1", "princess-tall-v1", "yukari-long-leg-v1", "melty-compact-v1", "towa-athletic-v1"] },
-    { id: "fox-mask", name: "Fox Mask", icon: "🦊", price: 60, styleTags: ["kimono", "festival", "playful", "mystery"],
+    { id: "fox-mask", name: "Fox Mask", icon: "🦊", price: 500, styleTags: ["kimono", "festival", "playful", "mystery"],
       fitsOn: ["sunny-standard-v1", "vroid-slim-v1", "princess-tall-v1", "yukari-long-leg-v1", "tene-long-arm-v1"] },
   ] as const).map(({ fitsOn, ...piece }) => ({
     ...piece,
@@ -686,8 +686,7 @@ export function wardrobeItemEvidence(item: WardrobeStoreItem, companionModelUrl:
 
 /** New items waiting for a grown-up's try-on in testing mode (owner, 2026-11-14). They stay out of the kids' shop
  * (no reward price) until approved; then the id leaves this list and gets its price in the reward catalog. */
-export const AWAITING_TRY_ON_ITEM_IDS: readonly string[] = ["mint-ribbon-dress", "lavender-ribbon-dress", "ruby-ribbon-dress", "snow-ribbon-dress",
-  "sakura-pin", "fan-clip", "fox-mask"];
+export const AWAITING_TRY_ON_ITEM_IDS: readonly string[] = ["mint-ribbon-dress", "lavender-ribbon-dress", "ruby-ribbon-dress", "snow-ribbon-dress"];
 
 export function getCompatibleWardrobeItems(
   catalog: readonly WardrobeStoreItem[],

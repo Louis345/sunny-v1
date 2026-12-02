@@ -64,8 +64,8 @@ describe("the kimono outfit in the catalog", () => {
       expect(storeItem(id)!.price).toBe(1500);
       expect(shelf).toContain(id);
     }
-    // The hair pieces are not part of today.
-    for (const id of ["sakura-pin", "fan-clip", "fox-mask"]) expect(AWAITING_TRY_ON_ITEM_IDS).toContain(id);
+    // The hair pieces were approved the same day as goal items (kimonoSet.test.ts).
+    for (const id of ["sakura-pin", "fan-clip", "fox-mask"]) expect(AWAITING_TRY_ON_ITEM_IDS).not.toContain(id);
   });
 
   it("is offered only on the bodies where the review renders show it fitting", () => {

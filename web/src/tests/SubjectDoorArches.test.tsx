@@ -98,15 +98,29 @@ describe("the surprise room", () => {
   it("reveals the goal item the server unlocked once she collects her chest", async () => {
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, granted: true, chest, balance: 130, unlocked: { itemId: "outfit:sakura-kimono", name: "Sakura Kimono" } }) });
     hallway("room-d", [door("spelling", 2, 2, true), door("math", 1, 1)], today(true, false));
+    // (The reveal shows the unlocked item's own picture: 👘 for a kimono, 🦊 for the fox mask.)
     await waitFor(() => expect(screen.getByTestId("surprise-chest")).toBeTruthy(), { timeout: 8000 });
     expect(screen.queryByTestId("goal-unlocked")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /tap to open/i }));
     fireEvent.click(await screen.findByRole("button", { name: /^collect$/i }, { timeout: 8000 }));
     const reveal = await screen.findByTestId("goal-unlocked");
     expect(reveal.textContent).toContain("Sakura Kimono");
+    expect(reveal.textContent).toContain("👘");
     expect(logs.join("\n")).toMatch(/ 🎮 \[subject-door\] \[surprise\] \[unlocked-shown\] child=room-d item=outfit:sakura-kimono/);
     fireEvent.click(reveal);
     expect(screen.queryByTestId("goal-unlocked")).toBeNull();
+  }, 20_000);
+
+  it("a hair piece's reveal shows its own picture", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, granted: true, chest, balance: 130, unlocked: { itemId: "outfit:fox-mask", name: "Fox Mask" } }) });
+    hallway("room-e", [door("spelling", 2, 2, true), door("math", 1, 1)], today(true, false));
+    await waitFor(() => expect(screen.getByTestId("surprise-chest")).toBeTruthy(), { timeout: 8000 });
+    fireEvent.click(screen.getByRole("button", { name: /tap to open/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^collect$/i }, { timeout: 8000 }));
+    const reveal = await screen.findByTestId("goal-unlocked");
+    expect(reveal.textContent).toContain("Fox Mask");
+    expect(reveal.textContent).toContain("🦊");
+    expect(reveal.textContent).not.toContain("👘");
   }, 20_000);
 
   it("shows no grand door when no subject has a goal today", () => {

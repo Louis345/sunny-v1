@@ -87,3 +87,15 @@ it("shows goal items locked as a dark named shape, unlocked in colour with a pri
   expect(onBuy).toHaveBeenCalledWith(item("outfit:sakura-kimono"));
   expect(onWear).not.toHaveBeenCalled();
 });
+
+// Hair-piece goal items keep their per-companion fit (owner, 2026-12-02): one that does not fit this companion is not in
+// her goal row (it is shown on the companions it fits), and the goal tile shows the item's own picture.
+it("leaves a goal item that does not fit this companion out of the goal row", () => {
+  render(<TryOnTray companionName="Melty" onWear={() => {}} onOriginal={() => {}} onClose={() => {}} entries={[
+    { item: item("outfit:fan-clip"), owned: false, fits: true, goal: "locked", worn: false },
+    { item: item("outfit:fox-mask"), owned: false, fits: false, goal: "locked", worn: false },
+  ]} />);
+  const row = screen.getByTestId("try-on-goal-row");
+  expect(within(row).getByTestId("try-on-outfit:fan-clip").textContent).toContain("🪭");
+  expect(within(row).queryByTestId("try-on-outfit:fox-mask")).toBeNull();
+});

@@ -40,9 +40,8 @@ describe("the kimono set", () => {
       expect(item!.name.split(" ").length, item!.name).toBeLessThanOrEqual(2);
       expect(item!.icon.length).toBeGreaterThan(0);
       expect(item!.styleTags).toContain("kimono");
-      // On the existing scale: crown 50, cat ears 40, halo 60.
-      expect(item!.price).toBeGreaterThanOrEqual(40);
-      expect(item!.price).toBeLessThanOrEqual(70);
+      // Goal items (owner, 2026-12-02): won like the kimonos, then 500 coins each.
+      expect(item!.price).toBe(500);
     }
   });
 
@@ -50,13 +49,15 @@ describe("the kimono set", () => {
     for (const id of KIMONO_ACCESSORY_IDS) expect(accessoryFitId(id), id).toBe("crown");
   });
 
-  it("waits for Saori's try-on: lent in the testing closet, not in the kids' shop or chests", () => {
+  // Owner approved the hair pieces 2026-12-02 as goal items, "following the same procedure" as the kimonos: off the
+  // try-on list, in the reward catalog at 500 coins, unlocked by the surprise room after the kimonos, never in chests.
+  it("is approved as goal items: off the try-on list, 500 coins in both catalogs, on the shop shelf", () => {
     for (const id of KIMONO_ACCESSORY_IDS) {
-      expect(AWAITING_TRY_ON_ITEM_IDS, id).toContain(id);
-      expect(REWARD_CATALOG.find(row => row.wardrobeItemId === id), id).toBeUndefined();
+      expect(AWAITING_TRY_ON_ITEM_IDS, id).not.toContain(id);
+      expect(REWARD_CATALOG.find(row => row.wardrobeItemId === id), id).toMatchObject({ price: 500, goal: true, slot: "head" });
     }
     const shelf = walletShopItems(WARDROBE_STORE_CATALOG, []).map(item => item.id);
-    for (const id of KIMONO_ACCESSORY_IDS) expect(shelf, id).not.toContain(id);
+    for (const id of KIMONO_ACCESSORY_IDS) expect(shelf, id).toContain(id);
   });
 
   for (const body of BODIES) {

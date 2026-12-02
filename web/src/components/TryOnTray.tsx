@@ -41,7 +41,8 @@ export function TryOnTray({ entries, onWear, onLocked, onBuy, onNoFit, onOrigina
   // Owned items show on every companion; ones this body cannot wear are dimmed with who can (Ila 11/28: her Santa set vanished on Yukari).
   const shown = entries.filter(entry => entry.item.kind === "outfit" && !entry.item.season && !(entry.item.goal && !entry.owned));
   // Goal items she has not bought yet: their own row, a dark named shape until unlocked, then in colour with a price.
-  const goals = entries.filter(entry => entry.item.kind === "outfit" && entry.item.goal && !entry.owned);
+  // A goal item that does not fit this companion is left out here; it shows on the companions it fits.
+  const goals = entries.filter(entry => entry.item.kind === "outfit" && entry.item.goal && !entry.owned && entry.fits);
   // A seasonal set (Christmas 2026) is a second row of its own shapes, greyed until she wins each (no padlocks, no words).
   const season = entries.filter(entry => entry.item.kind === "outfit" && entry.item.season);
   return (
