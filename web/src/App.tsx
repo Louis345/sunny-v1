@@ -929,6 +929,13 @@ function App() {
     if (node && mouthBufferRef.current?.length !== node.fftSize) mouthBufferRef.current = new Uint8Array(node.fftSize);
     return analyserLevel(node, mouthBufferRef.current);
   }, [analyserNodeRef]);
+  // At her doors her companion stands with her and hears her without being called; back on the board she rests as before.
+  const hallwayPresenceRef = useRef(false);
+  const voiceSessionActive = state.phase === "active";
+  useEffect(() => {
+    if (subjectHallway.shown && voiceSessionActive) { hallwayPresenceRef.current = true; setCompanionPresence("summoned"); }
+    else if (!subjectHallway.shown && hallwayPresenceRef.current) { hallwayPresenceRef.current = false; setCompanionPresence("collapsed"); }
+  }, [subjectHallway.shown, voiceSessionActive, setCompanionPresence]);
   const screenReportKey = JSON.stringify(kioskScreenReport({
     packet: plannerBoardPacket,
     packetLoading: plannerBoardPacketState.loading,

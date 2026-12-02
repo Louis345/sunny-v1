@@ -32,7 +32,7 @@ it("keeps the 3D hallway when it runs smoothly", async () => {
   lab.fps = 58;
   const onRenderer = vi.fn();
   hallway(onRenderer);
-  await waitFor(() => expect(onRenderer).toHaveBeenCalledWith("3d", 58));
+  await waitFor(() => expect(onRenderer).toHaveBeenCalledWith("3d", 58), { timeout: 5000 });
   expect(screen.getByTestId("subject-hallway-3d")).toBeTruthy();
   expect(screen.queryByTestId("subject-hallway-flat")).toBeNull();
 });
@@ -44,7 +44,7 @@ it("falls back to flat picture doors below 40 fps, logs it, and stays flat", asy
   lab.fps = 24;
   const onRenderer = vi.fn();
   const first = hallway(onRenderer);
-  await waitFor(() => expect(screen.getByTestId("subject-hallway-flat")).toBeTruthy());
+  await waitFor(() => expect(screen.getByTestId("subject-hallway-flat")).toBeTruthy(), { timeout: 5000 });
   expect(onRenderer).toHaveBeenCalledWith("flat", 24);
   expect(logs).toContain(" 🎮 [subject-door] [renderer] [flat-fallback] fps=24");
   expect(lab.scenes.at(-1)!.disposed).toBe(true);

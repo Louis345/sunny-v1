@@ -19,6 +19,7 @@ import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRe
 import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind } from "./subjectDoorArt";
 import type { BoardPortraitLook } from "../../lib/boardPortraitLook";
 import { captureXwearAvatarBindPose, dressCompanionVrm } from "../../lib/dressCompanion";
+import { playSynth } from "../../utils/gameSfx";
 
 export type HallwaySceneOptions = {
   doors: SubjectDoor[];
@@ -43,39 +44,38 @@ const OPEN_BEFORE_FLIGHT_S = 0.8, FLIGHT_S = 1.2, BACK_S = 1.2;
 const ANIMS = ["idle_stand", "wave", "talking", "surprise_jump"] as const;
 type AnimName = (typeof ANIMS)[number];
 
-// ---------------------------------------------------------------- sound: synthesized, started on her first touch
+// ---------------------------------------------------------------- sound: synthesized through the one game-sound owner
+/** Door sounds on the shared game-sound context, at her chart's sensory volume (gameSfx is the one owner). */
 class HallwaySfx {
-  private ac: AudioContext | null = null;
-  private master: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
-  init(): void {
-    if (this.ac) { if (this.ac.state !== "running") this.ac.resume().catch((e: unknown) => console.warn(" 🎮 [subject-door] [sfx] [resume-failed]", e)); return; }
-    const C = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!C) return;
-    this.ac = new C(); this.master = this.ac.createGain(); this.master.gain.value = 0.5; this.master.connect(this.ac.destination);
-    this.noiseBuf = this.ac.createBuffer(1, this.ac.sampleRate, this.ac.sampleRate);
-    const nd = this.noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  init(): void { playSynth("subject-door-wake", () => undefined); }
+  close(): void { this.noiseBuf = null; }
+  private run(label: string, play: (tone: (f: number, f2: number | null, type: OscillatorType, t: number, d: number, g: number) => void,
+    noise: (t: number, d: number, g: number, f1: number, f2: number, type?: BiquadFilterType) => void) => void): void {
+    playSynth(`subject-door-${label}`, (ac, out) => {
+      if (!this.noiseBuf || this.noiseBuf.sampleRate !== ac.sampleRate) {
+        this.noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+        const nd = this.noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+      }
+      const buffer = this.noiseBuf;
+      play((f, f2, type, t, d, g) => {
+        const t0 = ac.currentTime + t, o = ac.createOscillator(), e = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t0);
+        if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + d);
+        e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(g, t0 + 0.005); e.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+        o.connect(e); e.connect(out); o.start(t0); o.stop(t0 + d + 0.05);
+      }, (t, d, g, f1, f2, type = "bandpass") => {
+        const t0 = ac.currentTime + t, src = ac.createBufferSource(); src.buffer = buffer; const fl = ac.createBiquadFilter(); fl.type = type;
+        fl.frequency.setValueAtTime(f1, t0); fl.frequency.exponentialRampToValueAtTime(f2, t0 + d);
+        const e = ac.createGain(); e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(g, t0 + 0.02); e.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+        src.connect(fl); fl.connect(e); e.connect(out); src.start(t0); src.stop(t0 + d + 0.05);
+      });
+    });
   }
-  close(): void { this.ac?.close().catch((e: unknown) => console.warn(" 🎮 [subject-door] [sfx] [close-failed]", e)); this.ac = null; }
-  private tone(f: number, f2: number | null, type: OscillatorType, t: number, d: number, g: number): void {
-    const ac = this.ac, master = this.master; if (!ac || !master) return;
-    const t0 = ac.currentTime + t, o = ac.createOscillator(), e = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t0);
-    if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + d);
-    e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(g, t0 + 0.005); e.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-    o.connect(e); e.connect(master); o.start(t0); o.stop(t0 + d + 0.05);
-  }
-  private noise(t: number, d: number, g: number, f1: number, f2: number, type: BiquadFilterType = "bandpass"): void {
-    const ac = this.ac, master = this.master; if (!ac || !master || !this.noiseBuf) return;
-    const t0 = ac.currentTime + t, s = ac.createBufferSource(); s.buffer = this.noiseBuf; const fl = ac.createBiquadFilter(); fl.type = type;
-    fl.frequency.setValueAtTime(f1, t0); fl.frequency.exponentialRampToValueAtTime(f2, t0 + d);
-    const e = ac.createGain(); e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(g, t0 + 0.02); e.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-    s.connect(fl); fl.connect(e); e.connect(master); s.start(t0); s.stop(t0 + d + 0.05);
-  }
-  click(): void { this.tone(2200, 1300, "square", 0, 0.025, 0.035); this.noise(0, 0.04, 0.06, 3000, 5000, "highpass"); }
-  rattle(): void { [0, 0.07, 0.14].forEach((t) => { this.tone(260, 200, "triangle", t, 0.04, 0.08); this.noise(t, 0.04, 0.05, 1800, 1400); }); }
-  creak(): void { this.tone(75, 118, "sawtooth", 0, 0.9, 0.05); this.noise(0, 0.85, 0.08, 300, 1200); }
-  thud(): void { this.tone(130, 60, "sine", 0, 0.22, 0.2); }
-  whoosh(up: boolean): void { this.noise(0, 1.1, 0.16, up ? 300 : 3000, up ? 4000 : 300); }
+  click(): void { this.run("click", (tone, noise) => { tone(2200, 1300, "square", 0, 0.025, 0.035); noise(0, 0.04, 0.06, 3000, 5000, "highpass"); }); }
+  rattle(): void { this.run("rattle", (tone, noise) => [0, 0.07, 0.14].forEach((t) => { tone(260, 200, "triangle", t, 0.04, 0.08); noise(t, 0.04, 0.05, 1800, 1400); })); }
+  creak(): void { this.run("creak", (tone, noise) => { tone(75, 118, "sawtooth", 0, 0.9, 0.05); noise(0, 0.85, 0.08, 300, 1200); }); }
+  thud(): void { this.run("thud", (tone) => tone(130, 60, "sine", 0, 0.22, 0.2)); }
+  whoosh(up: boolean): void { this.run("whoosh", (_tone, noise) => noise(0, 1.1, 0.16, up ? 300 : 3000, up ? 4000 : 300)); }
 }
 
 // ---------------------------------------------------------------- shapes
