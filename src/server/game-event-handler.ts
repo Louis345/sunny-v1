@@ -3,6 +3,7 @@
  * Session state lives on SessionManager; this module holds extracted handlers (no circular imports).
  */
 
+import { subjectDoorEventRecord } from "./subjectDoors";
 import { noteGamePace } from "./gamePace";
 import { finishItemAttempts, itemWasHinted, noteItemAnswer, noteItemHint, noteItemOpened, takeServerTries } from "./itemAttemptFacts";
 import { takeCompanionHelpItemIds } from "./companionItemHelp";
@@ -328,6 +329,22 @@ export function handleGameEventForSession(
       `[board_event] Right now a ${kind} is opening on her board${label ? `: "${label}"` : ""}. The board went dark, it is rumbling, and in about three seconds a light will burst and the ${kind} will rise.`,
       true,
     ).catch((err: unknown) => console.error("  🔴 [unlock-ceremony] [companion-notified] failed:", err));
+    return;
+  }
+
+  // Her subject doors (2026-12-01): each moment goes into the session record; a building door tapped is told to her companion.
+  if (type === "subject_door") {
+    const record = subjectDoorEventRecord(event);
+    if (!record) { console.warn(` 🎮 [subject-door] [event] [ignored] action=${String(event.action ?? "none").slice(0, 30)}`); return; }
+    const childId = s.chartChildId || s.childName || "unknown";
+    console.log(` 🎮 [subject-door] [${record.action}] child=${childId}${record.logLine ? ` ${record.logLine}` : ""}`);
+    s.recordDebugEvent?.("subject-door", record.action, record.fields);
+    if (record.action === "refused" && record.fields.reason === "board_building" && typeof s.handleEndOfTurn === "function") {
+      void s.handleEndOfTurn(
+        `[board_event] She tapped her ${String(record.fields.domain ?? "subject")} door. That board is still being built, so the door stayed shut and she is still at her doors.`,
+        true,
+      ).catch((err: unknown) => console.error("  🔴 [subject-door] [companion-notified] failed:", err));
+    }
     return;
   }
 

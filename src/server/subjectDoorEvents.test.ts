@@ -1,0 +1,54 @@
+/**
+ * Subject doors (owner, 2026-12-01): what she does at her doors goes into the session record, through the same game
+ * event path as every other kiosk moment: the doors shown (subjects and states), a door chosen (order in the session,
+ * time to choose, tap or voice and her words), home pressed (from which subject, stops done there), and the renderer.
+ * A tap on a door whose board is still being built does not switch her; her companion is told, as a fact.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { handleGameEventForSession } from "./game-event-handler";
+
+const session = () => ({ recordDebugEvent: vi.fn(), recordGameTrace: vi.fn(), chartChildId: "lab-child", childName: "Ila",
+  handleEndOfTurn: vi.fn().mockResolvedValue(undefined) });
+const door = (payload: Record<string, unknown>) => ({ type: "subject_door", payload });
+let logs: string[] = [];
+afterEach(() => vi.restoreAllMocks());
+const spyLogs = () => { logs = []; vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { logs.push(args.map(String).join(" ")); }); };
+
+describe("her subject doors in the session record", () => {
+  it("records doors shown, a door chosen, and home pressed, and logs each", () => {
+    spyLogs();
+    const s = session();
+    handleGameEventForSession(s as never, door({ action: "shown", subjects: [{ domain: "spelling", ready: true, building: false }, { domain: "math", ready: false, building: true }] }));
+    handleGameEventForSession(s as never, door({ action: "chosen", domain: "spelling", order: 1, msToChoose: 4200, via: "voice", words: "spelling please", junk: "x" }));
+    handleGameEventForSession(s as never, door({ action: "home", from: "spelling", stopsDone: 2 }));
+    expect(s.recordDebugEvent.mock.calls).toEqual([
+      ["subject-door", "shown", { subjects: [{ domain: "spelling", ready: true, building: false }, { domain: "math", ready: false, building: true }] }],
+      ["subject-door", "chosen", { domain: "spelling", order: 1, msToChoose: 4200, via: "voice", words: "spelling please" }],
+      ["subject-door", "home", { from: "spelling", stopsDone: 2 }],
+    ]);
+    expect(logs).toContain(" 🎮 [subject-door] [shown] child=lab-child subjects=spelling:ready,math:building");
+    expect(logs).toContain(" 🎮 [subject-door] [chosen] child=lab-child domain=spelling via=voice order=1 ms=4200");
+    expect(logs).toContain(" 🎮 [subject-door] [home] child=lab-child from=spelling stopsDone=2");
+    expect(s.handleEndOfTurn).not.toHaveBeenCalled();
+  });
+
+  it("ignores an unknown door action", () => {
+    spyLogs();
+    const s = session();
+    handleGameEventForSession(s as never, door({ action: "explode" }));
+    expect(s.recordDebugEvent).not.toHaveBeenCalled();
+  });
+
+  it("tells her companion when she tapped a door whose board is still being built", () => {
+    spyLogs();
+    const s = session();
+    handleGameEventForSession(s as never, door({ action: "refused", domain: "math", via: "tap", reason: "board_building" }));
+    expect(s.recordDebugEvent).toHaveBeenCalledWith("subject-door", "refused", { domain: "math", via: "tap", reason: "board_building" });
+    expect(s.handleEndOfTurn).toHaveBeenCalledTimes(1);
+    const [note, replay] = s.handleEndOfTurn.mock.calls[0]!;
+    expect(note).toMatch(/^\[board_event\]/);
+    expect(note).toContain("math");
+    expect(note).toContain("still being built");
+    expect(replay).toBe(true);
+  });
+});

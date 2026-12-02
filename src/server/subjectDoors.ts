@@ -91,3 +91,34 @@ export function describeSubjectDoorsForCompanion(doors: SubjectDoor[]): string {
   ].join(""));
   return ["[Her subjects: each has its own door and its own board]", ...rows].join("\n");
 }
+
+const DOOR_EVENT_ACTIONS = new Set(["shown", "chosen", "home", "refused", "renderer"]);
+const short = (value: unknown, max = 200) => (typeof value === "string" && value.trim() ? value.replace(/\s+/g, " ").trim().slice(0, max) : undefined);
+const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined);
+
+/** A kiosk door moment as saved in her session record: known actions and fields only. */
+export function subjectDoorEventRecord(event: Record<string, unknown>): { action: string; fields: Record<string, unknown>; logLine: string } | null {
+  const action = String(event.action ?? "");
+  if (!DOOR_EVENT_ACTIONS.has(action)) return null;
+  const subjects = Array.isArray(event.subjects)
+    ? event.subjects.flatMap((row) => {
+      const domain = normalizeHomeworkDomain((row as Record<string, unknown>)?.domain);
+      return domain ? [{ domain, ready: (row as Record<string, unknown>).ready === true, building: (row as Record<string, unknown>).building === true }] : [];
+    })
+    : undefined;
+  const raw: Record<string, unknown> = {
+    subjects, domain: normalizeHomeworkDomain(event.domain), from: normalizeHomeworkDomain(event.from),
+    order: count(event.order), msToChoose: count(event.msToChoose), via: event.via === "voice" || event.via === "tap" ? event.via : undefined,
+    words: event.via === "voice" ? short(event.words) : undefined, stopsDone: count(event.stopsDone), reason: short(event.reason, 60),
+    renderer: event.renderer === "3d" || event.renderer === "flat" ? event.renderer : undefined, fps: count(event.fps),
+  };
+  const fields = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== undefined));
+  const detail = [
+    subjects ? `subjects=${subjects.map((row) => `${row.domain}:${row.ready ? "ready" : row.building ? "building" : "none"}`).join(",")}` : "",
+    fields.domain ? `domain=${fields.domain}` : "", fields.from ? `from=${fields.from}` : "", fields.via ? `via=${fields.via}` : "",
+    fields.order !== undefined ? `order=${fields.order}` : "", fields.msToChoose !== undefined ? `ms=${fields.msToChoose}` : "",
+    fields.stopsDone !== undefined ? `stopsDone=${fields.stopsDone}` : "", fields.reason ? `reason=${fields.reason}` : "",
+    fields.renderer ? `renderer=${fields.renderer}` : "", fields.fps !== undefined ? `fps=${fields.fps}` : "",
+  ].filter(Boolean).join(" ");
+  return { action, fields, logLine: detail };
+}
