@@ -293,26 +293,6 @@ export function buildCurrentBoardSnapshot(
   return snapshot;
 }
 
-/** Keep private runtime truth out of model-facing text and tool state. */
-export function redactProtectedSpellingText(text: string, snapshot: CurrentBoardSnapshot | null): string {
-  if (snapshot?.spellingSupportMode !== "stimulus_only" || !snapshot.spellingTarget) return text;
-  const escaped = snapshot.spellingTarget.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return text.replace(new RegExp(escaped, "gi"), "[private stimulus]");
-}
-
-export function companionBoardSnapshot(snapshot: CurrentBoardSnapshot): CurrentBoardSnapshot {
-  if (snapshot.spellingSupportMode !== "stimulus_only") return snapshot;
-  const projected = { ...snapshot, currentTarget: undefined, spellingTarget: undefined, targetIsSpeakable: false };
-  return redactProtectedSpellingValue(projected, snapshot);
-}
-
-/** For JSON tool results only; binary/image content must not pass through here. */
-export function redactProtectedSpellingValue<T>(value: T, snapshot: CurrentBoardSnapshot | null): T {
-  if (snapshot?.spellingSupportMode !== "stimulus_only") return value;
-  return JSON.parse(JSON.stringify(value, (_key, item) => typeof item === "string"
-    ? redactProtectedSpellingText(item, snapshot) : item));
-}
-
 export function buildCurrentBoardSnapshotContext(
   snapshot: CurrentBoardSnapshot | null,
   opts: { childSpeech?: string } = {},
@@ -354,13 +334,15 @@ export function buildCurrentBoardSnapshotContext(
     lines.push("The child is back on the map. Do not describe the previous activity as open.");
   }
   lines.push(`Answer visibility: ${snapshot.answerVisibility}`);
-  if (snapshot.currentTarget && snapshot.spellingSupportMode !== "stimulus_only") lines.push(`Current target: ${snapshot.currentTarget}`);
+  if (snapshot.currentTarget) lines.push(`Current target: ${snapshot.currentTarget}`);
   if (snapshot.spellingTarget) {
     lines.push("[Spelling pronunciation support]",
       "The activity controls written answer visibility. Teaching is assistance, not an independent spelling result.");
     if (snapshot.spellingSupportMode === "stimulus_only") {
-      lines.push("Purpose: establish what the child can spell independently; practice with full help comes after this check. Whole-word replay and task clarification support that measurement; syllables, letters and spelling demonstrations would supply part of the answer.",
-        "spellingHelp replay plays the activity’s own whole-word audio. spellingHelp teach gives you the word so you can teach it; her answer on it is then recorded as help. A best guess or Not sure are answers too. The private stimulus is held by the activity, not supplied in this context.");
+      lines.push(`Authoritative spelling target (internal): ${snapshot.spellingTarget}`,
+        "The word is hidden from her screen; she hears it. The canonical target comes from this activity, not room conversation or what she has typed so far.",
+        "Purpose: establish what the child can spell independently; practice with full help comes after this check. Whole-word replay and task clarification support that measurement; syllables, letters and spelling demonstrations supply part of the answer, and a reply that gives any of the spelling is recorded as help on this word.",
+        "spellingHelp replay plays the activity’s own whole-word audio. spellingHelp teach opens full teaching on this word; her answer on it is then recorded as help. A best guess or Not sure are answers too.");
     } else {
       lines.push(`Authoritative spelling target (internal): ${snapshot.spellingTarget}`,
         "Supported practice: sounds, syllables, blending, letter names and spelling demonstrations are available. The canonical target comes from this activity, not room conversation.");
@@ -433,7 +415,7 @@ export function buildCurrentBoardSnapshotContext(
   if (snapshot.lastOutcomeWord) lines.push(`Last outcome word: ${snapshot.lastOutcomeWord}`);
   if (snapshot.wheelValue) lines.push(`Wheel landed on: ${snapshot.wheelValue}`);
   if (snapshot.progress) lines.push(`Progress: ${snapshot.progress}`);
-  return redactProtectedSpellingText(lines.join("\n"), snapshot);
+  return lines.join("\n");
 }
 
 export function findCompanionTruthContradictions(

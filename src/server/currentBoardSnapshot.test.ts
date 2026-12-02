@@ -57,7 +57,7 @@ describe("CurrentBoardSnapshot", () => {
     expect(context).toContain("[Internal live board state]");
     expect(context).toContain('Child speech: "what word is it?"');
     expect(context).toContain("Current game: spell-check");
-    expect(context).not.toContain("above");
+    expect(context).toContain("Current target: above");
     expect(context).toContain("spellingHelp replay");
     expect(context).not.toContain("Word Radar");
   });
@@ -234,17 +234,18 @@ describe("spelling pronunciation context", () => {
     expect(snapshot({ game: "generated-game", itemId: "item-night", currentWord: "night", answerVisibility: "hidden", practiceCapture: true })).toHaveProperty("spellingTarget", "night");
   });
 
-  it("retains hidden spelling truth internally without permitting written-answer disclosure", () => {
+  it("gives Elli the hidden check word and what the check is for", () => {
+    // 2026-11-30 (Ila, "collect"): withholding the word made her guess it; she is given it on every check.
     const value = snapshot({ game: "word-radar", itemId: "item-title", currentTarget: "title", answerVisibility: "hidden", assessmentMode: true });
     expect(value).toHaveProperty("spellingTarget", "title");
     expect(value.currentTarget).toBeUndefined();
     expect(value.targetIsSpeakable).toBe(false);
     const context = buildCurrentBoardSnapshotContext(value, { childSpeech: "Help with Tuscaloosa" });
-    expect(context).not.toContain("title");
-    expect(context).toContain("spellingHelp replay");
+    expect(context).toContain("Authoritative spelling target (internal): title");
+    expect(context).toContain("not room conversation or what she has typed so far");
     expect(context).toContain("spellingHelp replay");
     expect(context).toContain("Purpose: establish what the child can spell independently");
-    expect(context).toContain("syllables, letters and spelling demonstrations would supply part of the answer");
+    expect(context).toContain("a reply that gives any of the spelling is recorded as help on this word");
     expect(context).not.toContain("ARPABET");
   });
 
@@ -272,7 +273,7 @@ describe("spelling pronunciation context", () => {
     const context = buildCurrentBoardSnapshotContext(value, { childSpeech: "Help me" });
     expect(context).toContain("practice with full help comes after this check");
     expect(context).toContain("spellingHelp replay plays the activity’s own whole-word audio.");
-    expect(context).toContain("spellingHelp teach gives you the word so you can teach it; her answer on it is then recorded as help.");
+    expect(context).toContain("spellingHelp teach opens full teaching on this word; her answer on it is then recorded as help.");
   });
 
   it.each([
@@ -361,9 +362,9 @@ describe("hidden spelling disclosure truth checks", () => {
   });
 });
 
-// Human catch: prompt-only restrictions still let Elli chunk the private word.
-// Keep runtime truth, but expose a replay capability instead of the stimulus.
-it.each(["hidden", "unknown", undefined, "visible"])("does not leak protected spelling through context aliases (%s)", answerVisibility => {
+// Human catch (2026-11-30): with the word withheld she coached the wrong one. She is given it on every check;
+// a reply that gives its spelling is recorded as help in code (spellingSpeechEvidence), not held back.
+it.each(["hidden", "unknown", undefined, "visible"])("gives Elli the check word whatever the screen shows (%s)", answerVisibility => {
  const snapshot=buildCurrentBoardSnapshot({childId:"lab-child",sessionId:"s",state:{
   game:"word-radar",assessmentMode:true,answerVisibility,currentWord:"dissatisfied",
   currentChallenge:"Spell dissatisfied",activityTitle:"Practice dissatisfied",lastOutcomeWord:"dissatisfied",
@@ -371,7 +372,7 @@ it.each(["hidden", "unknown", undefined, "visible"])("does not leak protected sp
  }});
  expect(snapshot.spellingTarget).toBe("dissatisfied");
  const context=buildCurrentBoardSnapshotContext(snapshot);
- expect(context.toLowerCase()).not.toContain("dissatisfied");
+ expect(context).toContain("Authoritative spelling target (internal): dissatisfied");
  expect(context).toContain("spellingHelp replay");
 });
 

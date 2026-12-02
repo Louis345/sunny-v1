@@ -84,11 +84,18 @@ function confirmCurrentPlayback(s: SessionManager): void {
   });
 }
 describe("live spelling assistance and audio provenance", () => {
-  it("keeps the current private stimulus out of Elli context while the activity owns grading", () => {
+  // Lab invariant (Ila, 2026-11-30): the check word was "collect"; Elli was not given it, guessed "challenge" from
+  // Ila's typing, coached the wrong word for about 100 s and told Ila her correct "c-o-l-l" was wrong.
+  // A human caught it by reading the transcript beside the game trace. The logs flagged only the letters she said,
+  // not that the word was wrong. The lab missed it because this test required the word to be hidden from her.
+  // The record stays honest in code: a reply that gives the spelling marks the word assisted (test below).
+  it("gives Elli the word on a hidden check, so she never has to guess what the child is spelling", () => {
     const s=session();
     s.updateCurrentBoardSnapshot({assessmentMode:true,nodeId:"opening",itemId:"i2",phase:"response",answerVisibility:"hidden"});
     const context=s.buildCurrentBoardContextForTurn("What word?");
-    expect(context).not.toContain("light");
+    expect(context).toContain("light");
+    expect(context).not.toContain("[private stimulus]");
+    expect(context).not.toContain("not supplied in this context");
     expect(context).not.toContain("spokenStimulus");
     expect(context).toContain("spellingHelp replay");
     expect(context).toContain('"answerVisibility":"hidden"');
@@ -443,7 +450,7 @@ it("records hidden target letter disclosure in the production session trace", ()
   }
 });
 
-it("exposes spelling-help replay without stimulus text and counts only browser-acknowledged replays",async()=>{
+it("exposes spelling-help replay and counts only browser-acknowledged replays",async()=>{
  const s=session() as any;
  s.companionBridge={};
  s.updateCurrentBoardSnapshot({game:"word-radar",assessmentMode:true,nodeId:"opening",itemId:"i1",phase:"response",answerVisibility:"hidden",currentWord:"night"});
@@ -457,7 +464,7 @@ it("exposes spelling-help replay without stimulus text and counts only browser-a
  expect(s.getDiscoveryAttemptContext("hw-words","i1").audioReplays).toBe(0);
  confirmCurrentPlayback(s);
  expect(s.getDiscoveryAttemptContext("hw-words","i1").audioReplays).toBe(1);
- expect(JSON.stringify(s.getFreshActivityStateForScreenshot())).not.toContain("night");
+ expect(s.getFreshActivityStateForScreenshot()).toHaveProperty("spellingTarget","night");
 });
 it("does not replay a retired item or provide spelling help during visible teaching",async()=>{
  const s=session() as any;s.companionBridge={};

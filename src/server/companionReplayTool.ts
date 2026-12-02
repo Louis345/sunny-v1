@@ -13,7 +13,7 @@ export type ReplayWordHost = {
   grantHelp?: () => boolean;
 };
 
-/** During a hidden check Elli never holds the word; she can only ask the activity to replay its own audio. */
+/** During a hidden check Elli knows the word; replay asks the activity for its own audio, teach puts the help on the record first. */
 export function createReplayWordTools(host: ReplayWordHost) {
   const replaySnapshot = host.snapshot();
   if (replaySnapshot?.spellingSupportMode !== "stimulus_only" || !replaySnapshot.spellingTarget) return {};
@@ -45,8 +45,8 @@ export function createReplayWordTools(host: ReplayWordHost) {
   const actions = host.grantHelp ? (["replay", "teach"] as const) : (["replay"] as const);
   return { spellingHelp: tool({
     description: host.grantHelp
-      ? "Help with the word on screen. replay: the activity plays its own whole-word audio again (no word given to you; playback is requested, the browser confirms it). teach: you get the word and teach it your own way; her answer on it is recorded as help."
-      : "replay: the activity plays its own whole-word audio again (no word given to you; playback is requested, the browser confirms it).",
+      ? "Help with the word on this check. replay: the activity plays its own whole-word audio again (playback is requested, the browser confirms it). teach: opens full teaching on this word, your own way; her answer on it is recorded as help."
+      : "replay: the activity plays its own whole-word audio again (playback is requested, the browser confirms it).",
     inputSchema: z.object({ action: z.enum(actions as unknown as [string, ...string[]]) }),
     execute: async ({ action }) => (action === "teach" ? teach() : replay()),
   }) };

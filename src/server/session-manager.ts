@@ -111,7 +111,6 @@ import { shouldUseAdventureMapVoiceSlimToolkit } from "../utils/adventureMapAgen
 import {
   buildCurrentBoardSnapshot,
   canonicalSpellingPractice, noteSupportModeChange, noteUnfinishedExit, retainSpellingItemState,
-  companionBoardSnapshot,
   findCompanionTruthContradictions,
   type CurrentBoardSnapshot,
 } from "./currentBoardSnapshot";
@@ -833,8 +832,8 @@ export class SessionManager {
     this.currentBoardSnapshot = noteSupportModeChange(this.currentBoardSnapshot, snapshot, { canonicalPractice, answerVisibility: state.answerVisibility });
     if (snapshot.nodeId && snapshot.itemId && !["complete", "closed", "won", "lost"].includes(String(snapshot.phase))) this.bindMathDiscoverySupport(snapshot.nodeId, snapshot.itemId);
     this.currentActivityState = {
-      ...companionBoardSnapshot(snapshot),
-      currentWord: snapshot.spellingSupportMode === "stimulus_only" ? undefined : snapshot.currentTarget,
+      ...snapshot,
+      currentWord: snapshot.currentTarget,
       updatedAt: snapshot.updatedAt,
     };
   }
