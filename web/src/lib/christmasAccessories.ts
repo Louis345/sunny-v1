@@ -11,7 +11,7 @@ export const CHRISTMAS_ACCESSORY_IDS = [
 export type ChristmasAccessoryId = typeof CHRISTMAS_ACCESSORY_IDS[number];
 export const FIT_ANCHOR_NAME = "sunny-fit-band";
 
-const mat = (color: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
+export const mat = (color: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
 const RED = () => mat(0xd42a3c, { roughness: 0.75 });
 const WHITE = () => mat(0xfbfbff, { roughness: 0.95 });
@@ -19,7 +19,7 @@ const GREEN = () => mat(0x1f8a4c, { roughness: 0.7 });
 const GOLD = () => mat(0xffc83d, { emissive: 0x8a4b00, emissiveIntensity: 0.25, metalness: 0.6, roughness: 0.3 });
 const BROWN = () => mat(0x8b5a2b, { roughness: 0.8 });
 
-function add(group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material, at: [number, number, number], rotation?: [number, number, number], scale?: [number, number, number]) {
+export function add(group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material, at: [number, number, number], rotation?: [number, number, number], scale?: [number, number, number]) {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(...at);
   if (rotation) mesh.rotation.set(...rotation);
@@ -27,7 +27,7 @@ function add(group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE
   group.add(mesh);
   return mesh;
 }
-function rod(group: THREE.Group, from: THREE.Vector3, to: THREE.Vector3, radius: number, material: THREE.Material) {
+export function rod(group: THREE.Group, from: THREE.Vector3, to: THREE.Vector3, radius: number, material: THREE.Material) {
   const length = from.distanceTo(to);
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.8, radius, length, 8), material);
   mesh.position.copy(from).add(to).multiplyScalar(0.5);
@@ -38,7 +38,7 @@ function rod(group: THREE.Group, from: THREE.Vector3, to: THREE.Vector3, radius:
 /** A thin band over the top of her head, ear to ear, that bows and clips sit on. */
 // Measured on Elli in the lab (2026-11-25): the crown's band sits on the top of her hair; her forehead hairline is
 // about 0.06 below it and her ears about 0.13 below, with her hair about 0.12 wide each side (local units).
-function headband(group: THREE.Group, material: THREE.Material, tube = 0.009) {
+export function headband(group: THREE.Group, material: THREE.Material, tube = 0.009) {
   add(group, new THREE.TorusGeometry(0.12, tube, 8, 32, Math.PI), material, [0, -0.085, 0], undefined, [1, 0.75, 1]);
 }
 /** A hat pulled down over her head: a cuff at her hairline and a crown of cloth over the top of her hair. */
@@ -178,10 +178,15 @@ export function isChristmasAccessory(id: string): id is ChristmasAccessoryId {
 
 /** Builds one Christmas piece with its invisible fit anchor: the crown's band, which the crown's fit is measured on. */
 export function buildChristmasAccessory(id: ChristmasAccessoryId, group: THREE.Group): void {
+  addCrownFitAnchor(group);
+  BUILDERS[id](group);
+}
+
+/** The crown's band as an invisible fit anchor, so a code-built piece wears the crown's measured fit. */
+export function addCrownFitAnchor(group: THREE.Group): void {
   const anchor = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.014, 6, 24), new THREE.MeshBasicMaterial());
   anchor.name = FIT_ANCHOR_NAME;
   anchor.rotation.x = Math.PI / 2;
   anchor.visible = false;
   group.add(anchor);
-  BUILDERS[id](group);
 }

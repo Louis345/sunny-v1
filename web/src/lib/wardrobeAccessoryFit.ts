@@ -2,9 +2,13 @@ import * as THREE from 'three';
 import prepared from './wardrobePrepared.generated.json';
 
 import { FIT_ANCHOR_NAME, isChristmasAccessory } from './christmasAccessories';
+import { isKimonoAccessory } from './kimonoAccessories';
 
-/** The fit an accessory wears: its own, or the crown's for pieces drawn around the crown's band (Christmas 2026). */
-export function accessoryFitId(accessoryId:string):string{return isChristmasAccessory(accessoryId)?'crown':accessoryId;}
+/** Pieces drawn around the crown's band (Christmas 2026, the kimono set) wear the crown's fit. */
+const wearsCrownFit=(id:string)=>isChristmasAccessory(id)||isKimonoAccessory(id);
+
+/** The fit an accessory wears: its own, or the crown's for pieces drawn around the crown's band. */
+export function accessoryFitId(accessoryId:string):string{return wearsCrownFit(accessoryId)?'crown':accessoryId;}
 
 export function isPreparedAccessoryAvailable(modelUrl:string,accessoryId:string){
  if(accessoryId==='none')return true;
@@ -14,7 +18,7 @@ export function isPreparedAccessoryAvailable(modelUrl:string,accessoryId:string)
 
 // Every accessory occupies one slot; a newly chosen item replaces whatever the body
 // already wears in that slot, including a native (intrinsic) piece like a halo.
-const accessorySlot=(id:string):'head'|undefined=>id==='crown'||id==='cat-ears'||id==='halo'||isChristmasAccessory(id)?'head':undefined;
+const accessorySlot=(id:string):'head'|undefined=>id==='crown'||id==='cat-ears'||id==='halo'||wearsCrownFit(id)?'head':undefined;
 
 export function retainIntrinsicAccessories(scene:THREE.Object3D,selectedAccessoryId:string){
  let restored=0,hidden=0,provided=false;

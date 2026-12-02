@@ -115,9 +115,12 @@ describe("wardrobe store domain", () => {
       "evergreen-blazer",
       "santa-hat", "elf-hat", "earmuffs", "pompom-beanie", "candy-cane-bow", "jingle-bell-bow", "mistletoe-headband",
       "gingerbread-clip", "reindeer-antlers", "holly-crown", "star-topper", "snowflake-tiara",
+      "sakura-pin", "fan-clip", "fox-mask",
     ]);
     // Kefla's garments passed the automated visual review, so they are hers to wear without a human sign-off.
-    expect(keflaItems.map((item) => item.id)).toEqual(sampleItems.map((item) => item.id));
+    // The kimono hair pieces are the exception: Kefla's spiky hair swallows them (review photos, 2026-12-02).
+    const kimono = ["sakura-pin", "fan-clip", "fox-mask"];
+    expect(keflaItems.map((item) => item.id)).toEqual(sampleItems.map((item) => item.id).filter(id => !kimono.includes(id)));
     expect(matildaItems.map((item) => item.id)).toEqual(
       sampleItems.map((item) => item.id),
     );
