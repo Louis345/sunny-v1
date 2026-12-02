@@ -145,7 +145,7 @@ describe("companion wardrobe feasibility lab", () => {
     const source = readShowroomSource();
     const storeSource = readStoreSource();
 
-    expect(source).toContain("openShowroomVideoChat({ handsFree: false });");
+    expect(source).toContain("openShowroomVideoChat({ handsFree: false }, ");
     expect(source).toContain("onMotorReady={handleVideoChatMotorReady}");
     expect(source).toContain("onShoppingContextChange=");
     expect(source).toContain("shoppingContextOverride ?? wardrobeShoppingContext");
@@ -190,7 +190,7 @@ describe("companion wardrobe feasibility lab", () => {
   it("uses explicit store microphone turns instead of hands-free audio that can overwrite item reactions", () => {
     const source = readShowroomSource();
 
-    expect(source).toContain("openShowroomVideoChat({ handsFree: false });");
+    expect(source).toContain("openShowroomVideoChat({ handsFree: false }, ");
     expect(source).toContain("disableWardrobeHandsFreeListening");
     expect(source).toContain(
       "(!videoChatContinuousListenRef.current && !wardrobeStoreOpen)",

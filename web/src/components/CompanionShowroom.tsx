@@ -141,6 +141,8 @@ import {
   type CompanionVideoCallLayout,
 } from "./CompanionVideoCallOverlay";
 import { releaseCompanionRenderer } from "../lib/releaseCompanionRenderer";
+import { NeonPickerStage } from "./neon/NeonPickerStage";
+import { resolveShowroomPickerMode, showroomCallOpeningPhase } from "./neon/neonPicker";
 
 export const DEFAULT_SHOWROOM_THEME = "aurora";
 
@@ -3513,6 +3515,8 @@ export function CompanionShowroom({
     new URLSearchParams(window.location.search).get("wardrobeCompatibilityLab") === "true";
   // An earned call opens on her own companion, named in the call address (BUGS.md 2026-11-08).
   const [currentIndex, setCurrentIndex] = useState(() => callCompanionIndex(COMPANION_MANIFEST, typeof window === "undefined" ? "" : window.location.search));
+  // The Neon FaceTime picker is the default stage; ?picker=classic keeps the old one (owner, 2026-12-02).
+  const [pickerMode] = useState(() => resolveShowroomPickerMode(typeof window === "undefined" ? "" : window.location.search));
   const [showroomAvatarSwitching, setShowroomAvatarSwitching] = useState(false);
   const [wardrobeAccessoryId, setWardrobeAccessoryId] =
     useState<WardrobeAccessoryId>("none");
@@ -3995,9 +3999,11 @@ export function CompanionShowroom({
   const visibleSlotsSettled = visibleSlotKeys.every((slotKey) =>
     settledSlotKeys.has(slotKey),
   );
+  // The neon stage mounts no slots or backdrop and shows its own loading sun, so it never waits on them.
   const showroomReady =
-    visibleSlotsSettled &&
-    !(generatedBackgroundApplies && generatedBackgroundLoading);
+    pickerMode === "neon" ||
+    (visibleSlotsSettled &&
+      !(generatedBackgroundApplies && generatedBackgroundLoading));
   const initialStageLoading = !initialCurtainDismissed && !showroomReady;
 
   useEffect(() => {
@@ -6140,7 +6146,7 @@ export function CompanionShowroom({
   ]);
 
   const openShowroomVideoChat = useCallback(
-    (options: { handsFree?: boolean } = {}) => {
+    (options: { handsFree?: boolean } = {}, source: "neon" | "button" = "button") => {
     if (!current) return;
     const handsFree = options.handsFree !== false;
     const traceId = createCompanionVideoCallTraceId();
@@ -6224,6 +6230,18 @@ export function CompanionShowroom({
       setShowroomVideoCallPhase("live");
       playCurrentCompanionAnimation("idle", { loop: true });
       console.log(" 🎮 [wardrobe-store-lab] hands_free disabled");
+      return;
+    }
+    if (showroomCallOpeningPhase(source) === "answered") {
+      // The neon stage's own call moment was the ring: open answered, never a second ringtone.
+      videoChatRingtoneRef.current = null;
+      setShowroomVideoCallPhase("answered");
+      playCurrentCompanionAnimation("wave", { loop: false });
+      console.log(" 🎮 [showroom-video-chat] answered source=neon");
+      schedule(() => {
+        if (!videoChatContinuousListenRef.current) return;
+        void playShowroomVideoCallGreeting();
+      }, SHOWROOM_VIDEO_CHAT_ANSWER_MS);
       return;
     }
     setShowroomVideoCallPhase("calling");
@@ -6507,13 +6525,13 @@ export function CompanionShowroom({
   ]);
 
   const openWardrobeStoreFromShowroom = useCallback(() => {
-    if (!wardrobeLabEnabled || !current) return;
-    openShowroomVideoChat({ handsFree: false });
+    if (!wardrobeShopEnabled || !current) return;
+    openShowroomVideoChat({ handsFree: false }, pickerMode === "neon" ? "neon" : "button"); // the neon stage never rings twice
     setWardrobeStoreReturnTarget("showroom");
     console.log(
       ` 🎮 [wardrobe-store-lab] launched_from_showroom companion=${current.id} body=${currentWardrobeModelUrl} profile=${wardrobePresentation?.bodyProfileId ?? "own-model"}`,
     );
-  }, [current, openShowroomVideoChat, wardrobeLabEnabled, wardrobePresentation, currentWardrobeModelUrl]);
+  }, [current, openShowroomVideoChat, pickerMode, wardrobeShopEnabled, wardrobePresentation, currentWardrobeModelUrl]);
 
   const closeWardrobeStore = useCallback(() => {
     const shouldEndShoppingCall = wardrobeStoreReturnTarget === "showroom";
@@ -6891,6 +6909,8 @@ export function CompanionShowroom({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // The neon stage owns arrows and Enter (turn and call); only Escape still closes the spotlight here.
+      if (pickerMode === "neon" && event.key !== "Escape") return;
       if (event.key === "ArrowLeft") {
         event.preventDefault();
         cycle(-1);
@@ -6909,7 +6929,7 @@ export function CompanionShowroom({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [closeSpotlight, cycle, openSpotlight, spotlightOpen, startMusic]);
+  }, [closeSpotlight, cycle, openSpotlight, pickerMode, spotlightOpen, startMusic]);
 
   useEffect(() => {
     if (initialCurtainDismissed || !showroomReady) return;
@@ -7042,8 +7062,10 @@ export function CompanionShowroom({
       </span>
     </button>
   );
+  // Owner, 12/2: she reaches this stage only after earning a call, so the stage offers the choice to talk or to dress
+  // her companion. Same gate as the call screen's shop (an earned call wallet), plus the ?wardrobeLab test flag.
   const renderWardrobeStoreButton = () =>
-    wardrobeLabEnabled ? (
+    wardrobeShopEnabled ? (
       <button
         type="button"
         aria-label="Go Shopping"
@@ -7199,11 +7221,21 @@ export function CompanionShowroom({
       >
         {`Viewing ${current.name} in ${activeTheme.displayName} — ${currentIndex + 1} of ${entries.length}. Use arrows${showCompanionDots ? ", dots," : ""} or swipe the stage to change.`}
       </p>
-      <ShowroomThemeBackdrop
-        theme={activeTheme}
-        activeGeneratedBackground={activeGeneratedBackground}
-        waitingForGeneratedBackground={waitingForGeneratedBackground}
-      />
+      {pickerMode === "neon" ? (
+        <NeonPickerStage
+          entries={entries}
+          selectedIndex={currentIndex}
+          onSelect={setCurrentIndex}
+          onCall={() => openShowroomVideoChat({}, "neon")}
+          paused={showroomVideoChatOpen || wardrobeStoreOpen}
+        />
+      ) : (
+        <ShowroomThemeBackdrop
+          theme={activeTheme}
+          activeGeneratedBackground={activeGeneratedBackground}
+          waitingForGeneratedBackground={waitingForGeneratedBackground}
+        />
+      )}
       <style>
         {`@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600;1,700&family=Lexend:wght@400;600;700;800&family=Playfair+Display:ital,wght@0,700;0,800;1,700&display=swap");
           @keyframes sunny-showroom-breathe {
@@ -7238,9 +7270,9 @@ export function CompanionShowroom({
           }`}
       </style>
 
-      <ShowroomThemeAmbient theme={activeTheme} />
+      {pickerMode === "classic" && <ShowroomThemeAmbient theme={activeTheme} />}
 
-      {activeTheme.chrome === "crystal" && !showroomVideoChatOpen && (
+      {pickerMode === "classic" && activeTheme.chrome === "crystal" && !showroomVideoChatOpen && (
         <div
           aria-hidden
           className="sunny-crystal-depth-overlay"
@@ -7255,14 +7287,16 @@ export function CompanionShowroom({
         />
       )}
 
-      <ShowroomRoomCycler
-        activeTheme={activeTheme}
-        availableThemes={availableShowroomThemes}
-        disabled={spotlightOpen || picking}
-        onSelect={selectShowroomTheme}
-        onCycle={cycleShowroomTheme}
-        leftOffsetPx={16}
-      />
+      {pickerMode === "classic" && (
+        <ShowroomRoomCycler
+          activeTheme={activeTheme}
+          availableThemes={availableShowroomThemes}
+          disabled={spotlightOpen || picking}
+          onSelect={selectShowroomTheme}
+          onCycle={cycleShowroomTheme}
+          leftOffsetPx={16}
+        />
+      )}
 
       {import.meta.env.DEV && !showShowroomDiagPanel && (
         <button
@@ -7465,6 +7499,8 @@ export function CompanionShowroom({
         </div>
       )}
 
+      {/* Classic picker only: the neon stage replaces these, so their WebGL canvases never mount. */}
+      {pickerMode === "classic" && (<>
       <div
         className="sunny-showroom-stage"
         onPointerDown={onStagePointerDown}
@@ -7559,68 +7595,6 @@ export function CompanionShowroom({
             />
           ))}
         </AnimatePresence>
-        {wardrobeShopEnabled &&
-          wardrobeStoreOpen &&
-          !spotlightOpen &&
-          current &&
-          wardrobeStoreEntry && (
-          <WardrobeStoreLab
-            companion={{
-              id: current.id,
-              name: current.name,
-              modelUrl: currentWardrobeModelUrl,
-            }}
-            companionPreview={(view) => (
-              <CompanionSlot
-                key={`wardrobe-store-${view}-${current.id}`}
-                entry={wardrobeStoreEntry}
-                wardrobeQaMode={dressingLook.qaMode}
-                slot="current"
-                active
-                contained
-                displayScaleOverride={4}
-                cameraAngleOverride="full-body"
-                getAnalyser={getSpeechAnalyser}
-                wardrobeAccessoryId={effectiveWardrobeAccessoryId}
-                wardrobeOutfitId={effectiveWardrobeOutfitId}
-                wardrobeOutfitMaterialVariant={effectiveWardrobeOutfitMaterialVariant}
-                onMotorReady={handleVideoChatMotorReady}
-                onCaptureReady={registerSelfCapture}
-                onLoadSettled={handleWardrobePreviewLoadSettled}
-                onHeadScreenAnchorChange={setCompanionHeadAnchor}
-              />
-            )}
-            companionHeadAnchor={companionHeadAnchor}
-            call={{
-              talkPhase: showroomTalkPhase,
-              responseText: showroomTalkResponse,
-              error: showroomTalkError || showroomVideoChatError,
-              onAskVoice: startShowroomVideoCallListening,
-            }}
-            onWardrobeChange={handleWardrobeStoreChange}
-            onShoppingContextChange={handleWardrobeShoppingContextChange}
-            wallet={earnedCallWallet}
-            testingCloset={wardrobeLabEnabled && !earnedCallWallet}
-            onDebugEvent={
-              wardrobeDebugEnabled ? handleWardrobeDebugEvent : undefined
-            }
-            debugTraceLink={
-              wardrobeDebugEnabled ? showroomVideoTraceLink : null
-            }
-            debugTraceCopyStatus={
-              wardrobeDebugEnabled ? showroomVideoTraceCopyStatus : null
-            }
-            onCopyDebugTraceLink={
-              wardrobeDebugEnabled ? copyShowroomVideoTraceLink : undefined
-            }
-            onExit={closeWardrobeStore}
-            exitLabel={
-              wardrobeStoreReturnTarget === "call"
-                ? "Back to the call"
-                : "Back to the showroom"
-            }
-          />
-        )}
         {activeTheme.chrome === "crystal" && (
           <>
             {slots
@@ -7720,6 +7694,71 @@ export function CompanionShowroom({
       >
         ▶
       </button>
+      </>)}
+      {/* The boutique renders with either picker (inside the classic stage it never opened on the neon one). */}
+        {wardrobeShopEnabled &&
+          wardrobeStoreOpen &&
+          !spotlightOpen &&
+          current &&
+          wardrobeStoreEntry && (
+          <WardrobeStoreLab
+            companion={{
+              id: current.id,
+              name: current.name,
+              modelUrl: currentWardrobeModelUrl,
+            }}
+            companionPreview={(view) => (
+              <CompanionSlot
+                key={`wardrobe-store-${view}-${current.id}`}
+                entry={wardrobeStoreEntry}
+                wardrobeQaMode={dressingLook.qaMode}
+                slot="current"
+                active
+                contained
+                displayScaleOverride={4}
+                cameraAngleOverride="full-body"
+                getAnalyser={getSpeechAnalyser}
+                wardrobeAccessoryId={effectiveWardrobeAccessoryId}
+                wardrobeOutfitId={effectiveWardrobeOutfitId}
+                wardrobeOutfitMaterialVariant={effectiveWardrobeOutfitMaterialVariant}
+                onMotorReady={handleVideoChatMotorReady}
+                onCaptureReady={registerSelfCapture}
+                onLoadSettled={handleWardrobePreviewLoadSettled}
+                onHeadScreenAnchorChange={setCompanionHeadAnchor}
+              />
+            )}
+            companionHeadAnchor={companionHeadAnchor}
+            call={{
+              talkPhase: showroomTalkPhase,
+              responseText: showroomTalkResponse,
+              error: showroomTalkError || showroomVideoChatError,
+              onAskVoice: startShowroomVideoCallListening,
+            }}
+            onWardrobeChange={handleWardrobeStoreChange}
+            onShoppingContextChange={handleWardrobeShoppingContextChange}
+            wallet={earnedCallWallet}
+            testingCloset={wardrobeLabEnabled && !earnedCallWallet}
+            onDebugEvent={
+              wardrobeDebugEnabled ? handleWardrobeDebugEvent : undefined
+            }
+            debugTraceLink={
+              wardrobeDebugEnabled ? showroomVideoTraceLink : null
+            }
+            debugTraceCopyStatus={
+              wardrobeDebugEnabled ? showroomVideoTraceCopyStatus : null
+            }
+            onCopyDebugTraceLink={
+              wardrobeDebugEnabled ? copyShowroomVideoTraceLink : undefined
+            }
+            onExit={closeWardrobeStore}
+            exitLabel={
+              wardrobeStoreReturnTarget === "call"
+                ? "Back to the call"
+                : "Back to the showroom"
+            }
+          />
+        )}
+
 
       <div
         className="sunny-showroom-actions"
@@ -7763,7 +7802,7 @@ export function CompanionShowroom({
                 minHeight: 76,
               }}
             >
-              {renderCallAction()}
+              {pickerMode === "classic" && renderCallAction()}
               {renderWardrobeStoreButton()}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 14, minHeight: 26 }}>
@@ -8024,7 +8063,7 @@ export function CompanionShowroom({
 	        <CallClock
 	          childId={talkChildId}
 	          callId={showroomVideoCallTraceId ?? "earned-call"}
-	          active={showroomVideoChatOpen && (showroomVideoCallPhase === "answered" || showroomVideoCallPhase === "live")}
+	          active={showroomVideoChatOpen && (showroomVideoCallPhase === "answered" || showroomVideoCallPhase === "live") && wardrobeStoreReturnTarget !== "showroom" /* dressing up from the stage never spends her FaceTime minutes (owner, 12/2) */}
 	          onMoment={(moment) => {
 	            console.log(` 🎮 [call-clock] [moment] ${moment} child=${talkChildId}`);
 	            if (companionSpeaksAtClockMoment(moment)) void submitShowroomTalkQuestion("(call clock)", { source: "video_call", callClockEvent: moment });
