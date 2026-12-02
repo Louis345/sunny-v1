@@ -141,6 +141,8 @@ describe("Reina's math next board (one next-board toolkit for both subjects)", (
     const content = robot.requests[0].messages[0].content;
     const prompt: string = typeof content === "string" ? content : content.map((block: any) => block.text ?? "").join("");
     expect(prompt).toContain("tutor. You've taught for twenty years");
+    // Owner 2026-12-02 (Reina at 80%, "not challenged"): the goal goes past the test once her test work is solid.
+    expect(prompt).toContain("she keeps growing: once these come easy and her test work is solid, she works on harder ones that stretch her");
     expect(prompt).toContain("School test: Monday 2026-11-09");
     expect(prompt).toMatch(/Every answer she gave on this assignment[^\n]*\n- \d{4}-\d{2}-\d{2} p1 "7 \+ 6\. Is the sum even or odd\?": "even" missed, on her own/);
     expect(prompt).toContain("Your experiments, and what reality said");
