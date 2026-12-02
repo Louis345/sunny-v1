@@ -247,6 +247,8 @@ export type AssignmentPlannerOutput = {
   generatedExperienceBriefs?: GeneratedExperienceBrief[];
   /** Portals whose truth check failed: published, shown as not ready, never regenerated. */
   notReady?: Array<{ nodeId: string; reason: string }>;
+  /** Today's goal the Planner set with this Teaching board (subject doors, 2026-12-01). */
+  dailyGoal?: { reps: number; why: string };
 };
 
 export type AssignmentPlanValidationIssue = {

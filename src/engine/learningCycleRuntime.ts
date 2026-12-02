@@ -1,5 +1,6 @@
 import { childCycles, shelfFrom, verdictTrackRecord, type GameVerdict } from "./gameTrackRecord";
-import { answerInWording } from "./answerInWording";
+import { ANSWER_SHOWN, answerShown, logAnswerShown } from "./answerInWording";
+import type { DailyGoalOrder } from "./dailyGoals";
 import {isDeepStrictEqual} from "node:util";
 import type { SchoolForecast } from "./schoolForecast";
 import { readyOnPaperSection, type PaperReadinessCall } from "./readyOnPaper";
@@ -167,6 +168,8 @@ export type CanonicalProgressionDecision = {
   schoolForecast?: SchoolForecast;
   readyOnPaper?: PaperReadinessCall[];
   gameNotes?: Array<{ nodeId: string; verdict: "keep" | "fix" | "retire" | "repair" | "rebuild" | "demote" | "not_enough_yet"; why: string; change?: string; playLine?: string; learningLine?: string }>;
+  /** Today's goal for this subject, when the Planner set one with this board (subject doors, 2026-12-01). */
+  dailyGoal?: DailyGoalOrder;
   /** The one complete successor board program. Absent only for await_calibration. */
   successor?: SuccessorProgram;
 };
@@ -296,12 +299,19 @@ export function scoreSpellingRecall(
   return { correct, score: correct ? 1 : 0 };
 }
 
+/** The answer-shown label for a spelling item, from the screen text the game contract kept (issue #61). */
+export function spellingAnswerShown(item: { word: string }, screenText: string | undefined) {
+  return typeof screenText === "string" && screenText.trim() ? answerShown({ kind: "spelling", word: item.word, wording: screenText.slice(0, 2000) }) : null;
+}
+
 /** support is supplied by the server's live instrument context, never the attempt body. */
 export function recordSpellingDiscoveryAttempt(input: {
   childId: string;
   homeworkId: string;
   attempt: { attemptId: string; itemId: string; attemptedValue: string; observedAt: string; skipped?: boolean; incomplete?: boolean };
   support?: LearningObservation["assistance"];
+  /** What her screen said when this item opened, as the game contract kept it (issue #61). */
+  screenText?: string;
   instrumentSignals?: string[];
   artifactHash?: string;
   sessionId?: string;
@@ -323,7 +333,11 @@ export function recordSpellingDiscoveryAttempt(input: {
       || (prior.confounds.includes("response_disposition:not_sure") || prior.result.observedErrorType === "not_sure") !== (attempt.skipped === true)) throw new Error("spelling_attempt_identity_conflict");
     return cycle;
   }
-  const support = input.support ?? { status: "unknown" as const, scaffolds: [] };
+  // Issue #61: a question that spelled her word is answer-shown help, never her own work. Label only; nothing is refused.
+  const shown = spellingAnswerShown(item, input.screenText);
+  if (shown) logAnswerShown(item.id, shown);
+  const given = input.support ?? { status: "unknown" as const, scaffolds: [] };
+  const support: LearningObservation["assistance"] = shown ? { status: "assisted", scaffolds: [...new Set([...given.scaffolds, ANSWER_SHOWN])] } : given;
   const repeated = cycle.observations.some(row => row.itemId === item.id);
   const previouslyExposed = repeated || cycle.observations.some(row => row.confounds.includes(`word_id:${item.wordId}`));
   const signals = input.instrumentSignals ?? [];
@@ -348,6 +362,7 @@ export function recordSpellingDiscoveryAttempt(input: {
       ...(typed.status === "plain" ? [] : ["keyboard_ime_input", `ime_raw:${typed.raw}`]),
       ...(repeated ? ["repeated_attempt"] : ["first_response"]), ...(result.observedErrorType ? [result.observedErrorType] : []),
       ...(support.status !== "unassisted" ? [`assistance_${support.status}`] : []), ...signals,
+      ...(shown ? [ANSWER_SHOWN, `answer_shown_where:${shown.where}`] : []),
       ...(input.artifactHash ? [`artifact_hash:${input.artifactHash}`] : []),
       ...(input.sessionId ? [`session_id:${input.sessionId}`] : []),
       ...(input.launchId ? [`launch_id:${input.launchId}`] : []),
@@ -438,7 +453,9 @@ function observationsForCompletion(input: {
     const answerShowing = item?.response.mode === "numeric" && typeof row.screenAtOpen === "string"
       && new RegExp(`=\\s*${String(item.response.expected).replace(".", "\\.")}(?![\\d.])`).test(row.screenAtOpen);
     // The answer in the problem's own words is on her screen too (Reina, 2026-11-25: "it says the answer").
-    const answerInWords = item?.response.mode === "numeric" && typeof item.response.expected === "number" && answerInWording(item.prompt, item.response.expected) !== null;
+    const wordingLabel = item?.response.mode === "numeric" && typeof item.response.expected === "number" ? answerShown({ kind: "number", expected: item.response.expected, wording: item.prompt }) : null;
+    const answerInWords = wordingLabel !== null;
+    if (wordingLabel) logAnswerShown(row.target, wordingLabel);
     const helpedOnItem = (input.result.companionHelpItemIds ?? []).includes(row.target) || row.companionHelp === true;
     const scaffolded = assistedInstruction || Number(row.scaffoldLevel ?? 0) > 0 || companionHelp || answerShowing || answerInWords || helpedOnItem || hinted;
     const repeatedAssessmentItem = node.state === "completed" || previouslyExposedItemIds.has(row.target) || tryIndex > 0;
@@ -473,7 +490,7 @@ function observationsForCompletion(input: {
           ...(Number(row.scaffoldLevel ?? 0) > 0 ? [`scaffold_level_${row.scaffoldLevel}`] : []),
           ...(companionHelp ? ["companion_help"] : []),
           ...(answerShowing ? ["answer_on_screen"] : []),
-          ...(answerInWords ? ["answer_in_wording"] : []),
+          ...(answerInWords ? ["answer_in_wording", ANSWER_SHOWN] : []),
           ...(helpedOnItem ? ["companion_help_on_item"] : []),
           ...(hinted ? ["hint_shown"] : []),
         ],
@@ -754,9 +771,16 @@ export function parseCanonicalProgressionDecision(value: unknown): CanonicalProg
         ...(["change", "playLine", "learningLine"] as const).reduce((out, key) => typeof note[key] === "string" && String(note[key]).trim() ? { ...out, [key]: String(note[key]).trim() } : out, {}) })) } : {}),
     ...(row.schoolForecast && typeof row.schoolForecast === "object" ? { schoolForecast: row.schoolForecast as SchoolForecast } : {}),
     ...(Array.isArray(row.readyOnPaper) ? { readyOnPaper: (row.readyOnPaper as PaperReadinessCall[]).filter(call => typeof call?.concept === "string" && typeof call.chance === "number") } : {}),
+    ...(dailyGoalOf(row.dailyGoal) ? { dailyGoal: dailyGoalOf(row.dailyGoal) } : {}),
     ...(Array.isArray(row.expectations) ? { expectations: (row.expectations as Array<Record<string, unknown>>).filter(call => typeof call?.itemId === "string" && typeof call.onHerOwn === "boolean").map(call => ({ itemId: String(call.itemId), onHerOwn: Boolean(call.onHerOwn) })) } : {}),
     ...(action !== "await_calibration" ? { successor: { instruments, boardDefinition } } : {}),
   };
+}
+
+/** A goal as the goal tool saves it; anything else reads as none. */
+function dailyGoalOf(value: unknown): DailyGoalOrder | undefined {
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : null;
+  return row && Number.isInteger(row.reps) && Number(row.reps) >= 1 && typeof row.why === "string" && row.why.trim() ? { reps: Number(row.reps), why: row.why.trim() } : undefined;
 }
 
 /** A saved self-review with all four of its fields; anything else reads as none (decisions before contract 56). */

@@ -11,9 +11,14 @@ import { listBoardInstances } from "../engine/learningBoardInstances";
 import { getMathGenerationStatus } from "../engine/adaptiveMathDiscovery";
 import { getChildChart, type ChildChart } from "../profiles/childChart";
 import { boardBeingBuilt } from "./session-triggers";
-import type { SubjectDoor } from "../shared/subjectDoor";
+import type { SubjectDoor, SurpriseRoom } from "../shared/subjectDoor";
+import { goalToday, repsToday } from "../engine/dailyGoals";
+import { familyDay } from "../utils/familyCalendar";
+import { grantNodeChest } from "../engine/companionCareEngine";
+import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
+import type { NodeChest } from "../shared/companionCareTypes";
 
-export type { SubjectDoor };
+export type { SubjectDoor, SurpriseRoom };
 export type SubjectDoorVia = "tap" | "voice";
 export type SubjectDoorRefusal = "unknown_subject" | "board_building" | "no_board";
 export type SubjectDoorResult =
@@ -46,6 +51,7 @@ function laneBuildJob(chart: DoorChart, domain: HomeworkDomain, homeworkId: stri
 /** Her doors, from her chart's lanes: one per subject she has homework for, in a fixed subject order. */
 export function subjectDoorsFromChart(chart: DoorChart): SubjectDoor[] {
   const lanes = chart.homework?.activeByDomain ?? {};
+  const today = familyDay(new Date());
   return HOMEWORK_DOMAINS.flatMap((domain): SubjectDoor[] => {
     const lane = lanes[domain];
     if (!lane) return [];
@@ -58,8 +64,49 @@ export function subjectDoorsFromChart(chart: DoorChart): SubjectDoor[] {
       : !requiresCanonicalCycle(domain) && Boolean(lanePlan?.adventureBoard);
     const job = !ready && homeworkId ? laneBuildJob(chart, domain, homeworkId) : null;
     const building = !ready && (boardBeingBuilt(cycle, job) || (cycle != null && cycle.lifecycle !== "blocked"));
-    return [{ domain, ready, building, testDate: lane.testDate ?? null, current: chart.homework?.selectedDomain === domain }];
+    // Her star arch: the Planner's goal for this subject today (none set: no arch) and her own right answers today.
+    const goal = cycle ? goalToday(cycle, today) : null;
+    return [{ domain, ready, building, testDate: lane.testDate ?? null, current: chart.homework?.selectedDomain === domain,
+      goal: goal ? { reps: goal.reps, why: goal.why } : null, repsToday: cycle ? repsToday(cycle, domain, today).length : 0 }];
   });
+}
+
+/** The grand door's surprise is a chest from her loot table, keyed by the family day: its receipt is the chest itself. */
+const surpriseKey = (day: string) => ({ homeworkId: `subject-doors:${day}`, nodeId: "surprise-room" });
+type SurpriseChart = DoorChart & Pick<ChildChart, "companionCare">;
+
+/** Today's surprise room: ready when every subject with a goal today is full (at least one goal), opened once a day. */
+export function surpriseRoomFromChart(chart: SurpriseChart, doors = subjectDoorsFromChart(chart)): SurpriseRoom {
+  const day = familyDay(new Date()), key = surpriseKey(day), withGoal = doors.filter((door) => door.goal);
+  const ready = withGoal.length > 0 && withGoal.every((door) => (door.repsToday ?? 0) >= door.goal!.reps);
+  const opened = (chart.companionCare.plan.economy.nodeChests ?? []).some((chest) => chest.homeworkId === key.homeworkId && chest.nodeId === key.nodeId);
+  return { day, ready, opened };
+}
+
+export type SurpriseRoomResult = { ok: true; granted: boolean; chest: NodeChest; balance: number } | { ok: false; reason: "no_goals" | "goals_not_full" };
+
+/**
+ * The grand door opens (owner, 2026-12-01): once a family day, when every subject with a goal today is full. She gets a
+ * chest from the existing loot table (coins, call seconds, maybe a collection item; its earn rates, epic or better), saved
+ * with its receipt. A second open that day pays nothing more and shows the same chest.
+ */
+export function openSurpriseRoom(childId: string, opts: { rootDir?: string; roll?: () => number } = {}): SurpriseRoomResult {
+  const chart = getChildChart(childId, opts.rootDir ? { rootDir: opts.rootDir } : undefined);
+  const doors = subjectDoorsFromChart(chart), room = surpriseRoomFromChart(chart, doors);
+  const goals = doors.filter((door) => door.goal).map((door) => `${door.domain}:${door.repsToday ?? 0}/${door.goal!.reps}`).join(",") || "none";
+  if (!room.ready) {
+    const reason = goals === "none" ? "no_goals" as const : "goals_not_full" as const;
+    console.log(` 🎮 [subject-door] [surprise] [shut] child=${chart.childId} day=${room.day} reason=${reason} goals=${goals}`);
+    return { ok: false, reason };
+  }
+  const opened = grantNodeChest(chart.companionCare.plan, { ...surpriseKey(room.day), kind: "epic", nowIso: new Date().toISOString(), roll: opts.roll });
+  if (opened.granted) {
+    saveCompanionCarePlan(chart, opened.plan);
+    mirrorCompanionCareToLearningProfile(chart, opened.plan);
+  }
+  const chest = opened.chest;
+  console.log(` 🎮 [subject-door] [surprise] [${opened.granted ? "opened" : "already-opened"}] child=${chart.childId} day=${room.day} goals=${goals} rarity=${chest.rarity} coins=${chest.coins} callSeconds=${chest.callSeconds ?? 0} bonus=${chest.bonus ? (chest.bonus.kind === "item" ? chest.bonus.itemId : `${chest.bonus.minutes}min`) : "none"}`);
+  return { ok: true, granted: opened.granted, chest, balance: opened.plan.economy.coins };
 }
 
 /** Opens one of her doors: moves her selected subject when its board is playable, or says why not. */
@@ -88,6 +135,7 @@ export function describeSubjectDoorsForCompanion(doors: SubjectDoor[]): string {
   const rows = doors.map((door) => [
     `- ${door.domain}: board ${door.ready ? "ready" : door.building ? "still being built" : "not made yet"}`,
     door.testDate ? `, school test ${door.testDate}` : "",
+    door.goal ? `, today ${door.repsToday ?? 0} of her own right answers toward the Planner's goal of ${door.goal.reps}` : "",
     door.current ? " (open now)" : "",
   ].join(""));
   return ["[Her subjects: each has its own door and its own board]", ...rows].join("\n");

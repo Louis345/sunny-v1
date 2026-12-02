@@ -10,7 +10,7 @@ export async function plainDraw(journey: AdventureJourneyDefinition): Promise<{ 
     portals: journey.portals.map(portal => ({ id: portal.id, position: positions[portal.id] })), edges: journey.edges.map(edge => ({ id: edge.id })) } };
 }
 
-type Recorded = { readyOnPaper?: Array<{ concept: string; chance: number; why: string; proof: string }>; gameNotes?: Array<{ game: string; verdict: string; why: string }>; expectations?: Array<{ item: string; right: boolean }>; progressionAction: string; status: string; reason: string; preserve?: string[]; change?: string[]; testNext?: string[]; nextEvidenceRequired?: string[]; predictionEvaluationIds?: string[]; revisedHypothesis?: string;
+type Recorded = { dailyGoal?: { reps: number; why: string }; readyOnPaper?: Array<{ concept: string; chance: number; why: string; proof: string }>; gameNotes?: Array<{ game: string; verdict: string; why: string }>; expectations?: Array<{ item: string; right: boolean }>; progressionAction: string; status: string; reason: string; preserve?: string[]; change?: string[]; testNext?: string[]; nextEvidenceRequired?: string[]; predictionEvaluationIds?: string[]; revisedHypothesis?: string;
   selfReview?: { whatITried: string; whatHappened: string; why: string; whatIKeep?: string; whatIChangeNow: string };
   nextInstruments?: Array<{ nodeId: string; title: string; academicTarget?: string; openingPurpose?: string; encounter?: string; reward?: boolean; creatureEncounter?: { reason: string }; focus?: string; buildFrom?: string; spelling?: { builtInActivityId?: string; wordIds?: string[] } }>;
   boardDefinition?: { title?: string; rootPathId: string; portals: Array<{ id: string; kind: string; activityNodeId?: string }>; paths: Array<{ id: string; portalIds: string[] }>; choices: Array<{ portalId: string; purpose: string; options: Array<{ label: string; hypothesis: string; pathId: string }> }> } };
@@ -58,10 +58,12 @@ export function successorToolReply(recorded: unknown, request: any): any {
     return builtIn ? [{ nodeId: row.nodeId, name: "add_step", input: { built_in: builtIn, words, title: row.title, purpose: row.academicTarget || row.openingPurpose || "Practice.", story: `Story: ${row.title}`, picture: `Picture: ${row.title}`, ...encounter, ...creature, ...focus, ...buildFrom } }] : [];
   });
   const assistantTurns = (request.messages ?? []).filter((row: any) => row.role === "assistant").length;
-  if (decision.progressionAction === "await_calibration") return message([decide, { name: "finish_board", input: { title: "Waiting", endpoint_label: "Finish", single_path_reason: "Awaiting graded work." } }]);
+  // A recorded daily goal is set with the one goal tool, when the question offers it (subject doors).
+  const goal = names.includes("set_daily_goal") && decision.dailyGoal ? [{ name: "set_daily_goal", input: decision.dailyGoal }] : [];
+  if (decision.progressionAction === "await_calibration") return message([decide, ...goal, { name: "finish_board", input: { title: "Waiting", endpoint_label: "Finish", single_path_reason: "Awaiting graded work." } }]);
   // Contract 64: a new question saves each game note with its own note_game call; a recorded "fix" reads as a rebuild.
   const notes = names.includes("note_game") ? (decision.gameNotes ?? []).map(note => ({ name: "note_game", input: { game: note.game, verdict: note.verdict === "fix" ? "rebuild" : note.verdict, why: note.why } })) : [];
-  if (assistantTurns === 0) return message([decide, ...notes, ...steps.map(step => ({ name: step.name, input: step.input }))]);
+  if (assistantTurns === 0) return message([decide, ...goal, ...notes, ...steps.map(step => ({ name: step.name, input: step.input }))]);
   const answers = (request.messages.at(-1).content as any[]).filter(block => block.type === "tool_result" && !block.is_error).map(block => JSON.parse(block.content));
   // The Planner's one look at its board: a recorded decision accepts what it built.
   if (answers.some(row => row?.board_as_served)) return message([{ name: "finish_board", input: { title: decision.boardDefinition?.title ?? "Next board", endpoint_label: "Finish", single_path_reason: "The recorded order." } }]);

@@ -15,6 +15,7 @@ vi.mock("../components/SubjectDoors/subjectHallwayScene", () => ({
     setQualityLevel(level: number) { this.state.levels.push(level); lab.events.push(`level:${level}`); }
     open() {}
     refuse() {}
+    startFinale() {}
     dispose() { this.state.disposed = true; lab.events.push("dispose"); }
   },
 }));

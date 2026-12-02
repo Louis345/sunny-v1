@@ -89,6 +89,42 @@ describe("one Planner menu for every stage and subject", () => {
     }
   });
 
+  // Subject doors (owner, 2026-12-01): every board decision, at every stage, can set today's goal for its subject.
+  it("offers the daily goal on every stage: Teaching, next board, math intake and math's next board", () => {
+    const stages = {
+      teaching: spellingTeachingToolkit(teachingPacket()).tools,
+      successor: spellingSuccessorToolkit(successorFacts()).tools,
+      "math-intake": itemIntakeToolkit(mathPacket).tools,
+      "math-successor": spellingSuccessorToolkit(mathSuccessorFacts()).tools,
+    };
+    for (const [stage, tools] of Object.entries(stages)) {
+      const goal = tools.find(tool => tool.name === "set_daily_goal");
+      expect(goal, stage).toBeTruthy();
+      expect(Object.keys((goal!.schema as any).shape), stage).toEqual(["reps", "why"]);
+    }
+  });
+
+  it("carries the goal out of every stage with the board it was set on", () => {
+    const goal = { reps: 5, why: "She got 4 alone last time." };
+    const teaching = spellingTeachingToolkit(teachingPacket());
+    const teachingState = teaching.initialState();
+    expect(call(teaching.tools, teachingState, "set_daily_goal", goal).ok).toBe(true);
+    expect(teaching.dailyGoal(teachingState)).toEqual(goal);
+    const intake = itemIntakeToolkit(mathPacket);
+    const intakeState = intake.initialState();
+    call(intake.tools, intakeState, "record_items", { items: [{ id: "p1", problem: "15 - 8 =", page_number: 1, answer: { kind: "number", value: 7 } }], source_notes: [] });
+    call(intake.tools, intakeState, "add_stop", { title: "Camp", story: "A camp.", picture: "A tent.", purpose: "Check.", item_ids: ["p1"], check_first: true, prediction: { expected_correct_min: 0.5, expected_correct_max: 0.8, confidence: 0.5, why: "Mixed." } });
+    call(intake.tools, intakeState, "set_daily_goal", goal);
+    call(intake.tools, intakeState, "finish_intake", { title: "Subtraction", theory: "She regroups." });
+    expect(intake.result(intakeState).dailyGoal).toEqual(goal);
+    const next = spellingSuccessorToolkit(successorFacts({ allowedActions: ["await_calibration"] }));
+    const nextState = next.initialState();
+    call(next.tools, nextState, "set_daily_goal", goal);
+    call(next.tools, nextState, "decide", { status: "awaiting_calibration", reason: "Waiting for her test.", progression_action: "await_calibration", preserve: [], change: [], test_next: [], next_evidence_required: [], prediction_evaluation_ids: [], revised_hypothesis: "" });
+    call(next.tools, nextState, "finish_board", { title: "Waiting", endpoint_label: "Finish", single_path_reason: "Waiting." });
+    expect(next.result(nextState).decision.dailyGoal).toEqual(goal);
+  });
+
   it("declares every per-stage removal once, with a child-safety or honest-record reason", () => {
     for (const [stage, rows] of Object.entries(STAGE_EXCEPTIONS)) for (const row of rows) {
       expect(["child-safety", "honest-record"], `${stage}:${row.remove}`).toContain(row.kind);

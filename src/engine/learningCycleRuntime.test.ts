@@ -321,8 +321,9 @@ describe("canonical learning cycle runtime", () => {
         { target: "checkpoint-1", correct: true, attemptedValue: "10", screenAtOpen: "Camp 1." },
         { target: "2x5", correct: true, attemptedValue: "10", screenAtOpen: "Camp 2." },
       ] as never } }, { rootDir });
+    // Issue #61: the one answer-shown label, logged, so it can never light a star on her subject door.
     expect(cycle?.observations).toEqual(expect.arrayContaining([
-      expect.objectContaining({ itemId: "checkpoint-1", provenance: "practice", assistance: expect.objectContaining({ status: "assisted", scaffolds: expect.arrayContaining(["answer_in_wording"]) }), confounds: expect.arrayContaining(["answer_exposure"]) }),
+      expect.objectContaining({ itemId: "checkpoint-1", provenance: "practice", assistance: expect.objectContaining({ status: "assisted", scaffolds: expect.arrayContaining(["answer_in_wording", "answer_shown"]) }), confounds: expect.arrayContaining(["answer_exposure"]) }),
       expect.objectContaining({ itemId: "2x5", provenance: "independent_probe" }),
     ]));
     fs.rmSync(rootDir, { recursive: true, force: true });

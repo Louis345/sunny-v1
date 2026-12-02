@@ -1,8 +1,10 @@
 /**
  * The 3D hallway of her subject doors, ported from the approved mock (2026-12-01): a warm hallway, one door per
  * subject she has (2 to 4), each its own colour, silhouette and props, swinging OUTWARD toward her so the doorway is
- * clear and glowing; her own companion (the VRM her chart names) stands in the hallway. Not ported, by the owner's
- * call: the star arches, gems, grand door finale and the mock map/practice items (they come after this PR).
+ * clear and glowing; her own companion (the VRM her chart names) stands in the hallway. Each door with a goal today has
+ * its star arch (stars she has not seen pop in with a chime; a full arch turns the door gold and lights its gem on the
+ * grand door); the grand door opens onto the surprise room once a day (lock off, doors swing, confetti, present opens).
+ * Not ported: the mock's map and practice items.
  * All motion is time-based (wall clock), so a slow frame never drags the swing or the ~1.2 s flight.
  */
 import * as THREE from "three";
@@ -19,7 +21,8 @@ import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRe
 import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind } from "./subjectDoorArt";
 import type { BoardPortraitLook } from "../../lib/boardPortraitLook";
 import { captureXwearAvatarBindPose, dressCompanionVrm } from "../../lib/dressCompanion";
-import { playSynth } from "../../utils/gameSfx";
+import { HallwaySfx } from "./hallwaySfx";
+import type { HallwayArch, HallwayGrand } from "./SubjectHallway";
 
 export type HallwaySceneOptions = {
   doors: SubjectDoor[];
@@ -32,6 +35,12 @@ export type HallwaySceneOptions = {
   mouthLevel: () => number;
   /** The look her board portrait draws (her closet's chart look), so the hallway companion wears the same clothes. */
   resolveLook?: () => Promise<BoardPortraitLook>;
+  /** Star arches for doors with a goal today. */
+  arches?: HallwayArch[];
+  /** The grand door, when any subject has a goal today. */
+  grand?: HallwayGrand | null;
+  onStarLit?: (domain: DoorDomain, count: number) => void;
+  onArchesSettled?: () => void;
 };
 
 const V3 = THREE.Vector3;
@@ -41,42 +50,10 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const JT = 0.13, ZB = -0.14, ND = 2.7, OPEN = 1.92, HZ = 0.1; // jamb, leaf back plane, niche depth, open angle (110°, outward), hinge plane
 const WALL_W = 36, WALL_H = 5.6, SPACING = 3.6, FOV = 34;
 const OPEN_BEFORE_FLIGHT_S = 0.8, FLIGHT_S = 1.2, BACK_S = 1.2;
-const ANIMS = ["idle_stand", "wave", "talking", "surprise_jump"] as const;
+const GW = 2.3, GH = 3.2, GT = 0.22, ROOM_HW = 2.05, GRAND_INNER_X = 3.15, GRAND_STEP_X = 2.55; // grand door, surprise room, doors either side
+const FINALE_CAM_Z = 0.62;
+const ANIMS = ["idle_stand", "wave", "talking", "surprise_jump", "dance_victory"] as const;
 type AnimName = (typeof ANIMS)[number];
-
-// ---------------------------------------------------------------- sound: synthesized through the one game-sound owner
-/** Door sounds on the shared game-sound context, at her chart's sensory volume (gameSfx is the one owner). */
-class HallwaySfx {
-  private noiseBuf: AudioBuffer | null = null;
-  init(): void { playSynth("subject-door-wake", () => undefined); }
-  close(): void { this.noiseBuf = null; }
-  private run(label: string, play: (tone: (f: number, f2: number | null, type: OscillatorType, t: number, d: number, g: number) => void,
-    noise: (t: number, d: number, g: number, f1: number, f2: number, type?: BiquadFilterType) => void) => void): void {
-    playSynth(`subject-door-${label}`, (ac, out) => {
-      if (!this.noiseBuf || this.noiseBuf.sampleRate !== ac.sampleRate) {
-        this.noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
-        const nd = this.noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-      }
-      const buffer = this.noiseBuf;
-      play((f, f2, type, t, d, g) => {
-        const t0 = ac.currentTime + t, o = ac.createOscillator(), e = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t0);
-        if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + d);
-        e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(g, t0 + 0.005); e.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-        o.connect(e); e.connect(out); o.start(t0); o.stop(t0 + d + 0.05);
-      }, (t, d, g, f1, f2, type = "bandpass") => {
-        const t0 = ac.currentTime + t, src = ac.createBufferSource(); src.buffer = buffer; const fl = ac.createBiquadFilter(); fl.type = type;
-        fl.frequency.setValueAtTime(f1, t0); fl.frequency.exponentialRampToValueAtTime(f2, t0 + d);
-        const e = ac.createGain(); e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(g, t0 + 0.02); e.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-        src.connect(fl); fl.connect(e); e.connect(out); src.start(t0); src.stop(t0 + d + 0.05);
-      });
-    });
-  }
-  click(): void { this.run("click", (tone, noise) => { tone(2200, 1300, "square", 0, 0.025, 0.035); noise(0, 0.04, 0.06, 3000, 5000, "highpass"); }); }
-  rattle(): void { this.run("rattle", (tone, noise) => [0, 0.07, 0.14].forEach((t) => { tone(260, 200, "triangle", t, 0.04, 0.08); noise(t, 0.04, 0.05, 1800, 1400); })); }
-  creak(): void { this.run("creak", (tone, noise) => { tone(75, 118, "sawtooth", 0, 0.9, 0.05); noise(0, 0.85, 0.08, 300, 1200); }); }
-  thud(): void { this.run("thud", (tone) => tone(130, 60, "sine", 0, 0.22, 0.2)); }
-  whoosh(up: boolean): void { this.run("whoosh", (_tone, noise) => noise(0, 1.1, 0.16, up ? 300 : 3000, up ? 4000 : 300)); }
-}
 
 // ---------------------------------------------------------------- shapes
 function profile(kind: DoorKind, w: number, h: number, n = 20): THREE.Vector2[] {
@@ -94,16 +71,39 @@ const frameShape = (kind: DoorKind, w: number, h: number, t: number) => new THRE
 const ext = (shape: THREE.Shape, depth: number, bevel = 0.02, seg = 3, curve = 40) =>
   new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelSegments: seg, curveSegments: curve });
 const std = (color: THREE.ColorRepresentation, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, ...o });
+function starShape(R: number, r: number): THREE.Shape {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, k = i % 2 ? r : R; if (i) shape.lineTo(Math.cos(a) * k, Math.sin(a) * k); else shape.moveTo(Math.cos(a) * k, Math.sin(a) * k); }
+  shape.closePath(); return shape;
+}
+function starOutlineShape(R: number, r: number, w: number): THREE.Shape {
+  const shape = starShape(R, r), hole = new THREE.Path(), R2 = R - w * 1.9, r2 = r - w;
+  for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, k = i % 2 ? r2 : R2; if (i) hole.lineTo(Math.cos(a) * k, Math.sin(a) * k); else hole.moveTo(Math.cos(a) * k, Math.sin(a) * k); }
+  hole.closePath(); shape.holes.push(hole); return shape;
+}
+const easeOutBack = (x: number) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const WOOD = new THREE.Color(0x9b6440), GOLD = new THREE.Color(0xffc93c);
 function shadowy<T extends THREE.Mesh>(m: T, cast = true, recv = true): T { m.castShadow = cast; m.receiveShadow = recv; return m; }
 function cnv(w: number, h = w): [HTMLCanvasElement, CanvasRenderingContext2D] { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")!]; }
 
+type Star = { empty: THREE.Mesh; lit: THREE.Mesh; halo: THREE.Sprite; pop: number };
 type DoorRig = {
   domain: DoorDomain; x: number; w: number; h: number; ready: boolean;
   g: THREE.Group; hinge: THREE.Group; lever: THREE.Group; faceMat: THREE.MeshStandardMaterial; backMat: THREE.MeshStandardMaterial;
   pic: THREE.Mesh; motes: Array<{ sp: THREE.Sprite; ph: number; y: number }>; spill: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   sparkles: Array<{ sp: THREE.Sprite; ph: number }>; ringMat: THREE.MeshBasicMaterial; ring: THREE.Mesh;
   ang: { x: number; v: number }; isOpen: boolean; openT: number; refuseT: number; dim: number;
+  /** Her arch, when this subject has a goal today: stars, how many she has seen light, gold 0..1 and its target. */
+  jambMat: THREE.MeshStandardMaterial; rim: THREE.Mesh | null; goldSparkles: Array<{ sp: THREE.Sprite; ph: number }>;
+  stars: Star[]; arch: HallwayArch | null; shown: number; gold: number; goldT: number; hop: number;
 };
+type Gem = { gg: THREE.Group; ringMat: THREE.MeshStandardMaterial; discMat: THREE.MeshStandardMaterial; halo: THREE.Sprite; on: number; onT: number; pop: number };
+type Grand = {
+  g: THREE.Group; leaves: Array<{ hinge: THREE.Group; side: number; ang: { x: number; v: number } }>; lock: THREE.Group; shackle: THREE.Group;
+  gems: Partial<Record<DoorDomain, Gem>>; leak: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; raysMat: THREE.ShaderMaterial;
+  gift: THREE.Group; lidPivot: THREE.Group; prize: THREE.Group; lockT: number; lockGone: boolean; open: boolean; wiggleT: number; giftT: number;
+};
+type Burst = { p: THREE.Points; g: THREE.BufferGeometry; m: THREE.PointsMaterial; pos: Float32Array; vel: THREE.Vector3[]; age: number; life: number };
 
 type Companion = { vrm: VRM; mixer: THREE.AnimationMixer; actions: Partial<Record<AnimName, THREE.AnimationAction>>; current: AnimName; happy: number; blinkAt: number; lookYaw: number; bodyYaw: number };
 
@@ -142,6 +142,15 @@ export class SubjectHallwayScene {
   private readonly ray = new THREE.Raycaster();
   private readonly ndc = new THREE.Vector2();
   private readonly tmp = new V3();
+  private grand: Grand | null = null;
+  private readonly bursts: Burst[] = [];
+  private confetti: { mesh: THREE.InstancedMesh; parts: Array<{ p: THREE.Vector3; vy: number; sw: number; ph: number; r: THREE.Vector3; rv: THREE.Vector3 }>; age: number } | null = null;
+  private glow: THREE.Texture | null = null;
+  /** Stars pop one at a time when she is in the hallway; then the arches are settled once per visit. */
+  private syncAt = 0;
+  private settled = false;
+  private finale = false;
+  private readonly timers: Array<ReturnType<typeof setTimeout>> = [];
 
   constructor(host: HTMLElement, opts: HallwaySceneOptions) {
     this.host = host;
@@ -167,7 +176,15 @@ export class SubjectHallwayScene {
     this.composer.addPass(new OutputPass());
 
     const domains = opts.doors.map((door) => door.domain);
-    opts.doors.forEach((door, index) => this.buildDoor(door, (index - (domains.length - 1) / 2) * SPACING));
+    this.glow = this.glowTex();
+    if (opts.grand) {
+      // With a grand door, the subject doors stand either side of it (approved mock).
+      const leftCount = Math.ceil(opts.doors.length / 2);
+      opts.doors.forEach((door, index) => this.buildDoor(door, index < leftCount
+        ? -(GRAND_INNER_X + (leftCount - 1 - index) * GRAND_STEP_X) : GRAND_INNER_X + (index - leftCount) * GRAND_STEP_X));
+      this.buildGrand(opts.grand);
+    } else opts.doors.forEach((door, index) => this.buildDoor(door, (index - (domains.length - 1) / 2) * SPACING));
+    this.syncAt = performance.now() / 1000 + (opts.returningFrom ? BACK_S + 0.15 : 0.6);
     this.buildShell();
     this.buildLights();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -235,6 +252,31 @@ export class SubjectHallwayScene {
     console.log(` 🎮 [subject-door] [hallway-3d] [opening] domain=${domain}`);
   }
 
+  /** Today's surprise room opened (the server said so): lock off, doors swing, confetti, the present opens. */
+  startFinale(): void {
+    const grand = this.grand;
+    if (!grand || this.disposed || grand.open) return;
+    this.finale = true;
+    console.log(" 🎮 [subject-door] [hallway-3d] [finale] [start]");
+    if (this.opts.reducedMotion) { grand.lockGone = true; grand.lock.visible = false; grand.open = true; grand.giftT = 3; this.sfx.fanfare(); return; }
+    grand.lockT = 0; this.cheer(); this.sfx.rattle();
+    this.later(0.6, () => this.sfx.whoosh(true));
+    this.later(1.3, () => { grand.open = true; this.sfx.creak(); this.sfx.fanfare(); });
+    this.later(1.6, () => { this.startConfetti(); this.burst(new V3(0, 2.6, 0.6), 0xffd23f, 120, 3.2, 1.6); this.burst(new V3(0, 2.6, 0.6), 0xff8fb8, 70, 2.6, 1.4); });
+    this.later(2.4, () => { grand.giftT = 0; });
+    this.later(2.6, () => { this.play("dance_victory", 0.35); if (this.companion) this.companion.happy = 1; });
+  }
+
+  private later(seconds: number, run: () => void): void {
+    this.timers.push(setTimeout(() => { if (!this.disposed) run(); }, seconds * 1000));
+  }
+
+  private cheer(): void {
+    if (!this.companion) return;
+    if (this.companion.current !== "dance_victory") this.play("surprise_jump", 0.2);
+    this.companion.happy = 1;
+  }
+
   refuse(domain: DoorDomain): void {
     const door = this.doors.find((candidate) => candidate.domain === domain);
     if (!door) return;
@@ -244,6 +286,7 @@ export class SubjectHallwayScene {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.timers.forEach(clearTimeout);
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
@@ -277,6 +320,23 @@ export class SubjectHallwayScene {
     x.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, k = i % 2 ? 9 : 62; x.lineTo(Math.cos(a) * k, Math.sin(a) * k); } x.fill();
     const g = x.createRadialGradient(0, 0, 0, 0, 0, 34); g.addColorStop(0, "rgba(255,255,255,.9)"); g.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = g; x.fillRect(-64, -64, 128, 128);
     return this.tex(c, false);
+  }
+
+  private glowTex(): THREE.Texture {
+    const [c, x] = cnv(128); const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, "#fff"); g.addColorStop(0.25, "rgba(255,255,255,.55)"); g.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    return this.tex(c, false);
+  }
+
+  private discTex(img: HTMLImageElement): THREE.Texture {
+    const size = 512, [c, x] = cnv(size); x.fillStyle = "#fffaf0"; x.beginPath(); x.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2); x.fill();
+    x.drawImage(img, size * 0.13, size * 0.13, size * 0.74, size * 0.74); return this.tex(c);
+  }
+
+  private questionTex(): THREE.Texture {
+    const [c, x] = cnv(256); x.fillStyle = "#fff"; x.beginPath(); x.arc(128, 128, 120, 0, 7); x.fill();
+    x.fillStyle = "#7b4fd6"; x.font = "800 190px 'Arial Rounded MT Bold',system-ui,sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("?", 128, 140);
+    return this.tex(c);
   }
 
   private spillTex(): THREE.Texture {
@@ -327,7 +387,8 @@ export class SubjectHallwayScene {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: twinkle, color: 0xfff0b0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8 }));
       sp.position.set(rand(-0.45, 0.45), rand(0.5, 2), ZB - rand(0.8, 2.2)); sp.scale.setScalar(0.12); g.add(sp); return { sp, ph: i * 1.3, y: sp.position.y };
     });
-    const jamb = shadowy(new THREE.Mesh(ext(frameShape(look.kind, w, h, JT), 0.24, 0.03, 3, 40), std(0x9b6440, { roughness: 0.6 }))); jamb.position.z = ZB - 0.03; g.add(jamb);
+    const jambMat = std(WOOD.clone(), { roughness: 0.6 });
+    const jamb = shadowy(new THREE.Mesh(ext(frameShape(look.kind, w, h, JT), 0.24, 0.03, 3, 40), jambMat)); jamb.position.z = ZB - 0.03; g.add(jamb);
     g.add(shadowy(new THREE.Mesh(ext(frameShape(look.kind, w + 2 * JT, h + JT, 0.05), 0.05, 0.015, 2, 40), std(0xb97c52))));
     // leaf hinged on the FRONT face: it swings OUT toward her (110°) and folds back over the jamb, leaving the doorway clear
     const hinge = new THREE.Group(); hinge.position.set(-w / 2 + 0.025, 0, HZ); g.add(hinge);
@@ -356,8 +417,38 @@ export class SubjectHallwayScene {
     const ring = new THREE.Mesh(ext(frameShape(look.kind, w + 0.5, h + 0.3, 0.07), 0.01, 0, 1, 40), ringMat); ring.position.set(0, 0, 0.2); g.add(ring);
     const hit = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, h + 0.9, 0.5), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     hit.position.set(0, (h + 0.9) / 2, 0.2); hit.userData.domain = door.domain; g.add(hit); this.hits.push(hit);
+    // Her star arch (approved mock): only when the Planner set a goal for this subject today.
+    const arch = this.opts.arches?.find((row) => row.domain === door.domain) ?? null;
+    let rim: THREE.Mesh | null = null;
+    const stars: Star[] = [], goldSparkles: Array<{ sp: THREE.Sprite; ph: number }> = [];
+    if (arch) {
+      const goldMat = std(0xffd65a, { metalness: 1, roughness: 0.22, emissive: 0xffb000, emissiveIntensity: 0.25 });
+      rim = new THREE.Mesh(ext(frameShape(look.kind, lw - 0.12, lh - 0.06, 0.06), 0.015, 0.008, 2, 40), goldMat);
+      rim.position.set(lw / 2, 0, 0.107); rim.visible = false; swing.add(rim);
+      const litGeo = ext(starShape(0.19, 0.09), 0.05, 0.02, 3, 4); litGeo.center();
+      const emptyGeo = ext(starOutlineShape(0.19, 0.09, 0.026), 0.02, 0, 1, 4); emptyGeo.center();
+      const litMat = std(0xffd23f, { emissive: 0xff9a00, emissiveIntensity: 0.55, metalness: 0.35, roughness: 0.3 });
+      const emptyMat = std(0xa8774c, { roughness: 0.8, transparent: true, opacity: 0.85 });
+      const n = arch.goal, span = Math.min(140, 35 * (n - 1)), radius = n > 7 ? 1.32 : 1.22, scale = n > 7 ? 7 / n : 1;
+      for (let k = 0; k < n; k++) {
+        const a = THREE.MathUtils.degToRad(90 + span / 2 - (n > 1 ? (k * span) / (n - 1) : 0));
+        const pos = new V3(Math.cos(a) * radius, h - 0.66 + Math.sin(a) * radius, 0.14);
+        const empty = new THREE.Mesh(emptyGeo, emptyMat); empty.position.copy(pos); empty.scale.setScalar(scale); g.add(empty);
+        const seen = k < arch.seen;
+        const lit = shadowy(new THREE.Mesh(litGeo, litMat), true, false); lit.position.copy(pos); lit.scale.setScalar(seen ? scale : 0.001); lit.visible = seen; lit.userData.scale = scale; g.add(lit);
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: 0xff9a10, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+        halo.position.copy(pos).setZ(0.1); halo.scale.setScalar(0.75 * scale); g.add(halo);
+        stars.push({ empty, lit, halo, pop: seen ? -2 : -1 });
+      }
+      [[-w / 2 - 0.25, h * 0.55], [w / 2 + 0.28, h * 0.85], [w / 2 + 0.22, h * 0.3], [-w / 2 - 0.2, h]].forEach(([sx, sy], i) => {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: twinkle, color: 0xfff3b0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+        sp.position.set(sx, sy, 0.3); sp.scale.setScalar(0.3); g.add(sp); goldSparkles.push({ sp, ph: i * 1.7 });
+      });
+    }
+    const goldAtStart = arch && arch.seen >= arch.goal ? 1 : 0;
     const rig: DoorRig = { domain: door.domain, x, w, h, ready: door.ready, g, hinge, lever, faceMat, backMat, pic, motes, spill, sparkles, ringMat, ring,
-      ang: { x: 0, v: 0 }, isOpen: false, openT: -1, refuseT: -1, dim: 0 };
+      ang: { x: 0, v: 0 }, isOpen: false, openT: -1, refuseT: -1, dim: 0,
+      jambMat, rim, goldSparkles, stars, arch, shown: arch?.seen ?? 0, gold: goldAtStart, goldT: goldAtStart, hop: 0 };
     this.doors.push(rig);
     this.buildProps(rig, this.doors.length - 1, this.opts.doors.length);
     // The picture is an SVG drawn into the door face once it decodes.
@@ -418,9 +509,108 @@ export class SubjectHallwayScene {
     }
   }
 
+  /** The grand door with its lock and one gem per subject with a goal today, and the surprise room behind it (approved mock). */
+  private buildGrand(grand: HallwayGrand): void {
+    const g = new THREE.Group(); this.scene.add(g);
+    const goldMat = std(0xe0ad2a, { metalness: 1, roughness: 0.28, emissive: 0x7a4f00, emissiveIntensity: 0.15 });
+    const jamb = shadowy(new THREE.Mesh(ext(frameShape("round", GW, GH, GT), 0.2, 0.04, 4, 64), goldMat)); jamb.position.z = -0.06; g.add(jamb);
+    g.add(shadowy(new THREE.Mesh(ext(frameShape("round", GW + 2 * GT, GH + GT, 0.08), 0.06, 0.02, 2, 64), std(0x5a3399, { roughness: 0.5 }))));
+    const cy = GH - GW / 2;
+    const leafShape = (inset: number) => {
+      const r = GW / 2 - inset, in2 = 0.008 + inset * 0.45, shape = new THREE.Shape();
+      const yTop = cy + Math.sqrt(r * r - in2 * in2), a0 = Math.atan2(yTop - cy, -in2);
+      shape.moveTo(-GW / 2 + inset, inset); shape.lineTo(-in2, inset); shape.lineTo(-in2, yTop); shape.absarc(0, cy, r, a0, Math.PI, false); shape.lineTo(-GW / 2 + inset, inset); return shape;
+    };
+    const purple = std(0x6b3fc9, { roughness: 0.42 }), border = std(0xf2c440, { metalness: 0.9, roughness: 0.3 });
+    const borderGeo = ext(leafShape(0), 0.06, 0.02, 3, 64), innerGeo = ext(leafShape(0.09), 0.03, 0.02, 3, 64), decoStar = ext(starShape(0.075, 0.034), 0.015, 0.008, 2, 4);
+    const leaves = [1, -1].map((side) => {
+      const hinge = new THREE.Group(); hinge.position.set(-side * GW / 2, 0, -0.04); g.add(hinge);
+      const inner = new THREE.Group(); inner.position.x = side * GW / 2; inner.scale.x = side; hinge.add(inner);
+      inner.add(shadowy(new THREE.Mesh(borderGeo, border)));
+      const panel = shadowy(new THREE.Mesh(innerGeo, purple)); panel.position.z = 0.04; inner.add(panel);
+      [[-0.62, 2.4], [-0.35, 1.5], [-0.75, 0.75], [-0.4, 2.85]].forEach(([x, y]) => { const st = new THREE.Mesh(decoStar, border); st.position.set(x, y, 0.095); inner.add(st); });
+      const handle = shadowy(new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.018, 12, 32), border)); handle.position.set(-0.14, 1.05, 0.12); inner.add(handle);
+      return { hinge, side, ang: { x: 0, v: 0 } };
+    });
+    const leak = new THREE.Mesh(new THREE.PlaneGeometry(GW * 0.9, 0.5), new THREE.MeshBasicMaterial({ map: this.glow, color: 0xfff3a0, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
+    leak.rotation.x = -Math.PI / 2; leak.position.set(0, 0.01, 0.15); g.add(leak);
+    const lock = new THREE.Group(); lock.position.set(0, 1.42, 0.16); g.add(lock);
+    lock.add(shadowy(new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.38, 0.14, 4, 0.07), std(0xffd23f, { metalness: 0.85, roughness: 0.25 }))));
+    const keyhole = std(0x5a3a00);
+    const kh = new THREE.Mesh(new THREE.CircleGeometry(0.045, 32), keyhole); kh.position.set(0, 0.02, 0.071); lock.add(kh);
+    const kh2 = new THREE.Mesh(new RoundedBoxGeometry(0.04, 0.1, 0.01, 2, 0.015), keyhole); kh2.position.set(0, -0.04, 0.07); lock.add(kh2);
+    const shackle = new THREE.Group(); lock.add(shackle);
+    const silver = std(0xd8dbe4, { metalness: 1, roughness: 0.2 });
+    const arc = shadowy(new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.035, 16, 48, Math.PI), silver)); arc.position.y = 0.28; shackle.add(arc);
+    [-0.14, 0.14].forEach((x) => { const leg = shadowy(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 16), silver)); leg.position.set(x, 0.22, 0); shackle.add(leg); });
+    // One gem per subject with a goal today, round the arch.
+    const gems: Grand["gems"] = {};
+    grand.gems.forEach((domain, k) => {
+      const n = grand.gems.length, a = THREE.MathUtils.degToRad(n > 1 ? 152 - (k * 124) / (n - 1) : 90), R = 1.66;
+      const gg = new THREE.Group(); gg.position.set(Math.cos(a) * R, cy + Math.sin(a) * R, 0.1); g.add(gg);
+      const ringMat = std(0x8a6a3a, { metalness: 0.6, roughness: 0.4, emissive: 0xffb000, emissiveIntensity: 0 });
+      gg.add(shadowy(new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.045, 20, 64), ringMat), true, false));
+      const back = new THREE.Mesh(new THREE.CircleGeometry(0.24, 64), std(0x3a2370)); back.position.z = -0.02; gg.add(back);
+      const discMat = new THREE.MeshStandardMaterial({ color: 0x4a3d66, roughness: 0.4, emissive: 0xffffff, emissiveIntensity: 0 });
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.205, 64), discMat); disc.position.z = 0.01; gg.add(disc);
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: 0xffa020, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); halo.scale.setScalar(1.15); halo.position.z = -0.05; gg.add(halo);
+      const arch = this.opts.arches?.find((row) => row.domain === domain), on = arch && arch.seen >= arch.goal ? 1 : 0;
+      gems[domain] = { gg, ringMat, discMat, halo, on, onT: on, pop: -1 };
+      const img = new Image();
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(doorArt(domain).replace("<svg ", '<svg width="512" height="512" '))}`;
+      img.decode().then(() => { if (this.disposed) return; const t = this.discTex(img); discMat.map = t; discMat.emissiveMap = t; discMat.needsUpdate = true; })
+        .catch((error: unknown) => console.warn(` 🎮 [subject-door] [gem] [decode-failed] domain=${domain}`, error));
+    });
+    // The surprise room: narrower than the gap to the side doorways.
+    const room = new THREE.Group(); this.scene.add(room);
+    const roomMat = new THREE.ShaderMaterial({ side: THREE.BackSide,
+      vertexShader: "varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }",
+      fragmentShader: `varying vec3 vW; void main(){ float d=length((vW-vec3(0.,.9,-7.6))*vec3(1.4,1.1,.55))/5.;
+        vec3 c=mix(vec3(1.,.96,.78),vec3(1.,.70,.85),smoothstep(0.,.3,d)); c=mix(c,vec3(.60,.42,.88),smoothstep(.3,.65,d)); c=mix(c,vec3(.29,.18,.56),smoothstep(.65,1.,d));
+        gl_FragColor=vec4(pow(c,vec3(2.2)),1.); }` });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(ROOM_HW * 2, 4.8, 7.8), roomMat); box.position.set(0, 2.4, -3.92); room.add(box);
+    const raysMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 }, k: { value: 0.4 } },
+      vertexShader: "varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
+      fragmentShader: `uniform float t,k; varying vec2 vUv; void main(){ vec2 p=vUv-vec2(.5,.22); float a=atan(p.y,p.x)+t*.12; float r=length(p);
+        float s=smoothstep(.0,.08,abs(fract(a*18./6.2832)-.5)-.18); float f=(1.-s)*smoothstep(1.1,.05,r)*k; gl_FragColor=vec4(vec3(1.,.97,.85)*f,f); }` });
+    const rays = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_HW * 2 - 0.05, 4.7), raysMat); rays.position.set(0, 2.35, -7.75); room.add(rays);
+    ["#7ee8fa", "#8fe388", "#ffe066", "#ffab5e", "#ff6f91"].forEach((c, i) => {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(1.3 + i * 0.11, 0.055, 12, 96, Math.PI), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85 }));
+      band.position.set(0, 0.9, -7.7); room.add(band);
+    });
+    const rfloor = new THREE.Mesh(new THREE.CircleGeometry(1.8, 64), std(0xffb3d9, { roughness: 0.9 })); rfloor.rotation.x = -Math.PI / 2; rfloor.position.set(0, 0.01, -3.9); rfloor.receiveShadow = true; room.add(rfloor);
+    const gift = new THREE.Group(); gift.position.set(0, 0, -3.7); gift.scale.setScalar(1.05); room.add(gift);
+    const giftPurple = std(0x7b4fd6, { roughness: 0.45 }), ribbon = std(0xffd23f, { roughness: 0.35, metalness: 0.3 });
+    const body = shadowy(new THREE.Mesh(new RoundedBoxGeometry(1.2, 0.95, 1.2, 4, 0.06), giftPurple)); body.position.y = 0.475; gift.add(body);
+    const rb1 = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.96, 1.22, 2, 0.02), ribbon); rb1.position.y = 0.475; gift.add(rb1);
+    const rb2 = new THREE.Mesh(new RoundedBoxGeometry(1.22, 0.96, 0.2, 2, 0.02), ribbon); rb2.position.y = 0.475; gift.add(rb2);
+    const q = new THREE.Mesh(new THREE.CircleGeometry(0.2, 48), new THREE.MeshStandardMaterial({ map: this.questionTex(), roughness: 0.5 })); q.position.set(0, 0.5, 0.615); gift.add(q);
+    const lidPivot = new THREE.Group(); lidPivot.position.set(0, 0.95, -0.66); gift.add(lidPivot);
+    const lid = shadowy(new THREE.Mesh(new RoundedBoxGeometry(1.34, 0.26, 1.34, 4, 0.06), std(0x9466ea, { roughness: 0.45 }))); lid.position.set(0, 0.12, 0.66); lidPivot.add(lid);
+    const lb1 = new THREE.Mesh(new RoundedBoxGeometry(0.22, 0.27, 1.36, 2, 0.02), ribbon); lb1.position.copy(lid.position); lidPivot.add(lb1);
+    const lb2 = new THREE.Mesh(new RoundedBoxGeometry(1.36, 0.27, 0.22, 2, 0.02), ribbon); lb2.position.copy(lid.position); lidPivot.add(lb2);
+    [-1, 1].forEach((sd) => { const loop = shadowy(new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.05, 12, 32), ribbon)); loop.position.set(sd * 0.17, 0.4, 0.66); loop.rotation.set(0, 0, sd * 0.5); loop.scale.set(1, 0.75, 1); lidPivot.add(loop); });
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 14), ribbon); knot.position.set(0, 0.33, 0.66); lidPivot.add(knot);
+    const prize = new THREE.Group(); prize.visible = false; prize.position.set(0, 0.35, 0); prize.scale.setScalar(0.3); gift.add(prize);
+    const prizeGeo = ext(starShape(0.55, 0.27), 0.16, 0.05, 4, 4); prizeGeo.center();
+    prize.add(shadowy(new THREE.Mesh(prizeGeo, std(0xffd23f, { emissive: 0xffa800, emissiveIntensity: 0.35, metalness: 0.2, roughness: 0.35 }))));
+    const dark = std(0x3a2b55, { roughness: 0.3 });
+    [-0.11, 0.11].forEach((x) => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 16, 12), dark); eye.scale.set(1, 1.45, 0.5); eye.position.set(x, 0.02, 0.135); prize.add(eye);
+      const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.045, 24), new THREE.MeshBasicMaterial({ color: 0xff9fb0, transparent: true, opacity: 0.8 })); cheek.position.set(x * 1.75, -0.07, 0.132); prize.add(cheek);
+    });
+    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.016, 8, 24, Math.PI), std(0xa2475a)); smile.rotation.z = Math.PI; smile.position.set(0, -0.06, 0.135); prize.add(smile);
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(GW + 0.6, GH + 0.6, 0.5), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    hit.position.set(0, (GH + 0.6) / 2, 0.2); hit.userData.grand = true; g.add(hit); this.hits.push(hit);
+    this.grand = { g, leaves, lock, shackle, gems, leak, raysMat, gift, lidPivot, prize, lockT: -1, lockGone: false, open: false, wiggleT: -1, giftT: -1 };
+    // Already opened today: the room stands open, the present open, no ceremony.
+    if (grand.open) { this.grand.lockGone = true; lock.visible = false; this.grand.open = true; this.grand.giftT = 3; leaves.forEach((leaf) => { leaf.ang.x = 1.5; }); this.finale = true; }
+  }
+
   private buildShell(): void {
     const pts = [new THREE.Vector2(-WALL_W / 2, 0)];
-    for (const door of [...this.doors].sort((a, b) => a.x - b.x)) for (const p of profile(DOOR_LOOK[door.domain].kind, door.w, door.h, 24)) pts.push(new THREE.Vector2(p.x + door.x, p.y));
+    const openings = [...this.doors.map((door) => ({ kind: DOOR_LOOK[door.domain].kind, x: door.x, w: door.w, h: door.h, t: JT })), ...(this.grand ? [{ kind: "round" as DoorKind, x: 0, w: GW, h: GH, t: GT }] : [])].sort((a, b) => a.x - b.x);
+    for (const opening of openings) for (const p of profile(opening.kind, opening.w, opening.h, 24)) pts.push(new THREE.Vector2(p.x + opening.x, p.y));
     pts.push(new THREE.Vector2(WALL_W / 2, 0), new THREE.Vector2(WALL_W / 2, WALL_H), new THREE.Vector2(-WALL_W / 2, WALL_H));
     const [wc, wx] = cnv(512);
     for (let i = 0; i < 8; i++) { wx.fillStyle = "#fff3dc"; wx.fillRect(i * 64, 0, 64, 512); wx.fillStyle = "#ffe7bd"; wx.fillRect(i * 64, 0, 28, 512); }
@@ -429,7 +619,7 @@ export class SubjectHallwayScene {
     wall.receiveShadow = true; this.scene.add(wall);
     const wainM = std(0xf3cfa0, { roughness: 0.75 }), trimM = std(0xc98352);
     const segs: Array<[number, number]> = []; let x0 = -WALL_W / 2;
-    for (const door of [...this.doors].sort((a, b) => a.x - b.x)) { segs.push([x0, door.x - door.w / 2 - JT]); x0 = door.x + door.w / 2 + JT; }
+    for (const opening of openings) { segs.push([x0, opening.x - opening.w / 2 - opening.t]); x0 = opening.x + opening.w / 2 + opening.t; }
     segs.push([x0, WALL_W / 2]);
     for (const [a, b] of segs) {
       const w = b - a, cx = (a + b) / 2; if (w < 0.05) continue;
@@ -484,7 +674,8 @@ export class SubjectHallwayScene {
   /** She stands in the middle gap of the hallway (no props there), a few steps in front of the wall. */
   private placeCompanionSpot(): void {
     const sorted = [...this.doors].sort((a, b) => a.x - b.x), mid = Math.floor(sorted.length / 2);
-    const x = sorted.length % 2 === 0 ? 0 : (sorted[mid].x + (sorted[mid + 1]?.x ?? sorted[mid].x + SPACING)) / 2;
+    // With a grand door she stands just in front of it, a little to one side (approved mock), so the door stays in view.
+    const x = this.grand ? -0.85 : sorted.length % 2 === 0 ? 0 : (sorted[mid].x + (sorted[mid + 1]?.x ?? sorted[mid].x + SPACING)) / 2;
     this.companionPos.set(x, 0, Math.max(1.6, this.camHome.pos.z - 7.7));
     this.companion?.vrm.scene.position.copy(this.companionPos);
   }
@@ -526,22 +717,25 @@ export class SubjectHallwayScene {
   }
 
   // ---------------------------------------------------------------- pointer
-  private pick(e: PointerEvent): DoorDomain | null {
+  private pick(e: PointerEvent): DoorDomain | "grand" | null {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.camera);
     const hit = this.ray.intersectObjects(this.hits, false)[0];
-    return hit ? (hit.object.userData.domain as DoorDomain) : null;
+    return hit ? (hit.object.userData.grand ? "grand" : hit.object.userData.domain as DoorDomain) : null;
   }
   private readonly onPointerDown = (e: PointerEvent) => { this.sfx.init(); this.downAt = [e.clientX, e.clientY]; };
   private readonly onPointerMove = (e: PointerEvent) => {
     if (e.pointerType !== "mouse" || this.phase !== "hall") return;
-    this.hover = this.pick(e); this.renderer.domElement.style.cursor = this.hover ? "pointer" : "default";
+    const picked = this.pick(e);
+    this.hover = picked === "grand" ? null : picked; this.renderer.domElement.style.cursor = picked ? "pointer" : "default";
   };
   private readonly onPointerUp = (e: PointerEvent) => {
     const down = this.downAt; this.downAt = null;
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 12 || this.phase !== "hall") return;
     const domain = this.pick(e);
+    // The grand door is locked until today's surprise: a tap rattles the lock.
+    if (domain === "grand") { if (this.grand && !this.grand.open && !this.opts.reducedMotion) { this.grand.wiggleT = 0; this.sfx.rattle(); if (this.companion) this.companion.happy = 0.6; } return; }
     if (domain) this.opts.onDoorTap(domain);
   };
 
@@ -611,13 +805,141 @@ export class SubjectHallwayScene {
       d.sparkles.forEach(({ sp, ph }) => { const tw = RM ? 0.8 : 0.5 + 0.5 * Math.sin(now * 3.2 + ph); sp.material.opacity = building ? 0.8 * tw : 0; sp.scale.setScalar(building ? 0.18 + 0.22 * tw : 0.001); sp.material.rotation = RM ? 0 : now * 0.8 + ph; });
       if (building) { const q = RM ? 0.5 : (now * 0.6 + d.x) % 1; d.ring.scale.set(0.95 + 0.17 * q, 0.95 + 0.12 * q, 1); d.ringMat.opacity = RM ? 0.5 : 0.7 * (1 - q); }
       else d.ringMat.opacity = 0;
+      this.updateArch(d, now, dt);
     }
+    // Stars she earned on her boards pop in one at a time while she is in the hallway; then the arches are settled.
+    if (this.phase === "hall" && !this.settled && now >= this.syncAt) {
+      const first = this.opts.returningFrom;
+      const next = [...this.doors].sort((a, b) => Number(b.domain === first) - Number(a.domain === first)).find((d) => d.arch && d.shown < d.arch.reps);
+      if (next) this.syncAt = now + (this.popStar(next) ? 1.1 : 0.32);
+      else { this.settled = true; this.opts.onArchesSettled?.(); }
+    }
+    this.updateGrand(now, dt);
+    this.updateEffects(now, dt);
     this.updateCamera(now, dt, rdt, inHall);
     this.updateCompanion(now, dt);
     this.flash.style.opacity = this.flashK.toFixed(3);
     this.composer.render();
   };
   private readonly tmpColor = new THREE.Color();
+
+  /** One more lit star on this door's arch, with its chime; true when the arch just filled (gold, gem, cheer). */
+  private popStar(d: DoorRig): boolean {
+    const k = d.shown++, star = d.stars[k];
+    if (!star) return false;
+    star.lit.visible = true; star.pop = 0; this.sfx.chime(k);
+    this.opts.onStarLit?.(d.domain, d.shown);
+    if (!d.arch || d.shown < d.arch.goal) return false;
+    d.goldT = 1; d.hop = 0.001; this.cheer();
+    const gem = this.grand?.gems[d.domain];
+    if (gem) { gem.onT = 1; gem.pop = 0; this.burst(gem.gg.getWorldPosition(new V3()), 0xfff3a0, 40, 1.6, 1.0); }
+    this.later(0.25, () => this.sfx.goldChord());
+    this.burst(new V3(d.x, 2.2, 0.4), 0xffd23f, 70, 2.4, 1.3);
+    console.log(` 🎮 [subject-door] [hallway-3d] [gold] domain=${d.domain}`);
+    return true;
+  }
+
+  private updateArch(d: DoorRig, now: number, dt: number): void {
+    if (!d.arch) return;
+    const RM = this.opts.reducedMotion;
+    d.gold += (d.goldT - d.gold) * (RM ? 1 : Math.min(1, dt * 3));
+    d.jambMat.color.copy(WOOD).lerp(GOLD, d.gold); d.jambMat.metalness = d.gold; d.jambMat.roughness = 0.6 - 0.38 * d.gold; d.jambMat.emissive.copy(GOLD).multiplyScalar(0.18 * d.gold);
+    if (d.rim) d.rim.visible = d.gold > 0.02;
+    d.goldSparkles.forEach(({ sp, ph }) => { const tw = RM ? 0.8 : 0.5 + 0.5 * Math.sin(now * 3.2 + ph); sp.material.opacity = d.gold * tw; sp.scale.setScalar((0.18 + 0.22 * tw) * d.gold + 0.001); sp.material.rotation = RM ? 0 : now * 0.8 + ph; });
+    d.stars.forEach((star, i) => {
+      const scale = Number(star.lit.userData.scale ?? 1);
+      if (star.pop >= 0) { star.pop += dt / 0.6; const p = clamp01(star.pop); star.lit.scale.setScalar(Math.max(0.001, (RM ? 1 : easeOutBack(p)) * scale)); star.lit.rotation.z = RM ? 0 : (1 - p) * -2.2; if (star.pop >= 1) star.pop = -2; }
+      if (star.lit.visible && star.pop === -2) { const w = d.gold > 0.5 && !RM ? Math.sin(now * 2.6 + i * 0.6) : 0; star.lit.scale.setScalar((1 + 0.1 * w) * scale); star.lit.rotation.z = w * 0.14; }
+      star.empty.visible = !star.lit.visible || star.pop >= 0;
+      const target = star.lit.visible ? (d.gold > 0.5 ? 0.42 : 0.28) : 0; star.halo.material.opacity += (target - star.halo.material.opacity) * Math.min(1, dt * 5);
+    });
+    if (d.hop > 0) { d.hop += dt / 0.6; const h = RM ? 0 : Math.sin(Math.PI * clamp01(d.hop)) * 0.12; d.stars.forEach((star) => { star.lit.position.z = 0.14 + h; }); if (d.hop >= 1) d.hop = 0; }
+  }
+
+  private updateGrand(now: number, dt: number): void {
+    const grand = this.grand; if (!grand) return;
+    const RM = this.opts.reducedMotion;
+    for (const gem of Object.values(grand.gems)) {
+      if (!gem) continue;
+      gem.on += (gem.onT - gem.on) * (RM ? 1 : Math.min(1, dt * 4));
+      gem.discMat.color.setHex(0x4a3d66).lerp(this.tmpColor.setHex(0xffffff), gem.on); gem.discMat.emissiveIntensity = 0.12 * gem.on;
+      gem.ringMat.color.setHex(0x8a6a3a).lerp(this.tmpColor.setHex(0xffd23f), gem.on); gem.ringMat.emissiveIntensity = 0.5 * gem.on;
+      gem.halo.material.opacity = gem.on * (RM ? 0.3 : 0.25 + 0.08 * Math.sin(now * 2.4));
+      if (gem.pop >= 0) { gem.pop += dt / 0.8; const p = clamp01(gem.pop); gem.gg.scale.setScalar(RM ? 1 : 1 + Math.sin(Math.PI * p) * 0.45); if (gem.pop >= 1) { gem.pop = -1; gem.gg.scale.setScalar(1); } }
+    }
+    grand.leak.material.opacity = this.finale ? 0 : 0.45 + (RM ? 0 : 0.2 * Math.sin(now * 2.6));
+    if (grand.wiggleT >= 0) { grand.wiggleT += dt; grand.lock.rotation.z = Math.sin(grand.wiggleT * 30) * 0.12 * (1 - grand.wiggleT / 0.5); if (grand.wiggleT > 0.5) { grand.wiggleT = -1; grand.lock.rotation.z = 0; } }
+    if (grand.lockT >= 0 && !grand.lockGone) {
+      grand.lockT += dt; const t = grand.lockT;
+      if (t < 0.6) { grand.lock.rotation.z = Math.sin(t * 38) * 0.16; grand.lock.position.x = Math.sin(t * 45) * 0.02; }
+      else {
+        const q = clamp01((t - 0.6) / 0.8); grand.shackle.position.y = Math.min(1, q * 4) * 0.08;
+        grand.lock.position.set(q * 0.5, 1.42 + q * q * 3.4, 0.16 + q * 1.2); grand.lock.rotation.set(q * 2, q * 3, 0.5 * q); grand.lock.scale.setScalar(1 - q * 0.5);
+        if (q >= 1) { grand.lockGone = true; grand.lock.visible = false; }
+      }
+    }
+    for (const leaf of grand.leaves) { for (let r = dt, n = 0; r > 1e-6 && n < 16; r -= 1 / 60, n++) this.spring(leaf.ang, grand.open ? 1.5 : 0, Math.min(r, 1 / 60), 26, 9); leaf.hinge.rotation.y = leaf.side * leaf.ang.x; }
+    grand.raysMat.uniforms.t.value = RM ? 0 : now; grand.raysMat.uniforms.k.value = 0.35 + (grand.open ? 0.25 : 0);
+    if (grand.giftT >= 0) {
+      grand.giftT += dt; const t = grand.giftT;
+      grand.gift.rotation.z = t < 1.0 && !RM ? Math.sin(t * 24) * 0.06 * (1 - t) : 0;
+      const lk = RM ? 1 : clamp01((t - 1.0) / 0.5); grand.lidPivot.rotation.x = -1.9 * easeOutBack(lk);
+      const pk = RM ? 1 : clamp01((t - 1.15) / 0.9); grand.prize.visible = pk > 0;
+      grand.prize.position.y = 0.35 + 1.75 * easeOutBack(pk) + (RM || pk < 1 ? 0 : Math.sin(now * 2) * 0.08); grand.prize.scale.setScalar(0.3 + 0.7 * easeOutBack(pk));
+      grand.prize.rotation.y = RM ? 0 : (pk < 1 ? (1 - pk) * 6.28 : Math.sin(now * 1.3) * 0.3);
+      if (t > 1.0 && t - dt <= 1.0) { this.burst(new V3(0, 1.3, -3.7), 0xffd23f, 90, 2.6, 1.4); this.sfx.goldChord(); }
+    }
+  }
+
+  private burst(origin: THREE.Vector3, color: number, count = 50, speed = 2.2, life = 1.2): void {
+    if (this.opts.reducedMotion) return;
+    const pos = new Float32Array(count * 3), vel: THREE.Vector3[] = [];
+    for (let i = 0; i < count; i++) {
+      pos.set([origin.x, origin.y, origin.z], i * 3); const a = rand(0, Math.PI * 2);
+      vel.push(new V3(Math.cos(a) * rand(0.3, 1), rand(0.4, 1.4), Math.abs(Math.sin(a)) * rand(0.2, 0.8)).multiplyScalar(speed * rand(0.5, 1)));
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const m = new THREE.PointsMaterial({ color, size: 0.12, map: this.glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const p = new THREE.Points(g, m); this.scene.add(p); this.bursts.push({ p, g, m, pos, vel, age: 0, life });
+  }
+
+  private startConfetti(): void {
+    if (this.opts.reducedMotion) return;
+    if (!this.confetti) {
+      const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.075, 0.12), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 260);
+      mesh.frustumCulled = false; this.scene.add(mesh);
+      this.confetti = { mesh, parts: [], age: -1 };
+    }
+    const colors = [0xff6f91, 0xffd23f, 0x7ee8fa, 0x8fe388, 0x8b6fe0, 0xff9a5e].map((c) => new THREE.Color(c));
+    this.confetti.parts = Array.from({ length: 260 }, (_, i) => {
+      this.confetti!.mesh.setColorAt(i, colors[i % colors.length]);
+      return { p: new V3(rand(-7, 7), rand(5.4, 9.5), rand(0.4, 6.5)), vy: rand(-1.4, -0.7), sw: rand(0.5, 1.6), ph: rand(0, 6.28), r: new V3(rand(0, 6), rand(0, 6), rand(0, 6)), rv: new V3(rand(-6, 6), rand(-6, 6), rand(-6, 6)) };
+    });
+    if (this.confetti.mesh.instanceColor) this.confetti.mesh.instanceColor.needsUpdate = true;
+    this.confetti.mesh.visible = true; this.confetti.age = 0;
+  }
+
+  private readonly cm = new THREE.Matrix4();
+  private readonly cq = new THREE.Quaternion();
+  private readonly ce = new THREE.Euler();
+  private readonly one = new V3(1, 1, 1);
+  private updateEffects(now: number, dt: number): void {
+    for (let k = this.bursts.length - 1; k >= 0; k--) {
+      const b = this.bursts[k]; b.age += dt;
+      for (let i = 0; i < b.vel.length; i++) { b.vel[i].y -= 2.4 * dt; b.vel[i].multiplyScalar(1 - dt * 0.9); b.pos[i * 3] += b.vel[i].x * dt; b.pos[i * 3 + 1] += b.vel[i].y * dt; b.pos[i * 3 + 2] += b.vel[i].z * dt; }
+      b.g.attributes.position.needsUpdate = true; b.m.opacity = 1 - b.age / b.life;
+      if (b.age > b.life) { this.scene.remove(b.p); b.g.dispose(); b.m.dispose(); this.bursts.splice(k, 1); }
+    }
+    const c = this.confetti;
+    if (!c || c.age < 0) return;
+    c.age += dt;
+    if (c.age > 6) { c.age = -1; c.mesh.visible = false; return; }
+    c.parts.forEach((part, i) => {
+      part.p.y = Math.max(0.03, part.p.y + part.vy * dt); part.p.x += Math.sin(now * part.sw + part.ph) * dt * 0.5; if (part.p.y > 0.04) part.r.addScaledVector(part.rv, dt);
+      c.mesh.setMatrixAt(i, this.cm.compose(this.tmp.copy(part.p), this.cq.setFromEuler(this.ce.set(part.r.x, part.r.y, part.r.z)), this.one));
+    });
+    c.mesh.instanceMatrix.needsUpdate = true;
+  }
 
   private updateCamera(now: number, dt: number, rdt: number, inHall: boolean): void {
     const RM = this.opts.reducedMotion;
@@ -641,15 +963,17 @@ export class SubjectHallwayScene {
       else { const q = ease(clamp01((t - 0.45) / 0.75)); this.camera.position.lerpVectors(this.P1, this.camHome.pos, q); this.camLook.lerpVectors(this.L1, this.camHome.look, q); this.setFov(FOV); }
       const door = this.doors.find((candidate) => candidate.domain === this.chosen);
       if (t > 0.55 && door?.isOpen) { door.isOpen = false; door.openT = -1; this.sfx.thud(); }
-      if (t >= (RM ? 0.4 : BACK_S)) { this.phase = "hall"; this.chosen = null; this.flashK = 0; this.play("wave", 0.3); }
+      if (t >= (RM ? 0.4 : BACK_S)) { this.phase = "hall"; this.chosen = null; this.flashK = 0; this.play("wave", 0.3); this.syncAt = performance.now() / 1000 + 0.15; }
     } else if (inHall) {
       const goalPos = this.tmp.copy(this.camHome.pos);
       const goalLook = this.goalLook.copy(this.camHome.look);
       if (!RM) {
-        if (this.chosen) { const x = this.doors.find((door) => door.domain === this.chosen)!.x; goalPos.add(this.tmp2.set(x * 0.1, -0.08, -this.camHome.pos.z * 0.07)); goalLook.lerp(this.tmp2.set(x, 1.5, 0), 0.14); }
+        // While the grand door opens the camera leans in toward the surprise room (approved mock).
+        if (this.finale && this.grand?.lockT !== undefined && this.grand.lockT >= 0) { goalPos.lerp(this.tmp2.set(0, 2.1, this.camHome.pos.z * FINALE_CAM_Z), 0.6); goalLook.set(0, 1.75, -2.5); }
+        else if (this.chosen) { const x = this.doors.find((door) => door.domain === this.chosen)!.x; goalPos.add(this.tmp2.set(x * 0.1, -0.08, -this.camHome.pos.z * 0.07)); goalLook.lerp(this.tmp2.set(x, 1.5, 0), 0.14); }
         goalPos.x += Math.sin(now * 0.17) * 0.06;
       }
-      const kc = RM ? 1 : 1 - Math.exp(-dt * 2.4);
+      const kc = RM ? 1 : 1 - Math.exp(-dt * (this.finale ? 1.4 : 2.4));
       this.camera.position.lerp(goalPos, kc); this.camLook.lerp(goalLook, kc);
     }
     this.camera.lookAt(this.camLook);

@@ -17,7 +17,7 @@ import {
   persistDirectExperience, buildDirectLearningCycleInput, runDirectBrowserSmokeCheck, mathPlannerCandidateCards, MATH_BROWSER_VERIFIER_VERSION, type DirectPlaywrightReport, type DirectArtifact, type DirectLearningExperiencePlan,
   type DirectArtworkBundle, type MathDesignPacket, type MathLearningProgram,
 } from "../engine/directMathExperience";
-import { getLearningCycle, savePaintedNodeArtwork, transitionLearningCycle } from "../engine/learningCycleRepository";
+import { getLearningCycle, lockDailyGoal, savePaintedNodeArtwork, transitionLearningCycle } from "../engine/learningCycleRepository";
 import { isPublishedArtifactNode } from "../engine/learningBoardInstances";
 import { generateCanonicalProgressionArtifact } from "../engine/canonicalProgressionGenerator";
 import { upsertProfileContentCatalog } from "../engine/learningDecisionContext";
@@ -1141,6 +1141,8 @@ async function runSpellingTargetedGeneration(childId: string, homeworkId: string
       assumptions: contract.assumptions,
       boardDefinition: contract.boardDefinition, agencyExperiment: contract.agencyExperiment,
     });
+    // Today's goal the Planner set with this Teaching board (subject doors); recorded once.
+    if (result.output.dailyGoal) lockDailyGoal(childId, homeworkId, result.output.dailyGoal, "teaching", { rootDir });
     await verifyPreparingBoardCanvas({...scope,directory:path.join(draft,'canvas-verification'),acceptAsAuthored:true});
     const teachingNodeIds = new Set(contract.nodes.map(node => node.nodeId));
     if (!getMathGenerationStatus(childId, homeworkId, { rootDir })?.programHash) writeMathGenerationJob({ ...scope, programHash, designHash, nodeIds: active.nodePlan.map(node => node.id).filter(nodeId => teachingNodeIds.has(nodeId)) });

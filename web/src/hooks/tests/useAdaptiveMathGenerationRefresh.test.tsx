@@ -143,6 +143,30 @@ describe("useAdaptiveMathGenerationRefresh", () => {
     expect(onStatusChanged).toHaveBeenCalledTimes(1);
     expect(onStatusChanged).toHaveBeenCalledWith(expect.objectContaining({updatedAt:"t2"}));
   });
+  // 2026-12-01 robot catch (spellingNextBoardAcceptance at ~96 s): Discovery's waiting screen stayed on "Your map is
+  // ready!" with no Let's go. The board copy read after Discovery already showed the published Teaching board, so the
+  // kiosk stopped asking (enabled went false) while the status read was in flight; the answer was dropped and the
+  // screen, which opens only on the server's published status, never heard it. Logs showed board_ready on the server
+  // and screen=waiting on the kiosk; the lab missed it because it only raced when the board published within ~2 s.
+  it("keeps a started watch for the waiting screen until it reads the published status", async () => {
+    let finish!: (value: unknown) => void;
+    const onStatusChanged = vi.fn(async () => ({ revision: 1 }));
+    const fetchMock = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValue({ ok: true, json: async () => ({ updatedAt: "t2", phase: "board_ready", nodes: [] }) });
+    vi.stubGlobal("fetch", fetchMock);
+    const { result, rerender } = renderHook((props: { enabled: boolean; intervalMs?: number }) => useAdaptiveMathGenerationRefresh({
+      childId: "ila", homeworkId: "hw", ...props, onStatusChanged, holdUntilPublished: true,
+    }), { initialProps: { enabled: true, intervalMs: 10_000 } as { enabled: boolean; intervalMs?: number } });
+    // The newer board copy already shows the published board: the App stops asking and the surface closes.
+    rerender({ enabled: false, intervalMs: undefined });
+    await act(async () => { finish({ ok: true, json: async () => ({ updatedAt: "t2", phase: "board_ready", nodes: [] }) }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.status?.phase).toBe("board_ready");
+    // Published is the watch's own end: nothing keeps polling after it.
+    const calls = fetchMock.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(fetchMock).toHaveBeenCalledTimes(calls);
+  });
   it("retries the same terminal status when the board refresh failed",async()=>{
     const onStatusChanged=vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({revision:2});
     vi.stubGlobal("fetch",vi.fn().mockResolvedValue({ok:true,json:async()=>({updatedAt:"t1",phase:"board_ready",nodes:[]})}));

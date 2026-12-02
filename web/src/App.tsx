@@ -894,6 +894,7 @@ function App() {
     intervalMs: resolvePreparationSurface(preparationSurfaceInput) ? 10_000 : undefined,
     onStatusChanged: refreshPlannerBoardPacket,
     keepPollingWhilePublished: hasUnbuiltActivity(plannerBoardPacket),
+    holdUntilPublished: !parentPreviewActive && !homeworkSessionFinished,
   });
   // Whether the board is ready is the server's publication fact, not a guess from portal locks.
   const preparationSurface = resolvePreparationSurface({ ...preparationSurfaceInput, published: isPublishedStatus(generationProgress.status) });
@@ -2359,6 +2360,8 @@ function App() {
           onHallwayChange={handleSubjectHallwayChange}
           getMouthLevel={subjectHallwayMouthLevel}
           onDoorOpening={announceDoorOpening}
+          surpriseRoom={plannerBoardPacket.surpriseRoom ?? null}
+          onSurpriseChestOpened={(chest) => { if (chest.bonus && chest.homeworkId && chest.nodeId) sendMessage("reward_drop", { homeworkId: chest.homeworkId, nodeId: chest.nodeId }); }}
         >
         <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">
           {!plannerBoardLaunch && !postActivityEngagement ? (

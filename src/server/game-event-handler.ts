@@ -21,7 +21,7 @@ import { shouldPersistSessionData } from "../utils/runtimeMode";
 import { rewriteChildNameForTts } from "./sessionTextHelpers";
 import type { WsTtsBridge } from "./ws-tts-bridge";
 import { getLearningCycle, type LearningCycleRecordV2 } from "../engine/learningCycleRepository";
-import { recordSpellingDiscoveryAttempt } from "../engine/learningCycleRuntime";
+import { recordSpellingDiscoveryAttempt, spellingAnswerShown } from "../engine/learningCycleRuntime";
 import { withOriginalSpellingChart } from "../chart/spelling/originalResponses";
 import { schemas } from '../chart/spelling/schemas';
 import { recordFact } from '../chart/spelling/record';
@@ -692,10 +692,13 @@ export function handleGameEventForSession(
           const support = hinted && live.support.status !== "assisted" ? { status: "assisted" as const, scaffolds: [...(live.support.scaffolds ?? []), "game_hint"] }
             : encounterCheck && live.support.status === "unknown" ? { status: "unassisted" as const, scaffolds: [] as string[] } : live.support;
           if (encounterCheck && support.status === "unassisted") console.log(` 🎮 [spelling] [encounter-check] [own-answer] item=${request.itemId}`);
-          const legacy = {childId,homeworkId:launch.homeworkId,attempt:{...request,...(incomplete ? {incomplete} : {})},support,artifactHash:live.artifactHash,sessionId:live.sessionId,launchId:launch.launchId,instrumentSignals:live.instrumentSignals};
+          // Issue #61: the screen when this word opened, as the game contract kept it; the runtime labels a leaked answer.
+          const screenText = typeof event.screenAtOpen === "string" ? event.screenAtOpen : undefined;
+          const answerShownOnScreen = Boolean(spellingAnswerShown(spellingItem, screenText));
+          const legacy = {childId,homeworkId:launch.homeworkId,attempt:{...request,...(incomplete ? {incomplete} : {})},support,artifactHash:live.artifactHash,sessionId:live.sessionId,launchId:launch.launchId,instrumentSignals:live.instrumentSignals,...(screenText ? {screenText} : {})};
           const committed = withOriginalSpellingChart(childId, db => commitOriginalSpellingAttempt(db,launch.homeworkId,request,()=>{
             if (!live.chartItemId) throw new Error("chart_live_presentation_required");
-            return {legacy,response:{assignmentId:launch.homeworkId,sessionId:live.sessionId,itemId:live.chartItemId,sourceResponseId:request.attemptId,rawResponse:keyboard.rawResponse,status:incomplete ? "unknown" : keyboard.unreadable ? "ambiguous" : "answered",support:{spellingShown:live.spellingShown ?? null,hint:null,companionHelp:support.status === "assisted" ? true : null,audioReplays:live.audioReplays ?? null}}};
+            return {legacy,response:{assignmentId:launch.homeworkId,sessionId:live.sessionId,itemId:live.chartItemId,sourceResponseId:request.attemptId,rawResponse:keyboard.rawResponse,status:incomplete ? "unknown" : keyboard.unreadable ? "ambiguous" : "answered",support:{spellingShown:answerShownOnScreen ? true : live.spellingShown ?? null,hint:null,companionHelp:support.status === "assisted" ? true : null,audioReplays:live.audioReplays ?? null}}};
           },recordSpellingDiscoveryAttempt)) ?? recordSpellingDiscoveryAttempt(legacy);
           const correct = committed.observations.find(row => row.observationId === request.attemptId)?.result.correct;
           // The private word bank cannot override the code-scored raw response.

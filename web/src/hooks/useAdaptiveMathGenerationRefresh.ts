@@ -19,6 +19,8 @@ const GENERATION_WATCH_DELAYS_MS = [
   300_000,
   300_000,
 ] as const;
+/** The server's published phases: a watch ends when it reads one. */
+const PUBLISHED_PHASES: ReadonlySet<string> = new Set(["board_ready", "probe_ready", "successor_published"]);
 const UNCHANGED_POLL_WINDOW_MS = 15 * 60_000;
 /**
  * After the quick checks, the screen keeps checking once a minute and pauses only after three hours (BUGS.md S45,
@@ -35,6 +37,11 @@ export function useAdaptiveMathGenerationRefresh(input: {
   onStatusChanged: (status: GenerationStatus) => unknown | Promise<unknown>;
   /** A published board still has an unbuilt activity: keep checking until it is built (BUGS.md S28). */
   keepPollingWhilePublished?: boolean;
+  /**
+   * A waiting screen depends on this watch: once started, it ends on the server's published status, not because a
+   * newer board copy stopped asking (2026-12-01 robot: the answer was dropped and "Let's go!" never came).
+   */
+  holdUntilPublished?: boolean;
 }) {
   const scope = `${input.childId ?? ""}:${input.homeworkId ?? ""}`;
   const [snapshot, setSnapshot] = useState<{
@@ -49,10 +56,19 @@ export function useAdaptiveMathGenerationRefresh(input: {
   const keepPolling = useRef(Boolean(input.keepPollingWhilePublished));
   keepPolling.current = Boolean(input.keepPollingWhilePublished);
   const checkNow = useCallback(() => checkRef.current?.(), []);
+  const watchedScope = useRef<string | null>(null);
+  const readPublished = snapshot.scope === scope && PUBLISHED_PHASES.has(snapshot.status?.phase ?? "");
+  if (input.enabled) watchedScope.current = scope;
+  else if (!input.holdUntilPublished || readPublished || watchedScope.current !== scope) watchedScope.current = null;
+  const watching = watchedScope.current === scope;
+  const heldForPublication = watching && !input.enabled;
+  useEffect(() => {
+    if (heldForPublication) console.log(" 🎮 [adaptive-math-status] [watch] [held-until-published]");
+  }, [heldForPublication]);
   useEffect(() => {
     const childId = input.childId?.trim().toLowerCase() ?? "";
     const homeworkId = input.homeworkId?.trim() ?? "";
-    if (!input.enabled || !childId || !homeworkId) return;
+    if (!watching || !childId || !homeworkId) return;
 
     let cancelled = false;
     let pollCount = 0;
@@ -97,7 +113,7 @@ export function useAdaptiveMathGenerationRefresh(input: {
         if (lastUpdatedAt !== null && statusChanged) pollCount = 0;
         lastUpdatedAt = status.updatedAt;
         succeeded = true;
-        if ((status.phase === "board_ready" || status.phase === "probe_ready" || status.phase === "successor_published") && !keepPolling.current) return;
+        if (PUBLISHED_PHASES.has(status.phase) && !keepPolling.current) return;
       } catch (error: unknown) {
         if (cancelled || requestId !== requestSequence) return;
         console.warn(" 🎮 [adaptive-math-status] [poll] [unavailable]", error);
@@ -147,6 +163,6 @@ export function useAdaptiveMathGenerationRefresh(input: {
       if (checkRef.current === check) checkRef.current = null;
       if (timer) clearTimeout(timer);
     };
-  }, [scope, input.childId, input.enabled, input.homeworkId, input.intervalMs, input.onStatusChanged]);
+  }, [scope, input.childId, watching, input.homeworkId, input.intervalMs, input.onStatusChanged]);
   return { ...(snapshot.scope === scope ? snapshot : {status:null,error:null,paused:false,checking:false,checkedAt:null}), checkNow };
 }
