@@ -55,6 +55,13 @@ describe("session scorecard with retries", () => {
       fs.copyFileSync(path.join(sessionDir, "game-traces.ndjson"), path.join(switched, "game-traces.ndjson"));
       fs.appendFileSync(path.join(switched, "game-traces.ndjson"), "\n" + [0, 1, 2].map(index => JSON.stringify({ ts: at(2 + index / 10), nodeId: "other-subject-stop", activityTitle: "Letter Rush", type: "attempt_event" })).join("\n"));
       expect(writeSessionScorecard({ childId: "lab-child", homeworkId: "hw-math", sessionDir: switched }, { rootDir })!.answers.given).toBe(5);
+      // 2026-12-02 (owner pass, before #59 merges): her other subject's games are not this subject's play time either.
+      // A math card showed 14.4 play minutes that were her spelling; the scorecard now sets the other subject's stops aside.
+      const leaked = writeSessionScorecard({ childId: "lab-child", homeworkId: "hw-math", sessionDir: switched }, { rootDir })!.minutes!;
+      const apart = writeSessionScorecard({ childId: "lab-child", homeworkId: "hw-math", sessionDir: switched, otherSubjectStops: ["other-subject-stop"] }, { rootDir })!.minutes!;
+      expect(leaked.play).toBeGreaterThan(0);
+      expect(apart.play).toBe(0);
+      expect(apart.learning).toBe(leaked.learning);
       expect(fs.existsSync(path.join(rootDir, "src/context/lab-child/sunny_health/parent-alerts.ndjson"))).toBe(false);
       // 2026-12-02: another subject's lane after a door switch gets a card only when she answered there this session.
       const later = path.join(rootDir, "logs/sessions/s2"); fs.mkdirSync(later, { recursive: true });

@@ -19,7 +19,8 @@ const read = (file: string): Row[] => fs.existsSync(file) ? fs.readFileSync(file
 const time = (row: Row) => Date.parse(row.ts ?? "");
 const round1 = (value: number) => Math.round(value * 10) / 10;
 
-export function sessionMinutes(sessionDir: string, cycle?: Pick<LearningCycleRecordV2, "nodes"> | null): SessionMinutes | undefined {
+/** `otherSubjectStops`: stops of her other subjects in this session (after a door switch); their time is "other", never this subject's play (2026-12-02). */
+export function sessionMinutes(sessionDir: string, cycle?: Pick<LearningCycleRecordV2, "nodes"> | null, otherSubjectStops: ReadonlySet<string> = new Set()): SessionMinutes | undefined {
   const metadata = JSON.parse(fs.readFileSync(path.join(sessionDir, "metadata.json"), "utf8")) as { startedAt?: string };
   const start = Date.parse(metadata.startedAt ?? "");
   if (!Number.isFinite(start)) return undefined;
@@ -29,6 +30,7 @@ export function sessionMinutes(sessionDir: string, cycle?: Pick<LearningCycleRec
   const endedAt = fs.existsSync(summary) ? Date.parse(fs.readFileSync(summary, "utf8").match(/^endedAt: (\S+)/m)?.[1] ?? "") : NaN;
   const end = Number.isFinite(endedAt) ? endedAt : Math.max(start, ...[...traces, ...events].map(time));
   const nodeKind = (nodeId: string | undefined): Kind => {
+    if (nodeId && otherSubjectStops.has(nodeId)) return "other";
     const node = cycle?.nodes.find(candidate => candidate.nodeId === nodeId) as { role?: string; implementationType?: string } | undefined;
     return node && node.role !== "mystery" && node.implementationType !== "mystery" ? "learning" : "play";
   };
