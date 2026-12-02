@@ -894,6 +894,7 @@ function App() {
     intervalMs: resolvePreparationSurface(preparationSurfaceInput) ? 10_000 : undefined,
     onStatusChanged: refreshPlannerBoardPacket,
     keepPollingWhilePublished: hasUnbuiltActivity(plannerBoardPacket),
+    holdUntilPublished: !parentPreviewActive && !homeworkSessionFinished,
   });
   // Whether the board is ready is the server's publication fact, not a guess from portal locks.
   const preparationSurface = resolvePreparationSurface({ ...preparationSurfaceInput, published: isPublishedStatus(generationProgress.status) });
