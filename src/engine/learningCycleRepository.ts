@@ -521,6 +521,19 @@ export function isItemIntakeMathCycle(cycle: Pick<LearningCycleRecordV2, "domain
 
 /** A stop whose build was cut off before any answer arrived (the kiosk restarted mid-build). */
 export const CUT_OFF_STOP_REASON = "successor_node_failed:provider_outcome_uncertain:";
+/** A build request that never reached the provider (no network): nothing was paid (2026-12-02). */
+export const NOT_SENT_FAILURE = /: not_sent: /;
+const NEVER_SENT_NOTE = "It was never sent (no network), so nothing was paid.";
+export const MAX_STOP_REBUILD_TRIES = 12;
+/** Rebuilds of a stop that failed without ever being sent: free, so they never use up its one paid rebuild. */
+export function neverSentRebuilds(cycle: Pick<LearningCycleRecordV2, "decisionHistory">, nodeId: string): number {
+  return cycle.decisionHistory.filter(row => row.eventType === "not_ready_paid_retry_failed" && row.nodeId === nodeId && row.reason.includes(NEVER_SENT_NOTE)).length;
+}
+/** Paid rebuild approvals of a stop, not counting the ones that were never sent. */
+export function paidStopRebuilds(cycle: Pick<LearningCycleRecordV2, "decisionHistory">, nodeId: string): { paid: number; tries: number } {
+  const tries = cycle.decisionHistory.filter(row => row.eventType === "not_ready_paid_retry_authorized" && row.reason.startsWith(paidRetryReasonPrefix(nodeId))).length;
+  return { paid: tries - neverSentRebuilds(cycle, nodeId), tries };
+}
 /** A stop whose finished game lost the bind race to her own session (Ila, 2026-11-11); its saved build replays free. */
 export const LOST_BIND_STOP_REASON = "successor_node_failed:learning_cycle_revision_conflict:";
 /** A build the provider refused (for example an empty credit balance) was never billed: one owner-approved rebuild (S29). */
@@ -2121,7 +2134,10 @@ export function transitionLearningCycle(
     // recorded before any purchase; the stop stays Not ready until the rebuild binds. An approved rebuild that the
     // connection cut off may be approved once more (Ila, 2026-11-24: a VPN dropped every rebuild); never a third.
     const node = nodeOrThrow(next, event.nodeId);
-    const approvals = current.decisionHistory.filter(row => row.eventType === "not_ready_paid_retry_authorized" && row.reason.startsWith(paidRetryReasonPrefix(node.nodeId))).length;
+    // A rebuild that never left (no network) was free and does not count (2026-12-02); twelve tries in all at most.
+    const tries = current.decisionHistory.filter(row => row.eventType === "not_ready_paid_retry_authorized" && row.reason.startsWith(paidRetryReasonPrefix(node.nodeId))).length;
+    const approvals = tries - neverSentRebuilds(current, node.nodeId);
+    if (tries >= MAX_STOP_REBUILD_TRIES) throw new Error(`cut_off_stop_retry_not_eligible:${node.nodeId}:too_many_tries`);
     const refusal = !(node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) || node.notReadyReason?.startsWith(LOST_BIND_STOP_REASON) || node.notReadyReason?.startsWith(REFUSED_STOP_REASON)) ? `reason:${node.notReadyReason ?? "ready"}`
       : node.artifactBinding ? "already_bound" : !next.boards || !currentBoardInstance(next).nodeIds.includes(node.nodeId) ? "not_on_current_board" : !event.reason.trim() ? "reason_required"
       : approvals >= 2 ? "already_approved_twice" : approvals === 1 && !node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) ? "already_approved_and_not_cut_off" : "";
@@ -2132,7 +2148,7 @@ export function transitionLearningCycle(
     const node = nodeOrThrow(next, event.nodeId);
     if (!node.notReadyReason?.startsWith("paid_retry_in_progress:") || node.artifactBinding) throw new Error(`cut_off_stop_retry_not_in_progress:${node.nodeId}`);
     node.notReadyReason = `successor_node_failed:${event.reason}`;
-    reason = `The one approved rebuild of node=${node.nodeId} failed; it stays Not ready.`;
+    reason = `The one approved rebuild of node=${node.nodeId} failed; it stays Not ready.${NOT_SENT_FAILURE.test(event.reason) ? ` ${NEVER_SENT_NOTE}` : ""}`;
   } else if (event.type === "owner_replan_requested") {
     // Also from a wait for the graded test (Reina 2026-11-26: marked waiting five days before her test).
     if (!["board_ready", "baseline_ready", "baseline_active", "awaiting_calibration"].includes(current.lifecycle) || !current.boards?.length
