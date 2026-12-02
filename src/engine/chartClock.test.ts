@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openChart } from "../chart/db";
 import { exportEvents } from "../chart/exportEvents";
-import { recordAssignment } from "../chart/spelling/record";
+import { recordAssignment, recordFact } from "../chart/spelling/record";
 import { bondLockedPredictions } from "./predictionBond";
 import { getLearningCycle, lockBaselineSchoolForecast, type LearningCycleRecordV2 } from "./learningCycleRepository";
 import { buildSpellingRecallItems, createSpellingDiscoveryCycle } from "./learningCycleIngest";
@@ -73,5 +73,53 @@ describe("a lock is written to the chart when it is made", () => {
     try { expect(bondLockedPredictions(db, missed)).toMatchObject({ recorded: 1, late: 1 }); } finally { db.close(); }
     const late = logs.find(line => line.includes("[prediction-bond] [late]"));
     expect(late).toMatch(/minutesLate=9\d/);
+  });
+});
+
+// 2026-12-02 audit: one spelling week got 20 school forecasts locked on 12/2, after its recorded test date (11/30).
+// The chart only refused locks once the graded paper itself was entered, so a "prediction" made after the test
+// was taken, but before the paper came home, was accepted as a prediction.
+describe("the chart refuses a lock made on or after the test day", () => {
+  const lock = (predictionId: string, lockedAt: string) => ({ assignmentId: HW, predictionId, word: "night", metric: "school_test_correct",
+    expected: { min: 0.5, max: 0.5 }, confidence: 0.5, predictedErrors: [], rationale: null, horizon: null, modelId: "code-baseline", lockedAt });
+  function chartWith(testDate: string | null, schedule?: string | null) {
+    const db = openChart(CHILD);
+    recordAssignment(db, { assignmentId: HW, words: ["night", "light"], testDate, sourcePhotoHash: "a".repeat(64) });
+    if (schedule !== undefined) recordFact(db, "test_schedule.set", { changeId: "parent-1", kind: "assignment", assignmentId: HW, testDate: schedule }, { actor: "parent" });
+    return db;
+  }
+
+  it("refuses a lock on the test day in the family's time zone and accepts one the evening before", () => {
+    const db = chartWith(null, "2026-12-04");
+    try {
+      // 23:30 New York on 12/3 is 04:30 UTC on 12/4: still the evening before.
+      expect(recordFact(db, "prediction.locked", lock("evening-before", "2026-12-04T04:30:00.000Z"), { actor: "planner" }).type).toBe("prediction.locked");
+      expect(() => recordFact(db, "prediction.locked", lock("test-morning", "2026-12-04T05:30:00.000Z"), { actor: "planner" })).toThrow(/chart_prediction_after_test_day/);
+      expect(() => recordFact(db, "prediction.locked", lock("days-after", "2026-12-06T15:00:00.000Z"), { actor: "planner" })).toThrow(/testDate=2026-12-04/);
+      expect(logs.some(line => line.includes("[chart] [append] [rejected]") && line.includes("chart_prediction_after_test_day"))).toBe(true);
+    } finally { db.close(); }
+  });
+
+  it("uses the printed date when no parent schedule exists, and accepts any lock when no date is known", () => {
+    const printed = chartWith("2026-11-30");
+    try { expect(() => recordFact(printed, "prediction.locked", lock("late", "2026-12-02T15:00:00.000Z"), { actor: "planner" })).toThrow(/chart_prediction_after_test_day/); }
+    finally { printed.close(); }
+    fs.rmSync(path.join(root, "chart"), { recursive: true, force: true });
+    const cleared = chartWith("2026-11-30", null);
+    try { expect(recordFact(cleared, "prediction.locked", lock("no-date", "2026-12-02T15:00:00.000Z"), { actor: "planner" }).type).toBe("prediction.locked"); }
+    finally { cleared.close(); }
+  });
+
+  it("the catch-up bond refuses the late locks one by one and keeps the early ones", () => {
+    week("2026-11-30");
+    const cycle = getLearningCycle(CHILD, HW, { rootDir: root })!;
+    const constructId = Object.values(cycle.nodes[0].evidenceContract.spellingItems!)[0].constructId;
+    const forecast = (id: string, lockedAt: string) => ({ predictionId: id, theoryId: "t", constructId, modelId: "code-baseline", context: "", horizon: "",
+      eligibility: { sources: ["graded_work"], maxDelayDays: 60 }, expectedMetric: { key: "school_test_correct", min: 0.5, max: 0.5 }, predictedErrorPatterns: [],
+      confidence: 0.5, evidenceIds: [], intervention: "school test forecast", evidenceLimit: "calibrated_mastery", createdAt: lockedAt, lockedAt });
+    const both = { ...cycle, schoolForecasts: [forecast("early", "2026-11-28T15:00:00.000Z"), forecast("after-test", "2026-12-02T15:00:00.000Z")] } as unknown as LearningCycleRecordV2;
+    const db = openChart(CHILD);
+    try { expect(bondLockedPredictions(db, both)).toMatchObject({ recorded: 1, refused: 1 }); } finally { db.close(); }
+    expect(chartLocks().map(row => row.payload.predictionId)).toEqual(["early"]);
   });
 });
