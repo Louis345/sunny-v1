@@ -278,7 +278,10 @@ export function retargetMixamoClipToVrm(
       if (vrmBoneName === "hips") {
         const hipsPositionScale = getHipsPositionScale(vrm, mixamoRoot, vrmNode);
         const baseX = values[0] ?? 0;
-        const baseY = values[1] ?? 0;
+        // Height from the source rig's standing hips, not the clip's first frame: dance_victory starts crouched (35 cm vs
+        // 104 cm), and a first-frame baseline lifted her ~0.7 m off her pedestal when she stood up (owner, 2026-12-02).
+        const standingY = findMixamoRigObject(mixamoRoot, "mixamorigHips")?.position.y;
+        const baseY = standingY != null && Number.isFinite(standingY) && Math.abs(standingY) > 1e-6 ? standingY : (values[1] ?? 0);
         const baseZ = values[2] ?? 0;
         for (let i = 0; i < values.length; i += 3) {
           const deltaX = (values[i] - baseX) * hipsPositionScale;

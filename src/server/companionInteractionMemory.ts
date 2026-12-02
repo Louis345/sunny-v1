@@ -1,4 +1,5 @@
 import { readLivingProfile, recordLivingFactsFromCall, type ProposedChildFact } from "./livingProfileFacts";
+import { extractChildFactsWithHaiku, type ChildFactsExtractor } from "./childFactExtractor";
 import Anthropic from "@anthropic-ai/sdk";
 import crypto from "crypto";
 import fs from "fs";
@@ -88,7 +89,7 @@ export type CompanionInteractionSummarizer = (input: {
   companionId: string;
   events: CompanionInteractionEventRecord[];
   existingMemory: CompanionCareMemory;
-}) => Promise<CompanionMemorySummaryPatch & { childFacts?: ProposedChildFact[] }>;
+}) => Promise<CompanionMemorySummaryPatch>;
 
 type CompanionInteractionMemoryOptions = {
   rootDir?: string;
@@ -96,6 +97,8 @@ type CompanionInteractionMemoryOptions = {
 
 type CompanionInteractionCompactionOptions = CompanionInteractionMemoryOptions & {
   summarize?: CompanionInteractionSummarizer;
+  /** What she said about herself, as its own step (2026-12-02). */
+  extractFacts?: ChildFactsExtractor;
   minEvents?: number;
   minCharacters?: number;
 };
@@ -549,7 +552,7 @@ async function summarizeCompanionInteractionsWithHaiku(input: {
   companionId: string;
   events: CompanionInteractionEventRecord[];
   existingMemory: CompanionCareMemory;
-}): Promise<CompanionMemorySummaryPatch & { childFacts?: ProposedChildFact[] }> {
+}): Promise<CompanionMemorySummaryPatch> {
   const client = new Anthropic();
   const message = await client.messages.create(requestForModel({
     model: COMPANION_MEMORY_HAIKU_MODEL,
@@ -558,7 +561,6 @@ async function summarizeCompanionInteractionsWithHaiku(input: {
       "You compact child-companion interaction logs into stable companion relationship memory. Do not invent facts. Do not include raw screenshots, base64, or private implementation details. " +
       "Events with an activityContext are game beats: the child did not speak those words, so never attribute them to the child. " +
       "gameRecord is the authoritative win/loss history, counted by the app: never state, imply, or recompute a tally that disagrees with it, and never guess a record when it is absent. " +
-      "childFacts: things the child said about herself in questionText (likes, dislikes, school, friends, family, feelings, health, things that happened). quote must be her exact words copied from one questionText. Set speaker to someone_else when the words were clearly said by someone else (an adult, her sister, talking about her). Reuse a topic name from knownTopics when it is the same subject. Leave childFacts empty when she said nothing about herself. " +
       `Call ${COMPANION_MEMORY_SUMMARY_TOOL} exactly once.`,
     messages: [
       {
@@ -568,7 +570,6 @@ async function summarizeCompanionInteractionsWithHaiku(input: {
           companionId: input.companionId,
           existingMemory: input.existingMemory,
           gameRecord: input.existingMemory.gameRecord ?? {},
-          knownTopics: (readLivingProfile(input.childId)?.current ?? []).map((fact) => fact.topic),
           events: compactEventsForPrompt(input.events),
           outputShape: {
             lastSessionSummary: "one concise summary",
@@ -597,10 +598,6 @@ async function summarizeCompanionInteractionsWithHaiku(input: {
           companionSelfNotes: { type: "array", maxItems: 3, items: { type: "string" } },
           relationshipFacts: { type: "array", maxItems: 8, items: { type: "string" } },
           favoriteMoments: { type: "array", maxItems: 8, items: { type: "string" } },
-          childFacts: { type: "array", maxItems: 6, items: { type: "object", additionalProperties: false,
-            properties: { topic: { type: "string" }, kind: { type: "string", enum: ["like", "dislike", "life_event", "school", "friends", "family", "feeling", "health", "other"] },
-              statement: { type: "string" }, quote: { type: "string" }, speaker: { type: "string", enum: ["child", "someone_else"] } },
-            required: ["topic", "kind", "statement", "quote", "speaker"] } },
         },
         required: [
           "lastSessionSummary",
@@ -666,8 +663,20 @@ export async function maybeCompactCompanionInteractionMemory(
     interactionSummaryRevision: (relationship.memory.interactionSummaryRevision ?? 0) + 1,
   };
   relationship.save(nextMemory);
-  // Her living profile: facts she shared, kept only when her own words in this call carry them.
-  recordLivingFactsFromCall({ childId, companionId, events, proposed: summary.childFacts });
+  // Her living profile: what she said about herself, extracted by its own step (the relationship summary left it out
+  // 3 of 3 times in a replay of a real call), then kept only when her own words in this call carry it.
+  const spoken = events.filter((event) => !event.activityContext && event.questionText.trim());
+  if (spoken.length) {
+    let proposed: ProposedChildFact[] = [];
+    try {
+      const known = (readLivingProfile(childId)?.current ?? []).map((fact) => ({ topic: fact.topic, statement: fact.statement, learnedOn: fact.learnedOn }));
+      proposed = await (opts.extractFacts ?? extractChildFactsWithHaiku)({ childId, companionId, events: spoken, knownFacts: known });
+    } catch (error) {
+      console.error(` 🎮 [living-profile] [facts] [extract_failed] child=${childId} companion=${companionId} reason=${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!proposed.length) console.log(` 🎮 [living-profile] [facts] [none] child=${childId} companion=${companionId} spoken=${spoken.length}`);
+    recordLivingFactsFromCall({ childId, companionId, events, proposed });
+  }
   console.log(
     ` 🎮 [companion-memory] [compact] [ok] child=${childId} companion=${companionId} events=${events.length}`,
   );
