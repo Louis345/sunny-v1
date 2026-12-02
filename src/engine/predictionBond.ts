@@ -5,6 +5,7 @@ import { factId, type Payloads } from "../chart/spelling/schemas";
 import { recordFact, recordSchoolTest } from "../chart/spelling/record";
 import { getLearningCycle, type LearningCycleRecordV2 } from "./learningCycleRepository";
 import { frozenSpellingWordMapping } from "./longitudinalLearning";
+import { shouldPersistSessionData } from "../utils/runtimeMode";
 
 /**
  * Owner 2026-11-12: the Planner's locked predictions go into her chart database, and a graded test is bonded to them
@@ -36,21 +37,71 @@ export function lockedPredictionsFromCycle(cycle: LearningCycleRecordV2): Lock[]
   });
 }
 
-/** Records this week's locked predictions in her chart once; a second run adds nothing. Throws if the chart refuses. */
-export function bondLockedPredictions(db: ChartDatabase, cycle: LearningCycleRecordV2): { recorded: number; already: number } {
+/** A lock written this long after it was made is late: it reached the chart by catch-up, not at lock time (2026-12-02 audit). */
+const LATE_AFTER_MS = 5 * 60_000;
+export type BondResult = { recorded: number; already: number; refused: number; late: number };
+
+/**
+ * Records this week's locked predictions in her chart once; a second run adds nothing. Each lock stands alone: one the
+ * chart refuses (for example, locked on or after the test day) is logged with its reason and the rest still go in.
+ * A lock written more than five minutes after it was made is logged as late, with the minutes.
+ */
+export function bondLockedPredictions(db: ChartDatabase, cycle: LearningCycleRecordV2, now: Date = new Date()): BondResult {
   const locks = lockedPredictionsFromCycle(cycle);
   const exists = db.sql.prepare("SELECT 1 FROM events WHERE event_id=?");
   const result = db.sql.transaction(() => {
-    let recorded = 0, already = 0;
+    const counts: BondResult = { recorded: 0, already: 0, refused: 0, late: 0 };
     for (const lock of locks) {
-      if (exists.get(factId("prediction.locked", lock))) { already += 1; continue; }
-      recordFact(db, "prediction.locked", lock, { actor: "planner", occurred_at: lock.lockedAt });
-      recorded += 1;
+      if (exists.get(factId("prediction.locked", lock))) { counts.already += 1; continue; }
+      try {
+        // Nested transaction = savepoint: a refused lock rolls back alone.
+        recordFact(db, "prediction.locked", lock, { actor: "planner", occurred_at: lock.lockedAt });
+      } catch (error) {
+        counts.refused += 1;
+        console.error(` 🎮 [prediction-bond] [lock] [refused] child=${db.childId} homework=${cycle.homeworkId} prediction=${lock.predictionId} lockedAt=${lock.lockedAt} reason=${error instanceof Error ? error.message : String(error)}`);
+        continue;
+      }
+      counts.recorded += 1;
+      const lateMs = now.getTime() - Date.parse(lock.lockedAt);
+      if (lateMs > LATE_AFTER_MS) {
+        counts.late += 1;
+        console.warn(` 🎮 [prediction-bond] [late] child=${db.childId} homework=${cycle.homeworkId} prediction=${lock.predictionId} lockedAt=${lock.lockedAt} minutesLate=${Math.round(lateMs / 60_000)}`);
+      }
     }
-    return { recorded, already };
+    return counts;
   }).immediate();
-  console.log(` 🎮 [prediction-bond] [locks] [ok] child=${db.childId} homework=${cycle.homeworkId} recorded=${result.recorded} already=${result.already}`);
+  console.log(` 🎮 [prediction-bond] [locks] [ok] child=${db.childId} homework=${cycle.homeworkId} recorded=${result.recorded} already=${result.already} refused=${result.refused} late=${result.late}`);
   return result;
+}
+
+/** The live kiosk writes her chart; labs, demos and certification runs never do (same gate as the spelling intake). */
+function chartWritesEnabled(): boolean {
+  return Boolean(process.env.SUNNY_CHART_DIR?.trim()) && shouldPersistSessionData() && !process.env.SUNNY_CERTIFICATION_RUN_ID;
+}
+const lockIds = (cycle: Pick<LearningCycleRecordV2, "academicPredictions" | "schoolForecasts">) =>
+  new Set([...(cycle.academicPredictions ?? []), ...(cycle.schoolForecasts ?? [])].map(prediction => prediction.predictionId));
+
+/**
+ * Called by the cycle repository right after it writes a cycle (2026-12-02): when that write locked a new prediction on
+ * a spelling week, the week's locks go into her chart now, so the chart's own clock dates them. Never throws: the
+ * week's record is already saved, and a chart refusal is logged with its reason.
+ */
+export function bondLocksAtLockTime(previous: Pick<LearningCycleRecordV2, "academicPredictions" | "schoolForecasts"> | null, next: LearningCycleRecordV2): void {
+  if (next.domain !== "spelling") return;
+  const before = previous ? lockIds(previous) : new Set<string>();
+  const added = [...lockIds(next)].filter(id => !before.has(id));
+  if (!added.length) return;
+  if (!chartWritesEnabled()) { console.log(` 🎮 [prediction-bond] [at-lock] [skipped] child=${next.childId} homework=${next.homeworkId} new=${added.length} reason=chart_writes_disabled`); return; }
+  let db: ChartDatabase | undefined;
+  try {
+    db = openChart(next.childId);
+    const result = bondLockedPredictions(db, next);
+    console.log(` 🎮 [prediction-bond] [at-lock] [ok] child=${next.childId} homework=${next.homeworkId} new=${added.length} recorded=${result.recorded} refused=${result.refused}`);
+  } catch (error) {
+    console.error(` 🎮 [prediction-bond] [at-lock] [refused] child=${next.childId} homework=${next.homeworkId} reason=${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    db?.close();
+  }
 }
 
 /**
