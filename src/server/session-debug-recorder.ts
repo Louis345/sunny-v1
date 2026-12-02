@@ -255,14 +255,35 @@ export function finalizeSessionDebugPacket(
 }
 
 /** The shift handoff for the Planner (owner, 2026-11-09): written from the saved packet, never blocking the end. */
-export function startSessionHandoff(session: any, write = writeSessionHandoff): void {
+export function startSessionHandoff(session: any, write = writeSessionHandoff,
+  deps: { lanes?: (childId: string) => string[]; scorecard?: typeof writeSessionScorecard; bond?: typeof bondWeekPredictionsAtSessionEnd } = {}): void {
   if (!shouldPersistSessionData() || !session.chartChildId || !session.debugRecorder?.sessionDir) return;
-  const homeworkId = session.spellingLaunch?.homeworkId ?? session.options?.homeworkId ?? readCurrentHomeworkId(session.chartChildId);
-  if (homeworkId) writeSessionScorecard({ childId: session.chartChildId, homeworkId, sessionDir: session.debugRecorder.sessionDir });
+  const { lanes = readLaneHomeworkIds, scorecard = writeSessionScorecard, bond = bondWeekPredictionsAtSessionEnd } = deps;
+  const childId: string = session.chartChildId, sessionDir: string = session.debugRecorder.sessionDir;
+  const homeworkId = session.spellingLaunch?.homeworkId ?? session.options?.homeworkId ?? readCurrentHomeworkId(childId);
+  const handoff = (id?: string) => void write({ childId, sessionDir, ...(id ? { homeworkId: id } : {}) })
+    .catch(error => console.error(` 🎮 [handoff] [failed] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`));
+  if (homeworkId) scorecard({ childId, homeworkId, sessionDir });
   // Owner 2026-11-12: the week's locked predictions on record in her chart before any graded test.
-  if (homeworkId) bondWeekPredictionsAtSessionEnd(session.chartChildId, homeworkId);
-  void write({ childId: session.chartChildId, sessionDir: session.debugRecorder.sessionDir, ...(homeworkId ? { homeworkId } : {}) })
-    .catch(error => console.error(` 🎮 [handoff] [failed] child=${session.chartChildId} reason=${error instanceof Error ? error.message : String(error)}`));
+  if (homeworkId) bond(childId, homeworkId);
+  handoff(homeworkId);
+  // 2026-12-02: she can switch subject doors mid-session; every other subject she answered in gets its own card and handoff.
+  for (const other of homeworkId ? lanes(childId).filter(id => id !== homeworkId) : []) {
+    if (!scorecard({ childId, homeworkId: other, sessionDir, onlyIfAnswered: true })) continue;
+    bond(childId, other);
+    handoff(other);
+  }
+}
+
+/** Every subject lane's homework on her chart (the subject doors' lanes). */
+function readLaneHomeworkIds(childId: string): string[] {
+  try {
+    const lanes = Object.values(getChildChart(childId).homework?.activeByDomain ?? {}) as Array<{ homeworkId?: string; weekOf?: string } | undefined>;
+    return [...new Set(lanes.map(lane => lane?.homeworkId ?? lane?.weekOf).filter((id): id is string => Boolean(id)))];
+  } catch (error) {
+    console.error(` 🎮 [handoff] [lanes-unread] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`);
+    return [];
+  }
 }
 
 function enqueueSessionLogUpload(): void {

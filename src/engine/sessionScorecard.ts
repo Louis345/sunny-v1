@@ -34,7 +34,7 @@ function scorecardFile(cycle: Pick<LearningCycleRecordV2, "childId" | "homeworkI
   return path.join(resolveChildContextDir(cycle.childId, { rootDir: opts.rootDir }), "homework", "scorecards", `${cycle.homeworkId.replace(/[^a-zA-Z0-9_.-]+/g, "_")}.ndjson`);
 }
 
-export function writeSessionScorecard(input: { childId: string; homeworkId?: string; sessionDir: string }, opts: LearningCycleRepositoryOptions = {}): SessionScorecard | undefined {
+export function writeSessionScorecard(input: { childId: string; homeworkId?: string; sessionDir: string; onlyIfAnswered?: boolean }, opts: LearningCycleRepositoryOptions = {}): SessionScorecard | undefined {
   try {
     const metadata = JSON.parse(fs.readFileSync(path.join(input.sessionDir, "metadata.json"), "utf8")) as { sessionId?: string; startedAt?: string };
     const cycle = input.homeworkId ? getLearningCycle(input.childId, input.homeworkId, opts) : undefined;
@@ -43,6 +43,8 @@ export function writeSessionScorecard(input: { childId: string; homeworkId?: str
     const saved = (cycle.observations ?? []).filter(row => Date.parse(row.observedAt) >= from
       && !SCHOOL.has(String(row.provenance)) && !SYNTHETIC.test(`${row.observationId} ${row.sourceId}`));
     const rows = saved.filter(row => typeof row.result?.correct === "boolean");
+    // Another subject's lane after a door switch: a card only when she answered there in this session.
+    if (input.onlyIfAnswered && rows.length === 0) return undefined;
     // A board's completion repeats its answers with help unknown; those are counted apart, never as her own.
     const known = rows.filter(row => row.assistance.status !== "unknown");
     const retry = (row: (typeof rows)[number]) => isRetry(row);

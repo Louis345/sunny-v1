@@ -20,3 +20,16 @@ it("starts the handoff for the child's saved session, with the homework she play
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(error.mock.calls.flat().join(" ")).toContain("[handoff] [failed] child=ila reason=boom");
 });
+
+// 2026-12-02 (human-caught on Saori): she opened the math door, came back, and answered in spelling. The scorecard and
+// handoff read only the homework the session started on, so her spelling answers were reported as "play only". The
+// logs showed it (reps counted, scorecard answers=0) but nothing compared them; the lab had no door switch mid-session.
+it("writes a scorecard and handoff for every subject she answered in after switching doors, not only the one she started on", async () => {
+  const { startSessionHandoff } = await import("./session-debug-recorder");
+  const write = vi.fn(async (_input: { homeworkId?: string }) => undefined);
+  const scorecard = vi.fn((input: { homeworkId?: string; onlyIfAnswered?: boolean }) => (input.homeworkId === "hw-math-1" || input.homeworkId === "hw-spelling-2" ? { homeworkId: input.homeworkId } : undefined));
+  startSessionHandoff({ chartChildId: "reina", debugRecorder: { sessionDir: "/logs/s5" }, spellingLaunch: { homeworkId: "hw-math-1" } }, write as never,
+    { lanes: () => ["hw-math-1", "hw-spelling-2", "hw-reading-3"], scorecard: scorecard as never, bond: () => undefined });
+  expect(scorecard.mock.calls.map(([input]) => [input.homeworkId, Boolean(input.onlyIfAnswered)])).toEqual([["hw-math-1", false], ["hw-spelling-2", true], ["hw-reading-3", true]]);
+  expect(write.mock.calls.map(([input]) => input.homeworkId)).toEqual(["hw-math-1", "hw-spelling-2"]);
+});
