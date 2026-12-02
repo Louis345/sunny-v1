@@ -8,7 +8,8 @@ let persist = true;
 it("starts the handoff for the child's saved session, with the homework she played when known", async () => {
   const { startSessionHandoff } = await import("./session-debug-recorder");
   const write = vi.fn(async () => undefined);
-  startSessionHandoff({ chartChildId: "reina", debugRecorder: { sessionDir: "/logs/s1" }, spellingLaunch: { homeworkId: "hw-math-1" } }, write as never);
+  // No other subjects here: this unit test never reads a real child's chart (a full chart read can exceed the timeout).
+  startSessionHandoff({ chartChildId: "reina", debugRecorder: { sessionDir: "/logs/s1" }, spellingLaunch: { homeworkId: "hw-math-1" } }, write as never, { lanes: () => [] });
   startSessionHandoff({ chartChildId: "ila", debugRecorder: { sessionDir: "/logs/s2" } }, write as never);
   expect(write.mock.calls).toEqual([[{ childId: "reina", sessionDir: "/logs/s1", homeworkId: "hw-math-1" }], [{ childId: "ila", sessionDir: "/logs/s2" }]]);
   persist = false;
