@@ -107,6 +107,8 @@ describe("wardrobe store domain", () => {
       "snow-ribbon-dress",
       "holly-ribbon-dress",
       "evergreen-ribbon-dress",
+      "sakura-kimono",
+      "wave-kimono",
       // Owner, 2026-11-10: an automated visual pass is approval, so garments with a passed review are listed too.
       "comet-hoodie",
       "constellation-blazer",
@@ -169,6 +171,8 @@ describe("wardrobe store domain", () => {
       "Snow Ribbon Dress",
       "Holly Red Dress",
       "Evergreen Dress",
+      "Sakura Kimono",
+      "Wave Kimono",
       "Comet Hoodie",
       "Constellation Blazer",
       "Candy Cane Hoodie",

@@ -14,6 +14,7 @@ import assetVersions from './wardrobeAssetVersions.generated.json';
 import { CHRISTMAS_ACCESSORY_IDS, type ChristmasAccessoryId } from "./christmasAccessories";
 import type { KimonoAccessoryId } from "./kimonoAccessories";
 import { accessoryFitId } from "./wardrobeAccessoryFit";
+import { KIMONO_OUTFIT_FITS } from "./kimonoGarment";
 import { REWARD_CATALOG } from "../../../src/shared/rewardCatalog";
 
 export type WardrobeAccessoryId = "none" | "crown" | "cat-ears" | "halo" | ChristmasAccessoryId | KimonoAccessoryId;
@@ -29,6 +30,7 @@ export type WardrobeSelection = {
   outfitMaterialVariant?: {
     id: string;
     tint: string;
+    print?: "sakura" | "wave";
   };
 };
 
@@ -44,6 +46,7 @@ type WardrobeAsset =
       materialVariant: {
         id: string;
         tint: string;
+        print?: "sakura" | "wave";
       };
     };
 
@@ -198,6 +201,28 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       styleTags: ["christmas", "green", "festive", "ribbon"],
       material: { tint: "#36b864" },
       qa: { status: "approved" },
+    },
+    // Kimono outfit (owner, 2026-12-02): the ribbon dress printed in code, with an obi tied around its measured waist
+    // (kimonoGarment.ts). Waiting for Saori's try-on; planned price just above the dearest dress (150), since the obi comes with it.
+    {
+      id: "sakura-kimono",
+      templateId: "ribbon-dress",
+      name: "Sakura Kimono",
+      price: 160,
+      styleTags: ["kimono", "red", "pink", "flower", "elegant"],
+      material: { tint: "#c8283c", print: "sakura" },
+      qa: { status: "approved" },
+      fitsOn: KIMONO_OUTFIT_FITS.fitsOn,
+    },
+    {
+      id: "wave-kimono",
+      templateId: "ribbon-dress",
+      name: "Wave Kimono",
+      price: 160,
+      styleTags: ["kimono", "blue", "classic", "elegant"],
+      material: { tint: "#1f2b6b", print: "wave" },
+      qa: { status: "approved" },
+      fitsOn: KIMONO_OUTFIT_FITS.fitsOn,
     },
   ],
 });
@@ -662,7 +687,7 @@ export function wardrobeItemEvidence(item: WardrobeStoreItem, companionModelUrl:
 /** New items waiting for a grown-up's try-on in testing mode (owner, 2026-11-14). They stay out of the kids' shop
  * (no reward price) until approved; then the id leaves this list and gets its price in the reward catalog. */
 export const AWAITING_TRY_ON_ITEM_IDS: readonly string[] = ["mint-ribbon-dress", "lavender-ribbon-dress", "ruby-ribbon-dress", "snow-ribbon-dress",
-  "sakura-pin", "fan-clip", "fox-mask"];
+  "sakura-pin", "fan-clip", "fox-mask", "sakura-kimono", "wave-kimono"];
 
 export function getCompatibleWardrobeItems(
   catalog: readonly WardrobeStoreItem[],

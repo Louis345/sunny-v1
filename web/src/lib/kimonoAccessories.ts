@@ -2,9 +2,10 @@ import * as THREE from "three";
 import { add, addCrownFitAnchor, mat, rod } from "./christmasAccessories";
 
 // Kimono set (owner, 2026-12-02: both girls keep asking for a kimono). Hair pieces built in code like the Christmas
-// headwear: drawn around the crown's band (radius 0.105 at y = 0, front toward -Z), worn with the crown's fit. A real
-// kimono garment needs a licensed clothing file and a human review (docs/WARDROBE_CONTENT_PIPELINE.md), so the set is
-// what a kimono is worn with: a sakura hairpin, a dancer's fan clip and a festival fox mask.
+// headwear: drawn around the crown's band (radius 0.105 at y = 0, front toward -Z), worn with the crown's fit. A new
+// garment shape needs a licensed clothing file and a human review (docs/WARDROBE_CONTENT_PIPELINE.md); the kimono
+// itself is the approved ribbon dress printed in code (kimonoGarment.ts). These are what it is worn with: a sakura
+// hairpin, a dancer's fan clip and a festival fox mask.
 
 export const KIMONO_ACCESSORY_IDS = ["sakura-pin", "fan-clip", "fox-mask"] as const;
 export type KimonoAccessoryId = typeof KIMONO_ACCESSORY_IDS[number];

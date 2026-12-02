@@ -6,6 +6,7 @@ import { dyeWardrobeMaterial } from "./wardrobeDye";
 import { resolveWardrobeBodyProfileId, resolveWardrobeBodyCertification } from "./wardrobeBodyProfiles";
 import preparedBodies from './wardrobePrepared.generated.json';
 import { resolvePreparedGarment, loadPreparedGarment } from "./wardrobePreparedGarment";
+import { applyGarmentPrint } from "./kimonoGarment";
 
 export type XwearOutfitDefinition = {
   id: string;
@@ -41,6 +42,7 @@ export type XwearOutfitQa =
 export type XwearMaterialVariant = {
   id: string;
   tint: string;
+  print?: "sakura" | "wave";
 };
 
 // The source hoodie has open pocket bags. Seal only audited boundary loops;
@@ -822,7 +824,7 @@ export async function attachXwearOutfit(
     if (prepared) {
       const garment = await loadPreparedGarment(avatarScene, prepared, materialVariant);
       setVrmBaseClothingVisible(avatarScene, false, outfit.slots.replaces, outfit.id);
-      return garment;
+      return applyGarmentPrint(garment, avatarScene, materialVariant);
     }
   }
   const cachedAvatarBindPose =
@@ -1058,5 +1060,5 @@ export async function attachXwearOutfit(
   console.log(
     ` 🎮 [companion-wardrobe-lab] downloaded_outfit applied outfit=${outfit.id} variant=${materialVariant?.id ?? "base"} vertices=${meshData.vertexCount} fit_scale=${fitted.scale.toFixed(4)} surface_offset=${outfit.surfaceOffset ?? 0}`,
   );
-  return dress;
+  return applyGarmentPrint(dress, avatarScene, materialVariant);
 }

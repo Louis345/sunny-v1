@@ -20,6 +20,8 @@ export type WardrobeSilhouetteTemplate<TOutfitId extends string = string> = {
 
 export type WardrobeMaterialVariant = {
   tint: string;
+  /** A pattern drawn in code over the fabric (kimonoGarment.ts); the tint is the fallback where it is not drawn. */
+  print?: "sakura" | "wave";
 };
 
 export type WardrobeGarmentVariant = {
@@ -30,6 +32,8 @@ export type WardrobeGarmentVariant = {
   styleTags: readonly string[];
   material: WardrobeMaterialVariant;
   qa: WardrobeContentQa;
+  /** Narrows the template's bodies to those this variant's review shows fitting; it can never widen them. */
+  fitsOn?: readonly string[];
 };
 
 export type WardrobeVariantCatalogItem<TOutfitId extends string = string> = {
@@ -81,7 +85,9 @@ export function createWardrobeVariantCatalog<const TOutfitId extends string>(inp
             ...variant.material,
           },
         },
-        compatibility: template.compatibility,
+        compatibility: variant.fitsOn && template.compatibility.kind === "approved_body_profiles"
+          ? { kind: "approved_body_profiles" as const, bodyProfileIds: template.compatibility.bodyProfileIds.filter(id => variant.fitsOn!.includes(id)) }
+          : template.compatibility,
       },
     ];
   });
