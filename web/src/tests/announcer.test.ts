@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { announce, checkAnnouncerLine, type AnnouncerBank, type AnnouncerMemory } from "../../../src/shared/announcer";
+import { announce, checkAnnouncerLine, subjectDoorClips, withSubjectDoorClips, type AnnouncerBank, type AnnouncerMemory } from "../../../src/shared/announcer";
 
 const clip = (id: string, event: string, text: string, extra: Record<string, string> = {}) => ({ id, event, text, lang: "en", file: `${id}.mp3`, ...extra });
 
@@ -93,5 +93,33 @@ describe("announcer line check", () => {
   });
   it("throws out lines too long to land on a beat", () => {
     expect(checkAnnouncerLine("This is a very long line that goes on and on and will never fit", "right", words).ok).toBe(false);
+  });
+});
+
+// Subject doors (owner, 2026-12-01): when a subject door opens, the announcer says one short fixed line for that
+// subject, recorded once in the bank (no model call at play time). The lines pass the same checks as every bank line.
+describe("subject door lines", () => {
+  it("has one recorded line per subject, each a fixed slot clip that passes the bank's checks", () => {
+    const clips = subjectDoorClips();
+    expect(clips.map((clip) => clip.slot)).toEqual(["door:spelling", "door:reading", "door:math", "door:science"]);
+    for (const clip of clips) {
+      expect(clip).toMatchObject({ id: `slot-${clip.slot!.replace(":", "-")}`, event: "slot", lang: "en", file: `clips/slot-${clip.slot!.replace(":", "-")}.mp3` });
+      expect(checkAnnouncerLine(clip.text.replace(/^\s*\[[a-z ]+\]\s*/i, ""), "slot", [])).toEqual({ ok: true });
+    }
+    expect(clips.find((clip) => clip.slot === "door:math")!.text).toContain("Math Door");
+    expect(clips.find((clip) => clip.slot === "door:spelling")!.text).toContain("Spelling Door");
+  });
+
+  it("adds the door clips to a week's bank without touching its other clips, and replaces old door clips", () => {
+    const bank = { childId: "ila", week: "2026-W48", clips: [
+      { id: "catch-1", event: "catch" as const, text: "Caught!", lang: "en" as const, file: "clips/catch-1.mp3" },
+      { id: "slot-door-math", event: "slot" as const, slot: "door:math", text: "old", lang: "en" as const, file: "clips/slot-door-math.mp3" },
+    ] };
+    const doors = subjectDoorClips();
+    const merged = withSubjectDoorClips(bank, doors, { childId: "ila", week: "2026-W49" });
+    expect(merged.clips.filter((clip) => clip.id === "catch-1")).toEqual([bank.clips[0]]);
+    expect(merged.clips.filter((clip) => clip.slot?.startsWith("door:"))).toEqual(doors);
+    expect(merged.week).toBe("2026-W48");
+    expect(withSubjectDoorClips(null, doors, { childId: "reina", week: "2026-W49" })).toEqual({ childId: "reina", week: "2026-W49", clips: doors });
   });
 });

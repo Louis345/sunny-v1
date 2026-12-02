@@ -63,6 +63,25 @@ describe("her subject doors on the kiosk", () => {
     expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "chosen", domain: "math", via: "tap", order: 1 }));
   });
 
+  it("the announcer's door line starts when a door opens, by tap or voice, and never for a door that stays shut", async () => {
+    answer(200, { ok: true, domain: "math", switched: true });
+    const onDoorOpening = vi.fn();
+    gate([ready("spelling", true), ready("math"), building("reading")], { onDoorOpening });
+    fireEvent.click(screen.getByRole("button", { name: "math door" }));
+    await waitFor(() => expect(onDoorOpening).toHaveBeenCalledWith("math"));
+    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 3000 });
+    expect(onDoorOpening).toHaveBeenCalledTimes(1);
+  });
+
+  it("no door line for a building door", async () => {
+    answer(409, { ok: false, domain: "math", reason: "board_building" });
+    const onDoorOpening = vi.fn();
+    const { sendEvent } = gate([ready("spelling", true), building("math")], { onDoorOpening });
+    fireEvent.click(screen.getByRole("button", { name: "math door" }));
+    await waitFor(() => expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "refused" })));
+    expect(onDoorOpening).not.toHaveBeenCalled();
+  });
+
   it("tapping a building door does not switch her", async () => {
     answer(409, { ok: false, domain: "math", reason: "board_building" });
     const { refreshPacket, sendEvent } = gate([ready("spelling", true), building("math")]);

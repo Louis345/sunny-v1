@@ -32,6 +32,8 @@ type Props = {
   /** The hallway is on screen, and whether her companion stands in it (3D) or not (flat picture doors). */
   onHallwayChange?: (shown: boolean, companionInScene: boolean) => void;
   getMouthLevel?: () => number;
+  /** A door is opening (the server said ok): the announcer's door line starts. */
+  onDoorOpening?: (domain: DoorDomain) => void;
   children: ReactNode;
 };
 
@@ -41,7 +43,7 @@ type Opening = { domain: DoorDomain; nonce: number };
  * Her subject doors (owner, 2026-12-01). Two or more subjects with a board: the hallway first, then the board she
  * picks; one subject: straight to her map, as before. The server alone decides whether a door opens.
  */
-export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, companion, refreshPacket, sendEvent, onHallwayChange, getMouthLevel, children }: Props) {
+export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, companion, refreshPacket, sendEvent, onHallwayChange, getMouthLevel, onDoorOpening, children }: Props) {
   const doors = useMemo(() => hallwayDoors(subjects), [subjects]);
   const hasHallway = doors.length >= 2;
   const [view, setView] = useState<"hallway" | "board">(hasHallway ? "hallway" : "board");
@@ -54,6 +56,8 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
   const entryStops = useRef(completedStops);
   const sendRef = useRef(sendEvent);
   sendRef.current = sendEvent;
+  const doorOpeningRef = useRef(onDoorOpening);
+  doorOpeningRef.current = onDoorOpening;
   const current = subjects.find((door) => door.current)?.domain ?? null;
   const showHallway = hasHallway && view === "hallway";
   const doorKey = doors.map((door) => `${door.domain}:${door.ready ? "ready" : "building"}`).join(",");
@@ -81,6 +85,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
     console.log(` 🎮 [subject-door] [chosen] child=${childId} domain=${domain} via=${via} order=${chosenCount.current}`);
     sendRef.current({ action: "chosen", domain, via, order: chosenCount.current, msToChoose: Date.now() - shownAt.current, ...(words ? { words } : {}) });
     setReturningFrom(null);
+    doorOpeningRef.current?.(domain);
     // No hallway to fly through (one subject): straight to the board.
     if (!hasHallwayRef.current) { flightDoneRef.current(domain); return; }
     setView("hallway");
