@@ -44,15 +44,21 @@ the two girls see the same fit.
    (`src/shared/rewardCatalog.ts`) with the planned price and tier.
 3. Owner merges and deploys.
 
-## Kimono outfit (candidate, 2026-12-02)
+## Kimono outfit (owner approved 2026-12-02 as goal items)
+
+**Approved by the owner 2026-12-02** as the first goal items (`docs/specs/reward-goals-model.md` on the weekend
+branch): off the try-on list, 1,500 coins each, never in chests. In her closet each is a dark named shape until the
+surprise room (her first day with every goal arch full) unlocks the next one, Sakura first, then Wave; then it is in
+colour with its price and she buys it with saved coins. The server refuses a locked one. The three hair pieces still
+wait for Saori's try-on.
 
 Built entirely in code on the approved ribbon dress, so no purchase, download or new garment file
 (`web/src/lib/kimonoGarment.ts`):
 
 | Item | Planned price | What she sees |
 |---|---|---|
-| Sakura Kimono (`sakura-kimono`) | 160 | Scarlet with pink cherry blossoms, cream wrap collar edged in gold (left over right), dark hem band with a gold line, gold obi with a scarlet cord and a butterfly bow at her back |
-| Wave Kimono (`wave-kimono`) | 160 | Indigo with sky-blue seigaiha waves, white collar edged in sky blue, navy hem band, scarlet obi with a gold cord and bow |
+| Sakura Kimono (`sakura-kimono`) | 1,500 (goal item) | Scarlet with pink cherry blossoms, cream wrap collar edged in gold (left over right), dark hem band with a gold line, gold obi with a scarlet cord and a butterfly bow at her back |
+| Wave Kimono (`wave-kimono`) | 1,500 (goal item) | Indigo with sky-blue seigaiha waves, white collar edged in sky blue, navy hem band, scarlet obi with a gold cord and bow |
 
 How it works: the ribbon dress is cut from a long-sleeved, calf-length layer that its texture hides. The kimono shows
 that layer whole, so the sleeves and long skirt are the dress's own fitted, skinned cloth and bend with her arms
