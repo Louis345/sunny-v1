@@ -29,7 +29,11 @@ it("writes a scorecard and handoff for every subject she answered in after switc
   const write = vi.fn(async (_input: { homeworkId?: string }) => undefined);
   const scorecard = vi.fn((input: { homeworkId?: string; onlyIfAnswered?: boolean }) => (input.homeworkId === "hw-math-1" || input.homeworkId === "hw-spelling-2" ? { homeworkId: input.homeworkId } : undefined));
   startSessionHandoff({ chartChildId: "reina", debugRecorder: { sessionDir: "/logs/s5" }, spellingLaunch: { homeworkId: "hw-math-1" } }, write as never,
-    { lanes: () => ["hw-math-1", "hw-spelling-2", "hw-reading-3"], scorecard: scorecard as never, bond: () => undefined });
+    { lanes: () => ["hw-math-1", "hw-spelling-2", "hw-reading-3"], scorecard: scorecard as never, bond: () => undefined,
+      stops: (id: string) => [`${id}:stop`] });
+  // Each subject's card sets the other subjects' stops apart, so their time is never its play (2026-12-02).
+  expect(scorecard.mock.calls.map(([input]) => (input as { otherSubjectStops?: string[] }).otherSubjectStops)).toEqual([
+    ["hw-spelling-2:stop", "hw-reading-3:stop"], ["hw-math-1:stop", "hw-reading-3:stop"], ["hw-math-1:stop", "hw-spelling-2:stop"]]);
   expect(scorecard.mock.calls.map(([input]) => [input.homeworkId, Boolean(input.onlyIfAnswered)])).toEqual([["hw-math-1", false], ["hw-spelling-2", true], ["hw-reading-3", true]]);
   expect(write.mock.calls.map(([input]) => input.homeworkId)).toEqual(["hw-math-1", "hw-spelling-2"]);
 });

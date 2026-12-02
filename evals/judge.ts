@@ -22,7 +22,7 @@ import { findCaseTextInPrompts, runCodeChecks, type ChildId, type CodeCheckResul
 export const JUDGE_MODEL = "claude-fable-5-1";
 export const HOMEWORK_COMPANION_MODEL = process.env.SUNNY_VOICE_MODEL ?? "claude-sonnet-5";
 export const FACETIME_COMPANION_MODEL = process.env.SUNNY_COMPANION_TALK_MODEL ?? "claude-sonnet-4-5";
-const PRICES: Record<string, { in: number; out: number }> = {
+export const PRICES: Record<string, { in: number; out: number }> = {
   "claude-fable-5-1": { in: 10, out: 50 },
   "claude-sonnet-5": { in: 2, out: 10 },
   "claude-sonnet-4-5": { in: 3, out: 15 },

@@ -78,6 +78,12 @@ for _ in $(seq 1 40); do
       say "[kiosk] [up-with-warnings] read the startup-check lines above"
       exit 1
     fi
+    # 2026-12-02: "done" only when Sunny is still up ~30 s after opening (it once quit seconds after this line).
+    sleep 30
+    if ! ssh -o ConnectTimeout=8 -o BatchMode=yes "$HOST" "bash -s ~/kiosk-run.log" < "$(dirname "$0")/kiosk-stayed-up.sh"; then
+      say "[kiosk] [did-not-stay-up] Sunny quit or is not listening 30 s after opening; see ~/kiosk-run.log on Saori"
+      exit 1
+    fi
     say "[done] Saori runs $(git log --oneline -1 "$SHA")"
     exit 0
   fi

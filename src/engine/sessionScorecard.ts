@@ -34,7 +34,7 @@ function scorecardFile(cycle: Pick<LearningCycleRecordV2, "childId" | "homeworkI
   return path.join(resolveChildContextDir(cycle.childId, { rootDir: opts.rootDir }), "homework", "scorecards", `${cycle.homeworkId.replace(/[^a-zA-Z0-9_.-]+/g, "_")}.ndjson`);
 }
 
-export function writeSessionScorecard(input: { childId: string; homeworkId?: string; sessionDir: string; onlyIfAnswered?: boolean }, opts: LearningCycleRepositoryOptions = {}): SessionScorecard | undefined {
+export function writeSessionScorecard(input: { childId: string; homeworkId?: string; sessionDir: string; onlyIfAnswered?: boolean; otherSubjectStops?: string[] }, opts: LearningCycleRepositoryOptions = {}): SessionScorecard | undefined {
   try {
     const metadata = JSON.parse(fs.readFileSync(path.join(input.sessionDir, "metadata.json"), "utf8")) as { sessionId?: string; startedAt?: string };
     const cycle = input.homeworkId ? getLearningCycle(input.childId, input.homeworkId, opts) : undefined;
@@ -67,7 +67,7 @@ export function writeSessionScorecard(input: { childId: string; homeworkId?: str
         const answered = scorePlannerCalls(cycle).filter(call => call.answer && Date.parse(call.answer.observedAt) >= from);
         return { checked: answered.length, inRange: answered.filter(call => call.hit).length };
       })(),
-      ...(() => { const minutes = sessionMinutes(input.sessionDir, cycle); return minutes ? { minutes } : {}; })(),
+      ...(() => { const minutes = sessionMinutes(input.sessionDir, cycle, new Set(input.otherSubjectStops ?? [])); return minutes ? { minutes } : {}; })(),
     };
     // Answers she gave in games against answers saved (2026-11-10: 37 given, 0 saved, and nothing compared them).
     // Every try is saved, retries included, and an answer saved as not scorable is saved, not lost.

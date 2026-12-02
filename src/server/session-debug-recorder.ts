@@ -7,6 +7,7 @@ import { ttsLogLabel } from "./audit-log";
 import { shouldPersistSessionData } from "../utils/runtimeMode";
 import { writeSessionHandoff } from "../engine/sessionHandoff";
 import { writeSessionScorecard } from "../engine/sessionScorecard";
+import { getLearningCycle } from "../engine/learningCycleRepository";
 import { bondWeekPredictionsAtSessionEnd } from "../engine/predictionBond";
 import { getChildChart } from "../profiles/childChart";
 
@@ -256,22 +257,35 @@ export function finalizeSessionDebugPacket(
 
 /** The shift handoff for the Planner (owner, 2026-11-09): written from the saved packet, never blocking the end. */
 export function startSessionHandoff(session: any, write = writeSessionHandoff,
-  deps: { lanes?: (childId: string) => string[]; scorecard?: typeof writeSessionScorecard; bond?: typeof bondWeekPredictionsAtSessionEnd } = {}): void {
+  deps: { lanes?: (childId: string) => string[]; scorecard?: typeof writeSessionScorecard; bond?: typeof bondWeekPredictionsAtSessionEnd; stops?: (homeworkId: string) => string[] } = {}): void {
   if (!shouldPersistSessionData() || !session.chartChildId || !session.debugRecorder?.sessionDir) return;
   const { lanes = readLaneHomeworkIds, scorecard = writeSessionScorecard, bond = bondWeekPredictionsAtSessionEnd } = deps;
+  const stops = deps.stops ?? ((homeworkId: string) => readStops(session.chartChildId, homeworkId));
   const childId: string = session.chartChildId, sessionDir: string = session.debugRecorder.sessionDir;
   const homeworkId = session.spellingLaunch?.homeworkId ?? session.options?.homeworkId ?? readCurrentHomeworkId(childId);
   const handoff = (id?: string) => void write({ childId, sessionDir, ...(id ? { homeworkId: id } : {}) })
     .catch(error => console.error(` 🎮 [handoff] [failed] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`));
-  if (homeworkId) scorecard({ childId, homeworkId, sessionDir });
+  const allLanes = homeworkId ? [homeworkId, ...lanes(childId).filter(id => id !== homeworkId)] : [];
+  // Her other subjects' stops, so each card's minutes never count them as its play (2026-12-02).
+  const othersOf = (id: string) => allLanes.filter(other => other !== id).flatMap(stops);
+  if (homeworkId) scorecard({ childId, homeworkId, sessionDir, otherSubjectStops: othersOf(homeworkId) });
   // Owner 2026-11-12: the week's locked predictions on record in her chart before any graded test.
   if (homeworkId) bond(childId, homeworkId);
   handoff(homeworkId);
   // 2026-12-02: she can switch subject doors mid-session; every other subject she answered in gets its own card and handoff.
-  for (const other of homeworkId ? lanes(childId).filter(id => id !== homeworkId) : []) {
-    if (!scorecard({ childId, homeworkId: other, sessionDir, onlyIfAnswered: true })) continue;
+  for (const other of allLanes.slice(1)) {
+    if (!scorecard({ childId, homeworkId: other, sessionDir, onlyIfAnswered: true, otherSubjectStops: othersOf(other) })) continue;
     bond(childId, other);
     handoff(other);
+  }
+}
+
+/** A homework's stop ids, or none when its record can't be read. */
+function readStops(childId: string, homeworkId: string): string[] {
+  try { return (getLearningCycle(childId, homeworkId)?.nodes ?? []).map(node => node.nodeId); }
+  catch (error) {
+    console.error(` 🎮 [scorecard] [stops-unread] child=${childId} homework=${homeworkId} reason=${error instanceof Error ? error.message : String(error)}`);
+    return [];
   }
 }
 
