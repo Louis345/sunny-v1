@@ -49,7 +49,15 @@ export type StuckScore = {
 };
 
 /** A what-if for the replay: text swapped in her instructions and/or one more fact in her context. Kept in the private folder. */
-export type StuckVariant = { name: string; note?: string; swaps?: { find: string; replace: string }[]; contextFact?: string };
+export type StuckVariant = { name: string; note?: string; swaps?: { find: string; replace: string }[]; contextFact?: string;
+  /** The speaking pace already saved for the child (the product's range, 0.7 to 1.2); normal pace when absent. */
+  speechRate?: number };
+
+export function variantSpeechRate(variant: StuckVariant | null): number {
+  const rate = variant?.speechRate ?? 1;
+  if (!Number.isFinite(rate) || rate < 0.7 || rate > 1.2) throw new Error(`what-if ${variant?.name}: speechRate ${rate} is outside 0.7 to 1.2`);
+  return rate;
+}
 
 /** A swap whose text is gone from her instructions throws: a stale what-if must never run as a no-op. */
 export function applyVariant(request: { system: string; context: string }, variant: StuckVariant | null): { system: string; context: string } {

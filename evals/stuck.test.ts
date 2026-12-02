@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALL_LINE, applyVariant, namesWord, scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase } from "./stuck";
+import { CALL_LINE, applyVariant, variantSpeechRate, namesWord, scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase } from "./stuck";
 
 // Invented words and lines only: real moments live in the private evals folder, never in the repo.
 const LIST = ["lantern", "garden", "harvest"];
@@ -68,6 +68,13 @@ describe("stuck-moment what-if", () => {
 
   it("refuses a swap whose text is no longer in her instructions, so a stale what-if never runs as a no-op", () => {
     expect(() => applyVariant(request, { name: "stale", swaps: [{ find: "She whispers.", replace: "x" }] })).toThrow(/stale.*She whispers/);
+  });
+
+  it("replays at normal pace unless the what-if says a pace is already saved for the child, within the product's range", () => {
+    expect(variantSpeechRate(null)).toBe(1);
+    expect(variantSpeechRate({ name: "plain" })).toBe(1);
+    expect(variantSpeechRate({ name: "slow", speechRate: 0.85 })).toBe(0.85);
+    expect(() => variantSpeechRate({ name: "crawl", speechRate: 0.5 })).toThrow(/crawl.*0\.7.*1\.2/);
   });
 });
 

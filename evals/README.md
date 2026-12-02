@@ -35,8 +35,9 @@ npx tsx evals/stuckReplay.ts rescore <results.json>   # free: score saved replie
 npx tsx evals/stuckReplay.ts live --variant <name>    # paid: the same replay with one what-if applied
 ```
 
-A what-if is a private file, `variants/<name>.json` in the evals folder: `{ note, swaps: [{ find, replace }], contextFact }`.
-`swaps` change text in her instructions for this replay only; `contextFact` adds one fact beside each turn. Nothing in
+A what-if is a private file, `variants/<name>.json` in the evals folder: `{ note, swaps: [{ find, replace }], contextFact, speechRate }`.
+`swaps` change text in her instructions for this replay only; `contextFact` adds one fact beside each turn;
+`speechRate` is the speaking pace already saved for the child (0.7 to 1.2). Nothing in
 the product changes, and a swap whose text is no longer in her instructions stops the run. Compare a what-if with a
 plain `live` run made on the same code.
 

@@ -32,7 +32,7 @@ import { noteItemAnswer, noteItemOpened } from "../src/server/itemAttemptFacts";
 import { buildActivityCompanionContext, noteCompanionReply } from "../src/server/urgentLearningSupport";
 import { findCaseTextInPrompts } from "./checks";
 import { PRICES } from "./judge";
-import { applyVariant, scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase, type StuckExpect, type StuckScore, type StuckTurn, type StuckVariant } from "./stuck";
+import { applyVariant, variantSpeechRate, scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase, type StuckExpect, type StuckScore, type StuckTurn, type StuckVariant } from "./stuck";
 
 const EVALS_DIR = process.env.SUNNY_EVALS_DIR ?? path.join(os.homedir(), "SunnyEvals");
 const SET = process.env.STUCK_SET ?? "2026-12-02";
@@ -100,9 +100,9 @@ async function buildLive(variant: StuckVariant | null) {
         ...(spelling ? { assessmentMode: check, practiceCapture: !check } : { currentChallenge: moment.item }) } });
     const spellingAssessment = spelling ? { audioPlaybacks: 1, instrument: check ? "discovery" as const : "practice" as const, nodeId: NODE, homeworkId: "stuck-eval", itemId: ITEM,
       word: moment.item, artifactHash: "eval", audioDelivered: true, supportIds: [], lettersVisible: false } : undefined;
-    const context = buildActivityCompanionContext({ snapshot, childSpeech: turn.childLine, childId, companionId: "Elli", presence: "summoned", spellingAssessment, speechRate: 1 });
+    const context = buildActivityCompanionContext({ snapshot, childSpeech: turn.childLine, childId, companionId: "Elli", presence: "summoned", spellingAssessment, speechRate: variantSpeechRate(variant) });
     const called: string[] = [];
-    let rate = 1;
+    let rate = variantSpeechRate(variant);
     const tools = {
       ...createReplayWordTools({ snapshot: () => snapshot, playbackBusy: () => false, assessmentItemId: () => (check ? ITEM : undefined), requestNarration: () => { called.push("spellingHelp"); } } as never),
       ...createSpeechTools({ getSpeechRate: () => rate, setSpeechRate: (speed: number) => { rate = speed; return { speed }; } } as never, () => { called.push("setSpeechRate"); }),
