@@ -151,7 +151,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
         returningFrom={returningFrom}
         onDoorTap={tapDoor}
         onOpened={flightDone}
-        onRenderer={(drawn, fps) => { setRenderer(drawn); sendRef.current({ action: "renderer", renderer: drawn, fps }); }}
+        onRenderer={(drawn, fps, level) => { setRenderer(drawn); sendRef.current({ action: "renderer", renderer: drawn, fps, level }); }}
         getMouthLevel={getMouthLevel}
       />
     );

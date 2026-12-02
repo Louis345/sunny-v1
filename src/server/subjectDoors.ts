@@ -112,11 +112,12 @@ export function subjectDoorEventRecord(event: Record<string, unknown>): { action
     order: count(event.order), msToChoose: count(event.msToChoose), via: event.via === "voice" || event.via === "tap" ? event.via : undefined,
     words: event.via === "voice" ? short(event.words) : undefined, stopsDone: count(event.stopsDone), reason: short(event.reason, 60),
     renderer: event.renderer === "3d" || event.renderer === "flat" ? event.renderer : undefined, fps: count(event.fps),
+    level: typeof event.level === "number" && Number.isInteger(event.level) && event.level >= 0 && event.level <= 3 ? event.level : undefined,
   };
   const fields = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== undefined));
   if (action === "renderer") {
     const drawn = fields.renderer === "flat" ? "[flat-fallback]" : `[${fields.renderer ?? "unknown"}]`;
-    return { action, fields, logLine: `${drawn} fps=${fields.fps ?? "unknown"}` };
+    return { action, fields, logLine: `${drawn} fps=${fields.fps ?? "unknown"}${fields.level !== undefined ? ` level=${fields.level}` : ""}` };
   }
   const detail = [
     subjects ? `subjects=${subjects.map((row) => `${row.domain}:${row.ready ? "ready" : row.building ? "building" : "none"}`).join(",")}` : "",

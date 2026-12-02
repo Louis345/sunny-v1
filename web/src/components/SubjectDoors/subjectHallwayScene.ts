@@ -128,6 +128,7 @@ export class SubjectHallwayScene {
   private readonly P0 = new V3(); private readonly L0 = new V3(); private readonly P1 = new V3(); private readonly L1 = new V3(); private readonly P2 = new V3(); private readonly L2 = new V3();
   private readonly companionPos = new V3();
   private companion: Companion | null = null;
+  private qualityLevel = 0;
   private phase: "hall" | "opening" | "flight" | "back" | "done" = "hall";
   private chosen: DoorDomain | null = null;
   private hover: DoorDomain | null = null;
@@ -203,6 +204,24 @@ export class SubjectHallwayScene {
       };
       check();
     });
+  }
+
+  /** Quality steps, only ever down: 1 pixel ratio 1, 2 no bloom, 3 no shadows (smaller map first, then off). */
+  setQualityLevel(level: number): void {
+    if (this.disposed || level <= this.qualityLevel) return;
+    this.qualityLevel = Math.min(3, level);
+    if (this.qualityLevel >= 1) { this.renderer.setPixelRatio(1); this.composer.setPixelRatio(1); this.resize(); }
+    if (this.qualityLevel >= 2) this.bloom.enabled = false;
+    if (this.qualityLevel >= 3) {
+      this.renderer.shadowMap.enabled = false;
+      this.scene.traverse((object) => {
+        const light = object as THREE.DirectionalLight;
+        if (light.isDirectionalLight && light.shadow) { light.castShadow = false; light.shadow.map?.dispose(); light.shadow.map = null; }
+        const mesh = object as THREE.Mesh;
+        if (mesh.isMesh) { const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]; mats.forEach((m) => { m.needsUpdate = true; }); }
+      });
+    }
+    console.log(` 🎮 [subject-door] [hallway-3d] [quality] level=${this.qualityLevel}`);
   }
 
   open(domain: DoorDomain): void {

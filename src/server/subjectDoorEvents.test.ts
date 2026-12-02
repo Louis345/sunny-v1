@@ -35,9 +35,11 @@ describe("her subject doors in the session record", () => {
   it("logs the kiosk's flat fallback with its frame rate", () => {
     spyLogs();
     const s = session();
-    handleGameEventForSession(s as never, door({ action: "renderer", renderer: "flat", fps: 31 }));
-    expect(logs).toContain(" 🎮 [subject-door] [renderer] [flat-fallback] fps=31 child=lab-child");
-    expect(s.recordDebugEvent).toHaveBeenCalledWith("subject-door", "renderer", { renderer: "flat", fps: 31 });
+    handleGameEventForSession(s as never, door({ action: "renderer", renderer: "flat", fps: 22, level: 3 }));
+    expect(logs).toContain(" 🎮 [subject-door] [renderer] [flat-fallback] fps=22 level=3 child=lab-child");
+    expect(s.recordDebugEvent).toHaveBeenCalledWith("subject-door", "renderer", { renderer: "flat", fps: 22, level: 3 });
+    handleGameEventForSession(s as never, door({ action: "renderer", renderer: "3d", fps: 44, level: 1 }));
+    expect(s.recordDebugEvent).toHaveBeenLastCalledWith("subject-door", "renderer", { renderer: "3d", fps: 44, level: 1 });
   });
 
   it("ignores an unknown door action", () => {

@@ -20,7 +20,8 @@ export type SubjectHallwayProps = {
   returningFrom: DoorDomain | null;
   onDoorTap: (domain: DoorDomain) => void;
   onOpened: (domain: DoorDomain) => void;
-  onRenderer: (renderer: "3d" | "flat", fps: number) => void;
+  /** The renderer she got, its last measured fps, and the 3D quality level (0 = full .. 3 = lowest). */
+  onRenderer: (renderer: "3d" | "flat", fps: number, level: number) => void;
   getMouthLevel?: () => number;
   /** The smoothness floor for 3D (default MIN_HALLWAY_FPS); Storybook passes 0 to inspect the 3D hallway anywhere. */
   minFps?: number;
@@ -28,7 +29,12 @@ export type SubjectHallwayProps = {
 
 /** Below this the 3D hallway is not smooth enough for her; the flat picture doors are the same screen. */
 export const MIN_HALLWAY_FPS = 40;
+/** The lowest 3D quality step stays 3D down to this; below it, flat picture doors. */
+export const MIN_LOWEST_STEP_FPS = 30;
+/** Quality steps before flat: 1 pixel ratio 1, 2 no bloom, 3 no shadows. Bounded, never back up. */
+export const MAX_QUALITY_LEVEL = 3;
 const FPS_SAMPLE_MS = 1500;
+const STEP_SAMPLE_MS = 800;
 export const FLIGHT_MS = 1200;
 let measuredFlat: number | null = null;
 
@@ -41,21 +47,21 @@ export function SubjectHallway(props: SubjectHallwayProps) {
   const [renderer, setRenderer] = useState<"3d" | "flat">(() => (webglAvailable() && measuredFlat === null ? "3d" : "flat"));
   const onRendererRef = useRef(props.onRenderer);
   onRendererRef.current = props.onRenderer;
-  const fallBack = (fps: number) => {
+  const fallBack = (fps: number, level: number) => {
     measuredFlat = fps;
     console.log(` 🎮 [subject-door] [renderer] [flat-fallback] fps=${fps}`);
-    onRendererRef.current("flat", fps);
+    onRendererRef.current("flat", fps, level);
     setRenderer("flat");
   };
   useEffect(() => {
     // Drawn flat from the start (no WebGL here, or this kiosk already measured too slow): say so once per visit.
-    if (renderer === "flat") onRendererRef.current("flat", measuredFlat ?? 0);
+    if (renderer === "flat") onRendererRef.current("flat", measuredFlat ?? 0, MAX_QUALITY_LEVEL);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (renderer === "3d") return <Hallway3D {...props} onSlow={fallBack} />;
   return <FlatHallway {...props} />;
 }
 
-function Hallway3D(props: SubjectHallwayProps & { onSlow: (fps: number) => void }) {
+function Hallway3D(props: SubjectHallwayProps & { onSlow: (fps: number, level: number) => void }) {
   const mount = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<SubjectHallwayScene | null>(null);
   const latest = useRef(props);
@@ -86,17 +92,28 @@ function Hallway3D(props: SubjectHallwayProps & { onSlow: (fps: number) => void 
         sceneRef.current = scene;
         const { opening } = latest.current;
         if (opening) scene.open(opening.domain);
-        return scene.measureFps(FPS_SAMPLE_MS).then((fps) => {
+        // Measure; below the floor step quality down and measure again (at most MAX_QUALITY_LEVEL steps, never back up);
+        // flat only when the lowest step is still below MIN_LOWEST_STEP_FPS.
+        const settle = (level: number): Promise<void> => scene.measureFps(level === 0 ? FPS_SAMPLE_MS : STEP_SAMPLE_MS).then((fps) => {
           if (disposed) return;
-          if (fps === null) { console.warn(" 🎮 [subject-door] [renderer] [fps-unknown] page-hidden keeping=3d"); return; }
-          if (fps < (latest.current.minFps ?? MIN_HALLWAY_FPS)) { latest.current.onSlow(fps); return; }
-          console.log(` 🎮 [subject-door] [renderer] [3d] fps=${fps}`);
-          latest.current.onRenderer("3d", fps);
+          if (fps === null) { console.warn(` 🎮 [subject-door] [renderer] [fps-unknown] page-hidden keeping=3d level=${level}`); return; }
+          const floor = latest.current.minFps ?? MIN_HALLWAY_FPS;
+          if (fps >= floor || (level === MAX_QUALITY_LEVEL && fps >= Math.min(floor, MIN_LOWEST_STEP_FPS))) {
+            console.log(` 🎮 [subject-door] [renderer] [3d] fps=${fps} level=${level}`);
+            latest.current.onRenderer("3d", fps, level);
+            return;
+          }
+          if (level >= MAX_QUALITY_LEVEL) { latest.current.onSlow(fps, level); return; }
+          const next = level + 1;
+          console.log(` 🎮 [subject-door] [renderer] [step-down] level=${next} fps=${fps}`);
+          scene.setQualityLevel(next);
+          return settle(next);
         });
+        return settle(0);
       })
       .catch((error: unknown) => {
         console.error(" 🎮 [subject-door] [renderer] [3d-failed]", error);
-        if (!disposed) latest.current.onSlow(0);
+        if (!disposed) latest.current.onSlow(0, 0);
       });
     return () => {
       disposed = true;

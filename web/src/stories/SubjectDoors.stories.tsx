@@ -47,7 +47,7 @@ function Hallway({ child, subjects }: Args) {
       }}
       onOpened={setOpened}
       minFps={0}
-      onRenderer={(renderer, fps) => console.log(` 🎮 [subject-door] [story] renderer=${renderer} fps=${fps}`)}
+      onRenderer={(renderer, fps, level) => console.log(` 🎮 [subject-door] [story] renderer=${renderer} fps=${fps} level=${level}`)}
     />
   );
 }
