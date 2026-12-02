@@ -1,4 +1,5 @@
 import {attachWardrobeHairCollisions} from '../lib/wardrobeHairCollision';
+import { answerRingingCall } from "../lib/videoCallRing";
 import { applyWardrobeInspection, type WardrobeInspection } from "../lib/wardrobeInspection";
 import {
   useCallback,
@@ -6234,18 +6235,19 @@ export function CompanionShowroom({
     videoChatRingtoneRef.current = playVideoCallRingtone();
     console.log(` 🎮 [showroom-video-chat] ringing style=${SHOWROOM_VIDEO_CHAT_RINGTONE_STYLE}`);
     playCurrentCompanionAnimation("idle", { loop: true });
-    schedule(() => {
-      if (!videoChatContinuousListenRef.current) return;
-      videoChatRingtoneRef.current?.stop();
-      videoChatRingtoneRef.current = null;
-      setShowroomVideoCallPhase("answered");
-      playCurrentCompanionAnimation("wave", { loop: false });
-      console.log(" 🎮 [showroom-video-chat] answered");
-      schedule(() => {
-        if (!videoChatContinuousListenRef.current) return;
-        void playShowroomVideoCallGreeting();
-      }, SHOWROOM_VIDEO_CHAT_ANSWER_MS);
-    }, SHOWROOM_VIDEO_CHAT_RING_MS);
+    schedule(() => answerRingingCall({
+      handsFree: videoChatContinuousListenRef.current,
+      stopRingtone: () => { videoChatRingtoneRef.current?.stop(); videoChatRingtoneRef.current = null; },
+      answer: () => {
+        setShowroomVideoCallPhase("answered");
+        playCurrentCompanionAnimation("wave", { loop: false });
+        console.log(" 🎮 [showroom-video-chat] answered");
+        schedule(() => {
+          if (!videoChatContinuousListenRef.current) return;
+          void playShowroomVideoCallGreeting();
+        }, SHOWROOM_VIDEO_CHAT_ANSWER_MS);
+      },
+    }), SHOWROOM_VIDEO_CHAT_RING_MS);
 	  }, [
 	    activeVideoCallContext,
 	    activeThemeId,
