@@ -4,7 +4,6 @@
  */
 // @ts-nocheck
 import { shouldUseAdventureMapVoiceSlimToolkit } from "../utils/adventureMapAgentPolicy";
-import { redactProtectedSpellingValue } from "./currentBoardSnapshot";
 import { generateStoryImage } from "../utils/generateStoryImage";
 import { appendDeferredActivity } from "../utils/appendToContext";
 import { auditLog } from "./audit-log";
@@ -350,14 +349,14 @@ export async function hostSessionStatus(session: any): Promise<Record<string, un
     if (shouldUseAdventureMapVoiceSlimToolkit({ worksheetMode: session.worksheetMode, sessionType: session.ctx?.sessionType })) {
       for (const key of ["sessionPhase", "canvasOwner", "correctStreak", "roundNumber"]) delete base[key];
     }
-    return redactProtectedSpellingValue({
+    return {
       ...base,
       turnState: session.turnSM.getState(),
       activeWord: session.activeWord,
       wordBuilderRound: session.wbActive && session.wbRound > 0 ? session.wbRound : null,
       lastChildUtterance: session.lastTranscript || null,
       currentActivityState: session.currentActivityState ?? null,
-  }, session.currentBoardSnapshot);
+  };
 }
 
 export async function hostRecordChildSignal(

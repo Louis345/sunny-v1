@@ -26,7 +26,6 @@ import {
 } from "./companionInteractionMemory";
 import {
   buildCurrentBoardSnapshotContext,
-  redactProtectedSpellingText,
   type CurrentBoardSnapshot,
 } from "./currentBoardSnapshot";
 import { shouldPersistSessionData } from "../utils/runtimeMode";
@@ -297,7 +296,7 @@ export function buildActivityCompanionContext(input: {
     try { subjects = describeSubjectDoorsForCompanion(subjectDoorsFromChart(chart)); }
     catch (error) { console.warn(` 🎮 [companion-context] [subjects] [unavailable] child=${input.childId}`, error); }
   }
-  return redactProtectedSpellingText([health, hearing, board, subjects, pace, liveBoard, tutorPlan, problemText, unseenText, recent, unnamedPets, input.speechRate === undefined ? "" : `Configured speech speed: ${input.speechRate} (1=normal; stays for every next problem in this game; another game or a check starts at normal pace).`, memory, testObjective, spelling].filter(Boolean).join("\n\n"), input.snapshot);
+  return [health, hearing, board, subjects, pace, liveBoard, tutorPlan, problemText, unseenText, recent, unnamedPets, input.speechRate === undefined ? "" : `Configured speech speed: ${input.speechRate} (1=normal; stays for every next problem in this game; another game or a check starts at normal pace).`, memory, testObjective, spelling].filter(Boolean).join("\n\n");
 }
 
 type CompanionCycle = NonNullable<NonNullable<ReturnType<typeof readCompanionChart>>["learningCycle"]>;

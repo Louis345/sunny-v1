@@ -2,7 +2,6 @@
 // @ts-nocheck
 import { SIDE_TALK_TOOL, sideTalkAiTool, sideTalkLine } from "./companionSideTalk";
 import { sideTalkKey as companionSideTalkKey } from "./companionChildFacts";
-import { redactProtectedSpellingText, redactProtectedSpellingValue } from "./currentBoardSnapshot";
 import { noteCompanionReply } from "./urgentLearningSupport";
 import { randomUUID } from "node:crypto";
 import { rewriteChildNameForTts } from "./sessionTextHelpers";
@@ -26,17 +25,6 @@ import { COMPANION_EXPRESSION_PROMPT, createExpressionTagFilter } from "./compan
 import { companionAbilitiesLine } from "./companionTurnTaking";
 import { answerGateForSession, filterAnswerReveal } from "./answerRevealGate";
 import { COMPANION_SPOKEN_TURN_PROMPT } from "./companionTurnTaking";
-
-/** Project remembered text too: a previous teaching turn must not reveal this check's stimulus. */
-export function protectSpellingModelMessages(messages, snapshot) {
-  return messages.map(message => ({ ...message, content: typeof message.content === "string"
-    ? redactProtectedSpellingText(message.content, snapshot)
-    : message.content.map(part => part.type === "text"
-      ? { ...part, text: redactProtectedSpellingText(part.text, snapshot) }
-      : part.type === "tool-result"
-        ? { ...part, output: redactProtectedSpellingValue(part.output, snapshot) }
-        : part) }));
-}
 
 export function claimCompanionResponseTurn(session: any): {
   turnId: number;
@@ -264,10 +252,10 @@ export async function runCompanionResponseForSession(
       session.voiceLatency?.mark("model_request");
       await runAgent({
         source,
-        history: protectSpellingModelMessages(historyWithPin, session.currentBoardSnapshot),
-        injectedContextMessages: protectSpellingModelMessages(gameContextMessages, session.currentBoardSnapshot),
-        userMessage: redactProtectedSpellingText(messageWithContext, session.currentBoardSnapshot),
-        profile: { ...session.companion, systemPrompt: `${redactProtectedSpellingText(session.companion.systemPrompt, session.currentBoardSnapshot)}\n\n${COMPANION_SPOKEN_TURN_PROMPT}\n\n${COMPANION_EXPRESSION_PROMPT}\n\n${companionAbilitiesLine(Object.keys(finalTools))}` },
+        history: historyWithPin,
+        injectedContextMessages: gameContextMessages,
+        userMessage: messageWithContext,
+        profile: { ...session.companion, systemPrompt: `${session.companion.systemPrompt}\n\n${COMPANION_SPOKEN_TURN_PROMPT}\n\n${COMPANION_EXPRESSION_PROMPT}\n\n${companionAbilitiesLine(Object.keys(finalTools))}` },
         tools: finalTools,
         experimentalOnStepStart: thinkingHooks?.onStepStart,
         experimentalOnToolCallStart: thinkingHooks?.onToolCallStart,
