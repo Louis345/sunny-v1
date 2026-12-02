@@ -147,3 +147,29 @@ export function checkAnnouncerLine(
   if (text.trim().split(/\s+/).length > MAX_WORDS) return { ok: false, reason: "too long for a beat" };
   return { ok: true };
 }
+
+/**
+ * Subject doors (owner, 2026-12-01): one fixed line per subject, said by the announcer when that door opens. Written
+ * here (not by the weekly writer) so every week's bank has the same four lines; recorded once, played with no model
+ * call. The announcer only announces; her companion is the one who talks with her.
+ */
+export const SUBJECT_DOOR_LINES = {
+  spelling: "[softly] The Spelling Door creaks open... the letters are waiting!",
+  reading: "[whispers] The Reading Door opens... and a story wakes up.",
+  math: "[excited] The Math Door swings wide... a new adventure begins!",
+  science: "[excited] The Science Door bursts open... let's discover something!",
+} as const;
+export type SubjectDoorDomain = keyof typeof SUBJECT_DOOR_LINES;
+
+/** The door lines as bank slot clips ("door:<subject>"). */
+export function subjectDoorClips(): AnnouncerClip[] {
+  return (Object.keys(SUBJECT_DOOR_LINES) as SubjectDoorDomain[]).map((domain) => ({
+    id: `slot-door-${domain}`, event: "slot", slot: `door:${domain}`, text: SUBJECT_DOOR_LINES[domain], lang: "en", file: `clips/slot-door-${domain}.mp3`,
+  }));
+}
+
+/** A bank with these door clips in place of any older ones; every other clip is kept as it was. */
+export function withSubjectDoorClips(bank: AnnouncerBank | null, doors: AnnouncerClip[], fallback: { childId: string; week: string }): AnnouncerBank {
+  const others = (bank?.clips ?? []).filter((clip) => !(clip.event === "slot" && clip.slot?.startsWith("door:")));
+  return { childId: bank?.childId ?? fallback.childId, week: bank?.week ?? fallback.week, clips: [...others, ...doors] };
+}

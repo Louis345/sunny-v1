@@ -3,6 +3,8 @@
  *
  *   npx tsx src/scripts/buildAnnouncerBank.ts --child ila --words carnival,dormant,pardon,charge --missed pardon
  *   npx tsx src/scripts/buildAnnouncerBank.ts --child reina --dry      (write lines, record nothing)
+ *   npx tsx src/scripts/buildAnnouncerBank.ts --child ila --doors-only (record only the 4 subject-door lines into the
+ *     existing bank; no writer call, every other clip kept as it is)
  *
  * Claude writes the lines from the parts of soul.md about who she is and what she loves (never the
  * clinical sections); code checks every line (checkAnnouncerLine) and drops the ones that fail;
@@ -16,7 +18,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { CREATURE_CATALOG } from "../shared/capturedMonsterCatalog";
-import { checkAnnouncerLine, type AnnouncerBank, type AnnouncerClip, type AnnouncerEvent } from "../shared/announcer";
+import { checkAnnouncerLine, subjectDoorClips, withSubjectDoorClips, type AnnouncerBank, type AnnouncerClip, type AnnouncerEvent } from "../shared/announcer";
 
 interface ChildSetup {
   /** How to say her name (spelled for the voice, not for the screen). */
@@ -189,6 +191,26 @@ async function main(): Promise<void> {
   const dry = args.includes("--dry");
   const voice = flag("voice") ?? setup.announcerVoice;
 
+  if (args.includes("--doors-only")) {
+    // Subject doors (2026-12-01): the four fixed door lines, recorded into this child's bank; nothing else changes.
+    const outDir = resolve(process.cwd(), "web/public/generated/announcer", childId);
+    const bankFile = join(outDir, "bank.json");
+    const existing = existsSync(bankFile) ? (JSON.parse(readFileSync(bankFile, "utf8")) as AnnouncerBank) : null;
+    const doors = subjectDoorClips();
+    doors.forEach((clip) => console.log(`    ${clip.id.padEnd(26)} ${clip.lang} ${clip.text}`));
+    if (dry) return;
+    mkdirSync(join(outDir, "clips"), { recursive: true });
+    const recorded: AnnouncerClip[] = [];
+    for (const clip of doors) {
+      try { await record(clip.text, voice, clip.lang, join(outDir, clip.file)); recorded.push(clip); }
+      catch (error) { console.warn(` 🎮 [announcer] [record] [failed] ${clip.id}`, error); }
+    }
+    const bank = withSubjectDoorClips(existing, recorded, { childId, week: isoWeek() });
+    writeFileSync(bankFile, JSON.stringify(bank, null, 2));
+    console.log(` 🎮 [announcer] [doors] [ready] child=${childId} doors=${recorded.length}/${doors.length} kept=${bank.clips.length - recorded.length} dir=${outDir}`);
+    return;
+  }
+
   console.log(` 🎮 [announcer] [write] [start] child=${childId} words=${words.length} missed=${missed.length}`);
   const written = await writeLines(childId, setup, words, missed);
   const clips: Array<AnnouncerClip & { voice: string }> = [];
@@ -220,6 +242,8 @@ async function main(): Promise<void> {
   for (let n = 2; n <= 12; n += 1) {
     keep({ id: `slot-round-${n}`, event: "slot", slot: `round:${n}`, text: written.roundTemplate.replace("{n}", NUMBER_WORDS[n]), lang: "en", file: `clips/slot-round-${n}.mp3` });
   }
+  // The subject-door lines are fixed (not written by the model), so every week's bank has them.
+  for (const door of subjectDoorClips()) keep(door);
   for (const creature of CREATURE_CATALOG) {
     keep({ id: `slot-creature-${creature.id}`, event: "slot", slot: `creature:${creature.id}`, text: `${creature.speciesName}!`, lang: "en", file: `clips/slot-creature-${creature.id}.mp3` });
   }

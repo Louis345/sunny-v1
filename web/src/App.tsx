@@ -103,6 +103,7 @@ import {
 import { useChildExperiencePacket } from "./hooks/useChildExperiencePacket";
 import { SubjectDoorsGate, homeDoorVisible, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
 import { analyserLevel } from "./utils/subjectDoorEvents";
+import { createDoorAnnouncer, type DoorAnnouncer } from "./components/SubjectDoors/doorAnnouncer";
 import { useAdaptiveMathGenerationRefresh } from "./hooks/useAdaptiveMathGenerationRefresh";
 import { DiscoveryCompletionChapter } from "./components/DiscoveryCompletionChapter";
 import { LearningPreparationStatus } from "./components/LearningPreparationStatus";
@@ -923,6 +924,16 @@ function App() {
   const sendSubjectDoorEvent = useCallback((payload: SubjectDoorEvent) => {
     sendMessage("game_event", { event: { type: "subject_door", payload } });
   }, [sendMessage]);
+  // The announcer's door line: one recorded clip per subject, through the one voice floor; it stops when she speaks.
+  const doorAnnouncerRef = useRef<DoorAnnouncer | null>(null);
+  doorAnnouncerRef.current ??= createDoorAnnouncer();
+  useEffect(() => () => doorAnnouncerRef.current?.dispose(), []);
+  useEffect(() => { if (state.interimTranscript.trim()) doorAnnouncerRef.current?.childSpoke(); }, [state.interimTranscript]);
+  const announceDoorOpening = useCallback((domain: string) => {
+    if (!adventureChildId) return;
+    doorAnnouncerRef.current?.open(adventureChildId, domain)
+      .catch((error: unknown) => console.error(` 🎮 [subject-door] [announcer] [failed] domain=${domain}`, error));
+  }, [adventureChildId]);
   const mouthBufferRef = useRef<Uint8Array<ArrayBuffer> | undefined>(undefined);
   const subjectHallwayMouthLevel = useCallback(() => {
     const node = analyserNodeRef.current;
@@ -2347,6 +2358,7 @@ function App() {
           sendEvent={sendSubjectDoorEvent}
           onHallwayChange={handleSubjectHallwayChange}
           getMouthLevel={subjectHallwayMouthLevel}
+          onDoorOpening={announceDoorOpening}
         >
         <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">
           {!plannerBoardLaunch && !postActivityEngagement ? (

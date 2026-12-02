@@ -152,7 +152,13 @@ export function playSynth(label: string, run: (context: AudioContext, out: Audio
 /** One recorded sound file at the sensory sheet's volume; false when silent or unavailable. */
 export function playSfxFile(
   src: string,
-  options: { label: string; volume?: number; rate?: number; sensory?: SensoryProfile; onEnded?: () => void },
+  options: {
+    label: string; volume?: number; rate?: number; sensory?: SensoryProfile; onEnded?: () => void;
+    /** The file could not be played (missing or undecodable); onEnded still follows. */
+    onError?: () => void;
+    /** Filled with a stop function, for a voice line that must stop when someone else speaks. */
+    controller?: { stop?: () => void };
+  },
 ): boolean {
   const sheet = options.sensory ?? sensory;
   if (!soundOn(sheet) || typeof Audio === "undefined") return false;
@@ -161,10 +167,11 @@ export function playSfxFile(
     const softness = sheet.soundBrightness === "soft" ? 0.8 : 1;
     audio.volume = Math.max(0, Math.min(1, (options.volume ?? 0.85) * sheet.soundVolume * softness));
     audio.playbackRate = options.rate ?? 1;
-    if (options.onEnded) {
-      audio.onended = options.onEnded;
-      audio.onerror = options.onEnded;
+    if (options.onEnded || options.onError) {
+      audio.onended = () => options.onEnded?.();
+      audio.onerror = () => { options.onError?.(); options.onEnded?.(); };
     }
+    if (options.controller) options.controller.stop = () => { audio.pause(); audio.onended = null; audio.onerror = null; };
     const result = audio.play();
     if (result && typeof result.catch === "function") {
       void result.catch((error: unknown) => {
