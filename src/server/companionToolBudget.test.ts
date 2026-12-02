@@ -14,13 +14,14 @@ function mockWs(): WebSocket {
   return { readyState: WebSocket.OPEN, OPEN: WebSocket.OPEN, send: vi.fn(), close: vi.fn(), on: vi.fn(), removeAllListeners: vi.fn() } as unknown as WebSocket;
 }
 
-function kioskToolkit(sessionType: "spelling" | "math" | "homework" | null, snapshot?: Record<string, unknown>): Record<string, unknown> {
+function kioskToolkit(sessionType: "spelling" | "math" | "homework" | null, snapshot?: Record<string, unknown>, screenReport?: Record<string, unknown>): Record<string, unknown> {
   vi.stubEnv("ADVENTURE_MAP", "true");
   const sm = new SessionManager(mockWs(), "Ila") as unknown as Record<string, unknown> & { buildAgentToolkit(): Record<string, unknown> };
   sm.isSpellingSession = sessionType === "spelling";
   sm.ctx = createSessionContext({ childName: "Ila", sessionType: sessionType as never });
   sm.ttsBridge = { setSpeechRate: vi.fn(async (speed: number) => ({ speed })), getSpeechRate: () => 1 };
   if (snapshot) sm.currentBoardSnapshot = snapshot;
+  if (screenReport) sm.screenReport = screenReport;
   return sm.buildAgentToolkit();
 }
 
@@ -43,6 +44,17 @@ describe("companion tool budget", () => {
     expect(keys).toContain("spellingHelp");
     expect(keys).not.toContain("replayWord");
     expect(keys).not.toContain("teachWord");
+  });
+
+  it("adds the subject door tool only where a door is reachable, still within the budget (2026-12-01)", () => {
+    const hallway = Object.keys(kioskToolkit("homework", undefined, { screen: "hallway" }));
+    expect(hallway).toContain("openSubjectDoor");
+    expect(hallway.length, hallway.join(",")).toBeLessThanOrEqual(MAX_COMPANION_TOOLS);
+    expect(Object.keys(kioskToolkit("homework", undefined, { screen: "activity", nodeId: "n1" }))).not.toContain("openSubjectDoor");
+    // A spelling check's help tool and the door tool never both count toward one turn.
+    const check = Object.keys(kioskToolkit("spelling", spellingCheck, { screen: "board", homeDoor: true }));
+    expect(check.length, check.join(",")).toBeLessThanOrEqual(MAX_COMPANION_TOOLS);
+    expect(check).toContain("spellingHelp");
   });
 
   it("describes only tools the companion actually has", () => {

@@ -14,6 +14,7 @@ import type {
 } from "../engine/childSignals";
 import type { ProductIssueInput } from "../engine/productIssues";
 import { buildShowroomTalkMemoryPrompt } from "./companionShowroomTalk";
+import { describeSubjectDoorsForCompanion, subjectDoorsFromChart } from "./subjectDoors";
 import { describeScreenForCompanion, screenShowsActivity, type ScreenReport } from "./screenReport";
 import { currentBoardInstance } from "../engine/learningBoardInstances";
 import { canonicalJourneyFrontier, canonicalJourneyLaunchable } from "../engine/learningCycleRepository";
@@ -290,7 +291,13 @@ export function buildActivityCompanionContext(input: {
   if (speechMuted) console.log(` 🎮 [companion-context] [voice-muted] child=${input.childId} node=${input.snapshot?.nodeId ?? "none"}`);
   const hearing = ["[Hearing]", ...(speechMuted ? ["She has your voice muted on her screen: she cannot hear what you say."] : []),
     "Sunny's microphone hears everyone near the kiosk (her, her sister, the adults at the table) and cannot tell who spoke."].join("\n");
-  return redactProtectedSpellingText([health, hearing, board, pace, liveBoard, tutorPlan, problemText, unseenText, recent, unnamedPets, input.speechRate === undefined ? "" : `Configured speech speed: ${input.speechRate} (1=normal; stays for every next problem in this game; another game or a check starts at normal pace).`, memory, testObjective, spelling].filter(Boolean).join("\n\n"), input.snapshot);
+  // Her subjects as facts (2026-12-01): which she has, each board ready or building, test dates, which is open.
+  let subjects = "";
+  if (reported && chart) {
+    try { subjects = describeSubjectDoorsForCompanion(subjectDoorsFromChart(chart)); }
+    catch (error) { console.warn(` 🎮 [companion-context] [subjects] [unavailable] child=${input.childId}`, error); }
+  }
+  return redactProtectedSpellingText([health, hearing, board, subjects, pace, liveBoard, tutorPlan, problemText, unseenText, recent, unnamedPets, input.speechRate === undefined ? "" : `Configured speech speed: ${input.speechRate} (1=normal; stays for every next problem in this game; another game or a check starts at normal pace).`, memory, testObjective, spelling].filter(Boolean).join("\n\n"), input.snapshot);
 }
 
 type CompanionCycle = NonNullable<NonNullable<ReturnType<typeof readCompanionChart>>["learningCycle"]>;

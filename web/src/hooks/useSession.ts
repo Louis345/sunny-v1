@@ -1,3 +1,4 @@
+import { SUBJECT_DOOR_OPENED_EVENT } from "../utils/subjectDoorEvents";
 import {
   useState,
   useRef,
@@ -941,6 +942,15 @@ export function useSession(options?: UseSessionOptions) {
         break;
       }
 
+      case "subject_door_opened": {
+        // Her companion opened a subject door by voice: the kiosk plays the opening and loads that board.
+        const opened = msg as Record<string, unknown>;
+        if (typeof opened.domain !== "string") break;
+        console.log(` 🎮 [subject-door] [voice-opened] [received] domain=${opened.domain}`);
+        window.dispatchEvent(new CustomEvent(SUBJECT_DOOR_OPENED_EVENT, { detail: { domain: opened.domain, switched: opened.switched === true,
+          words: typeof opened.words === "string" ? opened.words : undefined } }));
+        break;
+      }
       case "companion_command": {
         const command = (msg as Record<string, unknown>).command;
         if (!command || typeof command !== "object") break;

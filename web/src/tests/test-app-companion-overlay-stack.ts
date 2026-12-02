@@ -117,7 +117,8 @@ describe("App companion overlay stack", () => {
   it("story karaoke keeps the companion visible as a muted portrait", () => {
     expect(src).toMatch(/voiceGameCompanionSpeechMuted[\s\S]{0,260}karaokeReadingActive/);
     expect(src).not.toContain("karaokeShellCompanionOff");
-    expect(src).toContain("toggledOff={homeworkSessionFinished}");
+    // Only the session ending turns her portrait off; at her subject doors (2026-12-01) she stands in the 3D hallway instead.
+    expect(src).toContain("toggledOff={homeworkSessionFinished || subjectHallway.companionInScene}");
     expect(src).toContain("micMuted={companionSpeechMuted || voiceGameCompanionSpeechMuted}");
     expect(src).toContain('muteControlKind="companion"');
     expect(src).toContain("onToggleMute={toggleCompanionSpeechMute}");

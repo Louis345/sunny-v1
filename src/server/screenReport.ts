@@ -3,7 +3,7 @@
  * It is checked against the server's current board; anything unconfirmed is reported as unknown or
  * updating, never guessed.
  */
-export type ScreenKind = "loading" | "unavailable" | "evaluation" | "waiting" | "board" | "activity" | "resting";
+export type ScreenKind = "loading" | "unavailable" | "evaluation" | "waiting" | "board" | "activity" | "resting" | "hallway";
 
 export type ScreenReport = {
   screen: ScreenKind;
@@ -14,9 +14,11 @@ export type ScreenReport = {
   waiting?: { step?: string; detail?: string; ready?: number; total?: number };
   /** What the board portrait draws her wearing, by store name; "" is her own clothes / no accessory (2026-11-15, W8). */
   companionLook?: { outfit: string; accessory: string };
+  /** Her board shows the home door back to her subject doors (2026-12-01). */
+  homeDoor?: true;
 };
 
-const KINDS = new Set<ScreenKind>(["loading", "unavailable", "evaluation", "waiting", "board", "activity", "resting"]);
+const KINDS = new Set<ScreenKind>(["loading", "unavailable", "evaluation", "waiting", "board", "activity", "resting", "hallway"]);
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 160) : undefined);
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined);
 
@@ -35,6 +37,7 @@ export function normalizeScreenReport(raw: unknown): ScreenReport | null {
     ...(text(row.activityTitle) ? { activityTitle: text(row.activityTitle) } : {}),
     ...(waiting ? { waiting: { step: text(waiting.step), detail: text(waiting.detail), ready: count(waiting.ready), total: count(waiting.total) } } : {}),
     ...(look ? { companionLook: { outfit: name(look.outfit), accessory: name(look.accessory) } } : {}),
+    ...(row.homeDoor === true ? { homeDoor: true as const } : {}),
   };
 }
 
@@ -89,6 +92,7 @@ function describeScreen(input: {
     case "loading": return `${header}\nSunny is still loading.`;
     case "unavailable": return `${header}\nThe board could not be loaded.`;
     case "resting": return `${header}\nThe session has ended and the kiosk is resting.`;
+    case "hallway": return `${header}\nHer subject doors are showing, one picture door per subject. No board is open.`;
     case "waiting": {
       const progress = report.waiting?.total ? `${report.waiting.ready ?? 0} of ${report.waiting.total} activities ready.` : undefined;
       return [header, "The waiting screen is showing.", report.waiting?.step, report.waiting?.detail, progress].filter(Boolean).join("\n");
