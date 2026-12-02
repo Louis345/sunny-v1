@@ -46,8 +46,9 @@ function checkAnswer(id: string, problem: string, answer: z.infer<typeof answerS
 }
 
 export function buildItemIntakePrompt(packet: AssignmentPlanningPacket): string {
-  return `This is the intake for a math assignment in Sunny. The goal: she wants to come back to Sunny, and she can do this work on her own by the time it is due. You have the worksheet, her chart and the tools.
+  return `This is the intake for a math assignment in Sunny. The goal: she wants to come back to Sunny, and she can do this work on her own by the time it is due. A good first check finds where she is and what she can already do underneath it, and stays short. You have the worksheet, her chart and the tools.
 1. record_items: every problem on the worksheet, with its page and its answer. Sunny checks the arithmetic and tells you about any mismatch.
+   add_problem: a problem of your own, easier, underneath or different from the worksheet, when you want one (for example to see what she can already do). Sunny computes its answer from your arithmetic; it returns the id to use in add_stop.
 2. add_stop: each stop on her first board: its story and picture, the problems it uses, whether it checks what she knows before any teaching (check_first), and your prediction for it. Sunny builds a game for each stop from her chart and your story.${plannerMenu(packet.activityCatalog ?? []).rewardBreak ? `
    add_reward: a Mystery reward break wherever you want one on her board; it has no problems and no prediction, and is recorded as play, apart from her learning evidence. Stops and reward breaks keep the order you add them.` : ""}
 3. finish_intake: the assignment title and your theory of where she is.
@@ -87,6 +88,30 @@ export function itemIntakeToolkit(packet: AssignmentPlanningPacket) {
         state.stops = [];
         state.finished = undefined;
         return { ok: true, result: { items: ids.length } };
+      } }),
+    // One toolbox at every stage (owner 2026-12-02): like later boards, the intake can write its own problem, so a
+    // first check can find what she can already do underneath the worksheet.
+    tool({ name: "add_problem", description: "Write a problem of your own for her, easier, underneath or different from her worksheet. Give the arithmetic that produces its answer: Sunny computes the answer and scores her against that. Returns the problem's id for add_stop; it counts as unseen.",
+      schema: z.object({ based_on: text("The recorded worksheet problem this one relates to (an id from record_items)."), prompt: text("The problem exactly as she will see it."),
+        answer_expression: z.string().min(1).max(200).describe("Numbers and + - * / ( ) only, giving the answer, for example 12 / 2."),
+        why: text("Why this problem, for her, now.") }).strict(),
+      run: (state, input) => {
+        if (!state.items) return { ok: false, error: "record the problems first with record_items" };
+        const base = state.items.find(item => item.id === input.based_on);
+        if (!base) return { ok: false, error: `not a recorded problem: ${input.based_on}` };
+        const expression = input.answer_expression.trim();
+        if (!/^[\d\s+\-*/().]+$/.test(expression) || expression.includes("**")) return { ok: false, error: "answer_expression may hold only numbers and + - * / ( )" };
+        let answer: number;
+        try { answer = Number(Function(`"use strict"; return (${expression});`)()); } catch { return { ok: false, error: "answer_expression does not compute" }; }
+        if (!Number.isFinite(answer)) return { ok: false, error: "answer_expression does not give a number" };
+        answer = Math.round(answer * 1e9) / 1e9;
+        const id = `w${state.items.filter(item => item.id.startsWith("w")).length + 1}`;
+        state.items.push({ id, prompt: input.prompt.trim(),
+          lineage: { sourceEvidenceIds: [...base.lineage.sourceEvidenceIds, `planner-written:${id}`], exposure: "unseen", measurementRole: "practice" },
+          response: { mode: "numeric", expected: answer } } as LearningCycleMathItem);
+        state.finished = undefined;
+        console.log(` 🎮 [planner-tools] [intake-problem-written] id=${id} based_on=${base.id} answer=${answer}`);
+        return { ok: true, result: { problem_id: id, answer } };
       } }),
     tool({ name: "add_stop", description: "Add one stop to her first board. Returns its stop id.",
       schema: z.object({
