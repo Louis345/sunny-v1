@@ -4,6 +4,7 @@
  *   npx tsx evals/stuckReplay.ts history              # score the replies she really gave (free, no model)
  *   npx tsx evals/stuckReplay.ts live --estimate      # build every request, print its size and cost; spends nothing
  *   npx tsx evals/stuckReplay.ts live [--only m05,m15]  # paid: today's companion answers each moment, then code scores it
+ *   npx tsx evals/stuckReplay.ts rescore <results.json> # free: score saved replies again after the key or scorer changed
  *
  * The moments and the parents' answer key live ONLY in the private folder (default ~/SunnyEvals, or SUNNY_EVALS_DIR):
  * stuck-moments-<set>.json and answer-key-<set>.json (STUCK_SET, default 2026-12-02). This file holds no child data.
@@ -149,7 +150,7 @@ function report(rows: Row[], mode: string, note: string): string {
 
 async function main() {
   const [mode = "history", ...flags] = process.argv.slice(2);
-  if (mode !== "history" && mode !== "live") throw new Error(`unknown mode ${mode}: use history or live`);
+  if (mode !== "history" && mode !== "live" && mode !== "rescore") throw new Error(`unknown mode ${mode}: use history, live or rescore`);
   const only = flags.includes("--only") ? flags[flags.indexOf("--only") + 1]!.split(",") : null;
   const moments = readPrivate<{ cases: StuckCase[] }>(`stuck-moments-${SET}.json`).cases.filter((moment) => !only || only.includes(moment.id));
   const expects = new Map(readPrivate<Key>(`answer-key-${SET}.json`).cases.map((entry) => [entry.id, entry.expects ?? null]));
@@ -170,7 +171,17 @@ async function main() {
   const rows: Row[] = [];
   let note = "";
 
-  if (mode === "history") {
+  if (mode === "rescore") {
+    const file = flags[0];
+    if (!file || !fs.existsSync(file)) throw new Error("rescore needs the path of a saved results .json");
+    const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { mode: string; model: string | null; at: string; rows: Row[] };
+    for (const row of saved.rows) {
+      const found = turns.find(({ moment, turn }) => moment.id === row.caseId && turn.turn === row.turn);
+      if (!found) { console.warn(` 🎮 [stuck-eval] [rescore] [skipped] case=${row.caseId} turn=${row.turn} reason=not_in_set`); continue; }
+      rows.push({ ...row, score: score(found.moment, found.turn, row.reply) });
+    }
+    note = `Saved ${saved.mode} replies from ${saved.at.slice(0, 16)}${saved.model ? ` (${saved.model})` : ""}, scored again with today's key and scorer. No model was called.`;
+  } else if (mode === "history") {
     for (const { moment, turn } of turns) {
       if (turn.actualReply === null) continue;
       rows.push({ caseId: moment.id, turn: turn.turn, item: moment.item, called: false, source: "history", reply: turn.actualReply, score: score(moment, turn, turn.actualReply) });

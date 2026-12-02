@@ -31,7 +31,12 @@ What the companion says when the child is stuck on one item, scored by code agai
 npx tsx evals/stuckReplay.ts history            # score the replies she really gave; no model, free
 npx tsx evals/stuckReplay.ts live --estimate    # build every request and print the cost; spends nothing
 npx tsx evals/stuckReplay.ts live               # paid: today's companion answers each moment, then code scores it
+npx tsx evals/stuckReplay.ts rescore <results.json>   # free: score saved replies again after the key or scorer changed
 ```
+
+Point `DOTENV_CONFIG_PATH` at the env file that holds the API key. Inside a Claude Code shell, run it with
+`env -u ANTHROPIC_BASE_URL`: that shell's API address makes every call fail with a 404. To match the kiosk, pass the
+kiosk's voice settings (`SUNNY_VOICE_MODEL`, `SUNNY_VOICE_THINKING`) explicitly; a dev env file may differ.
 
 A live turn uses the product's own builders (session prompt, board snapshot, her tries on the open item,
 `buildActivityCompanionContext`, `runAgent`), so it follows the product as it changes. It has no chart: no care plan,
