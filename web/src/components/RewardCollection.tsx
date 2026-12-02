@@ -44,7 +44,7 @@ export function RewardCollection({ ownedIds, onUse, kinds, canUse, tintOf, fitsO
                 {owned && canUse && !canUse(item) ? <span className="reward-tile__fits-on"><FitsOnTags companions={fitsOnOf?.(item) ?? []} /></span> : owned ? (
                   <button type="button" className="reward-tile__use" onClick={() => onUse?.(item)}>{item.kind === "game" ? "Play" : "Wear"}</button>
                 ) : (
-                  <span className="reward-tile__where">{bestChest && bestChance ? `${RARITY_NAME[bestChest]} chest · ${percent(bestChance)}` : "Not in chests yet"}</span>
+                  <span className="reward-tile__where">{item.goal ? `Fill every goal arch · ${item.price} 🪙` : bestChest && bestChance ? `${RARITY_NAME[bestChest]} chest · ${percent(bestChance)}` : "Not in chests yet"}</span>
                 )}
               </div>
             ))}

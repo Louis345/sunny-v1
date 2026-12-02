@@ -203,12 +203,12 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       qa: { status: "approved" },
     },
     // Kimono outfit (owner, 2026-12-02): the ribbon dress printed in code, with an obi tied around its measured waist
-    // (kimonoGarment.ts). Waiting for Saori's try-on; planned price just above the dearest dress (150), since the obi comes with it.
+    // (kimonoGarment.ts). Owner approved both 2026-12-02 as goal items: unlocked by the surprise room, then 1,500 coins.
     {
       id: "sakura-kimono",
       templateId: "ribbon-dress",
       name: "Sakura Kimono",
-      price: 160,
+      price: 1500,
       styleTags: ["kimono", "red", "pink", "flower", "elegant"],
       material: { tint: "#c8283c", print: "sakura" },
       qa: { status: "approved" },
@@ -218,7 +218,7 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "wave-kimono",
       templateId: "ribbon-dress",
       name: "Wave Kimono",
-      price: 160,
+      price: 1500,
       styleTags: ["kimono", "blue", "classic", "elegant"],
       material: { tint: "#1f2b6b", print: "wave" },
       qa: { status: "approved" },
@@ -687,7 +687,7 @@ export function wardrobeItemEvidence(item: WardrobeStoreItem, companionModelUrl:
 /** New items waiting for a grown-up's try-on in testing mode (owner, 2026-11-14). They stay out of the kids' shop
  * (no reward price) until approved; then the id leaves this list and gets its price in the reward catalog. */
 export const AWAITING_TRY_ON_ITEM_IDS: readonly string[] = ["mint-ribbon-dress", "lavender-ribbon-dress", "ruby-ribbon-dress", "snow-ribbon-dress",
-  "sakura-pin", "fan-clip", "fox-mask", "sakura-kimono", "wave-kimono"];
+  "sakura-pin", "fan-clip", "fox-mask"];
 
 export function getCompatibleWardrobeItems(
   catalog: readonly WardrobeStoreItem[],

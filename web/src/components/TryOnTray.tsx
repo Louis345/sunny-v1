@@ -8,7 +8,9 @@ import "./TryOnTray.css";
  * (2026-11-28: Ila thought her items were gone on Yukari), dimmed, never worn, with a tiny tag of who can wear them.
  */
 export type FitsOnCompanion = { id: string; name: string };
-export type TryOnEntry = { item: RewardItem; owned: boolean; fits: boolean; fitsOn?: readonly FitsOnCompanion[]; tint?: string; chest?: RewardRarity; worn: boolean };
+export type TryOnEntry = { item: RewardItem; owned: boolean; fits: boolean; fitsOn?: readonly FitsOnCompanion[]; tint?: string; chest?: RewardRarity; worn: boolean;
+  /** A goal item not yet hers (reward goals, 2026-12-02): locked until the surprise room unlocks it, then buyable. */
+  goal?: "locked" | "unlocked" };
 
 /** Who can wear this: one small face-circle per companion (her initial; no portrait images exist yet). */
 export function FitsOnTags({ companions }: { companions: readonly FitsOnCompanion[] }) {
@@ -24,10 +26,12 @@ export function FitsOnTags({ companions }: { companions: readonly FitsOnCompanio
   );
 }
 
-export function TryOnTray({ entries, onWear, onLocked, onNoFit, onOriginal, onClose, companionName }: {
+export function TryOnTray({ entries, onWear, onLocked, onBuy, onNoFit, onOriginal, onClose, companionName }: {
   entries: readonly TryOnEntry[];
   onWear: (item: RewardItem) => void;
   onLocked?: (entry: TryOnEntry) => void;
+  /** A tap on an unlocked goal item she has not bought: asks to buy it with her saved coins. */
+  onBuy?: (item: RewardItem) => void;
   /** A tap on an owned item this companion cannot wear: never wears it (owner 11/12: only what renders). */
   onNoFit?: (entry: TryOnEntry) => void;
   onOriginal: () => void;
@@ -35,7 +39,9 @@ export function TryOnTray({ entries, onWear, onLocked, onNoFit, onOriginal, onCl
   companionName: string;
 }) {
   // Owned items show on every companion; ones this body cannot wear are dimmed with who can (Ila 11/28: her Santa set vanished on Yukari).
-  const shown = entries.filter(entry => entry.item.kind === "outfit" && !entry.item.season);
+  const shown = entries.filter(entry => entry.item.kind === "outfit" && !entry.item.season && !(entry.item.goal && !entry.owned));
+  // Goal items she has not bought yet: their own row, a dark named shape until unlocked, then in colour with a price.
+  const goals = entries.filter(entry => entry.item.kind === "outfit" && entry.item.goal && !entry.owned);
   // A seasonal set (Christmas 2026) is a second row of its own shapes, greyed until she wins each (no padlocks, no words).
   const season = entries.filter(entry => entry.item.kind === "outfit" && entry.item.season);
   return (
@@ -61,6 +67,24 @@ export function TryOnTray({ entries, onWear, onLocked, onNoFit, onOriginal, onCl
           </button>
         ))}
       </div>
+      {goals.length ? (
+        <div className="try-on-tray__row try-on-tray__goals" data-testid="try-on-goal-row">
+          {goals.map(entry => entry.goal === "unlocked" ? (
+            <button key={entry.item.id} type="button" className="try-on-tray__item try-on-tray__goal" data-testid={`try-on-${entry.item.id}`} data-goal="unlocked"
+              aria-label={`Buy ${entry.item.name} for ${entry.item.price} coins`} style={entry.tint ? { backgroundColor: entry.tint } : undefined} onClick={() => onBuy?.(entry.item)}>
+              <span aria-hidden="true">{entry.item.icon}</span>
+              <small>{entry.item.name}</small>
+              <small>🪙 {entry.item.price}</small>
+            </button>
+          ) : (
+            <button key={entry.item.id} type="button" className="try-on-tray__item try-on-tray__greyed try-on-tray__goal" data-testid={`try-on-${entry.item.id}`} data-goal="locked"
+              data-shape="greyed" aria-label={`${entry.item.name}, locked`} onClick={() => onLocked?.(entry)}>
+              <span aria-hidden="true">{entry.item.icon}</span>
+              <small>{entry.item.name}</small>
+            </button>
+          ))}
+        </div>
+      ) : null}
       {season.length ? (
         <div className="try-on-tray__row try-on-tray__season" data-testid="try-on-season-row" data-season={season[0]!.item.season}>
           {season.map(entry => entry.owned && !entry.fits ? (

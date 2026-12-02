@@ -55,13 +55,17 @@ describe("the kimono outfit in the catalog", () => {
     expect(wide.compatibility).toEqual({ kind: "approved_body_profiles", bodyProfileIds: ["b"] });
   });
 
-  it("waits for Saori's try-on: testing closet only, not in the kids' shop or chests", () => {
+  // Owner approved both prints 2026-12-02: they are goal items now, 1,500 coins each, unlocked by the surprise room.
+  it("is approved: off the try-on list, priced 1,500 coins in both catalogs, on the shop shelf, never in a chest", () => {
     const shelf = walletShopItems(WARDROBE_STORE_CATALOG, []).map(item => item.id);
     for (const id of KIMONO_IDS) {
-      expect(AWAITING_TRY_ON_ITEM_IDS).toContain(id);
-      expect(REWARD_CATALOG.find(row => row.wardrobeItemId === id), id).toBeUndefined();
-      expect(shelf).not.toContain(id);
+      expect(AWAITING_TRY_ON_ITEM_IDS).not.toContain(id);
+      expect(REWARD_CATALOG.find(row => row.wardrobeItemId === id), id).toMatchObject({ price: 1500, goal: true });
+      expect(storeItem(id)!.price).toBe(1500);
+      expect(shelf).toContain(id);
     }
+    // The hair pieces are not part of today.
+    for (const id of ["sakura-pin", "fan-clip", "fox-mask"]) expect(AWAITING_TRY_ON_ITEM_IDS).toContain(id);
   });
 
   it("is offered only on the bodies where the review renders show it fitting", () => {

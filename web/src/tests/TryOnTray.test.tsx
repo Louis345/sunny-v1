@@ -63,3 +63,27 @@ it("keeps her owned Christmas items in the Christmas row on a companion who cann
   expect(onWear).not.toHaveBeenCalled();
   expect(onNoFit).toHaveBeenCalledTimes(1);
 });
+
+// Reward goals (owner, 2026-12-02): a goal item is a dark shape with its name until she unlocks it; unlocked it is in
+// colour with its price and a tap asks to buy it; owned it is worn like anything else.
+it("shows goal items locked as a dark named shape, unlocked in colour with a price, and owned to wear", () => {
+  const onBuy = vi.fn(), onLocked = vi.fn(), onWear = vi.fn();
+  render(<TryOnTray companionName="Elli" onWear={onWear} onLocked={onLocked} onBuy={onBuy} onOriginal={() => {}} onClose={() => {}} entries={[
+    { item: item("outfit:sakura-kimono"), owned: false, fits: true, goal: "unlocked", tint: "#c8283c", worn: false },
+    { item: item("outfit:wave-kimono"), owned: false, fits: true, goal: "locked", tint: "#1f2b6b", worn: false },
+  ]} />);
+  const row = screen.getByTestId("try-on-goal-row");
+  const wave = within(row).getByTestId("try-on-outfit:wave-kimono");
+  expect(wave.getAttribute("data-goal")).toBe("locked");
+  expect(wave.style.backgroundColor).toBe("");
+  expect(wave.textContent).toContain("Wave Kimono");
+  fireEvent.click(wave);
+  expect(onLocked).toHaveBeenCalledTimes(1);
+  const sakura = within(row).getByTestId("try-on-outfit:sakura-kimono");
+  expect(sakura.getAttribute("data-goal")).toBe("unlocked");
+  expect(sakura.style.backgroundColor).toBe("rgb(200, 40, 60)");
+  expect(sakura.textContent).toContain("1500");
+  fireEvent.click(sakura);
+  expect(onBuy).toHaveBeenCalledWith(item("outfit:sakura-kimono"));
+  expect(onWear).not.toHaveBeenCalled();
+});

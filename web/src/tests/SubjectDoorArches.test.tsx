@@ -1,4 +1,4 @@
-import { render, screen, waitFor, cleanup } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SubjectDoorsGate } from "../components/SubjectDoors/SubjectDoorsGate";
 import type { SubjectDoor, SurpriseRoom } from "../../../src/shared/subjectDoor";
@@ -93,6 +93,21 @@ describe("the surprise room", () => {
     expect(screen.getByTestId("grand-door").getAttribute("data-open")).toBe("true");
     expect(screen.queryByTestId("surprise-chest")).toBeNull();
   });
+
+  // Reward goals (owner, 2026-12-02): when the surprise room also unlocked a goal item, she sees it light up after her chest.
+  it("reveals the goal item the server unlocked once she collects her chest", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, granted: true, chest, balance: 130, unlocked: { itemId: "outfit:sakura-kimono", name: "Sakura Kimono" } }) });
+    hallway("room-d", [door("spelling", 2, 2, true), door("math", 1, 1)], today(true, false));
+    await waitFor(() => expect(screen.getByTestId("surprise-chest")).toBeTruthy(), { timeout: 8000 });
+    expect(screen.queryByTestId("goal-unlocked")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /tap to open/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^collect$/i }, { timeout: 8000 }));
+    const reveal = await screen.findByTestId("goal-unlocked");
+    expect(reveal.textContent).toContain("Sakura Kimono");
+    expect(logs.join("\n")).toMatch(/ 🎮 \[subject-door\] \[surprise\] \[unlocked-shown\] child=room-d item=outfit:sakura-kimono/);
+    fireEvent.click(reveal);
+    expect(screen.queryByTestId("goal-unlocked")).toBeNull();
+  }, 20_000);
 
   it("shows no grand door when no subject has a goal today", () => {
     hallway("room-c", [door("spelling", null, 2, true), door("math", null, 0)]);

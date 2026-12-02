@@ -169,6 +169,8 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
   const roomKey = `${childId}:${day}`;
   const arches = useMemo(() => hallwayArches(doors, childId, day), [doors, childId, day, showHallway]); // eslint-disable-line react-hooks/exhaustive-deps
   const [room, setRoom] = useState<{ open: boolean; finale: boolean; chest: ServerNodeChest | null }>(() => ({ open: Boolean(surpriseRoom?.opened) || surpriseAsked.has(roomKey), finale: false, chest: null }));
+  /** A goal item the surprise room unlocked (reward goals, 2026-12-02): shown after her chest, until she taps it. */
+  const [unlocked, setUnlocked] = useState<{ itemId: string; name: string; shown: boolean } | null>(null);
   useEffect(() => { if (surpriseRoom?.opened) setRoom((current) => (current.open ? current : { ...current, open: true })); }, [surpriseRoom?.opened]);
   const onStarLit = useCallback((domain: DoorDomain, count: number) => {
     const arch = arches.find((row) => row.domain === domain);
@@ -186,7 +188,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
     console.log(` 🎮 [subject-door] [surprise] [asked] child=${childId} day=${day}`);
     fetch(`/api/child-experience/${encodeURIComponent(childId)}/surprise-room`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
       .then(async (response) => {
-        const body = await response.json().catch(() => null) as { ok?: boolean; granted?: boolean; chest?: ServerNodeChest; reason?: string } | null;
+        const body = await response.json().catch(() => null) as { ok?: boolean; granted?: boolean; chest?: ServerNodeChest; reason?: string; unlocked?: { itemId: string; name: string } } | null;
         if (!body?.ok || !body.chest) {
           surpriseAsked.delete(roomKey);
           console.log(` 🎮 [subject-door] [surprise] [shut] child=${childId} reason=${body?.reason ?? `status_${response.status}`}`);
@@ -194,6 +196,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
         }
         if (!body.granted) { setRoom({ open: true, finale: false, chest: null }); return; }
         const chest = body.chest;
+        if (body.unlocked?.itemId) setUnlocked({ itemId: body.unlocked.itemId, name: body.unlocked.name, shown: false });
         console.log(` 🎮 [subject-door] [surprise] [opened] child=${childId} day=${day} rarity=${chest.rarity} coins=${chest.coins}`);
         setRoom({ open: true, finale: true, chest: null });
         finaleTimer.current = setTimeout(() => setRoom({ open: true, finale: false, chest }), prefersReducedMotion() ? 0 : FINALE_MS);
@@ -226,8 +229,25 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
         <div data-testid="surprise-chest" className="fixed inset-0 z-40 grid place-items-center" style={{ background: "rgba(40,20,70,.45)" }}>
           <NodeTreasureChest {...chestFromServer(room.chest)} companionName={companion?.name}
             onOpened={() => onSurpriseChestOpened?.(room.chest!)}
-            onCollect={() => setRoom((current) => ({ ...current, chest: null }))} />
+            onCollect={() => {
+              setRoom((current) => ({ ...current, chest: null }));
+              setUnlocked((current) => {
+                if (!current || current.shown) return current;
+                console.log(` 🎮 [subject-door] [surprise] [unlocked-shown] child=${childId} item=${current.itemId}`);
+                return { ...current, shown: true };
+              });
+            }} />
         </div>
+      ) : unlocked?.shown ? (
+        // The goal item lights up: a big picture and its name (she sees it in colour in her closet now).
+        <button type="button" data-testid="goal-unlocked" aria-label={`${unlocked.name} unlocked`} onClick={() => setUnlocked(null)}
+          className="fixed inset-0 z-40 grid place-items-center" style={{ background: "rgba(40,20,70,.55)", border: 0 }}>
+          <span className="grid place-items-center gap-3 rounded-3xl px-10 py-8" style={{ background: "linear-gradient(160deg,#fff6d8,#ffd6e4)", boxShadow: "0 0 60px 12px rgba(255,211,77,.8)" }}>
+            <span aria-hidden="true" style={{ fontSize: 120, lineHeight: 1 }} className="motion-safe:animate-bounce">👘</span>
+            <strong style={{ fontSize: 34, color: "#5a0f1c" }}>{unlocked.name}</strong>
+            <span aria-hidden="true" style={{ fontSize: 40 }}>🔓✨</span>
+          </span>
+        </button>
       ) : null}
       </>
     );

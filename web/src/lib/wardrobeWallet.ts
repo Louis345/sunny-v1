@@ -17,7 +17,7 @@ export type ChartWearing = { outfitItemId?: string; accessoryItemId?: string; ch
  * Her saved wallet from the server: coins, every reward she owns (chest drops and purchases), and what each
  * companion is wearing. `wearing` is the one source every room reads; an older server leaves it out.
  */
-export type ServerWallet = { coins: number; ownedRewardIds: string[]; wearing?: Record<string, ChartWearing> };
+export type ServerWallet = { coins: number; ownedRewardIds: string[]; unlockedRewardIds?: string[]; wearing?: Record<string, ChartWearing> };
 
 /** The reward catalog row for a wardrobe item; it holds the coin price and the server's item id. */
 export function rewardForWardrobeItem(wardrobeItemId: string): RewardItem | undefined {

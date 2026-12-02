@@ -26,3 +26,10 @@
 .try-on-tray__greyed[data-chest="epic"] { border-color: #9d6bff; }
 .try-on-tray__greyed:active { animation: try-on-shake 300ms; }
 @media (prefers-reduced-motion: reduce) { .try-on-tray__greyed:active { animation: none; } }
+/* Reward goals (2026-12-02): big goal items are wider tiles with their name; dark until unlocked, then in colour with a price. */
+.try-on-tray__goals { margin-top: 10px; gap: 12px; background: rgba(255,255,255,0.9); box-shadow: inset 0 0 0 3px #c9a227; }
+.try-on-tray__goals .try-on-tray__goal { width: 112px; height: 96px; border-radius: 18px; flex-direction: column; gap: 2px; font-size: 34px; }
+.try-on-tray__goal > small { font-size: 12px; font-weight: 700; line-height: 1.1; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
+.try-on-tray__goal[data-goal="locked"] { background: #2a2540; border-color: #c9a227; }
+.try-on-tray__goal[data-goal="locked"] > small { color: #d8d2ee; }
+.try-on-tray__goal[data-goal="unlocked"] { border-color: #ffd34d; box-shadow: 0 0 0 4px rgba(255,211,77,0.55); }

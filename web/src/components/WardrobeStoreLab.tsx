@@ -32,7 +32,7 @@ import {
   type WardrobeStoreItem,
   type WardrobeStoreState,
 } from "../lib/wardrobeStore";
-import { collectionView, type RewardItem } from "../../../src/shared/rewardCatalog";
+import { collectionView, goalItemState, type RewardItem } from "../../../src/shared/rewardCatalog";
 import { TryOnTray, type FitsOnCompanion } from "./TryOnTray";
 import { COMPANION_MANIFEST } from "../companion/companions.generated";
 import { resolvePreparedWardrobePresentation } from "../lib/wardrobeBodyProfiles";
@@ -86,6 +86,8 @@ export type WardrobeShoppingContext = {
   savedItemIds: string[];
   /** She just bought the companion's wish (owner, 2026-11-12): the companion celebrates it. */
   wishFulfilled?: { itemId: string; name: string };
+  /** A goal item she tapped in her closet (reward goals, 2026-12-02): facts only, her companion's persona reacts. */
+  goalItem?: { itemId: string; name: string; state: "locked" | "unlocked" | "owned"; price: number; coins: number };
 };
 
 export type WardrobeShoppingEvent = {
@@ -358,9 +360,11 @@ function createShoppingContext(input: {
   visit: CompanionShoppingVisit;
   opinion: CompanionItemOpinion | null;
   wishFulfilled?: WardrobeStoreItem | null;
+  goalItem?: WardrobeShoppingContext["goalItem"] | null;
 }): WardrobeShoppingContext {
   return {
     ...(input.wishFulfilled ? { wishFulfilled: { itemId: input.wishFulfilled.id, name: input.wishFulfilled.name } } : {}),
+    ...(input.goalItem ? { goalItem: input.goalItem } : {}),
     mode: input.mode,
     visitId: input.visit.id,
     walletBalance: getWardrobeBalance(input.state),
@@ -416,6 +420,10 @@ export function WardrobeStoreLab({
   const [buying, setBuying] = useState(false);
   /** Her owned reward ids from the same server wallet the shop spends; null until it loads. */
   const [ownedRewardIds, setOwnedRewardIds] = useState<string[] | null>(null);
+  /** Goal items she has unlocked by her own work (reward goals, 2026-12-02); the server refuses to sell the rest. */
+  const [unlockedRewardIds, setUnlockedRewardIds] = useState<string[]>([]);
+  /** The goal item she last tapped in her closet, for her companion's facts. */
+  const [lookedAtGoal, setLookedAtGoal] = useState<RewardItem | null>(null);
   const walletChildId = wallet?.childId;
   /** The look her chart already has, so an unrelated save never re-stamps when she chose it. */
   const sentLookRef = useRef<string | null>(null);
@@ -430,6 +438,7 @@ export function WardrobeStoreLab({
         const chartLook = loaded.wearing?.[companion.id];
         if (chartLook) sentLookRef.current = `${companion.id}|${chartLook.outfitItemId ?? ""}|${chartLook.accessoryItemId ?? ""}`;
         setOwnedRewardIds(loaded.ownedRewardIds);
+        setUnlockedRewardIds(loaded.unlockedRewardIds ?? []);
         console.log(` 🎮 [wardrobe-store] [wallet] [loaded] child=${walletChildId} coins=${loaded.coins} owned=${loaded.ownedRewardIds.length}`);
       })
       .catch((error: unknown) => console.error(` 🎮 [wardrobe-store] [wallet] [failed] child=${walletChildId}`, error));
@@ -498,8 +507,15 @@ export function WardrobeStoreLab({
       visit: shoppingVisit,
       opinion: selectedOpinion,
       wishFulfilled: wishGranted,
+      goalItem: lookedAtGoal && lookedAtGoal.price !== undefined ? {
+        itemId: lookedAtGoal.id, name: lookedAtGoal.name, price: lookedAtGoal.price, coins: getWardrobeBalance(storeState),
+        state: goalItemState(lookedAtGoal.id, { owned: ownedRewardIds ?? [], unlocked: unlockedRewardIds }) ?? "locked",
+      } : null,
     }),
     [
+      lookedAtGoal,
+      ownedRewardIds,
+      unlockedRewardIds,
       wishGranted,
       activeDesire.label,
       mode,
@@ -816,6 +832,11 @@ export function WardrobeStoreLab({
       setStatusMessage(`${item.name} can only be found in treasure chests.`);
       return;
     }
+    if (goalItemState(reward.id, { owned: ownedRewardIds ?? [], unlocked: unlockedRewardIds }) === "locked") {
+      setStatusMessage(`${item.name} is still locked. Fill every goal arch in a day to unlock it.`);
+      console.log(` 🎮 [wardrobe-store] [purchase] [locked] child=${wallet.childId} item=${item.id}`);
+      return;
+    }
     const short = reward.price - getWardrobeBalance(storeState);
     if (short > 0) {
       setStatusMessage(`You need ${short} more coins. Finish a board to earn more.`);
@@ -831,7 +852,9 @@ export function WardrobeStoreLab({
       });
       const result = (await response.json()) as { ok: boolean; reason?: string; balance?: number };
       if (!result.ok) {
-        setStatusMessage(result.reason === "not_enough_coins" ? "Not enough coins yet. Finish a board to earn more." : `Purchase could not be completed (${result.reason ?? "unknown"}).`);
+        setStatusMessage(result.reason === "not_enough_coins" ? "Not enough coins yet. Finish a board to earn more."
+          : result.reason === "locked" ? `${item.name} is still locked. Fill every goal arch in a day to unlock it.`
+          : `Purchase could not be completed (${result.reason ?? "unknown"}).`);
         console.error(` 🎮 [wardrobe-store] [purchase] [refused] child=${wallet.childId} item=${item.id} reason=${result.reason}`);
         return;
       }
@@ -1236,6 +1259,8 @@ export function WardrobeStoreLab({
               const itemPriceLabel = priceLabel(item, storeState);
               // Dark until it is hers, labelled with how to get it; lit once owned (owner, 2026-11-10). Still tappable to try on.
               const owned = storeState.ownedItemIds.includes(item.id);
+              const reward = rewardForWardrobeItem(item.id);
+              const goalLocked = Boolean(wallet && reward && goalItemState(reward.id, { owned: ownedRewardIds ?? [], unlocked: unlockedRewardIds }) === "locked");
               return (
                 <button
                   type="button"
@@ -1246,7 +1271,7 @@ export function WardrobeStoreLab({
                 >
                   <WardrobeItemThumbnail item={item} />
                   <strong>{item.name}</strong>
-                  <b>{owned ? "✓ Owned" : `🔒 ${itemPriceLabel}`}</b>
+                  <b>{owned ? "✓ Owned" : goalLocked ? "🔒 Locked · fill every goal arch" : `🔒 ${itemPriceLabel}`}</b>
                 </button>
               );
             })}
@@ -1264,12 +1289,22 @@ export function WardrobeStoreLab({
           companionName={companion.name}
           entries={collectionView(ownedRewardIds).filter((entry) => entry.item.kind === "outfit").map((entry) => ({
             item: entry.item, owned: entry.owned, fits: canWearFromCollection(entry.item), tint: rewardTint(entry.item),
+            ...(entry.item.goal && !entry.owned ? { goal: goalItemState(entry.item.id, { owned: ownedRewardIds, unlocked: unlockedRewardIds }) === "unlocked" ? "unlocked" as const : "locked" as const } : {}),
             ...(entry.owned && !canWearFromCollection(entry.item) ? { fitsOn: companionsWhoCanWear(entry.item, companion.id) } : {}),
             ...(entry.bestChest ? { chest: entry.bestChest } : {}),
             worn: [storeState.equippedByCompanion[companion.id]?.outfitItemId, storeState.equippedByCompanion[companion.id]?.accessoryItemId].includes(entry.item.wardrobeItemId),
           }))}
           onWear={wearFromCollection}
-          onLocked={(entry) => console.log(` 🎮 [wardrobe-store] [try-on] [locked-tap] companion=${companion.id} reward=${entry.item.id} chest=${entry.chest ?? "none"}`)}
+          onBuy={(reward) => {
+            const shopItem = WARDROBE_STORE_CATALOG.find((row) => row.id === reward.wardrobeItemId);
+            console.log(` 🎮 [wardrobe-store] [try-on] [buy-tap] companion=${companion.id} reward=${reward.id}`);
+            setLookedAtGoal(reward);
+            if (shopItem) void buyWithSavedCoins(shopItem);
+          }}
+          onLocked={(entry) => {
+            console.log(` 🎮 [wardrobe-store] [try-on] [locked-tap] companion=${companion.id} reward=${entry.item.id} ${entry.goal ? "goal=locked" : `chest=${entry.chest ?? "none"}`}`);
+            if (entry.item.goal) setLookedAtGoal(entry.item);
+          }}
           onNoFit={(entry) => console.log(` 🎮 [wardrobe-store] [try-on] [no-fit-tap] companion=${companion.id} reward=${entry.item.id} fits=${entry.fitsOn?.map((row) => row.id).join(",") || "none"}`)}
           onOriginal={wearOriginalLook}
           onClose={() => setClosetOpen(false)}
