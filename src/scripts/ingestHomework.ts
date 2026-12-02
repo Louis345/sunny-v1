@@ -2239,7 +2239,7 @@ export async function runSpellingDiscoveryIntake(args: {
     const cycle = createSpellingDiscoveryCycle({ childId: args.childId, homeworkId, title: capture.title, contentFingerprint: fingerprint, items, diagnosticSelection, ...(checkItemIds ? { checkItemIds } : {}), boardDefinition: capture.boardDefinition ? {...capture.boardDefinition, portals:capture.boardDefinition.portals.map(portal => portal.activityNodeId === "diagnostic" ? {...portal,activityNodeId:`${homeworkId}:discovery`} : portal)} : undefined }, { rootDir });
     const activeSessionPlan = buildSpellingDiscoveryPlan({ cycle, companion: { id: chart.companion.presetId, name: chart.companion.displayName } });
     await publishDiscoveryExperience({ ...scope, spellingItems: items, activeSessionPlan, assignment: cycle.assignment });
-    if (validIsoDate(args.testDate)) setHomeworkTestDate(args.childId, homeworkId, args.testDate, "spelling intake --testDate", { rootDir });
+    if (validIsoDate(args.testDate)) setHomeworkTestDate(args.childId, homeworkId, args.testDate, "spelling intake --testDate", { rootDir, chart: options.chart?.db });
     if (checkItemIds?.length === 0) {
       // The Planner opened with teaching: Discovery closes with no answers and the teaching board starts building now.
       const opened = completeDiscoveryEvaluation({ ...scope, completedAt: new Date().toISOString() });
