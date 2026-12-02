@@ -17,12 +17,16 @@ it("marks a request that never reached the provider as not sent and sends it aga
   const request = { model: "m", max_tokens: 10, messages: [{ role: "user", content: "build her game" }] };
   const draftDir = path.join(root(), "draft"); let calls = 0;
   await expect(runMathProviderStage({ draftDir, stage: "game", model: "m", request,
-    execute: async () => { calls++; throw new Anthropic.APIConnectionError({ message: "Connection error." }); } })).rejects.toThrow(/provider_outcome_uncertain:.*not_sent/);
+    execute: async () => { calls++; throw new Anthropic.APIConnectionError({ message: "Connection error.", cause: Object.assign(new Error("fetch failed"), { cause: Object.assign(new Error("getaddrinfo ENOTFOUND api.anthropic.com"), { code: "ENOTFOUND" }) }) }); } })).rejects.toThrow(/provider_outcome_uncertain:.*not_sent/);
   const receipt = fs.readdirSync(path.join(draftDir, "provider-receipts")).find(name => /^[a-f0-9]{64}\.json$/.test(name))!;
   expect(JSON.parse(fs.readFileSync(path.join(draftDir, "provider-receipts", receipt), "utf8")).status).toBe("not_sent");
   await expect(runMathProviderStage({ draftDir, stage: "game", model: "m", request,
     execute: async () => { calls++; return { content: [{ type: "text", text: "her game" }] }; } })).resolves.toMatchObject({ content: [{ text: "her game" }] });
   expect(calls).toBe(2);
+  // A connection error with no "never connected" cause may have gone out after sending: uncertain, not sent again.
+  const reset = path.join(root(), "draft-reset");
+  await expect(runMathProviderStage({ draftDir: reset, stage: "game", model: "m", request,
+    execute: async () => { throw new Anthropic.APIConnectionError({ message: "Connection error.", cause: Object.assign(new Error("socket"), { code: "ECONNRESET" }) }); } })).rejects.toThrow(/provider_outcome_uncertain:(?!.*not_sent)/);
   const sent = path.join(root(), "draft-timeout");
   await expect(runMathProviderStage({ draftDir: sent, stage: "game", model: "m", request,
     execute: async () => { throw new Anthropic.APIConnectionTimeoutError(); } })).rejects.toThrow("provider_outcome_uncertain");

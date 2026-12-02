@@ -833,6 +833,17 @@ export function readReceivedMathProviderStage(draftDir: string, stage: string): 
   return receipt.status === "received" && receipt.response != null ? receipt.response : undefined;
 }
 
+/** Network errors that mean no connection was ever opened, so nothing was sent (2026-12-02). */
+const NEVER_CONNECTED = /\b(ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|ENETDOWN)\b/;
+function connectionCauseCodes(error: unknown): string[] {
+  const codes: string[] = [];
+  for (let cause = (error as { cause?: unknown }).cause, depth = 0; cause && depth < 5; cause = (cause as { cause?: unknown }).cause, depth += 1) {
+    const code = (cause as { code?: unknown }).code;
+    if (typeof code === "string") codes.push(code);
+  }
+  return codes;
+}
+
 export async function runMathProviderStage<T>(input: {
   draftDir: string; stage: string; model: string; request: unknown;
   execute: () => Promise<T>; beforeRequest?: () => void; retryUncertain?: boolean;
@@ -922,14 +933,17 @@ export async function runMathProviderStage<T>(input: {
     const rejected = Boolean(status && status>=400 && status<500) || explicitProviderRejection;
     // 2026-12-02: a connection that failed before any reply (no network) never reached the provider: nothing was paid,
     // so the same request may be sent again. A timeout or a cut mid-reply stays uncertain (it may have been billed).
-    const notSent = !rejected && error instanceof Anthropic.APIConnectionError && !(error instanceof Anthropic.APIConnectionTimeoutError);
+    // Only when the connection itself was never made (no DNS, no route, refused); any other connection error may have
+    // reached the provider after sending, so it stays uncertain.
+    const notSent = !rejected && error instanceof Anthropic.APIConnectionError && !(error instanceof Anthropic.APIConnectionTimeoutError)
+      && NEVER_CONNECTED.test(connectionCauseCodes(error).join(" "));
     const outcome = rejected ? "rejected" : notSent ? "not_sent" : "outcome_uncertain";
     const finishedAt = new Date().toISOString();
     attempts[attempts.length - 1] = {
       ...attempts[attempts.length - 1]!,
       status: outcome,
       finishedAt,
-      error: message,
+      error: [message, ...connectionCauseCodes(error)].join(" "),
       ...(status ? { code: status } : {}),
     };
     atomicJson(receiptFile, {status:outcome,provider,model:input.model,startedAt,finishedAt,attempts});
