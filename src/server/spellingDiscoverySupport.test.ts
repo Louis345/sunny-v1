@@ -228,6 +228,24 @@ describe("live spelling assistance and audio provenance", () => {
     s.recordCompanionHelpTurn("help", "Li... ght.");
     expect(s.getDiscoveryAttemptContext("hw-words", "i2")?.support.status).toBe("assisted");
   });
+  // Lab invariant (AI-caught 2026-12-02, before a child met it): Elli is now given the check word, so a named letter
+  // is a real hint. Only "with n" / "letter n" and spelled runs were counted; "a C", "two L's" and "X and C" were
+  // saved as her own work. No log flagged it because the reply was never compared with the word letter by letter.
+  it.each([
+    ["collect", "It starts with a C.", "assisted"],
+    ["collect", "There are two L's in the middle.", "assisted"],
+    ["except", "The X and C hold hands.", "assisted"],
+    ["apple", "There's an A at the start.", "assisted"],
+    ["collect", "The word is collect. Want to hear it again?", "unassisted"],
+    ["salt", "Don't worry, it's a tricky one. I'll play it again.", "unassisted"],
+  ])("on %s, the reply %j leaves the word %s", (word, reply, status) => {
+    const s = session();
+    vi.mocked(getChildChart).mock.results[0].value.learningCycle.nodes[0].evidenceContract.spellingItems.i1.word = word;
+    s.updateCurrentBoardSnapshot({ assessmentMode: true, nodeId: "opening", itemId: "i1", phase: "response", answerVisibility: "hidden" });
+    s.setCompanionPresence("summoned", "voice");
+    s.recordCompanionHelpTurn("help me", reply);
+    expect(s.getDiscoveryAttemptContext("hw-words", "i1")?.support.status).toBe(status);
+  });
   it("does not book help from the map onto the next activity's first word", () => {
     // Nov 1 human catch: the Planner said one check word "got help" on two
     // checks in a row. Opening a path choice summons Elli on the map, with no
