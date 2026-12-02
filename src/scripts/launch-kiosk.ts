@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { runningBuilds, waitForBuildsBeforeQuit } from "./kioskBuildWait";
+import { resolveContextRoot } from "../utils/contextRoot";
 import { acceptVisibleMacKiosk, bringKioskToFront, countMacWindows, kioskBrowserCommand, kioskBrowserExitAction, kioskWindowWatchAction, macShutdownBrowserTargets, kioskDebugArgs, KIOSK_DISK_CACHE_ARG, nextEmptyWindowChecks, watchKioskForeignTabs } from "./kioskBrowserLaunch";
 import { writeCanvasCapabilities } from "../utils/generateCanvasCapabilities";
 writeCanvasCapabilities();
@@ -212,6 +214,13 @@ async function main() {
         : ownedKioskShutdownTargets(server.pid, chromium?.pid, pendingChromium?.pid);
       let finalExitCode = exitCode;
       try {
+        // A grown-up closing the window: it closes now, and Sunny quits once any board being built is done (2026-12-02).
+        if (signal.startsWith("browser-exit") && server.pid) {
+          const browsers = targets.filter(pid => pid !== server.pid);
+          if (browsers.length) await terminateProcessTargets(browsers, processTargetOps);
+          await waitForBuildsBeforeQuit({ running: () => runningBuilds(resolveContextRoot()) });
+          targets.splice(0, targets.length, server.pid);
+        }
         const { forceKilled } = await terminateProcessTargets(targets, processTargetOps);
         if (forceKilled.length > 0) {
           console.warn(` 🎮 [kiosk] [shutdown] [force-stopped] targets=${forceKilled.join(",")}`);
