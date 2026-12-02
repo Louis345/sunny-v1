@@ -190,3 +190,20 @@ it('keeps original Discovery unpublished when the chart Planner fails', async ()
     expect(profile.activeSessionPlan).toBeUndefined();
   }finally{db.close();}
 });
+
+// 2026-12-02 chart clock: an intake's --testDate reached homework/current.json and the printed-date proposal on
+// assignment.ingested, but never test_schedule.set, so the chart had no confirmed date to judge locks against.
+it('puts the intake test date in the chart as a parent schedule fact', async () => {
+  const input=fixture();
+  const {openChart}=await import('../chart/db');
+  const {exportEvents}=await import('../chart/exportEvents');
+  const {projectTestSchedule}=await import('../chart/spelling/schedule');
+  const db=openChart(input.childId,{chartDir:path.join(input.rootDir,'charts')});
+  const callPlannerModel=vi.fn(async(packet: Parameters<typeof recordedSpellingDiagnostic>[0])=>({draft:{boardDefinition:linearJourneyFixture(["diagnostic"]),diagnostic:recordedSpellingDiagnostic(packet),title:'School words',words:[{word:'night',pageNumber:1}],uncertainty:[]}}));
+  const provider=vi.fn(async(_stage:unknown, packet:any)=>({tags:{assignmentId:packet.assignment.assignmentId,taxonomyVersion:1,tags:[{word:'night',patterns:['spelling.irregular']}]},priors:[{assignmentId:packet.assignment.assignmentId,word:'night',pCorrect:0.6,confidence:0.4,expectedError:'unknown'}]}));
+  try{
+    const {homeworkId}=await runSpellingDiscoveryIntake({...input,testDate:'2026-12-04'} as never,{plannerTools: recordedIntake(callPlannerModel),chart:{db,provider}});
+    expect(projectTestSchedule(exportEvents(db),homeworkId)).toMatchObject({testDate:'2026-12-04'});
+    expect(projectTestSchedule(exportEvents(db),homeworkId).scheduleFactId).not.toBeNull();
+  }finally{db.close();}
+});

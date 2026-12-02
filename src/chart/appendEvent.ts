@@ -1,6 +1,6 @@
 import type { ChartDatabase } from './db';
 import { canonicalJson } from './eventId';
-import { type ChartEvent, type EventInput, validateEvent, validatePayload } from './eventTypes';
+import { type ChartEvent, type EventInput, validateEvent } from './eventTypes';
 import { decodeRow } from './exportEvents';
 import { validateRelations } from './spelling/relations';
 

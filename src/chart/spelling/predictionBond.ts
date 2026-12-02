@@ -1,6 +1,7 @@
 import type { ChartEvent } from '../eventTypes';
 import { orderedFacts } from './projections';
 import type { Payloads } from './schemas';
+import { familyDay } from '../../utils/familyCalendar';
 
 /**
  * Owner 2026-11-12: the Planner's locked predictions and the graded school test, bonded word by word, so any model
@@ -18,8 +19,17 @@ export function scoreLockedPredictions(events: readonly ChartEvent[], assignment
   const facts = orderedFacts(events).filter(e => e.payload.assignmentId === assignmentId);
   const school = facts.find(e => e.type === 'school_test.recorded') as School | undefined;
   if (!school) return null;
-  // Only predictions locked before the test entered her chart count (the chart refuses later ones anyway).
-  const locks = facts.filter(e => e.type === 'prediction.locked' && e.sequence < school.sequence) as Locked[];
+  // Chart clock (2026-12-02): a lock counts only when it was locked before the test day (family calendar) and recorded
+  // in her chart before the test was. Anything else is left out and named, never scored and never silently dropped.
+  const testDay = school.payload.testDate;
+  const locks: Locked[] = [];
+  const excluded: NonNullable<Scored['excluded']> = [];
+  for (const lock of facts.filter(e => e.type === 'prediction.locked') as Locked[]) {
+    const reason = lock.sequence > school.sequence || lock.recorded_at > school.recorded_at ? 'recorded_after_test' as const
+      : familyDay(lock.payload.lockedAt) >= testDay ? 'locked_on_or_after_test_day' as const : null;
+    if (!reason) { locks.push(lock); continue; }
+    excluded.push({ predictionEventId: lock.event_id, predictionId: lock.payload.predictionId, word: lock.payload.word, lockedAt: lock.payload.lockedAt, recordedAt: lock.recorded_at, reason });
+  }
   const rows = school.payload.results.map(result => ({
     word: result.word, correct: result.correct, writtenResponse: result.writtenResponse,
     predictions: locks.filter(lock => lock.payload.word === result.word)
@@ -35,7 +45,8 @@ export function scoreLockedPredictions(events: readonly ChartEvent[], assignment
     ? { min: round(latest.reduce((sum, row) => sum + row!.expected.min, 0)), max: round(latest.reduce((sum, row) => sum + row!.expected.max, 0)) }
     : null;
   return { assignmentId, version: 1, schoolTestEventId: school.event_id, testDate: school.payload.testDate, rows,
-    summary: { words: rows.length, right, predictedRight, inRange: predictedRight ? right >= predictedRight.min && right <= predictedRight.max : null } };
+    summary: { words: rows.length, right, predictedRight, inRange: predictedRight ? right >= predictedRight.min && right <= predictedRight.max : null },
+    ...(excluded.length ? { excluded } : {}) };
 }
 
 const number = (value: number) => Number.isInteger(value) ? String(value) : value.toFixed(1);
@@ -60,8 +71,10 @@ export function predictionHistoryLines(events: readonly ChartEvent[], onlyAssign
     const baselineLine = baseline.length && baseline.every(Boolean)
       ? [`- code baseline (no AI) predicted ${number(baseline.reduce((sum, row) => sum + row!.expected.min, 0))} right`] : [];
     const call = s.predictedRight ? `predicted ${number(s.predictedRight.min)} to ${number(s.predictedRight.max)} right; ${s.inRange ? 'inside the prediction' : 'outside the prediction'}` : 'no prediction for every word';
+    const left = scored.excluded ?? [];
+    const leftLine = left.length ? [`- ${left.length} lock${left.length === 1 ? '' : 's'} not counted: ${left.filter(row => row.reason === 'locked_on_or_after_test_day').length} locked on or after the test day, ${left.filter(row => row.reason === 'recorded_after_test').length} recorded after the test`] : [];
     return [`${assignmentId}: school test ${scored.testDate}: ${s.right} of ${s.words} right; ${call}${stored ? '' : ' (not yet bonded)'}`,
-      ...baselineLine,
+      ...baselineLine, ...leftLine,
       ...scored.rows.map(row => {
         const p = row.predictions.filter(prediction => !String(prediction.modelId ?? "").startsWith("code-baseline")).at(-1);
         const predicted = p ? `predicted ${percent(p.expected.min)}-${percent(p.expected.max)}% right on her own (confidence ${p.confidence ?? 'not stated'}, model ${p.modelId ?? 'not recorded'}, locked ${day(p.lockedAt)})${row.predictions.length > 1 ? `; ${row.predictions.length - 1} earlier` : ''}` : 'no locked prediction';

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openChart, type ChartDatabase } from "../chart/db";
 import { exportEvents } from "../chart/exportEvents";
 import { recordAssignment, recordFact, recordSchoolTest } from "../chart/spelling/record";
@@ -48,15 +48,21 @@ describe("the Planner's locked predictions live in her chart database", () => {
 
   it("records them once; running the bond again adds nothing", () => {
     assignment();
-    expect(bondLockedPredictions(db, cycle())).toEqual({ recorded: 4, already: 0 });
-    expect(bondLockedPredictions(db, cycle())).toEqual({ recorded: 0, already: 4 });
+    expect(bondLockedPredictions(db, cycle())).toMatchObject({ recorded: 4, already: 0, refused: 0 });
+    expect(bondLockedPredictions(db, cycle())).toMatchObject({ recorded: 0, already: 4, refused: 0 });
     expect(exportEvents(db).filter(e => e.type === "prediction.locked")).toHaveLength(4);
   });
 
   it("refuses a prediction recorded after the school test, so no prediction can be written with the answer known", () => {
     assignment();
     recordSchoolTest(db, test({ pardon: true, dormant: "bormant", ornament: true, march: true }), { actor: "parent", occurred_at: "2026-11-12T12:00:00.000Z" });
-    expect(() => bondLockedPredictions(db, cycle())).toThrow(/prediction_after_result/);
+    // Each lock is refused on its own and logged with the reason; none reaches the chart (2026-12-02: one refused lock
+    // no longer aborts the others).
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(bondLockedPredictions(db, cycle())).toMatchObject({ recorded: 0, refused: 4 });
+    expect(error.mock.calls.filter(call => String(call[0]).includes("[prediction-bond] [lock] [refused]") && String(call[0]).includes("prediction_after_result"))).toHaveLength(4);
+    expect(exportEvents(db).filter(e => e.type === "prediction.locked")).toHaveLength(0);
+    error.mockRestore();
   });
 });
 

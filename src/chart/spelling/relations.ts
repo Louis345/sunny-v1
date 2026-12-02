@@ -1,4 +1,5 @@
 import {projectTestSchedule} from './schedule';
+import { familyDay } from '../../utils/familyCalendar';
 import type { ChartDatabase } from '../db';
 import type { EventInput, ChartEvent } from '../eventTypes';
 import { validatePayload } from '../eventTypes';
@@ -138,6 +139,13 @@ export function validateRelations(db: ChartDatabase, e: EventInput): void {
         // Locked means before the answer is known: once the graded test is in her chart, no prediction for it is accepted.
         if (has('school_test.recorded'))
             fail('prediction_after_result');
+        // Chart clock (2026-12-02): a lock made on or after the test day is not a prediction, even before the paper is
+        // entered. The day is the family's; the date is the parent's schedule when one is set, else the printed date.
+        const schedule = projectTestSchedule(db.sql.prepare("SELECT * FROM events WHERE type IN ('assignment.ingested','test_schedule.set','correction.recorded') ORDER BY sequence").all().map(decodeRow), String(p.assignmentId));
+        const testDate = schedule.scheduleFactId !== null ? schedule.testDate : schedule.proposedDate;
+        const lockedAt = String((p as Payloads['prediction.locked']).lockedAt);
+        if (testDate && familyDay(lockedAt) >= testDate)
+            fail(`prediction_after_test_day:lockedAt=${lockedAt}:lockedDay=${familyDay(lockedAt)}:testDate=${testDate}`);
     }
     if (e.type === 'prediction.scored') {
         const scoredPayload = p as Payloads['prediction.scored'];

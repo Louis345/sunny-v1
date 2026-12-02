@@ -67,7 +67,11 @@ export const schemas = {
         rows: z.array(z.strictObject({ word, correct: z.boolean(), writtenResponse: z.string().max(4096).nullable(),
             predictions: z.array(z.strictObject({ predictionEventId: text, predictionId: text, metric: text, expected: range, confidence: probability.nullable(), modelId: text.nullable(), lockedAt: instant })).max(100) })).min(1).max(1000),
         summary: z.strictObject({ words: z.number().int().min(1), right: z.number().int().min(0),
-            predictedRight: z.strictObject({ min: z.number().min(0), max: z.number().min(0) }).nullable(), inRange: z.boolean().nullable() }) }),
+            predictedRight: z.strictObject({ min: z.number().min(0), max: z.number().min(0) }).nullable(), inRange: z.boolean().nullable() }),
+        // Chart clock (2026-12-02): locks not counted because they were not provably made before the test. Present only
+        // when there is at least one, so earlier bonds stay exactly as written.
+        excluded: z.array(z.strictObject({ predictionEventId: text, predictionId: text, word, lockedAt: instant, recordedAt: instant,
+            reason: z.enum(['locked_on_or_after_test_day', 'recorded_after_test']) })).min(1).max(1000).optional() }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
