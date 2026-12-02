@@ -671,6 +671,12 @@ window.GameBridge = (function () {
         post("late_tries", { nodeId: GAME_PARAMS.nodeId, sessionId: GAME_PARAMS.sessionId, launchToken: GAME_PARAMS.launchToken, targetResults: boundItemResults() });
       }
       if (answered && payload.domain === "spelling" && typeof payload.attemptedValue === "string") capturedSpellingTargets[payload.target] = true;
+      // Issue #61: the screen when this word opened (or now, if the game never opened it), so Sunny can label an
+      // answer that was on her screen. Code keeps it, not the game; it never changes or blocks the answer.
+      if (payload.domain === "spelling" && typeof payload.screenAtOpen !== "string") {
+        var openedScreen = screenAtOpen[payload.target] || (payload.word != null ? screenAtOpen[String(payload.word)] : undefined);
+        payload.screenAtOpen = typeof openedScreen === "string" ? openedScreen : currentScreenText();
+      }
       if (payload.word == null && payload.target != null) {
         payload.word = String(payload.target);
       }

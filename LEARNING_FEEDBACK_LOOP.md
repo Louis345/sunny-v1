@@ -1,6 +1,6 @@
 # Sunny Learning Feedback Loop
 
-Contract version: 61
+Contract version: 66
 
 This document is the **sole normative** authority for how Sunny forms, tests, and revises learning claims. Product changes that alter this loop must update this contract version before implementation. Other documents may describe infrastructure or history, but they must link here instead of creating another learning doctrine.
 
@@ -442,3 +442,8 @@ Measured: whether her first tries alone on unseen problems and her paper done al
 ## Help heard in the room is recorded as help (contract 65, owner 2026-11-29)
 
 A grown-up explaining a problem while she answers it is help, even when her companion is minimized and the game saw nothing (E1; Ila 11/28: an answer given right after an adult explained was saved as on her own). At session end the room-talk digest marks each adult quote with whether it gives or explains part of a solution (a number, letter, step or method); praise, encouragement, offers of a break and talk about the app do not. Code, not the model, finds when that quote was heard from the session's own heard lines, and every answer of that session saved within two minutes after it is raised to assisted with the scaffold `adult_in_room` and a confound naming the digest. Only support is added: the answer, its score, exposure and measurement role are unchanged, an assisted answer stays assisted, and the change is one recorded transition with its reason. Her own words, reasoning aloud included, never mark help. Room talk marks help and is never academic evidence on its own; no quote or digest becomes an observation. A digest that cannot be made or read changes nothing and is logged. Measured: how often adult help is found per session, and whether her answers marked helped this way differ from her answers on her own on the same words.
+
+## A question that shows her answer is recorded as answer shown (contract 66, owner 2026-12-01)
+
+Issue #61 (Ila, 12/1): a pattern question read "Which one is sudden + ly?", so the answer could be read off her screen. Code compares what the screen said when the item opened (kept by the game contract, never by the game) with the item's answer: for a word, the whole word, its parts joined, or its letters in order, outside her choices (lines of one word each, two or more of them, are choices, where a spelling belongs); for a number, the problem's own wording (`answerInWording`). A hit saves the answer as assisted with the scaffold `answer_shown` and logs ` 🎮 [answer-shown] [flagged] item=… where=question|screen`. It is a label only: the answer, its score and the board are unchanged and nothing is refused. Such an answer is never her own work. Measured: hits per session, checked against real screens for false alarms before anything beyond the label reads them.
+

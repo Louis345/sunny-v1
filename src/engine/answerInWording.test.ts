@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerInWording } from "./answerInWording";
+import { answerInWording, answerShown } from "./answerInWording";
 import { spellingSuccessorToolkit, type SuccessorFacts } from "./spellingSuccessorTools";
 import type { LearningCycleMathItem } from "./learningCycleRepository";
 
@@ -55,5 +55,30 @@ describe("add_problem tells the Planner when its wording holds the answer, and n
   it("says nothing when the answer is not in the wording", () => {
     const { result } = write("36 counters in groups of 4. 36 ÷ 4 = ?", "36 / 4");
     expect((result as { result: Record<string, unknown> }).result).not.toHaveProperty("answer_in_wording");
+  });
+});
+
+// Issue #61 (Ila, 12/1, board 7 stop 1): a pattern question read "Which one is sudden + ly?" over three spellings, so
+// she matched letters instead of spelling, and the taps were saved as her own. Why the human caught it: the owner saw
+// the screen. Why the logs did not: observations kept her answer, never what the screen said. Why the lab missed it:
+// lab items never wrote the word's parts into the question. Code knows the word and the screen, so code labels it.
+describe("answerShown: the answer was on her screen when she answered", () => {
+  it("flags a spelling question that spells its answer: the whole word, its parts joined, or its letters in order", () => {
+    const pattern = "Which one is sudden + ly?\nsuddenly\nsudenly\nsuddenley";
+    expect(answerShown({ kind: "spelling", word: "suddenly", wording: pattern })).toEqual({ where: "question", shown: "sudden + ly" });
+    expect(answerShown({ kind: "spelling", word: "suddenly", wording: "Spell suddenly." })?.where).toBe("screen");
+    expect(answerShown({ kind: "spelling", word: "night", wording: "Type the word: n-i-g-h-t" })?.shown).toBe("n-i-g-h-t");
+    expect(answerShown({ kind: "spelling", word: "night", wording: "Listen and type!\nN I G H T" })?.shown).toBe("N I G H T");
+  });
+
+  it("leaves a clean item alone: the word only among its choices, or only inside a longer word", () => {
+    expect(answerShown({ kind: "spelling", word: "suddenly", wording: "Which one is right?\nsuddenly\nsudenly\nsuddenley" })).toBeNull();
+    expect(answerShown({ kind: "spelling", word: "her", wording: "Tap the other spelling of the word you hear.\nher\nhur" })).toBeNull();
+    expect(answerShown({ kind: "spelling", word: "light", wording: "Listen, then type the word you hear. Lightning round!" })).toBeNull();
+  });
+
+  it("flags a math item whose wording holds the result, through the same check the Planner is told about", () => {
+    expect(answerShown({ kind: "number", expected: 9, wording: TONIGHT })).toEqual({ where: "question", shown: "9" });
+    expect(answerShown({ kind: "number", expected: 9, wording: "36 ÷ 4 = ?" })).toBeNull();
   });
 });
