@@ -67,12 +67,21 @@ export function nextEmptyWindowChecks(previous: number, windows: number | null):
   if (windows === null) return previous;
   return windows === 0 ? previous + 1 : 0;
 }
-const MAC_WINDOW_COUNT_JXA = `ObjC.import("CoreGraphics");
-function run(argv) { const pid = parseInt(argv[0]); let n = 0;
-  const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1 | 16, 0)));
-  for (const w of list) if (w.kCGWindowOwnerPID === pid && w.kCGWindowLayer === 0 && w.kCGWindowBounds.Height > 200) n++;
-  return String(n); }`;
-/** Counts a process's real on-screen windows (no permission prompt needed); null when the count fails. */
+// Every window the kiosk's Chrome has, minimized included (owner 2026-12-02: "it should always stay minimized").
+// On-screen-only counting (option 1) saw a minimized kiosk as closed, reopened it full screen, and quit on a second minimize.
+export const MAC_WINDOW_COUNT_JXA = `ObjC.import("CoreGraphics");
+function run(argv) { const pid = parseInt(argv[0]); let onScreen = 0, offScreen = 0;
+  const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0 | 16, 0)));
+  for (const w of list) if (w.kCGWindowOwnerPID === pid && w.kCGWindowLayer === 0 && w.kCGWindowBounds.Height > 200) { if (w.kCGWindowIsOnscreen) onScreen++; else offScreen++; }
+  return JSON.stringify({ onScreen: onScreen, offScreen: offScreen }); }`;
+/** Open windows, on screen or minimized; null when the answer can't be read. */
+export function parseMacWindowCount(stdout: string): number | null {
+  try {
+    const counts = JSON.parse(stdout.trim()) as { onScreen?: unknown; offScreen?: unknown };
+    return typeof counts.onScreen === "number" && typeof counts.offScreen === "number" ? counts.onScreen + counts.offScreen : null;
+  } catch { return null; }
+}
+/** Counts a process's real windows, minimized included (no permission prompt needed); null when the count fails. */
 export function countMacWindows(pid: number): Promise<number | null> {
   return new Promise((resolve) => {
     execFile("/usr/bin/osascript", ["-l", "JavaScript", "-e", MAC_WINDOW_COUNT_JXA, String(pid)], { timeout: 4000 }, (error, stdout) => {
@@ -80,8 +89,7 @@ export function countMacWindows(pid: number): Promise<number | null> {
         console.warn(` 🎮 [kiosk] [window-count] [failed] pid=${pid} ${error.message}`);
         return resolve(null);
       }
-      const count = Number.parseInt(stdout.trim(), 10);
-      resolve(Number.isFinite(count) ? count : null);
+      resolve(parseMacWindowCount(stdout));
     });
   });
 }
