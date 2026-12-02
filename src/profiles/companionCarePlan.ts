@@ -109,6 +109,10 @@ function normalizeLoadedPlan(
       coinPurchases: Array.isArray(plan.economy?.coinPurchases)
         ? plan.economy.coinPurchases.map((row) => ({ ...row, offer: { ...row.offer } }))
         : [],
+      // Unlocked goal items are earned by her work; dropping them would lock them again.
+      unlockedItemIds: Array.isArray(plan.economy?.unlockedItemIds)
+        ? plan.economy.unlockedItemIds.filter((id): id is string => typeof id === "string")
+        : [],
     },
     // The pace her companion chose for its own talking; an out-of-range value is dropped, never the plan.
     ...(typeof plan.speechPace === "number" && plan.speechPace >= 0.7 && plan.speechPace <= 1.2 ? { speechPace: plan.speechPace } : {}),

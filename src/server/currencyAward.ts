@@ -136,9 +136,9 @@ export function purchaseForChild(
 }
 
 /** The outfit shop's wallet: her saved coins, the rewards she owns, and what each companion is wearing. */
-export function walletForChild(childId: string, opts: { rootDir?: string } = {}): { coins: number; ownedRewardIds: string[]; wearing: Record<string, CompanionWearing> } {
+export function walletForChild(childId: string, opts: { rootDir?: string } = {}): { coins: number; ownedRewardIds: string[]; unlockedRewardIds: string[]; wearing: Record<string, CompanionWearing> } {
   const plan = getChildChart(childId, opts.rootDir ? { rootDir: opts.rootDir } : {}).companionCare.plan;
-  return { coins: plan.economy.coins, ownedRewardIds: [...(plan.inventory.rewards ?? [])], wearing: { ...(plan.inventory.wearing ?? {}) } };
+  return { coins: plan.economy.coins, ownedRewardIds: [...(plan.inventory.rewards ?? [])], unlockedRewardIds: [...(plan.economy.unlockedItemIds ?? [])], wearing: { ...(plan.inventory.wearing ?? {}) } };
 }
 
 /**

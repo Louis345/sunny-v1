@@ -207,6 +207,8 @@ export interface CompanionCarePlan {
     chestsSinceBonus?: number;
     /** Everything bought with coins, newest last. */
     coinPurchases?: CoinPurchase[];
+    /** Goal items she has unlocked by her own work (the surprise room), oldest first; buyable once here. */
+    unlockedItemIds?: string[];
   };
   /** Her creatures; absent until her first encounter. */
   creatures?: CreaturePlanState;

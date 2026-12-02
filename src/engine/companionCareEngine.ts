@@ -411,7 +411,7 @@ export function grantNodeChest(
  * she is short, never goes below zero, and a repeated receipt id pays once. A reward never touches evidence. */
 export type CoinPurchaseResult =
   | { ok: true; plan: CompanionCarePlan; price: number; duplicate: boolean }
-  | { ok: false; reason: "not_enough_coins" | "not_owned" | "already_owned" | "unknown_offer"; price?: number; balance?: number };
+  | { ok: false; reason: "not_enough_coins" | "not_owned" | "already_owned" | "unknown_offer" | "locked"; price?: number; balance?: number };
 
 export function purchaseWithCoins(
   plan: CompanionCarePlan,
@@ -434,6 +434,8 @@ export function purchaseWithCoins(
   } else {
     if (item?.kind !== "outfit" || item.price === undefined) return { ok: false, reason: "unknown_offer" };
     if (owned.includes(item.id)) return { ok: false, reason: "already_owned" };
+    // A goal item is bought only after she unlocks it by her own work (reward-goals model, 2026-12-02).
+    if (item.goal && !(plan.economy.unlockedItemIds ?? []).includes(item.id)) return { ok: false, reason: "locked", price: item.price };
     price = item.price;
   }
   const balance = Math.max(0, Math.floor(plan.economy.coins));

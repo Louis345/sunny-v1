@@ -20,6 +20,9 @@ export type RewardItem = {
   slot?: "head" | "body";
   /** A seasonal drop: chests give it only inside the season's window; once won it is hers forever. */
   season?: string;
+  /** A goal item (owner, 2026-12-02, reward-goals model): she sees it from the start, unlocks it by her own work
+   * (the surprise room), then saves up and buys it. Never dropped by a chest. */
+  goal?: true;
 };
 
 /** Christmas drop 2026 (owner, 2026-11-25): chest-only items, dropped Nov 27 to Jan 6 (inclusive). Opened early on 11-27 so the kids see it this weekend. */
@@ -76,7 +79,19 @@ export const REWARD_CATALOG: readonly RewardItem[] = [
   christmas("evergreen-ribbon-dress", "Evergreen Dress", "👗", "rare", "body"),
   christmas("candy-cane-hoodie", "Candy Cane Hoodie", "🧥", "epic", "body"),
   christmas("evergreen-blazer", "Evergreen Blazer", "🧥", "epic", "body"),
+  // Goal items (owner approved the kimonos, 2026-12-02): unlocked by the surprise room in this order, then bought.
+  { id: "outfit:sakura-kimono", kind: "outfit", name: "Sakura Kimono", icon: "👘", rarity: "legendary", wardrobeItemId: "sakura-kimono", price: 1500, slot: "body", goal: true },
+  { id: "outfit:wave-kimono", kind: "outfit", name: "Wave Kimono", icon: "👘", rarity: "legendary", wardrobeItemId: "wave-kimono", price: 1500, slot: "body", goal: true },
 ];
+
+/** Goal items in unlock order: each full-goal day's surprise room unlocks the next one she has not unlocked. */
+export const GOAL_ITEM_IDS: readonly string[] = REWARD_CATALOG.filter(item => item.goal).map(item => item.id);
+export type GoalItemState = "locked" | "unlocked" | "owned";
+/** A goal item's state for her; null for an item that is not a goal item. */
+export function goalItemState(itemId: string, her: { owned: readonly string[]; unlocked: readonly string[] }): GoalItemState | null {
+  if (!GOAL_ITEM_IDS.includes(itemId)) return null;
+  return her.owned.includes(itemId) ? "owned" : her.unlocked.includes(itemId) ? "unlocked" : "locked";
+}
 
 /** What coins buy (owner, 2026-11-07): coins must be scarce enough to mean something. One board pays about
  * 50-70 coins (option B, from the replay), enough for one or two treats, so she chooses or saves. */
@@ -128,7 +143,7 @@ const CHESTS: RewardRarity[] = ["common", "rare", "epic", "legendary"];
 
 /** Items a chest of this rarity can drop now: ones she does not own, no rarer than the chest, in season. */
 export function eligibleDrops(chest: RewardRarity, ownedIds: readonly string[], nowIso: string): RewardItem[] {
-  return REWARD_CATALOG.filter(item => !ownedIds.includes(item.id) && RANK[item.rarity] <= RANK[chest] && inSeason(item, nowIso));
+  return REWARD_CATALOG.filter(item => !item.goal && !ownedIds.includes(item.id) && RANK[item.rarity] <= RANK[chest] && inSeason(item, nowIso));
 }
 
 /** The chance one chest drops this item now, before any pity bonus. */
