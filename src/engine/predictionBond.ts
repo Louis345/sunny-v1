@@ -1,5 +1,5 @@
 import { openChart, type ChartDatabase } from "../chart/db";
-import { exportEvents } from "../chart/exportEvents";
+import { decodeRow, exportEvents } from "../chart/exportEvents";
 import { scoreLockedPredictions } from "../chart/spelling/predictionBond";
 import { factId, type Payloads } from "../chart/spelling/schemas";
 import { recordFact, recordSchoolTest } from "../chart/spelling/record";
@@ -115,6 +115,12 @@ export function recordGradedTestBond(db: ChartDatabase, input: { cycle: Learning
     const testId = factId("school_test.recorded", input.schoolTest);
     if (!db.sql.prepare("SELECT 1 FROM events WHERE event_id=?").get(testId)) bondLockedPredictions(db, input.cycle);
     const school = recordSchoolTest(db, input.schoolTest, { actor: "parent", occurred_at: input.occurredAt });
+    // A bond already in her chart stands as written, even if written before the chart-clock rule (2026-12-02).
+    const stored = db.sql.prepare("SELECT * FROM events WHERE type='prediction.scored' AND json_extract(payload,'$.schoolTestEventId')=? LIMIT 1").get(school.event_id);
+    if (stored) {
+      console.log(` 🎮 [prediction-bond] [scored] [already] child=${db.childId} homework=${assignmentId} bond=${decodeRow(stored).event_id}`);
+      return decodeRow(stored).payload as Payloads["prediction.scored"];
+    }
     const payload = scoreLockedPredictions(exportEvents(db), assignmentId);
     if (!payload) throw new Error("prediction_bond_school_test_missing");
     const cites = [school.event_id, ...new Set(payload.rows.flatMap(row => row.predictions.map(prediction => prediction.predictionEventId)))];
@@ -122,7 +128,8 @@ export function recordGradedTestBond(db: ChartDatabase, input: { cycle: Learning
     return payload;
   }).immediate();
   const s = scored.summary;
-  console.log(` 🎮 [prediction-bond] [scored] [ok] child=${db.childId} homework=${assignmentId} right=${s.right}/${s.words} predicted=${s.predictedRight ? `${s.predictedRight.min}-${s.predictedRight.max}` : "none"} inRange=${s.inRange}`);
+  const left = scored.excluded ?? [];
+  console.log(` 🎮 [prediction-bond] [scored] [ok] child=${db.childId} homework=${assignmentId} right=${s.right}/${s.words} predicted=${s.predictedRight ? `${s.predictedRight.min}-${s.predictedRight.max}` : "none"} inRange=${s.inRange} excluded=${left.length} lockedOnOrAfterTestDay=${left.filter(row => row.reason === "locked_on_or_after_test_day").length} recordedAfterTest=${left.filter(row => row.reason === "recorded_after_test").length}`);
   return scored;
 }
 

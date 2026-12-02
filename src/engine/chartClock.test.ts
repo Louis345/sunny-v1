@@ -4,8 +4,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openChart } from "../chart/db";
 import { exportEvents } from "../chart/exportEvents";
+import { canonicalJson } from "../chart/eventId";
+import { factId } from "../chart/spelling/schemas";
 import { recordAssignment, recordFact } from "../chart/spelling/record";
-import { bondLockedPredictions } from "./predictionBond";
+import { bondLockedPredictions, recordGradedTestBond } from "./predictionBond";
+import { predictionHistoryLines, scoreLockedPredictions } from "../chart/spelling/predictionBond";
 import { getLearningCycle, lockBaselineSchoolForecast, type LearningCycleRecordV2 } from "./learningCycleRepository";
 import { buildSpellingRecallItems, createSpellingDiscoveryCycle } from "./learningCycleIngest";
 import { linearJourneyFixture } from "../scripts/fixtures/authoredJourney";
@@ -121,5 +124,78 @@ describe("the chart refuses a lock made on or after the test day", () => {
     const db = openChart(CHILD);
     try { expect(bondLockedPredictions(db, both)).toMatchObject({ recorded: 1, refused: 1 }); } finally { db.close(); }
     expect(chartLocks().map(row => row.payload.predictionId)).toEqual(["early"]);
+  });
+});
+
+// Scoring counted every lock with a smaller sequence than the school test. A lock made after the test day (written
+// before the chart refused those) or a lock whose recorded_at is after the test's would have been scored as a
+// prediction. Now it is left out, and the bond says how many and why.
+describe("scoring counts only locks provably made before the test", () => {
+  const lock = (predictionId: string, word: string, lockedAt: string) => ({ assignmentId: HW, predictionId, word, metric: "school_test_correct",
+    expected: { min: 0.5, max: 0.5 }, confidence: 0.5, predictedErrors: [], rationale: null, horizon: null, modelId: "claude-lab", lockedAt });
+  const school = { assignmentId: HW, testDate: "2026-11-30", photoHash: "b".repeat(64), sourceKind: "parent_transcription" as const,
+    results: [{ word: "night", correct: true, writtenResponse: "night" }, { word: "light", correct: false, writtenResponse: "lite" }] };
+
+  it("leaves out a lock made on the test day, records why in prediction.scored, and logs the count", () => {
+    week();
+    const cycle = getLearningCycle(CHILD, HW, { rootDir: root })!;
+    const db = openChart(CHILD);
+    try {
+      recordFact(db, "prediction.locked", lock("early-night", "night", "2026-11-28T15:00:00.000Z"), { actor: "planner" });
+      recordFact(db, "prediction.locked", lock("early-light", "light", "2026-11-28T15:00:00.000Z"), { actor: "planner" });
+      // Locked with no test date known; the parent's date arrives afterwards.
+      recordFact(db, "prediction.locked", lock("after-night", "night", "2026-12-02T15:00:00.000Z"), { actor: "planner" });
+      recordFact(db, "test_schedule.set", { changeId: "parent-1", kind: "assignment", assignmentId: HW, testDate: "2026-11-30" }, { actor: "parent" });
+      const scored = recordGradedTestBond(db, { cycle, schoolTest: school, occurredAt: "2026-11-30T12:00:00.000Z" });
+      expect(scored.rows.find(row => row.word === "night")!.predictions.map(p => p.predictionId)).toEqual(["early-night"]);
+      expect(scored.excluded).toEqual([expect.objectContaining({ predictionId: "after-night", word: "night", lockedAt: "2026-12-02T15:00:00.000Z", reason: "locked_on_or_after_test_day" })]);
+      const stored = exportEvents(db).find(e => e.type === "prediction.scored")!;
+      expect(stored.payload.excluded).toHaveLength(1);
+      expect(logs.some(line => line.includes("[prediction-bond] [scored] [ok]") && line.includes("excluded=1") && line.includes("lockedOnOrAfterTestDay=1"))).toBe(true);
+      expect(predictionHistoryLines(exportEvents(db)).join("\n")).toContain("1 lock not counted: 1 locked on or after the test day, 0 recorded after the test");
+    } finally { db.close(); }
+  });
+
+  it("leaves out a lock whose recorded_at is after the test was recorded", () => {
+    week();
+    const db = openChart(CHILD);
+    try {
+      recordFact(db, "prediction.locked", lock("early-night", "night", "2026-11-28T15:00:00.000Z"), { actor: "planner" });
+      recordFact(db, "school_test.recorded", school, { actor: "parent", occurred_at: "2026-11-30T12:00:00.000Z" });
+      const events = exportEvents(db);
+      const test = events.find(e => e.type === "school_test.recorded")!;
+      const skewed = events.map(e => e.type === "prediction.locked" ? { ...e, recorded_at: new Date(Date.parse(test.recorded_at) + 1000).toISOString() } : e);
+      const scored = scoreLockedPredictions(skewed, HW)!;
+      expect(scored.rows.every(row => row.predictions.length === 0)).toBe(true);
+      expect(scored.excluded).toEqual([expect.objectContaining({ predictionId: "early-night", reason: "recorded_after_test" })]);
+    } finally { db.close(); }
+  });
+
+  it("re-uploading a test bonded before this rule keeps the stored bond instead of failing on the new arithmetic", () => {
+    week();
+    const cycle = getLearningCycle(CHILD, HW, { rootDir: root })!;
+    const db = openChart(CHILD);
+    try {
+      recordFact(db, "prediction.locked", lock("early-night", "night", "2026-11-28T15:00:00.000Z"), { actor: "planner" });
+      recordFact(db, "prediction.locked", lock("after-night", "night", "2026-12-02T15:00:00.000Z"), { actor: "planner" });
+      recordFact(db, "test_schedule.set", { changeId: "parent-1", kind: "assignment", assignmentId: HW, testDate: "2026-11-30" }, { actor: "parent" });
+      const test = recordFact(db, "school_test.recorded", school, { actor: "parent", occurred_at: "2026-11-30T12:00:00.000Z" });
+      // A bond written by the old code: no excluded field. Inserted raw, as it sits in a real chart today.
+      const { excluded: _excluded, ...old } = scoreLockedPredictions(exportEvents(db), HW)!;
+      db.sql.prepare("INSERT INTO events (event_id,child_id,type,occurred_at,recorded_at,actor,cites,payload) VALUES (?,?,?,?,?,?,?,?)")
+        .run(factId("prediction.scored", old), CHILD, "prediction.scored", "2026-11-30T12:00:00.000Z", new Date().toISOString(), "system", JSON.stringify([test.event_id]), canonicalJson(old));
+      expect(recordGradedTestBond(db, { cycle, schoolTest: school, occurredAt: "2026-11-30T12:00:00.000Z" })).toEqual(old);
+      expect(logs.some(line => line.includes("[prediction-bond] [scored] [already]"))).toBe(true);
+    } finally { db.close(); }
+  });
+
+  it("a week where every lock counts writes the same prediction.scored as before (no excluded field)", () => {
+    week();
+    const db = openChart(CHILD);
+    try {
+      recordFact(db, "prediction.locked", lock("early-night", "night", "2026-11-28T15:00:00.000Z"), { actor: "planner" });
+      recordFact(db, "school_test.recorded", school, { actor: "parent", occurred_at: "2026-11-30T12:00:00.000Z" });
+      expect("excluded" in scoreLockedPredictions(exportEvents(db), HW)!).toBe(false);
+    } finally { db.close(); }
   });
 });
