@@ -43,3 +43,27 @@ it("the call prompt, the live-talk facts and call moments state facts, not rules
   ];
   for (const prompt of prompts) expect(prompt).not.toMatch(rule);
 });
+
+// Reward goals (owner, 2026-12-02): when she taps a goal item in her closet, her companion gets one line of facts (what it
+// is, locked/unlocked/owned, what unlocks it, her coins against its price) and its persona decides what to say.
+it("a goal item she is looking at reaches the companion as one line of facts", () => {
+  const goalItem = { itemId: "outfit:sakura-kimono", name: "Sakura Kimono", state: "locked" as const, price: 1500, coins: 320 };
+  const prompt = talk.buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "meadow", personality: "", mode: "video_call",
+    shoppingContext: { ...shoppingContext, mode: "entrance", selectedItem: null, wishFulfilled: undefined, goalItem } } as never);
+  const line = prompt.split("\n").find(row => row.includes("Sakura Kimono"))!;
+  expect(line).toBe("Goal item she is looking at: Sakura Kimono, locked; it unlocks on a day she fills every goal arch (the surprise room), then costs 1500 coins; she has 320 coins.");
+  expect(line).not.toMatch(/\b(never|always|do not|don't|must|say|tell her)\b/i);
+  for (const state of ["unlocked", "owned"] as const) {
+    const facts = talk.buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "meadow", personality: "", mode: "video_call",
+      shoppingContext: { ...shoppingContext, mode: "entrance", selectedItem: null, wishFulfilled: undefined, goalItem: { ...goalItem, state } } } as never);
+    expect(facts).toContain(state === "owned" ? "Sakura Kimono, owned (hers)" : "Sakura Kimono, unlocked; it costs 1500 coins; she has 320 coins.");
+  }
+});
+
+it("only a well-formed goal item from the screen is kept", () => {
+  const good = { itemId: "outfit:sakura-kimono", name: "Sakura Kimono", state: "unlocked", price: 1500, coins: 320 };
+  expect(talk.resolveGoalItemFacts(good)).toEqual(good);
+  expect(talk.resolveGoalItemFacts({ ...good, state: "free" })).toBeUndefined();
+  expect(talk.resolveGoalItemFacts({ ...good, price: -1 })).toBeUndefined();
+  expect(talk.resolveGoalItemFacts(undefined)).toBeUndefined();
+});

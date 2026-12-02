@@ -175,7 +175,21 @@ export type ShowroomShoppingContext = {
   savedItemIds: string[];
   /** She just bought the companion's wish (owner, 2026-11-12). */
   wishFulfilled?: { itemId: string; name: string };
+  /** A goal item she tapped in her closet (reward goals, 2026-12-02): facts for the companion's persona to react to. */
+  goalItem?: GoalItemFacts;
 };
+export type GoalItemFacts = { itemId: string; name: string; state: "locked" | "unlocked" | "owned"; price: number; coins: number };
+
+/** The screen's goal-item facts, kept only when well formed. */
+export function resolveGoalItemFacts(value: unknown): GoalItemFacts | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  const count = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null);
+  const itemId = typeof raw.itemId === "string" ? raw.itemId.trim().slice(0, 80) : "", name = typeof raw.name === "string" ? raw.name.trim().slice(0, 80) : "";
+  const state = raw.state === "locked" || raw.state === "unlocked" || raw.state === "owned" ? raw.state : null;
+  const price = count(raw.price), coins = count(raw.coins);
+  return itemId && name && state && price !== null && coins !== null ? { itemId, name, state, price, coins } : undefined;
+}
 /** Call clock moments (owner, 2026-11-07). The screen names the moment; the server supplies the facts. */
 export type ShowroomCallClockEvent = "minute_left" | "time_up" | "minutes_bought";
 const CALL_CLOCK_EVENTS: readonly ShowroomCallClockEvent[] = ["minute_left", "time_up", "minutes_bought"];
@@ -613,8 +627,10 @@ function resolveShoppingContext(
   const wishItemId = wishRaw ? resolveShoppingText(wishRaw.itemId) : null;
   const wishName = wishRaw ? resolveShoppingText(wishRaw.name) : null;
 
+  const goalItem = resolveGoalItemFacts(raw.goalItem);
   return {
     ...(wishItemId && wishName ? { wishFulfilled: { itemId: wishItemId, name: wishName } } : {}),
+    ...(goalItem ? { goalItem } : {}),
     mode: raw.mode,
     visitId,
     walletBalance: raw.walletBalance,
@@ -1067,6 +1083,14 @@ export function buildShowroomTalkSystemPrompt(input: {
     );
     if (shopping.wishFulfilled) {
       lines.push(`The child just made your wish come true: ${shopping.wishFulfilled.name}, bought with coins she earned.`);
+    }
+    if (shopping.goalItem) {
+      const goal = shopping.goalItem;
+      lines.push(goal.state === "owned"
+        ? `Goal item she is looking at: ${goal.name}, owned (hers).`
+        : goal.state === "unlocked"
+          ? `Goal item she is looking at: ${goal.name}, unlocked; it costs ${goal.price} coins; she has ${goal.coins} coins.`
+          : `Goal item she is looking at: ${goal.name}, locked; it unlocks on a day she fills every goal arch (the surprise room), then costs ${goal.price} coins; she has ${goal.coins} coins.`);
     }
     if (shopping.selectedItem) {
       const item = shopping.selectedItem;
