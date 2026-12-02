@@ -124,14 +124,17 @@ async function buildLive() {
   return { request, run };
 }
 
+/** A reply that failed to arrive is reported, never scored. */
+const scored = (rows: Row[]) => rows.filter((row) => !row.error).map((row) => row.score);
+
 function report(rows: Row[], mode: string, note: string): string {
-  const total = summarizeStuck(rows.map((row) => row.score));
+  const total = summarizeStuck(scored(rows));
   const rate = (r: { pass: number; of: number }) => (r.of ? `${r.pass} of ${r.of}` : "not scored");
   const mark = (value: 0 | 1 | null) => (value === null ? "–" : value ? "yes" : "NO");
   const firsts = rows.map((row) => row.firstWordMs).filter((ms): ms is number => typeof ms === "number").sort((a, b) => a - b);
   const lines = [`# Stuck-moment eval: ${mode}, set ${SET}, ${new Date().toISOString().slice(0, 16)}`, "", note, "",
     "| Rule | Result |", "|---|---|",
-    `| Replies scored | ${total.replies} |`,
+    `| Replies scored | ${total.replies}${rows.length > total.replies ? ` (${rows.length - total.replies} failed to arrive)` : ""} |`,
     `| Coaches the word that is playing | ${rate(total.rightWord)} |`,
     `| Points at her real error (answer key) | ${rate(total.namesHerError)} |`,
     `| Short (25 words or fewer) | ${rate(total.short)} |`,
@@ -204,10 +207,12 @@ async function main() {
   fs.mkdirSync(outDir, { recursive: true });
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
   const base = path.join(outDir, `stuck-${mode}-${stamp}`);
-  fs.writeFileSync(`${base}.json`, JSON.stringify({ mode, set: SET, model: mode === "live" ? MODEL : null, at: new Date().toISOString(), summary: summarizeStuck(rows.map((row) => row.score)), rows }, null, 1));
+  fs.writeFileSync(`${base}.json`, JSON.stringify({ mode, set: SET, model: mode === "live" ? MODEL : null, at: new Date().toISOString(), summary: summarizeStuck(scored(rows)), rows }, null, 1));
   fs.writeFileSync(`${base}.md`, report(rows, mode, note));
-  const total = summarizeStuck(rows.map((row) => row.score));
-  console.log(` 🎮 [stuck-eval] [done] mode=${mode} replies=${total.replies} right_word=${total.rightWord.pass}/${total.rightWord.of} her_error=${total.namesHerError.pass}/${total.namesHerError.of} short=${total.short.pass}/${total.short.of} no_repeat=${total.noRepeat.pass}/${total.noRepeat.of} median_words=${total.medianWords} wrote=${base}.md`);
+  const total = summarizeStuck(scored(rows));
+  const failed = rows.length - total.replies;
+  console.log(` 🎮 [stuck-eval] [done] mode=${mode} replies=${total.replies} failed=${failed} right_word=${total.rightWord.pass}/${total.rightWord.of} her_error=${total.namesHerError.pass}/${total.namesHerError.of} short=${total.short.pass}/${total.short.of} no_repeat=${total.noRepeat.pass}/${total.noRepeat.of} median_words=${total.medianWords} wrote=${base}.md`);
+  if (failed) process.exitCode = 1;
 }
 
 if (require.main === module) {
