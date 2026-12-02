@@ -183,8 +183,10 @@ it("celebrates the wished item when she buys it, and tells the companion", async
   render(<WardrobeStoreLab companion={companion} companionPreview={<div />} call={call} onWardrobeChange={vi.fn()} onExit={vi.fn()} visitSeed={SEED} wallet={{ childId: "ila" }} onShoppingContextChange={(context) => contexts.push(context)} />);
   await waitFor(() => expect(screen.getByText(/100 coins/)).toBeTruthy());
   buy({ name: "Star Halo", price: 60 });
-  expect(await screen.findByLabelText("Wish come true: Star Halo")).toBeTruthy();
-  expect(contexts.at(-1)?.wishFulfilled).toEqual({ itemId: "star-halo", name: "Star Halo" });
+  // Flaked once under a loaded full run (11/22): the purchase round-trip and the context report can land after the
+  // default 1 s wait, so both waits allow 5 s and the context is awaited, never read once.
+  expect(await screen.findByLabelText("Wish come true: Star Halo", {}, { timeout: 5000 })).toBeTruthy();
+  await waitFor(() => expect(contexts.at(-1)?.wishFulfilled).toEqual({ itemId: "star-halo", name: "Star Halo" }), { timeout: 5000 });
 });
 
 // 2026-11-15 (owner, approved mock): in a call the closet is one row over the live companion; a tap dresses her.
