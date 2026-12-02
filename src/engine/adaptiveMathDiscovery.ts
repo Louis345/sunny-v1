@@ -841,12 +841,12 @@ export async function runMathProviderStage<T>(input: {
     attempt: number;
     startedAt: string;
     finishedAt?: string;
-    status: "in_flight" | "received" | "rejected" | "outcome_uncertain";
+    status: "in_flight" | "received" | "rejected" | "outcome_uncertain" | "not_sent";
     error?: string;
     code?: number;
   };
   type ProviderReceipt = {
-    status: "in_flight" | "received" | "rejected" | "outcome_uncertain";
+    status: "in_flight" | "received" | "rejected" | "outcome_uncertain" | "not_sent";
     response?: T;
     requestHash?: string;
     model?: string;
@@ -881,7 +881,7 @@ export async function runMathProviderStage<T>(input: {
   if (prior?.status === "received" && priorFile !== receiptFile) throw new Error(`provider_stage_request_changed:${input.stage}`);
   if (["in_flight", "outcome_uncertain"].includes(prior?.status ?? "") && (!input.retryUncertain || priorFile!==receiptFile)) throw new Error(`provider_outcome_uncertain:${priorFile}`);
   const saved = readReceipt(receiptFile);
-  if (saved && (!["received","rejected","in_flight","outcome_uncertain"].includes(saved.status) || (saved.status==="received" && !saved.response))) throw new Error(`provider_receipt_invalid:${receiptFile}`);
+  if (saved && (!["received","rejected","in_flight","outcome_uncertain","not_sent"].includes(saved.status) || (saved.status==="received" && !saved.response))) throw new Error(`provider_receipt_invalid:${receiptFile}`);
   if (saved?.status==="received") return saved.response!;
   if (["in_flight", "outcome_uncertain"].includes(saved?.status ?? "") && !input.retryUncertain) throw new Error(`provider_outcome_uncertain:${receiptFile}`);
   input.beforeRequest?.();
@@ -920,7 +920,10 @@ export async function runMathProviderStage<T>(input: {
     const explicitProviderRejection = status === 429
       || /(?:credit_balance_exhausted|credit balance is too low|no credits remaining|billing_hard_limit_reached|insufficient_quota|invalid_api_key)/i.test(message);
     const rejected = Boolean(status && status>=400 && status<500) || explicitProviderRejection;
-    const outcome = rejected ? "rejected" : "outcome_uncertain";
+    // 2026-12-02: a connection that failed before any reply (no network) never reached the provider: nothing was paid,
+    // so the same request may be sent again. A timeout or a cut mid-reply stays uncertain (it may have been billed).
+    const notSent = !rejected && error instanceof Anthropic.APIConnectionError && !(error instanceof Anthropic.APIConnectionTimeoutError);
+    const outcome = rejected ? "rejected" : notSent ? "not_sent" : "outcome_uncertain";
     const finishedAt = new Date().toISOString();
     attempts[attempts.length - 1] = {
       ...attempts[attempts.length - 1]!,
@@ -932,6 +935,7 @@ export async function runMathProviderStage<T>(input: {
     atomicJson(receiptFile, {status:outcome,provider,model:input.model,startedAt,finishedAt,attempts});
     console.error(` 🎮 [adaptive-math] [provider-request] [${outcome}] receipt=${receiptFile}`);
     if (explicitProviderRejection) throw Object.assign(new Error(`provider_request_rejected:${receiptFile}: ${message}`), { ...(status ? { status } : {}) });
+    if (notSent) throw new Error(`provider_outcome_uncertain:${receiptFile}: not_sent: ${message}`);
     if (!status || status>=500) throw new Error(`provider_outcome_uncertain:${receiptFile}: ${message}`);
     throw error;
   }
