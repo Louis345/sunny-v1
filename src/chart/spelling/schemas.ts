@@ -33,6 +33,24 @@ export const schemas = {
         metric: z.enum(['first_try_unassisted', 'school_test']),
         expected: z.strictObject({ min: probability, max: probability }).refine(e => e.min <= e.max, 'expected min <= max'),
         falsifier: text, horizonDays: z.number().int().min(7).max(365) }),
+    // Owner 2026-12-02: every graded test of any subject, with the teacher's marks, the help given and her notes, and
+    // an AI reading of the paper kept beside the teacher's mark. The paper is a document; the original stays on Saori.
+    'document.ingested': z.strictObject({ documentId: text, kind: z.enum(['graded_test', 'homework', 'report_card', 'iep', 'newsletter', 'conference', 'other']),
+        subject: text.nullable(), documentDate: date.nullable(), author: text.nullable(), fileHash: hash, fileName: text, keptAt: text, pages: z.number().int().min(1).max(500) }),
+    'graded_test.recorded': z.strictObject({ testId: text, assignmentId: text.nullable(), subject: text, title: text, testDate: date, documentId: text,
+        score: z.strictObject({ points: z.number().min(0), max: z.number().positive(), markedBy: z.literal('teacher') }).refine(s => s.points <= s.max, 'points <= max').nullable(),
+        accommodations: z.array(text).max(50),
+        items: z.array(z.strictObject({ n: text, skill: text.nullable(), prompt: text.nullable(), points: z.number().min(0).nullable(),
+            response: z.string().max(4096).nullable(), key: z.string().max(4096).nullable(),
+            teacherMark: z.enum(['right', 'wrong', 'partial', 'unmarked']),
+            help: z.array(z.strictObject({ kind: z.enum(['prompted', 'told_to_redo', 'visual', 'reminders', 'broke_into_steps', 'read_aloud', 'other']), text })).max(20),
+            ownWork: z.boolean() }).refine(item => !(item.ownWork && item.help.length > 0), 'an answer the teacher helped with is never her own work'))
+            .min(1).max(200).refine(items => new Set(items.map(i => i.n)).size === items.length, 'unique item numbers') }),
+    'teacher.note': z.strictObject({ noteId: text, documentId: text, testId: text.nullable(), item: text.nullable(), text,
+        kind: z.enum(['intervention', 'observation', 'praise', 'other']), skill: text.nullable() }),
+    'paper.read': z.strictObject({ testId: text, item: text, readerMark: z.enum(['right', 'wrong', 'partial', 'unclear']),
+        teacherMark: z.enum(['right', 'wrong', 'partial', 'unmarked']), disagrees: z.boolean(), reason: text, modelId: text })
+        .refine(r => r.disagrees === (r.readerMark !== r.teacherMark), 'disagrees matches the two marks'),
     // Her living profile (2026-11-11): something she said about herself in a call she opened, with her exact words.
     // The newest fact on a topic is what companions and the Planner read; a parent can retract a wrong one.
     'child.fact_learned': z.strictObject({ factId: text, topic: z.string().trim().min(1).max(80), statement: text,
@@ -69,6 +87,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'prediction.locked': ['planner'], 'prediction.scored': ['system'],
     'child.fact_learned': ['system'], 'child.fact_retracted': ['parent'],
     'correction.recorded': ['parent', 'system'],
+    'document.ingested': ['parent'], 'graded_test.recorded': ['parent'], 'teacher.note': ['parent'], 'paper.read': ['system'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -116,6 +135,18 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
             break;
         case 'child.profile_set':
             key = p;
+            break;
+        case 'document.ingested':
+            key = p.fileHash;
+            break;
+        case 'graded_test.recorded':
+            key = p.testId;
+            break;
+        case 'teacher.note':
+            key = p.noteId;
+            break;
+        case 'paper.read':
+            key = [p.testId, p.item];
             break;
     }
     return eventId(type, key);
