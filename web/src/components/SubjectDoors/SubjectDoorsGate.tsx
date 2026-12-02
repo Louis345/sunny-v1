@@ -1,0 +1,185 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { SubjectDoor } from "../../../../src/shared/subjectDoor";
+import type { DoorDomain } from "./subjectDoorArt";
+import { SubjectHallway, type HallwayCompanion } from "./SubjectHallway";
+
+import { SUBJECT_DOOR_OPENED_EVENT } from "../../utils/subjectDoorEvents";
+
+export { SUBJECT_DOOR_OPENED_EVENT };
+
+/** A door is shown for each subject whose board she can play or is being built; a lane with no board is no door. */
+export function hallwayDoors(subjects: SubjectDoor[]): SubjectDoor[] {
+  return subjects.filter((door) => door.ready || door.building);
+}
+
+/** Her board shows the home door when she has a hallway to go back to and no game is open over the board. */
+export function homeDoorVisible(subjects: SubjectDoor[], inGame: boolean): boolean {
+  return hallwayDoors(subjects).length >= 2 && !inGame;
+}
+
+export type SubjectDoorEvent = Record<string, unknown> & { action: "shown" | "chosen" | "home" | "refused" | "renderer" };
+
+type Props = {
+  childId: string;
+  subjects: SubjectDoor[];
+  /** A game is open on her board: the home door hides (she leaves a game through the game). */
+  inGame: boolean;
+  /** Stops completed on the board on screen, for "stops done this visit" when she goes home. */
+  completedStops: number;
+  companion: HallwayCompanion | null;
+  refreshPacket: () => Promise<unknown>;
+  sendEvent: (event: SubjectDoorEvent) => void;
+  /** The hallway is on screen, and whether her companion stands in it (3D) or not (flat picture doors). */
+  onHallwayChange?: (shown: boolean, companionInScene: boolean) => void;
+  getMouthLevel?: () => number;
+  children: ReactNode;
+};
+
+type Opening = { domain: DoorDomain; nonce: number };
+
+/**
+ * Her subject doors (owner, 2026-12-01). Two or more subjects with a board: the hallway first, then the board she
+ * picks; one subject: straight to her map, as before. The server alone decides whether a door opens.
+ */
+export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, companion, refreshPacket, sendEvent, onHallwayChange, getMouthLevel, children }: Props) {
+  const doors = useMemo(() => hallwayDoors(subjects), [subjects]);
+  const hasHallway = doors.length >= 2;
+  const [view, setView] = useState<"hallway" | "board">(hasHallway ? "hallway" : "board");
+  const [opening, setOpening] = useState<Opening | null>(null);
+  const [refused, setRefused] = useState<Opening | null>(null);
+  const [returningFrom, setReturningFrom] = useState<DoorDomain | null>(null);
+  const shownAt = useRef(Date.now());
+  const chosenCount = useRef(0);
+  const busy = useRef(false);
+  const entryStops = useRef(completedStops);
+  const sendRef = useRef(sendEvent);
+  sendRef.current = sendEvent;
+  const current = subjects.find((door) => door.current)?.domain ?? null;
+  const showHallway = hasHallway && view === "hallway";
+  const doorKey = doors.map((door) => `${door.domain}:${door.ready ? "ready" : "building"}`).join(",");
+
+  const [renderer, setRenderer] = useState<"3d" | "flat" | null>(null);
+  useEffect(() => { onHallwayChange?.(showHallway, showHallway && renderer !== "flat"); }, [onHallwayChange, showHallway, renderer]);
+  const onHallwayChangeRef = useRef(onHallwayChange);
+  onHallwayChangeRef.current = onHallwayChange;
+  useEffect(() => () => onHallwayChangeRef.current?.(false, false), []);
+  useEffect(() => {
+    if (!showHallway) return;
+    shownAt.current = Date.now();
+    console.log(` 🎮 [subject-door] [hallway] [shown] child=${childId} doors=${doorKey}`);
+    sendRef.current({ action: "shown", subjects: doors.map(({ domain, ready, building }) => ({ domain, ready, building })) });
+    // Shown once per visit to the hallway; a packet refresh with the same doors is the same visit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showHallway, childId]);
+  useEffect(() => { if (view === "board") entryStops.current = completedStops; }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const hasHallwayRef = useRef(hasHallway);
+  hasHallwayRef.current = hasHallway;
+  const flightDoneRef = useRef<(domain: DoorDomain) => void>(() => undefined);
+  const choose = useCallback((domain: DoorDomain, via: "tap" | "voice", words?: string) => {
+    chosenCount.current += 1;
+    console.log(` 🎮 [subject-door] [chosen] child=${childId} domain=${domain} via=${via} order=${chosenCount.current}`);
+    sendRef.current({ action: "chosen", domain, via, order: chosenCount.current, msToChoose: Date.now() - shownAt.current, ...(words ? { words } : {}) });
+    setReturningFrom(null);
+    // No hallway to fly through (one subject): straight to the board.
+    if (!hasHallwayRef.current) { flightDoneRef.current(domain); return; }
+    setView("hallway");
+    setOpening({ domain, nonce: Date.now() });
+  }, [childId]);
+
+  const refuse = useCallback((domain: DoorDomain, reason: string) => {
+    console.log(` 🎮 [subject-door] [refused] child=${childId} domain=${domain} via=tap reason=${reason}`);
+    sendRef.current({ action: "refused", domain, via: "tap", reason });
+    setRefused({ domain, nonce: Date.now() });
+  }, [childId]);
+
+  const tapDoor = useCallback((domain: DoorDomain) => {
+    if (busy.current || opening) return;
+    busy.current = true;
+    fetch(`/api/child-experience/${encodeURIComponent(childId)}/subject`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ domain, via: "tap" }),
+    })
+      .then(async (response) => {
+        const body = await response.json().catch(() => null) as { ok?: boolean; reason?: string } | null;
+        if (body?.ok) choose(domain, "tap");
+        else refuse(domain, body?.reason ?? `status_${response.status}`);
+      })
+      .catch((error: unknown) => {
+        console.error(` 🎮 [subject-door] [open] [failed] child=${childId} domain=${domain}`, error);
+        refuse(domain, "unreachable");
+      })
+      .finally(() => { busy.current = false; });
+  }, [childId, choose, opening, refuse]);
+
+  // Her companion opened a door by voice: the server already switched; the kiosk plays the opening.
+  useEffect(() => {
+    const onOpened = (event: Event) => {
+      const detail = (event as CustomEvent<{ domain?: DoorDomain; words?: string }>).detail;
+      if (!detail?.domain) return;
+      choose(detail.domain, "voice", detail.words);
+    };
+    window.addEventListener(SUBJECT_DOOR_OPENED_EVENT, onOpened);
+    return () => window.removeEventListener(SUBJECT_DOOR_OPENED_EVENT, onOpened);
+  }, [choose]);
+
+  const flightDone = useCallback((domain: DoorDomain) => {
+    refreshPacket()
+      .catch((error: unknown) => console.error(` 🎮 [subject-door] [board] [refresh-failed] child=${childId} domain=${domain}`, error))
+      .finally(() => {
+        console.log(` 🎮 [subject-door] [board] [shown] child=${childId} domain=${domain}`);
+        setOpening(null);
+        setView("board");
+      });
+  }, [childId, refreshPacket]);
+  flightDoneRef.current = flightDone;
+
+  const goHome = useCallback(() => {
+    const stopsDone = Math.max(0, completedStops - entryStops.current);
+    console.log(` 🎮 [subject-door] [home] child=${childId} from=${current ?? "none"} stopsDone=${stopsDone}`);
+    sendRef.current({ action: "home", ...(current ? { from: current } : {}), stopsDone });
+    setReturningFrom(current);
+    setView("hallway");
+  }, [childId, completedStops, current]);
+
+  if (showHallway) {
+    return (
+      <SubjectHallway
+        doors={doors}
+        companion={companion}
+        opening={opening}
+        refused={refused}
+        returningFrom={returningFrom}
+        onDoorTap={tapDoor}
+        onOpened={flightDone}
+        onRenderer={(drawn, fps) => { setRenderer(drawn); sendRef.current({ action: "renderer", renderer: drawn, fps }); }}
+        getMouthLevel={getMouthLevel}
+      />
+    );
+  }
+  return (
+    <>
+      {children}
+      {homeDoorVisible(subjects, inGame) ? <HomeDoorButton onClick={goHome} /> : null}
+    </>
+  );
+}
+
+function HomeDoorButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="back to my doors"
+      onClick={onClick}
+      className="subject-home-door fixed bottom-4 left-4 z-40 h-24 w-20 border-0 bg-transparent p-0"
+      style={{ filter: "drop-shadow(0 6px 10px rgba(30,10,50,.3))" }}
+    >
+      <svg viewBox="0 0 80 96" width="100%" height="100%" aria-hidden="true">
+        <path d="M8 92 V34 Q8 6 40 6 Q72 6 72 34 V92Z" fill="#c98352" />
+        <path d="M16 92 V36 Q16 14 40 14 Q64 14 64 36 V92Z" fill="#ffd77a" />
+        <path d="M20 92 V38 Q20 20 40 20 Q60 20 60 38 V92Z" fill="#ff7a59" />
+        <circle cx="52" cy="60" r="4" fill="#ffd34d" />
+        <path d="M30 44 L40 34 L50 44 V56 H30Z" fill="#fff" opacity=".9" />
+      </svg>
+    </button>
+  );
+}

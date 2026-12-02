@@ -337,7 +337,9 @@ export function handleGameEventForSession(
     const record = subjectDoorEventRecord(event);
     if (!record) { console.warn(` 🎮 [subject-door] [event] [ignored] action=${String(event.action ?? "none").slice(0, 30)}`); return; }
     const childId = s.chartChildId || s.childName || "unknown";
-    console.log(` 🎮 [subject-door] [${record.action}] child=${childId}${record.logLine ? ` ${record.logLine}` : ""}`);
+    console.log(record.action === "renderer"
+      ? ` 🎮 [subject-door] [renderer] ${record.logLine} child=${childId}`
+      : ` 🎮 [subject-door] [${record.action}] child=${childId}${record.logLine ? ` ${record.logLine}` : ""}`);
     s.recordDebugEvent?.("subject-door", record.action, record.fields);
     if (record.action === "refused" && record.fields.reason === "board_building" && typeof s.handleEndOfTurn === "function") {
       void s.handleEndOfTurn(

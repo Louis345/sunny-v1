@@ -47,3 +47,12 @@ it("names a look from the store catalog, her own clothes when none", async () =>
     .toEqual({ outfit: "Sky Ribbon Dress", accessory: ears.name });
   expect(companionLookNames({ outfitId: "none", accessoryId: "none" })).toEqual({ outfit: "", accessory: "" });
 });
+
+// 2026-12-01 (subject doors): her companion is told when her doors are showing, and when her board shows the home door,
+// so the door tool exists exactly where a door can be reached. A game open over the board is still the game.
+it("reports her subject doors, and the home door on her board", () => {
+  expect(kioskScreenReport({ ...base, hallway: true })).toEqual({ screen: "hallway" });
+  expect(kioskScreenReport({ ...base, homeDoor: true })).toEqual({ screen: "board", boardId: "b2", boardTitle: "Long i Rescue", homeDoor: true });
+  expect(kioskScreenReport({ ...base, homeDoor: true, launch: { nodeId: "radar" } })).toEqual({ screen: "activity", boardId: "b2", nodeId: "radar" });
+  expect(kioskScreenReport({ ...base, hallway: true, finished: true })).toEqual({ screen: "resting" });
+});

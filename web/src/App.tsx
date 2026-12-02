@@ -101,6 +101,8 @@ import {
   type HomeworkRegenerateSuccess,
 } from "./utils/adventureBoardGeneratedChoices";
 import { useChildExperiencePacket } from "./hooks/useChildExperiencePacket";
+import { SubjectDoorsGate, homeDoorVisible, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
+import { analyserLevel } from "./utils/subjectDoorEvents";
 import { useAdaptiveMathGenerationRefresh } from "./hooks/useAdaptiveMathGenerationRefresh";
 import { DiscoveryCompletionChapter } from "./components/DiscoveryCompletionChapter";
 import { LearningPreparationStatus } from "./components/LearningPreparationStatus";
@@ -680,6 +682,11 @@ function App() {
     "preview-complete" | "targeted-planning" | null
   >(null);
   const [selectedChildName, setSelectedChildName] = useState<string | null>(null);
+  // Her subject doors (2026-12-01): the hallway is on screen, and whether her companion stands in it (3D).
+  const [subjectHallway, setSubjectHallway] = useState<{ shown: boolean; companionInScene: boolean }>({ shown: false, companionInScene: false });
+  const handleSubjectHallwayChange = useCallback((shown: boolean, companionInScene: boolean) => {
+    setSubjectHallway((prev) => (prev.shown === shown && prev.companionInScene === companionInScene ? prev : { shown, companionInScene }));
+  }, []);
   const [loadingSafetyReleased, setLoadingSafetyReleased] = useState(false);
   const autoStartedAdventureVoiceRef = useRef<string | null>(null);
 
@@ -907,6 +914,21 @@ function App() {
   // One report of what the child sees, from the same decisions that render it: Elli's only screen source.
   const discoveryChapterEnd = directDiscoveryMode && Boolean(effectiveDiscoveryCompletionHandoff);
   const companionLook = useCompanionLookShown();
+  // Her subject doors (2026-12-01): stops done on this board, the home door on her board, her door moments, her mouth.
+  const plannerBoardInGame = plannerBoardLaunch != null || postActivityEngagement != null;
+  const plannerBoardCompletedStops = (plannerBoardPacket?.activeSessionPlan?.adventureBoard?.nodes ?? [])
+    .filter((node) => node.state === "completed" || locallyCompletedPlannerNodeIds.includes(node.id)).length;
+  const subjectHomeDoorShown = Boolean(plannerBoardPacket) && !directDiscoveryMode && !preparation.screen && !targetedBoardHeldForPreparation
+    && !subjectHallway.shown && homeDoorVisible(plannerBoardPacket?.subjects ?? [], plannerBoardInGame);
+  const sendSubjectDoorEvent = useCallback((payload: SubjectDoorEvent) => {
+    sendMessage("game_event", { event: { type: "subject_door", payload } });
+  }, [sendMessage]);
+  const mouthBufferRef = useRef<Uint8Array<ArrayBuffer> | undefined>(undefined);
+  const subjectHallwayMouthLevel = useCallback(() => {
+    const node = analyserNodeRef.current;
+    if (node && mouthBufferRef.current?.length !== node.fftSize) mouthBufferRef.current = new Uint8Array(node.fftSize);
+    return analyserLevel(node, mouthBufferRef.current);
+  }, [analyserNodeRef]);
   const screenReportKey = JSON.stringify(kioskScreenReport({
     packet: plannerBoardPacket,
     packetLoading: plannerBoardPacketState.loading,
@@ -917,6 +939,8 @@ function App() {
     launch: plannerBoardLaunch ? { nodeId: plannerBoardLaunch.node.id, title: plannerBoardLaunch.node.title } : null,
     finished: homeworkSessionFinished,
     companionLook,
+    hallway: subjectHallway.shown,
+    homeDoor: subjectHomeDoorShown,
   }));
   useEffect(() => {
     if (homeworkBoardMode) reportScreen(JSON.parse(screenReportKey));
@@ -2303,6 +2327,20 @@ function App() {
           <div className="w-full max-w-lg"><LearningPreparationStatus {...generationProgress} onCheck={generationProgress.checkNow} onFinish={finishHomeworkSession}/></div>
         </div>
       ) : (
+        <SubjectDoorsGate
+          childId={adventureChildId}
+          subjects={plannerBoardPacket.subjects ?? []}
+          inGame={plannerBoardInGame}
+          completedStops={plannerBoardCompletedStops}
+          companion={plannerBoardPacket.childChart.companion.config?.vrmUrl
+            ? { name: plannerBoardPacket.childChart.companion.displayName, vrmUrl: plannerBoardPacket.childChart.companion.config.vrmUrl,
+              companionId: plannerBoardPacket.childChart.companion.config.companionId, childId: adventureChildId }
+            : null}
+          refreshPacket={refreshPlannerBoardPacket}
+          sendEvent={sendSubjectDoorEvent}
+          onHallwayChange={handleSubjectHallwayChange}
+          getMouthLevel={subjectHallwayMouthLevel}
+        >
         <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">
           {!plannerBoardLaunch && !postActivityEngagement ? (
             <DenButton creatureCount={creatureSnapshot?.den.creatures.length ?? 0} onOpen={() => setCreatureDenOpen(true)} />
@@ -2349,6 +2387,7 @@ function App() {
           ) : null}
           {targetedMathGenerationPending && !plannerBoardLaunch && !postActivityEngagement && <div className="absolute left-4 top-4 z-20 max-w-sm"><LearningPreparationStatus {...generationProgress} onCheck={generationProgress.checkNow} onFinish={finishHomeworkSession}/></div>}
         </div>
+        </SubjectDoorsGate>
       );
     } else if (plannerBoardPacketState.loading) {
       main = adventureLoadingMain;
@@ -2530,11 +2569,12 @@ function App() {
           !targetedMathGenerationPending &&
           plannerBoardLaunch == null &&
           !homeworkSessionFinished &&
-          !preparationScreenActive
+          !preparationScreenActive &&
+          !subjectHallway.shown
         }
       />
       <CompanionEconomyControls
-        visible={homeworkBoardMode && !homeworkSessionFinished && plannerBoardLaunch == null}
+        visible={homeworkBoardMode && !homeworkSessionFinished && plannerBoardLaunch == null && !subjectHallway.shown}
         callOnly={preparationScreenActive}
         boardPublishedAt={plannerBoardPacket?.childChart.learningCycle?.boardPublishedAt ?? null}
         companionName={
@@ -2578,7 +2618,7 @@ function App() {
       <CompanionLayerWithCare
         childId={activeProfileChildId}
         companion={effectiveCompanion}
-        toggledOff={homeworkSessionFinished}
+        toggledOff={homeworkSessionFinished || subjectHallway.companionInScene}
         mode={companionPortraitMode ? "portrait" : "full"}
         idlePose={homeworkBoardMode ? "flank" : "center"}
         karaokeActive={
@@ -2612,7 +2652,7 @@ function App() {
         }
       />
       </CompanionCareProvider>
-      {sidekickEntry && sidekickSpecies && !homeworkSessionFinished && !creatureDenOpen ? (
+      {sidekickEntry && sidekickSpecies && !homeworkSessionFinished && !creatureDenOpen && !subjectHallway.shown ? (
         <SidekickBuddy
           creature={sidekickSpecies}
           nickname={sidekickEntry.nickname}

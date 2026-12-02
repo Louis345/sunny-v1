@@ -1,6 +1,7 @@
 import type { AdventureMapProfile } from "../context/schemas/learningProfile";
 import type { ChildChart } from "./childChart";
 import type { CompanionConfig } from "../shared/companionTypes";
+import type { SubjectDoor } from "../shared/subjectDoor";
 import type { AdventureBoardJson } from "../shared/adventureBoardJson";
 import { isSpellingPracticeContinuation, presentedSpellingItems, type LearningCycleNodeContract } from "../engine/learningCycleRepository";
 import { readChoiceEvents } from "../engine/choiceEvents";
@@ -20,6 +21,8 @@ export function mathItemBindings(node: LearningCycleNodeContract) {
 }
 
 export type ChildExperiencePacket = {
+  /** Her subject doors, one per subject lane (2026-12-01); added by the board route. */
+  subjects?: SubjectDoor[];
   /** Stops left before this board ends and earns the FaceTime call (owner, 2026-11-07). Display only. */
   boardProgress?: { stopsLeft: number };
   spellingEvaluationResults?: Array<{ display: string; correct?: boolean; typed?: string }>;

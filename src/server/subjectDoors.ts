@@ -11,8 +11,9 @@ import { listBoardInstances } from "../engine/learningBoardInstances";
 import { getMathGenerationStatus } from "../engine/adaptiveMathDiscovery";
 import { getChildChart, type ChildChart } from "../profiles/childChart";
 import { boardBeingBuilt } from "./session-triggers";
+import type { SubjectDoor } from "../shared/subjectDoor";
 
-export type SubjectDoor = { domain: HomeworkDomain; ready: boolean; building: boolean; testDate: string | null; current: boolean };
+export type { SubjectDoor };
 export type SubjectDoorVia = "tap" | "voice";
 export type SubjectDoorRefusal = "unknown_subject" | "board_building" | "no_board";
 export type SubjectDoorResult =
@@ -113,6 +114,10 @@ export function subjectDoorEventRecord(event: Record<string, unknown>): { action
     renderer: event.renderer === "3d" || event.renderer === "flat" ? event.renderer : undefined, fps: count(event.fps),
   };
   const fields = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== undefined));
+  if (action === "renderer") {
+    const drawn = fields.renderer === "flat" ? "[flat-fallback]" : `[${fields.renderer ?? "unknown"}]`;
+    return { action, fields, logLine: `${drawn} fps=${fields.fps ?? "unknown"}` };
+  }
   const detail = [
     subjects ? `subjects=${subjects.map((row) => `${row.domain}:${row.ready ? "ready" : row.building ? "building" : "none"}`).join(",")}` : "",
     fields.domain ? `domain=${fields.domain}` : "", fields.from ? `from=${fields.from}` : "", fields.via ? `via=${fields.via}` : "",
