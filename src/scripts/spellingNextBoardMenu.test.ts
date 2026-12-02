@@ -180,6 +180,7 @@ it("tells the next-board Planner the school test date, days left and test condit
   const first = request.messages[0].content;
   const prompt: string = typeof first === "string" ? first : first.filter((block: any) => block.type === "text").map((block: any) => block.text).join("\n");
   expect(prompt).toContain("she knows her words by the school test");
+  expect(prompt).toContain("she keeps growing: once these come easy and her test work is solid, she works on harder ones that stretch her");
   const weekday = at.toLocaleDateString("en-US", { weekday: "long" });
   expect(prompt).toContain(`School test: ${weekday} ${testDate}, 5 days from today.`);
   expect(prompt).toContain("At the school test she writes each word from memory with no letters shown.");
