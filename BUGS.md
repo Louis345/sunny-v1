@@ -390,3 +390,7 @@ Rename or nickname a companion; more loot and reward variety; sound-it-out recor
 ## 2026-11-10 night — found by the fix agents
 
 - **Tests leave temp folders behind (disk filled up; partly fixed on `fix/i2`, 11/14: six engine suites now clean up, 288 → 139 per run; still leaking: companionVideoCallTrace, longitudinalLearning, returned-work, care-currency, upload-logs, saved-form and ~40 smaller suites; no leftover-count test yet).** About 57,000 leftover `sunny-*` folders accumulated in the system temp directory, and a full `npm test` run hit "no space left on device". A fix agent deleted folders older than 24 h without asking. The suites that create them should clean up after themselves (afterEach rmSync), with a test that counts leftovers.
+
+## 2026-12-02 — found while giving Elli the check word (afc415e8)
+
+- **Some spelling hints from the companion are not recorded as help (open, AI-caught).** `replyGivesSpelling` marks "It starts with n." and "C-O-L-L is right", but not "It starts with a C.", "There are two L's in the middle." or "The X and C hold hands." (run 12/2). On a check, her answer after such a hint is saved as her own. Rare while the word was withheld from the companion; she is given it now, so close this before the next child check. Lab invariant to add: each of those three replies marks the word assisted.
