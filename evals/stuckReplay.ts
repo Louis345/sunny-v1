@@ -5,6 +5,7 @@
  *   npx tsx evals/stuckReplay.ts live --estimate      # build every request, print its size and cost; spends nothing
  *   npx tsx evals/stuckReplay.ts live [--only m05,m15]  # paid: today's companion answers each moment, then code scores it
  *   npx tsx evals/stuckReplay.ts rescore <results.json> # free: score saved replies again after the key or scorer changed
+ *   npx tsx evals/stuckReplay.ts live --variant <name>  # paid: the same replay with one private what-if (variants/<name>.json)
  *
  * The moments and the parents' answer key live ONLY in the private folder (default ~/SunnyEvals, or SUNNY_EVALS_DIR):
  * stuck-moments-<set>.json and answer-key-<set>.json (STUCK_SET, default 2026-12-02). This file holds no child data.
@@ -31,7 +32,7 @@ import { noteItemAnswer, noteItemOpened } from "../src/server/itemAttemptFacts";
 import { buildActivityCompanionContext, noteCompanionReply } from "../src/server/urgentLearningSupport";
 import { findCaseTextInPrompts } from "./checks";
 import { PRICES } from "./judge";
-import { scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase, type StuckExpect, type StuckScore, type StuckTurn } from "./stuck";
+import { applyVariant, scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase, type StuckExpect, type StuckScore, type StuckTurn, type StuckVariant } from "./stuck";
 
 const EVALS_DIR = process.env.SUNNY_EVALS_DIR ?? path.join(os.homedir(), "SunnyEvals");
 const SET = process.env.STUCK_SET ?? "2026-12-02";
@@ -72,7 +73,7 @@ function promptFiles(): { path: string; text: string }[] {
 const spoken = (reply: string) => reply.replace(/\[[a-z][a-z _-]{0,24}\]/gi, " ").replace(/\s+/g, " ").trim();
 
 /** Builders are the product's own, so the replay follows the product as it changes. */
-async function buildLive() {
+async function buildLive(variant: StuckVariant | null) {
   process.env.ADVENTURE_MAP = "true";
   const base = await buildSessionPrompt("Ila", path.join(SRC, "companions", "elli.md"), "Homework", [], "homework", { carePlan: null } as never);
 
@@ -106,11 +107,11 @@ async function buildLive() {
       ...createReplayWordTools({ snapshot: () => snapshot, playbackBusy: () => false, assessmentItemId: () => (check ? ITEM : undefined), requestNarration: () => { called.push("spellingHelp"); } } as never),
       ...createSpeechTools({ getSpeechRate: () => rate, setSpeechRate: (speed: number) => { rate = speed; return { speed }; } } as never, () => { called.push("setSpeechRate"); }),
     };
-    const system = `${base}\n\n${COMPANION_SPOKEN_TURN_PROMPT}\n\n${COMPANION_EXPRESSION_PROMPT}\n\n${companionAbilitiesLine(Object.keys(tools))}`;
+    const whatIf = applyVariant({ system: `${base}\n\n${COMPANION_SPOKEN_TURN_PROMPT}\n\n${COMPANION_EXPRESSION_PROMPT}\n\n${companionAbilitiesLine(Object.keys(tools))}`, context }, variant);
     const history: ModelMessage[] = turn.priorReplies.flatMap((reply, index): ModelMessage[] => [
       { role: "user", content: turn.priorChildLines[index] ?? "" }, { role: "assistant", content: reply }]);
-    const userMessage = [turn.childLine, context].filter(Boolean).join("\n\n");
-    return { system, history, userMessage, tools, called };
+    const userMessage = [turn.childLine, whatIf.context].filter(Boolean).join("\n\n");
+    return { system: whatIf.system, history, userMessage, tools, called };
   };
 
   const run = async (moment: StuckCase, turn: StuckTurn) => {
@@ -152,6 +153,11 @@ async function main() {
   const [mode = "history", ...flags] = process.argv.slice(2);
   if (mode !== "history" && mode !== "live" && mode !== "rescore") throw new Error(`unknown mode ${mode}: use history, live or rescore`);
   const only = flags.includes("--only") ? flags[flags.indexOf("--only") + 1]!.split(",") : null;
+  // A what-if lives in the private folder (variants/<name>.json) and changes only this replay, never the product.
+  const variantName = flags.includes("--variant") ? flags[flags.indexOf("--variant") + 1] : undefined;
+  if (variantName && mode !== "live") throw new Error("--variant only applies to a live replay");
+  const variant = variantName ? { ...readPrivate<Omit<StuckVariant, "name">>(path.join("variants", `${variantName}.json`)), name: variantName } : null;
+  if (variant) console.log(` 🎮 [stuck-eval] [what-if] [loaded] name=${variant.name} swaps=${variant.swaps?.length ?? 0} context_fact=${variant.contextFact ? "yes" : "no"}`);
   const moments = readPrivate<{ cases: StuckCase[] }>(`stuck-moments-${SET}.json`).cases.filter((moment) => !only || only.includes(moment.id));
   const expects = new Map(readPrivate<Key>(`answer-key-${SET}.json`).cases.map((entry) => [entry.id, entry.expects ?? null]));
   const listWords = [...new Set(moments.filter((moment) => moment.kind === "Spelling").map((moment) => moment.item))];
@@ -188,7 +194,7 @@ async function main() {
     }
     note = "The replies she really gave in these moments. No model was called.";
   } else {
-    const live = await buildLive();
+    const live = await buildLive(variant);
     const price = PRICES[MODEL] ?? { in: 10, out: 50 };
     const chars = turns.reduce((sum, { moment, turn }) => {
       const built = live.request(moment, turn, "estimate");
@@ -211,14 +217,14 @@ async function main() {
         rows.push({ caseId: moment.id, turn: turn.turn, item: moment.item, called: turn.called, source: "live", reply: "", error: message, score: score(moment, turn, "") });
       }
     }
-    note = `Today's companion (${MODEL}) answering each moment, built with the product's own prompt and context builders. No chart: no care plan, memory or earlier talk. Estimated cost $${estimate.toFixed(2)} (upper bound).`;
+    note = `Today's companion (${MODEL}) answering each moment, built with the product's own prompt and context builders. No chart: no care plan, memory or earlier talk. Estimated cost $${estimate.toFixed(2)} (upper bound).${variant ? ` What-if "${variant.name}": ${variant.note ?? "no note"}. Nothing in the product was changed.` : ""}`;
   }
 
   const outDir = path.join(EVALS_DIR, "results");
   fs.mkdirSync(outDir, { recursive: true });
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
-  const base = path.join(outDir, `stuck-${mode}-${stamp}`);
-  fs.writeFileSync(`${base}.json`, JSON.stringify({ mode, set: SET, model: mode === "live" ? MODEL : null, at: new Date().toISOString(), summary: summarizeStuck(scored(rows)), rows }, null, 1));
+  const base = path.join(outDir, `stuck-${mode}${variant ? `-${variant.name}` : ""}-${stamp}`);
+  fs.writeFileSync(`${base}.json`, JSON.stringify({ mode, set: SET, model: mode === "live" ? MODEL : null, variant: variant?.name ?? null, at: new Date().toISOString(), summary: summarizeStuck(scored(rows)), rows }, null, 1));
   fs.writeFileSync(`${base}.md`, report(rows, mode, note));
   const total = summarizeStuck(scored(rows));
   const failed = rows.length - total.replies;

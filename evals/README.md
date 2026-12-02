@@ -32,7 +32,13 @@ npx tsx evals/stuckReplay.ts history            # score the replies she really g
 npx tsx evals/stuckReplay.ts live --estimate    # build every request and print the cost; spends nothing
 npx tsx evals/stuckReplay.ts live               # paid: today's companion answers each moment, then code scores it
 npx tsx evals/stuckReplay.ts rescore <results.json>   # free: score saved replies again after the key or scorer changed
+npx tsx evals/stuckReplay.ts live --variant <name>    # paid: the same replay with one what-if applied
 ```
+
+A what-if is a private file, `variants/<name>.json` in the evals folder: `{ note, swaps: [{ find, replace }], contextFact }`.
+`swaps` change text in her instructions for this replay only; `contextFact` adds one fact beside each turn. Nothing in
+the product changes, and a swap whose text is no longer in her instructions stops the run. Compare a what-if with a
+plain `live` run made on the same code.
 
 Point `DOTENV_CONFIG_PATH` at the env file that holds the API key. Inside a Claude Code shell, run it with
 `env -u ANTHROPIC_BASE_URL`: that shell's API address makes every call fail with a 404. To match the kiosk, pass the

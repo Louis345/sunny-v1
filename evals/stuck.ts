@@ -48,6 +48,20 @@ export type StuckScore = {
   otherWordCoached: string | null;
 };
 
+/** A what-if for the replay: text swapped in her instructions and/or one more fact in her context. Kept in the private folder. */
+export type StuckVariant = { name: string; note?: string; swaps?: { find: string; replace: string }[]; contextFact?: string };
+
+/** A swap whose text is gone from her instructions throws: a stale what-if must never run as a no-op. */
+export function applyVariant(request: { system: string; context: string }, variant: StuckVariant | null): { system: string; context: string } {
+  if (!variant) return request;
+  let system = request.system;
+  for (const swap of variant.swaps ?? []) {
+    if (!system.includes(swap.find)) throw new Error(`what-if ${variant.name}: her instructions no longer contain "${swap.find}"`);
+    system = system.replace(swap.find, swap.replace);
+  }
+  return { system, context: [request.context, variant.contextFact].filter(Boolean).join("\n\n") };
+}
+
 /** The replay's stand-in call when a moment has no words of hers to replay. */
 export const CALL_LINE = "Ellie, can you help me?";
 

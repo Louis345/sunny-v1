@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALL_LINE, namesWord, scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase } from "./stuck";
+import { CALL_LINE, applyVariant, namesWord, scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase } from "./stuck";
 
 // Invented words and lines only: real moments live in the private evals folder, never in the repo.
 const LIST = ["lantern", "garden", "harvest"];
@@ -50,6 +50,24 @@ describe("stuck-moment scorer", () => {
     expect(scoreStuckReply({ ...base, reply: reworded, priorReplies: [advice] }).noRepeat).toBe(0);
     expect(scoreStuckReply({ ...base, reply: "It goes l-a-n-t-e-r-n." }).spelledWholeWord).toBe(true);
     expect(scoreStuckReply({ ...base, reply: "The word is lantern." }).spelledWholeWord).toBe(false);
+  });
+});
+
+describe("stuck-moment what-if", () => {
+  const request = { system: "She talks fast. She likes jokes.", context: "[Board]\nOne try so far." };
+
+  it("leaves the request alone when there is no what-if", () => {
+    expect(applyVariant(request, null)).toEqual(request);
+  });
+
+  it("swaps text in her instructions and adds one fact to her context", () => {
+    const changed = applyVariant(request, { name: "brief", swaps: [{ find: "She talks fast.", replace: "She says little." }], contextFact: "[Parent note] Slow works." });
+    expect(changed.system).toBe("She says little. She likes jokes.");
+    expect(changed.context).toBe("[Board]\nOne try so far.\n\n[Parent note] Slow works.");
+  });
+
+  it("refuses a swap whose text is no longer in her instructions, so a stale what-if never runs as a no-op", () => {
+    expect(() => applyVariant(request, { name: "stale", swaps: [{ find: "She whispers.", replace: "x" }] })).toThrow(/stale.*She whispers/);
   });
 });
 
