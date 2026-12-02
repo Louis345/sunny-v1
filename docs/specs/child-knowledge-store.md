@@ -1,4 +1,4 @@
-# Child knowledge store (spec, 2026-11-22; first PR after #59)
+# Child knowledge store (spec, 2026-11-22, widened 2026-12-02; first PR after #59)
 
 ## Why
 Sunny should know each child the way a good tutor does: what she says, what school says, what Sunny measured, all dated, so the Planner plans from everything and a parent can ask anything.
@@ -37,6 +37,21 @@ Today that knowledge is scattered and partly lost:
    - The same tool answers parent questions: "how is she doing in school" (outside), "how is she doing in Sunny" (inside), "what should we review".
 7. **Companions are the listeners.** Casual talk ("how was class today?") keeps feeding `child.fact_learned`. Companions get teaching cues from the learner card, never clinical notes, and never compare the twins.
 
+## Everything she does goes in (owner, 2026-12-02)
+Owner: "the long-term goal is to get everything that the kids do in a database, and the AI should be able to search years, months, days, weeks … build their predictions, and see what it said at that time." Context is finite (lost in the middle, context rot); the store is the long memory. A year from now no one should find "math isn't in the database yet".
+
+What the 12/2 audit found outside the store, and what moves in:
+1. **Math.** Every math answer, help, retry, forecast and graded test lives only in the homework files (`cycles/*.json`); the chart is spelling only, so `query_record` cannot see math. Every subject writes the same event types as spelling.
+2. **The tutor's decisions and bets.** Each board decision, its stated reason and belief, every forecast and daily goal, and how each was scored become rows, so "what did it predict on 11/18, and why, and was it right?" is one query. The homework files stay working copies.
+3. **Sessions.** Session start and end, subject-door choices and switches, what she said to her companion, and Haiku's room-talk summaries (today saved only to `room_talk/*.ndjson`; only companion-call facts reach the chart, 15 rows for Ila).
+4. **Test dates.** Every test date she has goes in as `test_schedule.set` (Ila's 12/4 date was only in `current.json`).
+
+**The chart is the clock.** A forecast or goal is written to the chart the moment it is locked, with the chart's own time. 12/2 audit: forecasts were copied in up to 18 days late (120 of Ila's 168 current locks more than an hour late), and 20 of Reina's spelling forecasts were locked after her listed test date. A lock after its test date is refused, and scoring compares lock time with the test date, not only write order.
+
+**Proof it works.** `predictions.md` (the owner's coach log format: word, tutor P, baseline P, why, actual, what she wrote, expected total, running Brier) is regenerated from the chart alone for any child, subject and week. On 12/2 this already worked for Ila's spelling (tutor Brier 0.145, baseline 0.240 on her 11/19 test) and could not include math.
+
+**The tutor reads its own track record.** Before forecasting, the Planner gets its calibration from the chart ("I guessed low on every scored test, by about 2.5 words after practice weeks"), the way the owner's coach keeps a "prediction model, update as data comes in".
+
 ## Intake (replaces the three)
 1. At startup, a watcher reads each child's intake folder.
 2. Haiku classifies each file: homework, graded test, report card, IEP or evaluation, i-Ready, tutor notes, conference notes.
@@ -49,6 +64,8 @@ Today that knowledge is scattered and partly lost:
 - In a real next-board request, the Planner cites a school fact and something she said.
 - A parent question ("what did her IEP say about reading?") is answered from rows, with the source named.
 - The three old intake paths are deleted.
+- `predictions.md` regenerates from the chart alone for a math week and a spelling week, and the Planner's request carries its own calibration.
+- A forecast locked after its test date is refused, with a test that would fail without that guard.
 - Tests:
   - an unconfirmed extraction never reaches the Planner
   - a `child_said` fact is never presented as true

@@ -60,6 +60,27 @@ export function validateRelations(db: ChartDatabase, e: EventInput): void {
     if (e.type === 'child.profile_set' || e.type === 'assignment.ingested' || (e.type === 'test_schedule.set' && e.payload.kind === 'weekday'))
         return;
     if (e.type === 'child.fact_learned') return;
+    // Graded tests of any subject (2026-12-02): each row cites where it came from; a reading names a real item and
+    // carries the teacher's own mark, so a disagreement is between two recorded sources.
+    if (e.type === 'document.ingested') return;
+    const cited = (type: string, predicate: (row: ChartEvent) => boolean) => e.cites.map(get).find(row => row?.type === type && predicate(row));
+    if (e.type === 'graded_test.recorded') {
+        if (!cited('document.ingested', row => row.payload.documentId === p.documentId)) fail('graded_test_document');
+        return;
+    }
+    if (e.type === 'teacher.note') {
+        if (!cited('document.ingested', row => row.payload.documentId === p.documentId)) fail('teacher_note_document');
+        if (p.testId !== null && !cited('graded_test.recorded', row => row.payload.testId === p.testId)) fail('teacher_note_test');
+        return;
+    }
+    if (e.type === 'paper.read') {
+        const test = cited('graded_test.recorded', row => row.payload.testId === p.testId);
+        if (!test) fail('paper_read_test');
+        const item = (test.payload.items as Array<{ n: string; teacherMark: string }>).find(row => row.n === p.item);
+        if (!item) fail('paper_read_item');
+        if (item.teacherMark !== p.teacherMark) fail('paper_read_teacher_mark');
+        return;
+    }
     if (e.type === 'child.fact_retracted') {
         if (!get(factId('child.fact_learned', { factId: p.factId }))) fail('fact_missing');
         return;

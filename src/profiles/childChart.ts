@@ -57,6 +57,7 @@ import { buildLongitudinalLearningHistory, readBoardDesignHistory, type Longitud
 import { readChildSignals } from "../engine/childSignals";
 import { currentFactsBlock } from "./soulCurrentFacts";
 import { livingProfileLines, readLivingProfile } from "../chart/livingProfile";
+import { readSchoolNotes } from "../chart/schoolRecord";
 
 export type ChildProfileManifest = {
   childId: string;
@@ -568,7 +569,8 @@ export function getChildChart(childIdRaw: string, opts: ChildChartOptions | Spel
     learningHistory,
     boardDesignHistory,
     childVoice: readChildVoice(childId, rootDir, learningProfile),
-    teachingNotes: readTeachingNotes(childId, { rootDir }),
+    // A parent's or tutor's notes, and what school recorded (graded tests, teacher notes; owner 2026-12-02), oldest first.
+    teachingNotes: [...readTeachingNotes(childId, { rootDir }), ...readSchoolNotes(childId)].sort((a, b) => a.date.localeCompare(b.date)),
     plannerTrust: learningProfile.plannerTrust ?? null,
     activeSessionPlan: selectedActiveSessionPlan,
     sessionPlan: {

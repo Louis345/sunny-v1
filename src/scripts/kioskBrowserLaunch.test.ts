@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { KIOSK_BROWSER_REOPEN_GUARD, KIOSK_DOUBLE_CLOSE_MS, kioskBrowserCommand, kioskBrowserExitAction, kioskWindowWatchAction, macKioskBrowserPid, nextEmptyWindowChecks } from "./kioskBrowserLaunch";
+import { KIOSK_BROWSER_REOPEN_GUARD, KIOSK_DOUBLE_CLOSE_MS, kioskBrowserCommand, kioskBrowserExitAction, kioskWindowWatchAction, macKioskBrowserPid, nextEmptyWindowChecks, MAC_WINDOW_COUNT_JXA, parseMacWindowCount } from "./kioskBrowserLaunch";
 
 const browser = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const args = ["--kiosk", "--user-data-dir=/tmp/sunny-profile", "--app=http://localhost:3001/?sunnyKioskToken=owned"];
@@ -207,5 +207,21 @@ describe("kiosk shows only Sunny (2026-11-28: a child opened poki.com in a new t
     expect(source).toContain("watchKioskForeignTabs(");
     const helper = fs.readFileSync(path.join(process.cwd(), "src/scripts/kioskBrowserLaunch.ts"), "utf8");
     expect(helper).toContain("[kiosk] [foreign-tab] [closed] origin=${");
+  });
+});
+
+// Owner 2026-12-02 ("when Saori minimizes Sunny it keeps maximizing"; "it should always stay minimized"): the watcher
+// asked macOS for on-screen windows only, so a minimized kiosk counted as closed, reopened full screen, and a second
+// minimize quit Sunny. The log showed window-closed then reopen 10 s apart; the lab never minimized the kiosk.
+describe("a minimized kiosk is not a closed kiosk", () => {
+  it("counts minimized windows as open, so Sunny stays minimized", () => {
+    expect(parseMacWindowCount(JSON.stringify({ onScreen: 0, offScreen: 1 }))).toBe(1);
+    expect(parseMacWindowCount(JSON.stringify({ onScreen: 1, offScreen: 0 }))).toBe(1);
+    expect(parseMacWindowCount(JSON.stringify({ onScreen: 0, offScreen: 0 }))).toBe(0);
+    expect(parseMacWindowCount("nonsense")).toBeNull();
+    expect(nextEmptyWindowChecks(1, parseMacWindowCount(JSON.stringify({ onScreen: 0, offScreen: 1 })))).toBe(0);
+  });
+  it("asks macOS for every window, not on-screen windows only", () => {
+    expect(MAC_WINDOW_COUNT_JXA).toContain("CGWindowListCopyWindowInfo(0 | 16, 0)");
   });
 });
