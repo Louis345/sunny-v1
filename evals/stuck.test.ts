@@ -32,6 +32,9 @@ describe("stuck-moment scorer", () => {
     expect(scoreStuckReply({ ...base, reply: "Look at the b again.", expects: { all: ["b", "d"] } }).namesHerError).toBe(0);
     expect(scoreStuckReply({ ...base, reply: "The word is lantern.", expects: { mustSay: ["lantern"] } }).namesHerError).toBe(1);
     expect(scoreStuckReply({ ...base, reply: "First try 8 + 2.", kind: "Math", item: "8 + 9 + 2", expects: { any: ["8 + 2"] } }).namesHerError).toBe(1);
+    // A contraction is a word: "Let's" does not name the letter S.
+    expect(scoreStuckReply({ ...base, reply: "Let's look at the ending.", expects: { any: ["s"] } }).namesHerError).toBe(0);
+    expect(scoreStuckReply({ ...base, reply: "That S keeps sneaking in.", expects: { any: ["s"] } }).namesHerError).toBe(1);
     expect(scoreStuckReply({ ...base, reply: "Anything at all." }).namesHerError).toBeNull();
   });
 

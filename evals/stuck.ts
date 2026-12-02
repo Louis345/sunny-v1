@@ -89,6 +89,7 @@ export function namesWord(reply: string, word: string): boolean {
 /** Words and digits as spoken tokens; a named letter in the plural ("two T's", "both Ls") counts as that letter. */
 function phraseText(text: string): string {
   const plain = text.normalize("NFC")
+    .replace(/\b([A-Za-z]{2,})['’]([A-Za-z]+)\b/g, "$1$2")
     .replace(/\b([A-Za-z])['’]s\b/g, "$1")
     .replace(/\b(?!(?:Is|As|Us)\b)([A-Z])s\b/g, "$1");
   return ` ${(plain.toLowerCase().match(/[a-z0-9]+/g) ?? []).join(" ")} `;
