@@ -1,0 +1,184 @@
+import fs from "node:fs";
+import path from "node:path";
+import express from "express";
+import type { AddressInfo } from "net";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LearningProfile } from "../context/schemas/learningProfile";
+import { ensureFreshPendingHomework } from "../scripts/homeworkSelector";
+import { initializeLearningProfile, readLearningProfile, writeLearningProfile } from "../utils/learningProfileIO";
+import { writeWordBank } from "../utils/wordBankIO";
+
+// Subject doors (owner, 2026-12-01): she opens a subject herself from a picture door, by tap or by asking her companion.
+// Invariants: a door opens only onto one of her own subject lanes whose board is published and playable; a board still
+// being built, a missing board or a subject she does not have is refused with a reason and never switches her; the
+// opening moves only the selected subject (never her learning records) and is logged.
+
+type Pending = NonNullable<LearningProfile["pendingHomework"]>;
+type FakeCycle = { homeworkId: string; lifecycle: string; nodes: unknown[]; boards: Array<{ boardId: string; publishedAt: string | null; nodeIds: string[] }> };
+const lab = vi.hoisted(() => ({ cycles: {} as Record<string, FakeCycle> }));
+
+vi.mock("../engine/learningCycleRepository", async (original) => ({
+  ...await original<typeof import("../engine/learningCycleRepository")>(),
+  getLearningCycle: vi.fn((_childId: string, homeworkId: string) => lab.cycles[homeworkId] ?? null),
+}));
+
+// The chart, read from the same lane files the real chart reads, so the board follows her selected subject.
+vi.mock("../profiles/childChart", async () => {
+  const { readLearningProfile: readProfile } = await import("../utils/learningProfileIO");
+  const lanes = await import("../engine/homeworkLanes");
+  return {
+    getChildChart: vi.fn((childId: string) => {
+      const profile = readProfile(childId)!;
+      const selected = lanes.selectedHomeworkDomain(profile) ?? null;
+      const activeByDomain = lanes.activeHomeworkByDomainView(profile);
+      const pending = selected ? activeByDomain[selected] : undefined;
+      const cycle = pending?.homeworkId ? lab.cycles[pending.homeworkId] : undefined;
+      return {
+        childId, rootDir: process.cwd(),
+        homework: { pending, activeByDomain, selectedDomain: selected },
+        sessionPlan: { waterfall: { activeByDomain: {} } },
+        activeSessionPlan: cycle?.boards.some((board) => board.publishedAt)
+          ? { planId: `plan-${pending!.homeworkId}`, activeHomeworkId: pending!.homeworkId, domain: selected, adventureBoard: { boardId: cycle.boards[0].boardId } }
+          : null,
+        learningCycle: cycle ? { homeworkId: cycle.homeworkId, domain: selected } : null,
+      };
+    }),
+  };
+});
+
+vi.mock("../profiles/childExperiencePacket", () => ({
+  buildChildExperiencePacket: vi.fn((chart: { childId: string; activeSessionPlan?: unknown }) => ({ childChart: { childId: chart.childId }, activeSessionPlan: chart.activeSessionPlan })),
+}));
+
+vi.mock("./map-coordinator", () => ({
+  applyNodeResult: vi.fn(), broadcastTestMapCompanionAct: vi.fn(), broadcastTestMapCompanionEmote: vi.fn(),
+  broadcastTestMapCompanionEvent: vi.fn(), handleMapClientMessage: vi.fn(), MapSessionError: class extends Error {},
+  purchaseStoryMovieReward: vi.fn(), recordExplicitMapRating: vi.fn(), recordMapChoiceEvent: vi.fn(),
+  startMapSession: vi.fn(), listSavedThemes: vi.fn(() => []),
+}));
+
+import { openSubjectDoor, subjectDoorsFromChart } from "./subjectDoors";
+import { getChildChart } from "../profiles/childChart";
+import { setupRoutes } from "./routes";
+
+const root = fs.mkdtempSync(path.join(process.cwd(), ".tmp-subject-doors-"));
+const contextRoot = path.join(root, "context");
+const childId = "subject-doors-child";
+
+const lane = (homeworkId: string, testDate: string): Pending => ({
+  weekOf: "2026-11-30", homeworkId, testDate, wordList: [], generatedAt: "2026-11-30T10:00:00.000Z",
+  nodes: [{ id: `n-${homeworkId}`, type: "word-radar", words: [], difficulty: 1, gameFile: null, storyFile: null }],
+});
+const published = (homeworkId: string): FakeCycle => ({ homeworkId, lifecycle: "baseline_ready", nodes: [], boards: [{ boardId: `${homeworkId}:board:1`, publishedAt: "2026-11-30T11:00:00.000Z", nodeIds: [] }] });
+const building = (homeworkId: string): FakeCycle => ({ homeworkId, lifecycle: "board_generating", nodes: [], boards: [{ boardId: `${homeworkId}:board:1`, publishedAt: null, nodeIds: [] }] });
+
+function seed(lanes: Partial<Record<"spelling" | "math" | "reading", Pending>>, selected: "spelling" | "math"): void {
+  process.env.SUNNY_CONTEXT_ROOT = contextRoot;
+  writeLearningProfile(childId, { ...initializeLearningProfile({ childId, age: 9, grade: 3, diagnoses: [], learningGoals: [] }),
+    selectedHomeworkDomain: selected, pendingHomework: lanes[selected], activeHomeworkByDomain: lanes });
+  writeWordBank(childId, { childId, version: 1, lastUpdated: new Date().toISOString(), words: [] });
+  const cycles = path.join(contextRoot, childId, "homework", "cycles");
+  fs.mkdirSync(cycles, { recursive: true });
+  for (const [subject, pending] of Object.entries(lanes)) {
+    fs.writeFileSync(path.join(cycles, `${pending!.homeworkId}.json`), JSON.stringify({ homeworkId: pending!.homeworkId, subject: subject === "spelling" ? "spelling_test" : subject,
+      wordList: [], ingestedAt: "2026-11-30", testDate: pending!.testDate, assumptions: null, postAnalysis: null, scanResult: null, delta: null, metrics: null, nodes: pending!.nodes }));
+  }
+}
+
+const spelling = lane("hw-spelling-doors", "2026-12-04"), math = lane("hw-math-doors", "2026-12-05");
+let logs: string[] = [];
+beforeEach(() => {
+  logs = [];
+  vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { logs.push(args.map(String).join(" ")); });
+  lab.cycles = { [spelling.homeworkId!]: published(spelling.homeworkId!), [math.homeworkId!]: building(math.homeworkId!) };
+});
+afterEach(() => { vi.restoreAllMocks(); delete process.env.SUNNY_CONTEXT_ROOT; fs.rmSync(root, { recursive: true, force: true }); });
+
+describe("her subject doors", () => {
+  it("lists her lanes with readiness, test dates and the open one", () => {
+    seed({ spelling, math }, "math");
+    expect(subjectDoorsFromChart(getChildChart(childId))).toEqual([
+      { domain: "spelling", ready: true, building: false, testDate: "2026-12-04", current: false },
+      { domain: "math", ready: false, building: true, testDate: "2026-12-05", current: true },
+    ]);
+  });
+
+  it("calls a lane with no board at all missing, not building", () => {
+    seed({ spelling, math }, "spelling");
+    delete lab.cycles[math.homeworkId!];
+    expect(subjectDoorsFromChart(getChildChart(childId)).find((door) => door.domain === "math")).toMatchObject({ ready: false, building: false });
+  });
+
+  it("opens a ready lane: her selected subject moves and the next session start keeps it", () => {
+    seed({ spelling, math }, "math");
+    expect(openSubjectDoor(childId, "spelling", { via: "tap" })).toEqual({ ok: true, domain: "spelling", switched: true });
+    expect(readLearningProfile(childId)!.selectedHomeworkDomain).toBe("spelling");
+    expect(ensureFreshPendingHomework(childId).homeworkId).toBe(spelling.homeworkId);
+    expect(logs.some((line) => line.includes(` 🎮 [subject-door] [opened] child=${childId} domain=spelling via=tap`))).toBe(true);
+  });
+
+  it("refuses a lane whose board is still being built and leaves her where she was", () => {
+    seed({ spelling, math }, "spelling");
+    expect(openSubjectDoor(childId, "math", { via: "voice", words: "can we do math" })).toEqual({ ok: false, domain: "math", reason: "board_building" });
+    expect(readLearningProfile(childId)!.selectedHomeworkDomain).toBe("spelling");
+    expect(logs.some((line) => line.includes(` 🎮 [subject-door] [refused] child=${childId} domain=math via=voice reason=board_building`))).toBe(true);
+  });
+
+  it("refuses a lane with no board", () => {
+    seed({ spelling, math }, "spelling");
+    delete lab.cycles[math.homeworkId!];
+    expect(openSubjectDoor(childId, "math", { via: "tap" })).toEqual({ ok: false, domain: "math", reason: "no_board" });
+    expect(readLearningProfile(childId)!.selectedHomeworkDomain).toBe("spelling");
+  });
+
+  it("refuses a subject she has no homework for, and a word that is no subject", () => {
+    seed({ spelling, math }, "spelling");
+    expect(openSubjectDoor(childId, "reading", { via: "tap" })).toEqual({ ok: false, domain: "reading", reason: "unknown_subject" });
+    expect(openSubjectDoor(childId, "art", { via: "voice" })).toEqual({ ok: false, domain: null, reason: "unknown_subject" });
+    expect(readLearningProfile(childId)!.selectedHomeworkDomain).toBe("spelling");
+    expect(logs.filter((line) => line.includes("[subject-door] [refused]")).length).toBe(2);
+  });
+
+  it("opening the subject already open changes nothing on disk", () => {
+    seed({ spelling, math }, "spelling");
+    const before = fs.readFileSync(path.join(contextRoot, childId, "learning_profile.json"), "utf8");
+    expect(openSubjectDoor(childId, "spelling", { via: "tap" })).toEqual({ ok: true, domain: "spelling", switched: false });
+    expect(fs.readFileSync(path.join(contextRoot, childId, "learning_profile.json"), "utf8")).toBe(before);
+  });
+});
+
+describe("subject doors over HTTP", () => {
+  const servers: Array<{ close: () => void }> = [];
+  afterEach(() => { for (const server of servers.splice(0)) server.close(); });
+  async function call(route: string, body?: unknown) {
+    const app = express(); app.use(express.json()); setupRoutes(app);
+    const server = app.listen(0); servers.push(server);
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${route}`, body === undefined ? undefined
+      : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json() as Record<string, any> };
+  }
+
+  it("the board packet carries her doors, and opening a ready door switches the board", async () => {
+    lab.cycles[math.homeworkId!] = published(math.homeworkId!);
+    seed({ spelling, math }, "math");
+    const before = await call(`/api/child-experience/${childId}`);
+    expect(before.status).toBe(200);
+    expect(before.body.activeSessionPlan.activeHomeworkId).toBe(math.homeworkId);
+    expect(before.body.subjects).toEqual([
+      { domain: "spelling", ready: true, building: false, testDate: "2026-12-04", current: false },
+      { domain: "math", ready: true, building: false, testDate: "2026-12-05", current: true },
+    ]);
+    const opened = await call(`/api/child-experience/${childId}/subject`, { domain: "spelling", via: "tap" });
+    expect(opened).toEqual({ status: 200, body: { ok: true, domain: "spelling", switched: true } });
+    const after = await call(`/api/child-experience/${childId}`);
+    expect(after.body.activeSessionPlan.activeHomeworkId).toBe(spelling.homeworkId);
+    expect(after.body.subjects.find((door: { current: boolean }) => door.current).domain).toBe("spelling");
+  });
+
+  it("a building door is refused over HTTP and the board stays", async () => {
+    seed({ spelling, math }, "spelling");
+    const opened = await call(`/api/child-experience/${childId}/subject`, { domain: "math", via: "tap" });
+    expect(opened).toEqual({ status: 409, body: { ok: false, domain: "math", reason: "board_building" } });
+    expect((await call(`/api/child-experience/${childId}`)).body.activeSessionPlan.activeHomeworkId).toBe(spelling.homeworkId);
+  });
+});

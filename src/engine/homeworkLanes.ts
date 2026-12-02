@@ -19,7 +19,7 @@ export type HomeworkLaneWriteOptions = {
   select?: boolean;
 };
 
-const HOMEWORK_DOMAINS: HomeworkDomain[] = ["spelling", "reading", "math", "science"];
+export const HOMEWORK_DOMAINS: readonly HomeworkDomain[] = ["spelling", "reading", "math", "science"];
 
 function profilePath(rootDir: string, childId: string): string {
   return path.join(resolveChildContextDir(childId, { rootDir }), "learning_profile.json");

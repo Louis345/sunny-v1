@@ -26,6 +26,7 @@ import { ELLI, MATILDA } from "../companions/loader";
 import { generateStoryImage } from "../utils/generateStoryImage";
 import { generateStoryVideo } from "../utils/generateStoryVideo";
 import { buildProfile } from "../profiles/buildProfile";
+import { openSubjectDoor, requiresCanonicalCycle, subjectDoorsFromChart } from "./subjectDoors";
 import { getChildChart } from "../profiles/childChart";
 import { buildChildExperiencePacket } from "../profiles/childExperiencePacket";
 import {
@@ -1498,8 +1499,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       const cycleHomeworkId = chart.learningCycle?.homeworkId;
       const activeDomain = chart.activeSessionPlan.domain;
       const cycleDomain = chart.learningCycle?.domain;
-      const requiresCanonicalCycle = activeDomain === "math" || activeDomain === "spelling";
-      const cycleMatches = requiresCanonicalCycle
+      const cycleMatches = requiresCanonicalCycle(activeDomain)
         ? Boolean(cycleHomeworkId && activeHomeworkId === cycleHomeworkId && activeDomain === cycleDomain)
         : !chart.learningCycle || (activeHomeworkId === cycleHomeworkId && activeDomain === cycleDomain);
       if (
@@ -1519,10 +1519,29 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       let stopsLeft: number | undefined;
       try { stopsLeft = chart.learningCycle ? canonicalStopsLeft(chart.learningCycle) : undefined; }
       catch (error) { console.warn(` 🎮 [AdventureBoard] [stops-left] [unavailable] child=${childId}`, error); }
-      res.json({ ...buildChildExperiencePacket(chart), ...(stopsLeft !== undefined ? { boardProgress: { stopsLeft } } : {}) });
+      // Her subject doors, from the same chart lanes (owner, 2026-12-01); her board still opens if they cannot be read.
+      let subjects: ReturnType<typeof subjectDoorsFromChart> = [];
+      try { subjects = subjectDoorsFromChart(chart); }
+      catch (error) { console.warn(` 🎮 [subject-door] [list] [unavailable] child=${childId}`, error); }
+      res.json({ ...buildChildExperiencePacket(chart), ...(stopsLeft !== undefined ? { boardProgress: { stopsLeft } } : {}), subjects });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       res.status(500).json({ error: message });
+    }
+  });
+
+  // She opens one of her subject doors by tap (the kiosk) or voice (her companion's tool calls openSubjectDoor itself).
+  app.post("/api/child-experience/:childId/subject", (req: Request, res: Response) => {
+    const childId = typeof req.params.childId === "string" ? req.params.childId.trim().toLowerCase() : "";
+    if (!childId) return res.status(400).json({ ok: false, error: "Missing childId" });
+    const body = req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {};
+    try {
+      const result = openSubjectDoor(childId, body.domain, { via: body.via === "voice" ? "voice" : "tap" });
+      return res.status(result.ok ? 200 : 409).json(result);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(` 🎮 [subject-door] [open] [failed] child=${childId}`, message);
+      return res.status(500).json({ ok: false, error: message });
     }
   });
 
