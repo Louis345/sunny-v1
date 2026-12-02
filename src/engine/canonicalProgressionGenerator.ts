@@ -33,6 +33,7 @@ import {
   type LearningCycleRepositoryOptions,
 } from "./learningCycleRepository";
 import { waitForProviderNetwork } from "./providerNetwork";
+import { raiseParentAlert } from "./sunnyHealth";
 import { currentBoardInstance, preparingBoardInstance } from "./learningBoardInstances";
 import { bindSavedSpellingGame, gameProblems, prepareGeneratedSpellingGame, type SpellingGameClient } from "./spellingGameBuilder";
 import { LIBRARY_GAMES, libraryGameHtml } from "./libraryGames";
@@ -714,7 +715,14 @@ export async function autoRepairNotReadyStops(
         reason: "Automatic repair: a failed game rebuilds itself once (owner, 2026-11-25)." }, opts)
         .catch((error: unknown) => ({ rebuilt: false, failure: error instanceof Error ? error.message : String(error) }));
       console.log(` 🎮 [board] [auto-repair] [${result.rebuilt ? "rebuilt" : "still-not-ready"}] child=${input.childId} homework=${input.homeworkId} node=${node.nodeId}${result.failure ? ` reason=${result.failure.slice(0, 160)}` : ""}`);
-      if (result.rebuilt || !NOT_SENT_FAILURE.test(result.failure ?? "")) break;
+      if (result.rebuilt) break;
+      if (!NOT_SENT_FAILURE.test(result.failure ?? "")) {
+        // Owner 2026-12-02: a lost stop shortens her session; he hears about it, not just the log.
+        await raiseParentAlert({ childId: input.childId, kind: "stop_lost",
+          text: `"${node.title}" on her ${input.homeworkId} board could not be built after its repair, so her path skips it. Reason: ${(result.failure ?? "unknown").slice(0, 160)}` }, { rootDir: opts.rootDir })
+          .catch((error: unknown) => console.error(` 🎮 [board] [auto-repair] [alert-failed] node=${node.nodeId} reason=${error instanceof Error ? error.message : String(error)}`));
+        break;
+      }
     }
   }
 }

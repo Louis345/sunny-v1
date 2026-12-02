@@ -751,6 +751,10 @@ describe("repairing a Not ready activity in place", () => {
       await autoRepairNotReadyStops({ childId: "reina", homeworkId: "hw-progression" }, { rootDir }, retry as never, network);
       // The never-sent rebuild was free, so it went again once the network was back; the second was sent and cut off.
       expect(order).toEqual(["network", "retry", "network", "retry"]);
+      // Owner 2026-12-02: a stop still lost after its repair is brought to his attention, not left as a log line.
+      const alerts = path.join(rootDir, "src/context/reina/sunny_health/parent-alerts.ndjson");
+      const raised = fs.readFileSync(alerts, "utf8").trim().split("\n").map(line => JSON.parse(line));
+      expect(raised).toEqual([expect.objectContaining({ childId: "reina", kind: "stop_lost", text: expect.stringContaining("Quest") })]);
       // That one was paid: no third automatic rebuild.
       await autoRepairNotReadyStops({ childId: "reina", homeworkId: "hw-progression" }, { rootDir }, retry as never, network);
       expect(retry).toHaveBeenCalledTimes(2);
