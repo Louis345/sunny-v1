@@ -725,6 +725,73 @@ describe("repairing a Not ready activity in place", () => {
     } finally { fs.rmSync(rootDir, { recursive: true, force: true }); }
   });
 
+  // 2026-12-02 (human-caught: "the kids' sessions felt short"). On 12/1 the auto-repair fired in the same second the
+  // network dropped; its one rebuild never left Saori either, and every stop was given up for good. Logs held both
+  // failures; nothing knew the second was free, and the lab never repaired during an outage. Now the repair waits for
+  // the network, and a rebuild that was never sent does not use up the stop's one paid repair.
+  it("waits for the network before repairing, and a rebuild that was never sent does not use up the one repair", async () => {
+    const rootDir = root();
+    try {
+      const created = createLearningCycle(baseInput(), { rootDir });
+      const questId = decideQuest(rootDir, created.revision).nodes.find(node => node.role === "quest")!.nodeId;
+      const failed = getLearningCycle("reina", "hw-progression", { rootDir })!;
+      const notSent = "provider_outcome_uncertain:/lab/provider-receipts/" + "c".repeat(64) + ".json: not_sent: Connection error.";
+      transitionLearningCycle("reina", "hw-progression", failed.revision, { type: "artifact_generation_attention_required", nodeId: questId,
+        reason: `successor_node_failed:${notSent}`, notReady: true }, { rootDir });
+      const order: string[] = [];
+      const network = vi.fn(async () => { order.push("network"); return true; });
+      let calls = 0;
+      const retry = vi.fn(async (input: { nodeId: string; reason: string }) => {
+        order.push("retry"); calls += 1;
+        const now = getLearningCycle("reina", "hw-progression", { rootDir })!;
+        const authorized = transitionLearningCycle("reina", "hw-progression", now.revision, { type: "not_ready_paid_retry_authorized", nodeId: input.nodeId, reason: input.reason }, { rootDir });
+        const failure = calls === 1 ? notSent : "provider_outcome_uncertain:/lab/provider-receipts/" + "d".repeat(64) + ".json: Socket timeout";
+        return { cycle: transitionLearningCycle("reina", "hw-progression", authorized.revision, { type: "not_ready_paid_retry_failed", nodeId: input.nodeId, reason: failure }, { rootDir }), rebuilt: false, failure, setAside: [] };
+      });
+      await autoRepairNotReadyStops({ childId: "reina", homeworkId: "hw-progression" }, { rootDir }, retry as never, network);
+      // The never-sent rebuild was free, so it went again once the network was back; the second was sent and cut off.
+      expect(order).toEqual(["network", "retry", "network", "retry"]);
+      // Owner 2026-12-02: a stop still lost after its repair is brought to his attention, not left as a log line.
+      const alerts = path.join(rootDir, "src/context/reina/sunny_health/parent-alerts.ndjson");
+      const raised = fs.readFileSync(alerts, "utf8").trim().split("\n").map(line => JSON.parse(line));
+      expect(raised).toEqual([expect.objectContaining({ childId: "reina", kind: "stop_lost", text: expect.stringContaining("Quest") })]);
+      // That one was paid: no third automatic rebuild.
+      await autoRepairNotReadyStops({ childId: "reina", homeworkId: "hw-progression" }, { rootDir }, retry as never, network);
+      expect(retry).toHaveBeenCalledTimes(2);
+    } finally { fs.rmSync(rootDir, { recursive: true, force: true }); }
+  });
+
+  it("never approves a stop's rebuild more than twelve times, even when none was sent (Law 2)", () => {
+    const rootDir = root();
+    try {
+      const created = createLearningCycle(baseInput(), { rootDir });
+      const questId = decideQuest(rootDir, created.revision).nodes.find(node => node.role === "quest")!.nodeId;
+      const notSent = "provider_outcome_uncertain:/lab/provider-receipts/" + "c".repeat(64) + ".json: not_sent: Connection error.";
+      let cycle = getLearningCycle("reina", "hw-progression", { rootDir })!;
+      cycle = transitionLearningCycle("reina", "hw-progression", cycle.revision, { type: "artifact_generation_attention_required", nodeId: questId, reason: `successor_node_failed:${notSent}`, notReady: true }, { rootDir });
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        cycle = transitionLearningCycle("reina", "hw-progression", cycle.revision, { type: "not_ready_paid_retry_authorized", nodeId: questId, reason: "Automatic" }, { rootDir });
+        cycle = transitionLearningCycle("reina", "hw-progression", cycle.revision, { type: "not_ready_paid_retry_failed", nodeId: questId, reason: notSent }, { rootDir });
+      }
+      expect(() => transitionLearningCycle("reina", "hw-progression", cycle.revision, { type: "not_ready_paid_retry_authorized", nodeId: questId, reason: "Automatic" }, { rootDir }))
+        .toThrow(/too_many_tries/);
+    } finally { fs.rmSync(rootDir, { recursive: true, force: true }); }
+  });
+
+  it("does not repair while the network stays down; the stop waits for the next start", async () => {
+    const rootDir = root();
+    try {
+      const created = createLearningCycle(baseInput(), { rootDir });
+      const questId = decideQuest(rootDir, created.revision).nodes.find(node => node.role === "quest")!.nodeId;
+      const failed = getLearningCycle("reina", "hw-progression", { rootDir })!;
+      transitionLearningCycle("reina", "hw-progression", failed.revision, { type: "artifact_generation_attention_required", nodeId: questId,
+        reason: "successor_node_failed:provider_outcome_uncertain:/lab/provider-receipts/" + "c".repeat(64) + ".json: not_sent: Connection error.", notReady: true }, { rootDir });
+      const retry = vi.fn();
+      await autoRepairNotReadyStops({ childId: "reina", homeworkId: "hw-progression" }, { rootDir }, retry as never, async () => false);
+      expect(retry).not.toHaveBeenCalled();
+    } finally { fs.rmSync(rootDir, { recursive: true, force: true }); }
+  });
+
   it("binds the first saved attempt that passes the text check, with no provider call and nothing else changed", async () => {
     const rootDir = root();
     try {

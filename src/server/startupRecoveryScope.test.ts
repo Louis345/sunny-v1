@@ -34,3 +34,18 @@ describe("startup recovery stays inside the child the kiosk was started for", ()
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 });
+
+// 2026-12-02 ("when the kiosk opens and a build is unfinished, they see loading"): a stop whose build was cut off
+// on her current board is picked up again at every start; an old homework's board is never rebuilt.
+describe("startup picks up unfinished stops", () => {
+  it("repairs the current homework's board, never an old one", async () => {
+    const run = routes as unknown as { repairUnfinishedStopsAtStartup: (childId: string, homeworkId: string, current: ReadonlySet<string> | undefined, repair: (input: { childId: string; homeworkId: string }) => Promise<void>) => boolean };
+    const repair = vi.fn(async () => undefined);
+    expect(run.repairUnfinishedStopsAtStartup("ila", "hw-math-now", new Set(["hw-math-now", "hw-spelling-now"]), repair)).toBe(true);
+    expect(run.repairUnfinishedStopsAtStartup("ila", "hw-math-old", new Set(["hw-math-now"]), repair)).toBe(false);
+    expect(repair.mock.calls).toEqual([[{ childId: "ila", homeworkId: "hw-math-now" }]]);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    run.repairUnfinishedStopsAtStartup("ila", "hw-math-now", undefined, async () => { throw new Error("boom"); });
+    await vi.waitFor(() => expect(error.mock.calls.flat().join(" ")).toContain("[board] [auto-repair] [failed] child=ila homework=hw-math-now"));
+  });
+});

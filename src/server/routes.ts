@@ -164,12 +164,15 @@ export function resumeSuccessorBoards(options: { force?: boolean } = {}): void {
   for (const childId of startupRecoveryChildIds()) {
     const cyclesDir = childCyclesDir(childId, "cycles");
     if (!cyclesDir || !fs.existsSync(cyclesDir)) continue;
+    const currentByDomain = chartCurrentHomeworkByDomain(childId);
+    const current = currentByDomain ? new Set(Object.values(currentByDomain)) : undefined;
     for (const file of fs.readdirSync(cyclesDir).filter((name) => name.endsWith(".json"))) {
       const homeworkId = file.replace(/\.json$/, "");
       try {
         const cycle = closeStuckFinishedBoard(childId, homeworkId);
         const action = cycle ? successorResumeAction(cycle) : null;
-        if (!action) continue;
+        // A published board with a stop whose build was cut off picks it up again (2026-12-02).
+        if (!action) { if (cycle?.boards?.length) repairUnfinishedStopsAtStartup(childId, homeworkId, current); continue; }
         console.log(` 🎮 [learning-board] [successor-resume] [${action}] child=${childId} homework=${homeworkId}`);
         const decided = action === "decide" ? advanceCanonicalCycleFromEvidence({ childId, homeworkId }) : Promise.resolve(cycle!);
         void decided
@@ -181,6 +184,15 @@ export function resumeSuccessorBoards(options: { force?: boolean } = {}): void {
       }
     }
   }
+}
+
+/** Her current homework's board picks up any stop whose build was cut off; an old homework is never rebuilt. */
+export function repairUnfinishedStopsAtStartup(childId: string, homeworkId: string, current: ReadonlySet<string> | undefined,
+  repair: (input: { childId: string; homeworkId: string }) => Promise<void> = autoRepairNotReadyStops): boolean {
+  if (!isStartupResumableHomework(homeworkId, current)) return false;
+  void repair({ childId, homeworkId })
+    .catch((error: unknown) => console.error(` 🎮 [board] [auto-repair] [failed] child=${childId} homework=${homeworkId} reason=${error instanceof Error ? error.message : String(error)}`));
+  return true;
 }
 
 /** Startup repairs only the chart's current homework; older homework, even finished, never resumes. */
@@ -325,7 +337,7 @@ import { companionPickerIdentity } from "./companionPickerRows";
 import { closeStuckFinishedBoard, isSpellingPracticeContinuation } from "../engine/learningCycleRepository";
 import { advanceCanonicalCycleFromEvidence, pageTimeFromKiosk, recordCanonicalLateTries, recordCanonicalNodeCompletion, recordSpellingDiscoveryAttempt } from "../engine/learningCycleRuntime";
 import { getActiveVoiceSessionManagerForChild, getVoiceSessionManagerForChildSession } from "./voice-session-registry";
-import { prepareSuccessorBoard } from "../engine/canonicalProgressionGenerator";
+import { autoRepairNotReadyStops, prepareSuccessorBoard } from "../engine/canonicalProgressionGenerator";
 import { successorPreparationStatus, successorResumeAction } from "../engine/learningBoardInstances";
 import { checkCompanionBodies } from "./companionBodyCheck";
 import {

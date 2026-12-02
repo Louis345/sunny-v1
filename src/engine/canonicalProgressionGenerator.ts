@@ -21,6 +21,9 @@ import {
 import { engagementTheoryEvidenceContext } from "./engagementTheory";
 import {
   CUT_OFF_STOP_REASON,
+  MAX_STOP_REBUILD_TRIES,
+  NOT_SENT_FAILURE,
+  paidStopRebuilds,
   LOST_BIND_STOP_REASON, REFUSED_STOP_REASON,
   getLearningCycle,
   savePaintedNodeArtwork,
@@ -29,6 +32,8 @@ import {
   type LearningCycleRecordV2,
   type LearningCycleRepositoryOptions,
 } from "./learningCycleRepository";
+import { waitForProviderNetwork } from "./providerNetwork";
+import { raiseParentAlert } from "./sunnyHealth";
 import { currentBoardInstance, preparingBoardInstance } from "./learningBoardInstances";
 import { bindSavedSpellingGame, gameProblems, prepareGeneratedSpellingGame, type SpellingGameClient } from "./spellingGameBuilder";
 import { LIBRARY_GAMES, libraryGameHtml } from "./libraryGames";
@@ -622,7 +627,7 @@ export async function retryCutOffStop(
     : node.libraryGame ? (lostBind ? "" : `library_game_not_lost_bind:${node.libraryGame}`)
     : builtIn ? (lostBind ? "" : `built_in_not_lost_bind:${node.implementationType ?? "none"}`)
     : node.implementationType !== "generated-game" || node.reusedFrom || !node.generationPrompt ? `not_a_built_game:${node.implementationType ?? "none"}`
-    : !lostBind && !refused && !["in_flight", "outcome_uncertain"].includes(cutOffStatus ?? "") ? `cut_off_receipt_not_uncertain:${cutOffStatus ?? "missing"}:${cutOffReceipt}`
+    : !lostBind && !refused && !["in_flight", "outcome_uncertain", "not_sent"].includes(cutOffStatus ?? "") ? `cut_off_receipt_not_uncertain:${cutOffStatus ?? "missing"}:${cutOffReceipt}`
     : !input.reason.trim() ? "reason_required" : "";
   if (refusal) {
     log("retry-cut-off-stop", "refused", `reason=${refusal}`);
@@ -686,19 +691,39 @@ export async function autoRepairNotReadyStops(
   input: { childId: string; homeworkId: string; client?: SpellingGameClient },
   opts: LearningCycleRepositoryOptions = {},
   retry: typeof retryCutOffStop = retryCutOffStop,
+  network: () => Promise<boolean> = waitForProviderNetwork,
 ): Promise<void> {
-  const cycle = getLearningCycle(input.childId, input.homeworkId, opts);
-  if (!cycle?.boards?.length) return;
-  const onBoard = currentBoardInstance(cycle).nodeIds;
-  const repairable = cycle.nodes.filter(node => onBoard.includes(node.nodeId) && !node.artifactBinding
-    && [CUT_OFF_STOP_REASON, LOST_BIND_STOP_REASON, REFUSED_STOP_REASON].some(prefix => node.notReadyReason?.startsWith(prefix))
-    && !cycle.decisionHistory.some(row => row.eventType === "not_ready_paid_retry_authorized" && row.nodeId === node.nodeId));
-  for (const node of repairable) {
-    console.log(` 🎮 [board] [auto-repair] [started] child=${input.childId} homework=${input.homeworkId} node=${node.nodeId}`);
-    const result = await retry({ childId: input.childId, homeworkId: input.homeworkId, nodeId: node.nodeId, client: input.client,
-      reason: "Automatic repair: a failed game rebuilds itself once (owner, 2026-11-25)." }, opts)
-      .catch((error: unknown) => ({ rebuilt: false, failure: error instanceof Error ? error.message : String(error) }));
-    console.log(` 🎮 [board] [auto-repair] [${result.rebuilt ? "rebuilt" : "still-not-ready"}] child=${input.childId} homework=${input.homeworkId} node=${node.nodeId}${result.failure ? ` reason=${result.failure.slice(0, 160)}` : ""}`);
+  const repairable = (cycle: LearningCycleRecordV2 | null, nodeId?: string) => {
+    if (!cycle?.boards?.length) return [];
+    const onBoard = currentBoardInstance(cycle).nodeIds;
+    return cycle.nodes.filter(node => (!nodeId || node.nodeId === nodeId) && onBoard.includes(node.nodeId) && !node.artifactBinding
+      && [CUT_OFF_STOP_REASON, LOST_BIND_STOP_REASON, REFUSED_STOP_REASON].some(prefix => node.notReadyReason?.startsWith(prefix))
+      // One paid rebuild by itself; one that was never sent (no network) was free and does not count (2026-12-02).
+      && (({ paid, tries }) => paid < 1 && tries < MAX_STOP_REBUILD_TRIES)(paidStopRebuilds(cycle, node.nodeId)));
+  };
+  for (const first of repairable(getLearningCycle(input.childId, input.homeworkId, opts))) {
+    // Bounded: each pass is one rebuild; a never-sent one goes again only after the network is back.
+    for (let pass = 0; pass < MAX_STOP_REBUILD_TRIES; pass += 1) {
+      const node = repairable(getLearningCycle(input.childId, input.homeworkId, opts), first.nodeId)[0];
+      if (!node) break;
+      if (!await network()) {
+        console.warn(` 🎮 [board] [auto-repair] [waiting-for-network] child=${input.childId} homework=${input.homeworkId} node=${node.nodeId} next=next start or board`);
+        return;
+      }
+      console.log(` 🎮 [board] [auto-repair] [started] child=${input.childId} homework=${input.homeworkId} node=${node.nodeId}`);
+      const result = await retry({ childId: input.childId, homeworkId: input.homeworkId, nodeId: node.nodeId, client: input.client,
+        reason: "Automatic repair: a failed game rebuilds itself once (owner, 2026-11-25)." }, opts)
+        .catch((error: unknown) => ({ rebuilt: false, failure: error instanceof Error ? error.message : String(error) }));
+      console.log(` 🎮 [board] [auto-repair] [${result.rebuilt ? "rebuilt" : "still-not-ready"}] child=${input.childId} homework=${input.homeworkId} node=${node.nodeId}${result.failure ? ` reason=${result.failure.slice(0, 160)}` : ""}`);
+      if (result.rebuilt) break;
+      if (!NOT_SENT_FAILURE.test(result.failure ?? "")) {
+        // Owner 2026-12-02: a lost stop shortens her session; he hears about it, not just the log.
+        await raiseParentAlert({ childId: input.childId, kind: "stop_lost",
+          text: `"${node.title}" on her ${input.homeworkId} board could not be built after its repair, so her path skips it. Reason: ${(result.failure ?? "unknown").slice(0, 160)}` }, { rootDir: opts.rootDir })
+          .catch((error: unknown) => console.error(` 🎮 [board] [auto-repair] [alert-failed] node=${node.nodeId} reason=${error instanceof Error ? error.message : String(error)}`));
+        break;
+      }
+    }
   }
 }
 

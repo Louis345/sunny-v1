@@ -48,6 +48,6 @@ it("a next-board decision sets today's goal, locked on her record and shown on h
   const [door] = subjectDoorsFromChart({ childId: DEMO_CHILD_ID, rootDir, homework: { activeByDomain: { spelling: { homeworkId: DEMO_HOMEWORK_ID } }, selectedDomain: "spelling" },
     sessionPlan: { waterfall: { activeByDomain: {} } } } as never);
   expect(door).toMatchObject({ domain: "spelling", goal: { reps: 6, why: goal.why } });
-  // Her own right answers today count; the Planner's number is not changed by them.
-  expect(door.repsToday).toBeGreaterThan(0);
+  // 2026-12-02: a goal is a bet on what comes next; the answers she gave before it was set do not count toward it.
+  expect(door.repsToday).toBe(0);
 });
