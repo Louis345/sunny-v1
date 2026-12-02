@@ -12,7 +12,7 @@ import { getMathGenerationStatus } from "../engine/adaptiveMathDiscovery";
 import { getChildChart, type ChildChart } from "../profiles/childChart";
 import { boardBeingBuilt } from "./session-triggers";
 import type { SubjectDoor, SurpriseRoom } from "../shared/subjectDoor";
-import { goalToday, repsToday } from "../engine/dailyGoals";
+import { goalToday, repsTowardGoal } from "../engine/dailyGoals";
 import { familyDay } from "../utils/familyCalendar";
 import { grantNodeChest } from "../engine/companionCareEngine";
 import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
@@ -67,7 +67,7 @@ export function subjectDoorsFromChart(chart: DoorChart): SubjectDoor[] {
     // Her star arch: the Planner's goal for this subject today (none set: no arch) and her own right answers today.
     const goal = cycle ? goalToday(cycle, today) : null;
     return [{ domain, ready, building, testDate: lane.testDate ?? null, current: chart.homework?.selectedDomain === domain,
-      goal: goal ? { reps: goal.reps, why: goal.why } : null, repsToday: cycle ? repsToday(cycle, domain, today).length : 0 }];
+      goal: goal ? { reps: goal.reps, why: goal.why } : null, repsToday: cycle && goal ? repsTowardGoal(cycle, goal).length : 0 }];
   });
 }
 

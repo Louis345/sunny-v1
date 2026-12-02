@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dailyGoalRecord, dailyGoalTool, goalToday, isOwnRep, repsToday, type DailyGoalOrder } from "./dailyGoals";
+import { dailyGoalRecord, dailyGoalTool, goalToday, isOwnRep, logRepsCounted, repsToday, repsTowardGoal, type DailyGoalOrder } from "./dailyGoals";
 import type { LearningObservation } from "./learningCycleRepository";
 
 // Subject doors, step 2 (owner, 2026-12-01): the Planner sets today's goal per subject from her data (a number of reps
@@ -41,6 +41,20 @@ describe("what counts as a rep", () => {
 });
 
 describe("today's goal", () => {
+  // 2026-12-02 (human-caught on Saori): a goal of 8 was set at 8:03 am after she already had 14 reps that morning, so
+  // the arch was full the moment it appeared and the surprise room opened for work done before the bet. The log showed
+  // count 14 against goal 8, but nothing checked when the goal was set; the lab only set goals before any answers.
+  it("counts only her reps after the Planner locked it, never reps she already had that day", () => {
+    vi.stubEnv("SUNNY_FAMILY_TIME_ZONE", "America/New_York");
+    const goal = dailyGoalRecord({ goalId: "hw:goal:r9", domain: "spelling", stage: "next-board", order: { reps: 2, why: "Two more alone later today." }, at: "2026-12-01T16:00:00.000Z" });
+    const spelling = { ...cycle("spelling", [obs("before-1", { observedAt: "2026-12-01T14:00:00.000Z" }), obs("before-2", { observedAt: "2026-12-01T15:00:00.000Z" }),
+      obs("after-1", { observedAt: "2026-12-01T17:00:00.000Z" })]), childId: "lab", dailyGoals: [goal] };
+    expect(repsTowardGoal(spelling, goal).map(row => row.observationId)).toEqual(["after-1"]);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    logRepsCounted(spelling, spelling.observations);
+    expect(log.mock.calls.flat().filter(line => String(line).includes("[rep] [counted]")).map(String)).toEqual([expect.stringContaining("count=1/2 observation=after-1")]);
+  });
+
   it("is the Planner's latest goal for that day; no goal set today means none", () => {
     vi.stubEnv("SUNNY_FAMILY_TIME_ZONE", "America/New_York");
     const order: DailyGoalOrder = { reps: 5, why: "She got 4 alone yesterday; one more is a stretch she can reach." };
