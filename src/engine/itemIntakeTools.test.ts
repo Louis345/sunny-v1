@@ -62,4 +62,26 @@ describe("math intake tools", () => {
     expect(prompt).toContain("she wants to come back to Sunny");
     expect(prompt.split("\n").filter(line => !/^\s*[[{"]/.test(line)).filter(line => /\b(do not|don't|never|must not)\b/i.test(line))).toEqual([]);
   });
+
+  // Owner 2026-12-02 ("see where they're at and where they need to get to"): a first check that uses only worksheet
+  // problems can show a child is lost without showing where to start, and the intake could only use worksheet
+  // problems. Now its goal says to find what she can already do underneath, and it can write a problem of its own at
+  // intake, like on every later board (one toolbox at every stage).
+  it("asks for an evaluation that finds what she can already do, and lets the tutor write its own problems for it", () => {
+    expect(buildItemIntakePrompt(packet)).toContain("A good first check finds where she is and what she can already do underneath it, and stays short.");
+    const kit = itemIntakeToolkit(packet);
+    const state = kit.initialState();
+    expect(run(kit, state, "record_items", { items, source_notes: [] }).ok).toBe(true);
+    const written = run(kit, state, "add_problem", { based_on: "p2", prompt: "Share 6 counters into 2 equal groups. How many in each group?", answer_expression: "6 / 2", why: "can she make equal groups at all" });
+    expect(written).toMatchObject({ ok: true, result: { answer: 3 } });
+    const id = (written.result as { problem_id: string }).problem_id;
+    expect(run(kit, state, "add_stop", { title: "Warm-up", story: "a picnic", picture: "a blanket", purpose: "find what she can already do", item_ids: [id, "p2"], check_first: true,
+      prediction: { expected_correct_min: 0.3, expected_correct_max: 0.8, confidence: 0.5, why: "sharing small numbers may be there" } }).ok).toBe(true);
+    expect(run(kit, state, "finish_intake", { title: "Division", theory: "Meaning first" }).ok).toBe(true);
+    const item = kit.result(state).items.find(row => row.id === id)!;
+    expect(item.response).toEqual({ mode: "numeric", expected: 3 });
+    expect(item.lineage.sourceEvidenceIds).toContain(`planner-written:${id}`);
+    expect(run(kit, state, "add_problem", { based_on: "p2", prompt: "x", answer_expression: "2 ** 3", why: "x" }).ok).toBe(false);
+  });
 });
+
