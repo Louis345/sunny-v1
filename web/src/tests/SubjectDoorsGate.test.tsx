@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SubjectDoorsGate, SUBJECT_DOOR_OPENED_EVENT } from "../components/SubjectDoors/SubjectDoorsGate";
 import type { SubjectDoor } from "../../../src/shared/subjectDoor";
+import * as gameSfx from "../utils/gameSfx";
 
 // Subject doors (owner, 2026-12-01): after her companion greets her, a child with two or more subjects sees a hallway of
 // picture doors and picks one; with one subject she goes straight to her map as before. A ready door opens through the
@@ -61,6 +62,17 @@ describe("her subject doors on the kiosk", () => {
     await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 3000 });
     expect(refreshPacket).toHaveBeenCalledTimes(1);
     expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "chosen", domain: "math", via: "tap", order: 1 }));
+  });
+
+  // Owner 2026-12-02 (Saori kiosk, Reina): "the door room should have a magical sound when seeing the board, it's a new
+  // experience". The board appeared in silence after the door's creak and whoosh.
+  it("plays a magical reveal the moment her board appears after a door", async () => {
+    const played = vi.spyOn(gameSfx, "playSynth").mockImplementation(() => undefined as never);
+    answer(200, { ok: true, domain: "math", switched: true });
+    gate([ready("spelling", true), ready("math")]);
+    fireEvent.click(screen.getByRole("button", { name: "math door" }));
+    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 3000 });
+    expect(played.mock.calls.map(([label]) => label)).toContain("subject-door-reveal");
   });
 
   it("the announcer's door line starts when a door opens, by tap or voice, and never for a door that stays shut", async () => {
