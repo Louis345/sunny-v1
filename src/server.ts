@@ -18,6 +18,8 @@ import { endActiveVoiceSessions } from "./server/voice-session-registry";
 import { setupWardrobeAssetRoute } from "./server/wardrobeAssetRoute";
 import { requiredSettingsReport } from "./server/requiredSettings";
 import { installServerLogFile } from "./server/serverLogFile";
+import { recoverUnendedSessions } from "./server/sessionLedger";
+import { defaultSessionLogRoot } from "./server/session-debug-recorder";
 
 const PORT = parseInt(process.env.PORT || "3001", 10);
 const isKiosk = process.argv.includes("--kiosk");
@@ -29,6 +31,9 @@ installServerLogFile({ dir: path.join(process.cwd(), "logs", "server") });
 console.log(requiredSettingsReport().line);
 // Validate/open the declared charts before accepting any HTTP or kiosk traffic.
 const charts = openKioskCharts(process.env, undefined, isKiosk);
+// Contract 70: a session that started but never finalized (crash, kill, power) is closed at its last event.
+try { recoverUnendedSessions(defaultSessionLogRoot()); }
+catch (error) { console.error(" 🎮 [session-ledger] [recovery] [failed]", error); }
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: "18mb" }));

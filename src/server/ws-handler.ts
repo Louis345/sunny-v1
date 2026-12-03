@@ -1,4 +1,5 @@
 import type { RawData, WebSocket } from "ws";
+import { runWithUsageContext, type UsageContext } from "./usageContext";
 import type { IncomingMessage } from "http";
 import {
   handleMapSocketIframeCompanionEvent,
@@ -46,6 +47,8 @@ export function handleWsConnection(
   req: IncomingMessage
 ): void {
   const ts = () => new Date().toISOString();
+  const userAgent = req.headers?.["user-agent"];
+  const usageContext: UsageContext = typeof userAgent === "string" && userAgent.trim() ? { userAgent: userAgent.trim().slice(0, 512) } : {};
   console.log(
     `  📡 [${ts()}] WebSocket connected from ${req.socket.remoteAddress}`
   );
@@ -449,7 +452,8 @@ export function handleWsConnection(
   // unhandled rejection, and Node exits on those (BUGS.md 2026-11-07).
   ws.on("message", async (raw: RawData) => {
     try {
-      await onMessage(raw);
+      // Contract 70: everything this connection does is attributed to its browser, and later to its session and child.
+      await runWithUsageContext(usageContext, () => onMessage(raw));
     } catch (error) {
       let type = "unknown";
       try { type = String((JSON.parse(raw.toString()) as { type?: unknown }).type ?? "unknown"); } catch { /* already logged as invalid JSON */ }
