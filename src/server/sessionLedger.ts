@@ -156,9 +156,12 @@ export function listSessionFolders(root: string): string[] {
  * It is closed as recovered_after_crash at its last recorded event. Older folders without a started row are left for
  * the backfill script, never called crashes. Returns how many were recovered.
  */
-export function recoverUnendedSessions(root: string): number {
+export function recoverUnendedSessions(root: string, now = Date.now()): number {
   const byChild = new Map<string, Array<{ dir: string; facts: SessionFolderFacts }>>();
-  for (const dir of listSessionFolders(root)) {
+  // Record folders are kept forever (contract 70): only unfinalized folders of the last 30 days are read at startup.
+  const recent = (dir: string) => { const month = Date.parse(`${path.basename(path.dirname(path.dirname(dir)))}-${path.basename(path.dirname(dir))}-01T00:00:00Z`);
+    return !Number.isFinite(month) || now - month < 62 * 86_400_000; };
+  for (const dir of listSessionFolders(root).filter(dir => recent(dir) && !fs.existsSync(path.join(dir, "summary.md")))) {
     const facts = sessionFolderFacts(dir);
     if (!facts?.childId) continue;
     byChild.set(facts.childId, [...(byChild.get(facts.childId) ?? []), { dir, facts }]);

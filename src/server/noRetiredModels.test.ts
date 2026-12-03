@@ -12,7 +12,9 @@ it("no live code calls a retired model", () => {
   let hits = "";
   try {
     hits = execFileSync("git", ["grep", "-n", "-E", RETIRED.join("|"), "--", "src", "web/src",
-      ":!*.test.ts", ":!*.test.tsx", ":!src/fixtures/**"], { encoding: "utf8", cwd: process.cwd() }).trim();
+      ":!*.test.ts", ":!*.test.tsx", ":!src/fixtures/**",
+      // Contract 70: the price table prices past calls of retired models in her records; it never calls a model.
+      ":!src/shared/aiPriceTable.ts"], { encoding: "utf8", cwd: process.cwd() }).trim();
   } catch (error) {
     if ((error as { status?: number }).status !== 1) throw error; // git grep exits 1 when nothing matches
   }

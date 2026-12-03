@@ -51,15 +51,13 @@ export function mirrorRewardReceipts(childId: string, companionId: string, plan:
     if (!receipts.length) return 0;
     return withLedgerChart(childId, "reward.recorded", db => {
       const lookup = db.sql.prepare("SELECT 1 FROM events WHERE event_id=?");
-      let written = 0;
+      // Most saves add nothing new: look first, and take the write lock only when there is something to write.
+      const missing = receipts.map(receipt => ({ companionId, ...receipt })).filter(payload => !lookup.get(factId("reward.recorded", payload)));
+      if (!missing.length) return 0;
       db.sql.transaction(() => {
-        for (const receipt of receipts) {
-          const payload = { companionId, ...receipt };
-          if (lookup.get(factId("reward.recorded", payload))) continue;
-          recordFact(db, "reward.recorded", payload, receipt.at ? { occurred_at: receipt.at } : {});
-          written += 1;
-        }
+        for (const payload of missing) recordFact(db, "reward.recorded", payload, payload.at ? { occurred_at: payload.at } : {});
       }).immediate();
+      const written = missing.length;
       if (written) console.log(` 🎮 [reward-ledger] [recorded] child=${childId} companion=${companionId} receipts=${written}`);
       return written;
     }) ?? 0;

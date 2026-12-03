@@ -154,7 +154,6 @@ import {
 import {
   buildSessionDebugFinalState,
   createProcessSessionDebugRecorder,
-  startSessionLedger,
   finalizeSessionDebugPacket,
   type SessionDebugRecorder,
 } from "./session-debug-recorder";
@@ -607,17 +606,12 @@ export class SessionManager {
     }
     this.debugRecorder = createProcessSessionDebugRecorder({
       sessionId: this.sessionId,
-      childName,
-      chartChildId: this.chartChildId,
-      homeworkId: options?.homeworkId,
+      childName, chartChildId: this.chartChildId, homeworkId: options?.homeworkId, companion: this.companion.name,
       subject: diagKioskFast
         ? "diag"
         : normalizeSessionSubject(process.env.SUNNY_SUBJECT),
       mode: process.env.SUNNY_MODE || (isSunnyTestMode() ? "test" : "default"),
     });
-    // Contract 70: her session's start row (never awaited, never throws into the session).
-    startSessionLedger(this.debugRecorder, { childId: this.chartChildId, sessionId: this.sessionId, homeworkId: options?.homeworkId ?? null,
-      companion: this.companion.name ?? null, subject: normalizeSessionSubject(process.env.SUNNY_SUBJECT) ?? null });
     this.debugRecorder.recordEvent("session", "constructed", {
       diagKiosk: diagKioskFast,
       silentTts: options?.silentTts === true,

@@ -43,6 +43,8 @@ export type CreateProcessRecorderInput = {
   childName: string;
   chartChildId?: string;
   homeworkId?: string;
+  /** Her companion, for the session's start row (contract 70). */
+  companion?: string;
   subject: string;
   mode: string;
 };
@@ -203,13 +205,18 @@ export function currentSessionEnvFlags(): Record<string, string | undefined> {
 export function createProcessSessionDebugRecorder(
   input: CreateProcessRecorderInput,
 ): SessionDebugRecorder {
-  return new SessionDebugRecorder({
-    ...input,
+  const { companion, ...options } = input;
+  const recorder = new SessionDebugRecorder({
+    ...options,
     enabled: shouldPersistSessionData(),
     command: currentSessionCommand(),
     gitCommit: currentGitCommit(),
     envFlags: currentSessionEnvFlags(),
   });
+  // Contract 70: her session's start row and usage accounting (never awaited, never throws into the session).
+  if (input.chartChildId) startSessionLedger(recorder, { childId: input.chartChildId, sessionId: input.sessionId, homeworkId: input.homeworkId ?? null,
+    companion: companion ?? null, subject: input.subject || null });
+  return recorder;
 }
 
 export function buildSessionDebugFinalState(session: any): Record<string, unknown> {
