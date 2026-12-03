@@ -69,3 +69,23 @@ it("the chart's childVoice, which the Planner and game builder read, carries wha
   expect(aboutHer).toContain('Her words: "I got hurt"');
   expect(aboutHer).not.toContain("Reina loves wrestling with her dad.");
 });
+
+// Owner 2026-12-03: the night before a test, the Planner cut a board to one stop because one sentence two days
+// earlier ("I don't want to do this anymore", said while tired and partly to a parent) was labelled avoidance,
+// negative. Why the human caught it: an underwhelming board the night before a test. Why the logs did not: the
+// Planner gave the reason in words; nothing measured it. Why the lab missed it: no test asked which of her words
+// reach the Planner as mood verdicts. Invariant: the Planner reads what she likes, never a mood label on her words.
+it("the chart's childVoice carries what she likes, never mood verdicts on her words", async () => {
+  const { getChildChart } = await import("../profiles/childChart");
+  const { recordChildSignal } = await import("../engine/childSignals");
+  fs.writeFileSync(path.join(root, "src/context/lab-reina/learning_profile.json"), JSON.stringify({
+    demographics: { age: 9, grade: 3, diagnoses: [], learningStyle: "mixed", attentionSpan: "moderate", iepActive: false },
+    rewardPreferences: {}, sessionStats: { totalSessions: 0, totalWordsMastered: 0, currentStreak: 0 }, moodHistory: [] }));
+  const signal = (signalType: "stated_preference" | "theme_affinity" | "avoidance" | "frustration" | "autonomy_pushback" | "confidence" | "engagement", text: string) =>
+    recordChildSignal({ childId: "lab-reina", activityId: "lab", domain: "math", signalType, dimension: "competition", valence: "negative", confidence: 0.8, evidenceText: text, source: "companion_micro_probe" }, { rootDir: root });
+  signal("stated_preference", "likes wrestling games");
+  signal("theme_affinity", "championship belts");
+  for (const kind of ["avoidance", "frustration", "autonomy_pushback", "confidence", "engagement"] as const) signal(kind, `a ${kind} label`);
+  const kinds = getChildChart("lab-reina", { rootDir: root }).childVoice.recentSignals.map(row => row.kind);
+  expect(kinds).toEqual(["stated_preference", "theme_affinity"]);
+});
