@@ -8,8 +8,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { openChart, type ChartDatabase } from "../chart/db";
-import { chartPath } from "../chart/guard";
+import type { ChartDatabase } from "../chart/db";
+import { withLedgerChart } from "../chart/ledgerWrite";
+export { withLedgerChart };
 import { factId, type Payloads } from "../chart/spelling/schemas";
 import { recordFact } from "../chart/spelling/record";
 import { sessionMinutes } from "../engine/sessionTime";
@@ -45,22 +46,6 @@ export function probeDefaultRoute(timeoutMs = 1500): Promise<NetworkFacts> {
       resolve(UNKNOWN_NETWORK);
     }
   });
-}
-
-/** Opens this child's existing chart, runs one write, closes it. Any failure is logged and swallowed by design. */
-export function withLedgerChart<T>(childId: string, what: string, write: (db: ChartDatabase) => T): T | undefined {
-  try {
-    if (!process.env.SUNNY_CHART_DIR?.trim() || process.env.SUNNY_CERTIFICATION_RUN_ID?.trim()) return undefined;
-    if (!fs.existsSync(chartPath(childId, {}))) {
-      console.log(` 🎮 [session-ledger] [write] [skipped] child=${childId} what=${what} reason=no_chart`);
-      return undefined;
-    }
-    const db = openChart(childId);
-    try { return write(db); } finally { db.close(); }
-  } catch (error) {
-    console.error(` 🎮 [session-ledger] [write] [failed] child=${childId} what=${what} reason=${reason(error)}`);
-    return undefined;
-  }
 }
 
 export const hasFact = (db: ChartDatabase, id: string) => Boolean(db.sql.prepare("SELECT 1 FROM events WHERE event_id=?").get(id));

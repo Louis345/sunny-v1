@@ -10,7 +10,7 @@ import { AI_PRICE_TABLE_VERSION, claudeCostUsd, type TokenUsage } from "../share
 import { recordFact } from "../chart/spelling/record";
 import { familyDay } from "../utils/familyCalendar";
 import { currentUsageContext, type UsageContext } from "./usageContext";
-import { withLedgerChart } from "./sessionLedger";
+import { withLedgerChart } from "../chart/ledgerWrite";
 
 type AiTotals = TokenUsage & { calls: number; costUsd: number | null; model: string; part: string; familyDay: string };
 type VoiceTotals = { provider: string; kind: "tts" | "stt"; requests: number; characters: number | null; seconds: number | null };

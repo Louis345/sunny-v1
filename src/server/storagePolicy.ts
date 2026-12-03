@@ -4,7 +4,8 @@ import path from "node:path";
 /**
  * S39: every folder Sunny grows has a lifetime. The kiosk enforces this table once at startup and logs one size line.
  * Records (learning profiles, attempts, word banks, post-session truth, the databases) are not in the table: they are
- * kept forever. Deploy backups keep the newest 5 in scripts/deploy-saori.sh. No alerts (owner, 2026-11-18).
+ * kept forever. Planner requests and receipts are records too (contract 70): a committed decision's request copies
+ * are gzipped, never deleted. Deploy backups keep the newest 5 in scripts/deploy-saori.sh. No alerts (owner, 2026-11-18).
  */
 export type StorageRule = {
   name: string;
@@ -33,14 +34,6 @@ export const STORAGE_POLICY: StorageRule[] = [
     keepDays: 14,
     removable: (rel) => path.basename(rel) !== "post-session-truth.json",
     why: "call and debug traces diagnose recent sessions; post-session truth is read by the chart and is a record",
-  },
-  {
-    name: "planner-request-copies",
-    root: "repo",
-    folder: "src/context/*/homework/cycles/.planner",
-    keepDays: 14,
-    removable: (rel) => rel.split(path.sep).includes("provider-diagnostics") && rel.endsWith(".request.json"),
-    why: "full copies of each Planner request exist for replay benchmarks; the answers and receipts stay",
   },
   {
     name: "kiosk-labs",
