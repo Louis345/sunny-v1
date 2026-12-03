@@ -79,7 +79,7 @@ function nextBoardRobot(options: { raftFromPlayedGame?: boolean } = {}) {
       if (turn === 0) return message(`next-${requests.length}`, request.model, [
         { name: "decide", input: { status: "revised", reason: "She missed the parity check on her own.", progression_action: "generate_support", preserve: ["Lantern story"], change: ["Aim a game at odd plus even."], test_next: ["p1 on her own"], next_evidence_required: ["p1 on her own"],
           prediction_evaluation_ids: evaluations.slice(0, 1), revised_hypothesis: "",
-          experiment: { trying: "A game aimed at odd plus even.", why: "She wrote even for 7 + 6.", conclusion_on_last: "First experiment." } } },
+          experiment: { trying: "A game aimed at odd plus even.", why: "She wrote even for 7 + 6.", conclusion_on_last: "First experiment.", experience_bet: { plays_every_stop: 0.7, comes_back: 0.6, why: "She finished her last boards." } } } },
         { name: "add_step", input: { built_in: "generated-game", problems: ["p1", "p3"], title: "Parity Raft", purpose: "Practice odd plus even.", story: "A raft that floats only on odd sums.", picture: "A raft on a river", check_first: false, focus: "odd plus even is odd", ...none, ...raftFrom } },
         { name: "add_reward", input: { title: "Treasure Break", story: "A chest glows at the river bend.", picture: "A glowing chest" } },
         { name: "add_step", input: { built_in: "generated-game", problems: ["p1"], title: "Lantern Check", purpose: "Check p1 on her own.", story: "The last lantern.", picture: "A lantern", check_first: true, ...none } },
