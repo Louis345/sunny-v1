@@ -78,6 +78,19 @@ describe("every folder Sunny grows has a lifetime (S39)", () => {
       path.join(r.repoRoot, "src/context/ila/learning_profile.json")]) expect(fs.existsSync(file)).toBe(true);
   });
 
+  it("a session's record files are kept forever; only bulky, regenerable traces expire (contract 70)", () => {
+    const r = roots();
+    const old = path.join(r.repoRoot, "logs/sessions/2026/10/01_ila_trace");
+    const kept = ["metadata.json", "summary.md", "transcript.md", "events.ndjson", "game-traces.ndjson", "post-session-truth.json"];
+    for (const name of kept) write(path.join(old, name), 400);
+    write(path.join(old, "companion-call-trace.ndjson"), 400);
+    write(path.join(old, "game-summaries/1-game-n1.json"), 400);
+    enforceStoragePolicy({ ...r, now: NOW });
+    for (const name of kept) expect(fs.existsSync(path.join(old, name)), name).toBe(true);
+    expect(fs.existsSync(path.join(old, "companion-call-trace.ndjson"))).toBe(false);
+    expect(fs.existsSync(path.join(old, "game-summaries/1-game-n1.json"))).toBe(false);
+  });
+
   it("lab runs never stay on the kiosk; the live browser profile is kept", () => {
     const r = roots();
     write(path.join(r.homeDir, ".sunny/certifications/run-1/board.png"), 40);

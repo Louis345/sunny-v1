@@ -18,6 +18,12 @@ export type StorageRule = {
   why: string;
 };
 
+/**
+ * A session folder's record files, kept forever (contract 70, owner 2026-12-03: "a year from now we can ask how many
+ * times and when she used Sunny on a given day, for how long"). Post-session truth is read by the chart.
+ */
+export const SESSION_RECORD_FILES = new Set(["metadata.json", "summary.md", "transcript.md", "events.ndjson", "game-traces.ndjson", "post-session-truth.json"]);
+
 export const STORAGE_POLICY: StorageRule[] = [
   {
     name: "server-logs",
@@ -32,8 +38,8 @@ export const STORAGE_POLICY: StorageRule[] = [
     root: "repo",
     folder: "logs/sessions",
     keepDays: 14,
-    removable: (rel) => path.basename(rel) !== "post-session-truth.json",
-    why: "call and debug traces diagnose recent sessions; post-session truth is read by the chart and is a record",
+    removable: (rel) => !SESSION_RECORD_FILES.has(path.basename(rel)),
+    why: "bulky call and debug traces diagnose recent sessions; each session's record files (SESSION_RECORD_FILES) are kept forever",
   },
   {
     name: "kiosk-labs",
