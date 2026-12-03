@@ -684,6 +684,7 @@ function App() {
   >(null);
   const [selectedChildName, setSelectedChildName] = useState<string | null>(null);
   // Her subject doors (2026-12-01): the hallway is on screen, and whether her companion stands in it (3D).
+  const [orbCompanionInScene, setOrbCompanionInScene] = useState(false);
   const [subjectHallway, setSubjectHallway] = useState<{ shown: boolean; companionInScene: boolean }>({ shown: false, companionInScene: false });
   const handleSubjectHallwayChange = useCallback((shown: boolean, companionInScene: boolean) => {
     setSubjectHallway((prev) => (prev.shown === shown && prev.companionInScene === companionInScene ? prev : { shown, companionInScene }));
@@ -2640,7 +2641,7 @@ function App() {
       <CompanionLayerWithCare
         childId={activeProfileChildId}
         companion={effectiveCompanion}
-        toggledOff={homeworkSessionFinished || subjectHallway.companionInScene}
+        toggledOff={homeworkSessionFinished || subjectHallway.companionInScene || orbCompanionInScene}
         mode={companionPortraitMode ? "portrait" : "full"}
         idlePose={homeworkBoardMode ? "flank" : "center"}
         karaokeActive={
@@ -2841,6 +2842,7 @@ function App() {
                   childId={adventureChildId ?? ""}
                   companion={effectiveCompanion}
                   onFinish={() => { setCreatureEncounter(null); refreshCreatures(); finish(); }}
+                  onCompanionInScene={setOrbCompanionInScene}
                 />
               ) : null}
             />
@@ -2960,6 +2962,7 @@ function App() {
                   childId={adventureChildId ?? ""}
                   companion={effectiveCompanion}
                   onFinish={() => { setCreatureEncounter(null); refreshCreatures(); finish(); }}
+                  onCompanionInScene={setOrbCompanionInScene}
                 />
               ) : null}
             />
