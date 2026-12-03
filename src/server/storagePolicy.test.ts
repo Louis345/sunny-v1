@@ -65,18 +65,30 @@ describe("every folder Sunny grows has a lifetime (S39)", () => {
     expect(fs.existsSync(path.join(r.repoRoot, "logs/sessions/2026/11/20_ila_trace/companion-call-trace.ndjson"))).toBe(true);
   });
 
-  it("old Planner request copies go; the Planner's answers and her records stay", () => {
+  it("Planner request copies and receipts are kept: what it was asked is part of the record (contract 70)", () => {
     const r = roots();
     const diag = path.join(r.repoRoot, "src/context/ila/homework/cycles/.planner/hw1/batch/provider-diagnostics");
-    write(path.join(diag, "turn-1.request.json"), 30);
-    write(path.join(diag, "turn-1.response.json"), 30);
-    write(path.join(diag, "turn-9.request.json"), 2);
+    const receipts = path.join(r.repoRoot, "src/context/ila/homework/cycles/.planner/hw1/batch/provider-receipts");
+    write(path.join(diag, "turn-1.request.json"), 300);
+    write(path.join(diag, "turn-1.request.json.gz"), 300);
+    write(path.join(receipts, "turn-1.stage.json"), 300);
     write(path.join(r.repoRoot, "src/context/ila/learning_profile.json"), 300);
     enforceStoragePolicy({ ...r, now: NOW });
-    expect(fs.existsSync(path.join(diag, "turn-1.request.json"))).toBe(false);
-    expect(fs.existsSync(path.join(diag, "turn-1.response.json"))).toBe(true);
-    expect(fs.existsSync(path.join(diag, "turn-9.request.json"))).toBe(true);
-    expect(fs.existsSync(path.join(r.repoRoot, "src/context/ila/learning_profile.json"))).toBe(true);
+    for (const file of [path.join(diag, "turn-1.request.json"), path.join(diag, "turn-1.request.json.gz"), path.join(receipts, "turn-1.stage.json"),
+      path.join(r.repoRoot, "src/context/ila/learning_profile.json")]) expect(fs.existsSync(file)).toBe(true);
+  });
+
+  it("a session's record files are kept forever; only bulky, regenerable traces expire (contract 70)", () => {
+    const r = roots();
+    const old = path.join(r.repoRoot, "logs/sessions/2026/10/01_ila_trace");
+    const kept = ["metadata.json", "summary.md", "transcript.md", "events.ndjson", "game-traces.ndjson", "post-session-truth.json"];
+    for (const name of kept) write(path.join(old, name), 400);
+    write(path.join(old, "companion-call-trace.ndjson"), 400);
+    write(path.join(old, "game-summaries/1-game-n1.json"), 400);
+    enforceStoragePolicy({ ...r, now: NOW });
+    for (const name of kept) expect(fs.existsSync(path.join(old, name)), name).toBe(true);
+    expect(fs.existsSync(path.join(old, "companion-call-trace.ndjson"))).toBe(false);
+    expect(fs.existsSync(path.join(old, "game-summaries/1-game-n1.json"))).toBe(false);
   });
 
   it("lab runs never stay on the kiosk; the live browser profile is kept", () => {
@@ -125,7 +137,6 @@ describe("every folder Sunny grows has a lifetime (S39)", () => {
       const files = [
         path.join(r.repoRoot, `logs/server/${stamp}.log`),
         path.join(r.repoRoot, `logs/sessions/${stamp}_ila/companion-call-trace.ndjson`),
-        path.join(r.repoRoot, `src/context/ila/homework/cycles/.planner/hw-${stamp}/b/provider-diagnostics/t.request.json`),
       ];
       for (const file of files) {
         fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -137,12 +148,12 @@ describe("every folder Sunny grows has a lifetime (S39)", () => {
     const total = (dir: string): number => fs.readdirSync(dir, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .reduce((sum, entry) => sum + fs.statSync(path.join(entry.parentPath, entry.name)).size, 0);
-    // three 1 MB writers kept 14 days each is ~45 MB; without the policy a month is 90 MB
-    expect(total(r.repoRoot)).toBeLessThanOrEqual(48 * mb);
+    // two 1 MB writers kept 14 days each is ~30 MB; without the policy a month is 60 MB
+    expect(total(r.repoRoot)).toBeLessThanOrEqual(32 * mb);
   });
 
   it("the table names a lifetime and a reason for every rule", () => {
-    expect(STORAGE_POLICY.length).toBeGreaterThanOrEqual(4);
+    expect(STORAGE_POLICY.length).toBeGreaterThanOrEqual(3);
     for (const rule of STORAGE_POLICY) {
       expect(rule.why.length).toBeGreaterThan(10);
       expect(rule.keepDays).toBeGreaterThan(0);

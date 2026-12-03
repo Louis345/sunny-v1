@@ -606,7 +606,7 @@ export class SessionManager {
     }
     this.debugRecorder = createProcessSessionDebugRecorder({
       sessionId: this.sessionId,
-      childName,
+      childName, chartChildId: this.chartChildId, homeworkId: options?.homeworkId, companion: this.companion.name,
       subject: diagKioskFast
         ? "diag"
         : normalizeSessionSubject(process.env.SUNNY_SUBJECT),

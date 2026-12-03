@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { noteVoiceUsage } from "./usageLedger";
 import { sanitizeForTTS } from "./session-state";
 import type { VoiceLatencyMark } from "./voiceTurnLatency";
 import { pronounceForTts } from "./ttsPronunciation";
@@ -305,6 +306,7 @@ export class WsTtsBridge {
     if (!this.elevenWs || this.elevenWs.readyState !== WebSocket.OPEN) return;
     console.log(`  🔊 TTS: "${trimmed}"`);
     if (this.isCompanionPlayback()) this.onLatencyMark?.("tts_first_text");
+    noteVoiceUsage({ kind: "tts", provider: "elevenlabs", characters: toSend.length });
     this.elevenWs.send(
       JSON.stringify({
         text: toSend,

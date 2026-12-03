@@ -69,6 +69,28 @@ export const schemas = {
             predictions: z.array(z.strictObject({ predictionEventId: text, predictionId: text, metric: text, expected: range, confidence: probability.nullable(), modelId: text.nullable(), lockedAt: instant })).max(100) })).min(1).max(1000),
         summary: z.strictObject({ words: z.number().int().min(1), right: z.number().int().min(0),
             predictedRight: z.strictObject({ min: z.number().min(0), max: z.number().min(0) }).nullable(), inRange: z.boolean().nullable() }) }),
+    // Contract 70 (owner 2026-12-03): every session is recorded. Interaction and usage facts, never learning evidence.
+    'session.started': z.strictObject({ sessionId: text, childId: text, subject: text.nullable(), homeworkId: text.nullable(), companion: text.nullable(),
+        startedAt: instant, gitCommit: text.nullable(), host: text.nullable(), userAgent: text.nullable(),
+        network: z.strictObject({ interface: text.nullable(), vpnLikely: z.boolean().nullable() }), source: z.enum(['live', 'recovered', 'backfilled']) }),
+    'session.ended': z.strictObject({ sessionId: text, startedAt: instant, endedAt: instant, durationMs: z.number().int().min(0),
+        how: z.enum(['closed', 'ended_normally', 'recovered_after_crash', 'backfilled']), result: text.nullable(),
+        minutes: z.strictObject({ learning: z.number().min(0), play: z.number().min(0), call: z.number().min(0), waiting: z.number().min(0),
+            map: z.number().min(0), other: z.number().min(0), unmeasured: z.number().min(0), total: z.number().min(0) }).nullable(),
+        stops: z.strictObject({ played: z.number().int().min(0), completed: z.number().int().min(0) }).nullable(),
+        companionLatency: z.strictObject({ count: z.number().int().min(0), p50Ms: z.number().int().min(0).nullable(), p90Ms: z.number().int().min(0).nullable() }).nullable() }),
+    // One row per (session, model, part), or per call outside a session; costUsd from the dated price table, null when unknown.
+    'ai_usage.recorded': z.strictObject({ sessionId: text.nullable(), familyDay: date, model: text, part: text, calls: z.number().int().min(1),
+        input: z.number().int().min(0), output: z.number().int().min(0), cacheRead: z.number().int().min(0), cacheWrite: z.number().int().min(0),
+        costUsd: z.number().min(0).nullable(), priceTableVersion: text, source: z.enum(['session', 'outside_session', 'daily_totals']), callId: text.nullable() }),
+    'voice_usage.recorded': z.strictObject({ sessionId: text, provider: text, kind: z.enum(['tts', 'stt']), requests: z.number().int().min(1),
+        characters: z.number().int().min(0).nullable(), seconds: z.number().min(0).nullable() }),
+    // Which model made a saved Planner decision and hashes of what it was asked (contract 70). Provenance, not a learning claim.
+    'planner.decision_recorded': z.strictObject({ homeworkId: text, decisionId: text, decidedAt: instant, modelId: text.nullable(),
+        promptHash: hash.nullable(), requestHash: hash.nullable(), turns: z.number().int().min(1) }),
+    // A reward receipt from her companion care plan, as saved (contract 70). Interaction fact, never learning evidence.
+    'reward.recorded': z.strictObject({ companionId: text, receiptId: text, kind: z.enum(['bonus_coins', 'boss_drop', 'chest_opened', 'coin_purchase', 'store_purchase',
+        'call_seconds_spent', 'arcade_minute_spent', 'video_call_earned', 'video_call_opened']), at: instant.nullable(), receipt: z.record(z.string(), z.unknown()) }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -89,6 +111,8 @@ export const actors: Record<FactType, readonly string[]> = {
     'child.fact_learned': ['system'], 'child.fact_retracted': ['parent'],
     'correction.recorded': ['parent', 'system'],
     'document.ingested': ['parent'], 'graded_test.recorded': ['parent'], 'teacher.note': ['parent'], 'paper.read': ['system'],
+    'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
+    'planner.decision_recorded': ['system'], 'reward.recorded': ['system'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -148,6 +172,22 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
             break;
         case 'paper.read':
             key = [p.testId, p.item];
+            break;
+        case 'session.started':
+        case 'session.ended':
+            key = p.sessionId;
+            break;
+        case 'ai_usage.recorded':
+            key = [p.sessionId, p.familyDay, p.model, p.part, p.source, p.callId];
+            break;
+        case 'voice_usage.recorded':
+            key = [p.sessionId, p.provider, p.kind];
+            break;
+        case 'planner.decision_recorded':
+            key = [p.homeworkId, p.decisionId];
+            break;
+        case 'reward.recorded':
+            key = [p.companionId, p.receiptId];
             break;
     }
     return eventId(type, key);

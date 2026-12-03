@@ -304,13 +304,16 @@ it("runs one next-board decision when two callers ask at once", async () => {
 });
 
 // BUGS.md S39 (owner, 2026-11-18: "imagine putting this on a friend's machine, it's a bomb"): every Planner turn kept a
-// full request copy forever (611 MB on the kiosk). A committed decision is never replayed, so its copies go and its
-// answers stay.
-it("drops a decision's request copies once it is committed, keeping its answers", async () => {
+// full request copy uncompressed (611 MB on the kiosk). Contract 70 (owner 2026-12-03): what the Planner was asked is
+// part of the record, so a committed decision's copies are gzipped and kept, and the decision names its model and hashes.
+it("compresses a decision's request copies once it is committed, and the decision names its model and hashes", async () => {
  const f=fixture(true);const opts={rootDir:f.rootDir};
  const decided=await runtime.advanceCanonicalCycleFromEvidence(f.request,opts);
  expect(decided.decisionHistory.at(-1)?.eventType).toBe('theory_decided');
  const all=fs.readdirSync(f.rootDir,{recursive:true}).map(String);
  expect(all.some(name=>name.includes('provider-receipts')&&name.endsWith('.json'))).toBe(true);
- expect(all.some(name=>name.includes('provider-diagnostics'))).toBe(false);
+ expect(all.some(name=>name.includes('provider-diagnostics')&&name.endsWith('.request.json'))).toBe(false);
+ expect(all.some(name=>name.includes('provider-diagnostics')&&name.endsWith('.request.json.gz'))).toBe(true);
+ expect(decided.decisionHistory.at(-1)?.provenance).toEqual({modelId:expect.any(String),promptHash:expect.stringMatching(/^[a-f0-9]{64}$/),
+   requestHash:expect.stringMatching(/^[a-f0-9]{64}$/),turns:expect.any(Number)});
 });

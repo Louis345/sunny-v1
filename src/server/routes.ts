@@ -1,4 +1,5 @@
 import { companionAbilitiesLine } from "./companionTurnTaking";
+import { noteVoiceUsage } from "./usageLedger";
 import { holdCompletion, raiseParentAlert } from "../engine/sunnyHealth";
 import { kioskLiveWeather } from "./liveWeather";
 import { takeServerTries, withServerTries } from "./itemAttemptFacts";
@@ -2140,6 +2141,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       const client = new ElevenLabsClient({ apiKey });
       const locators = getPronunciationLocators();
       // Her name the way her profile spells it for the voice (Ila 11/22: "they're saying my name wrong").
+      noteVoiceUsage({ kind: "tts", provider: "elevenlabs", characters: pronounceForTts(text).length });
       const audio = await client.textToSpeech.convert(voiceId, {
         text: pronounceForTts(text),
         modelId: companion.voiceModelId ?? DEFAULT_ELEVENLABS_MODEL,
@@ -2577,6 +2579,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         const elevenlabs = new ElevenLabsClient({ apiKey });
         const locators = getPronunciationLocators();
         const ttsStartedAt = Date.now();
+        noteVoiceUsage({ kind: "tts", provider: "elevenlabs", characters: pronounceForTts(spokenText).length });
         const audio = await elevenlabs.textToSpeech.convert(talk.voiceId, {
           text: pronounceForTts(spokenText),
           modelId: ttsModelId,
