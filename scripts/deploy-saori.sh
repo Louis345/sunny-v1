@@ -5,7 +5,8 @@
 #   2. Back up ~/SunnyData/*.db and the girls' context into ~/SunnyData/backups/<timestamp>.
 #   3. Fast-forward Saori's checkout to <sha> (never a merge commit, never a reset).
 #   4. Build. A failed build stops here and the running kiosk is left untouched.
-#   5. Restart the kiosk (sunny:run --subject homework; never --homework-domain) and wait for its startup checks.
+#   5. Keep the last run's ~/kiosk-run.log (timestamped in ~/kiosk-run-logs, newest 30), restart the kiosk
+#      (sunny:run --subject homework; never --homework-domain) and wait for its startup checks.
 set -euo pipefail
 
 SHA="${1:-}"
@@ -68,6 +69,8 @@ if ! remote "npm run build > ~/deploy-build.log 2>&1"; then
 fi
 say "[build] [passed]"
 
+# Contract 70: the last run's log is kept (timestamped, newest 30) instead of being overwritten by the restart.
+ssh -o ConnectTimeout=8 -o BatchMode=yes "$HOST" "bash -s ~/kiosk-run.log ~/kiosk-run-logs" < "$(dirname "$0")/rotate-kiosk-log.sh" || say "[kiosk-log] [rotate-failed] continuing"
 remote "pkill -f sunnyRun; pkill -f launch-kiosk; pkill -f 'server.ts --serve-static'; pkill -f kiosk-browser-profile; sleep 3; SUNNY_KIOSK_DEBUG_PORT=9222 nohup npm run sunny:run -- --subject homework > ~/kiosk-run.log 2>&1 < /dev/null & echo started" >/dev/null
 say "[kiosk] [restarting]"
 
