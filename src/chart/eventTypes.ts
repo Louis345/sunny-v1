@@ -9,7 +9,7 @@ export const EVENT_TYPES = [
   'learner.hypothesis', 'learner.hypothesis_evaluated', 'readiness.forecast',
   'school_test.recorded', 'forecast.evaluated', 'prediction.locked', 'prediction.scored', 'correction.recorded', 'child.fact_learned', 'child.fact_retracted',
   'document.ingested', 'graded_test.recorded', 'teacher.note', 'paper.read',
-  'ai_usage.recorded', 'voice_usage.recorded', 'planner.decision_recorded',
+  'ai_usage.recorded', 'voice_usage.recorded', 'planner.decision_recorded', 'reward.recorded',
 ] as const;
 export type EventType = typeof EVENT_TYPES[number];
 export type Actor = 'child' | 'parent' | 'planner' | 'creator' | 'system' | 'room';

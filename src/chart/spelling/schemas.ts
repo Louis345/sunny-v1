@@ -88,6 +88,9 @@ export const schemas = {
     // Which model made a saved Planner decision and hashes of what it was asked (contract 70). Provenance, not a learning claim.
     'planner.decision_recorded': z.strictObject({ homeworkId: text, decisionId: text, decidedAt: instant, modelId: text.nullable(),
         promptHash: hash.nullable(), requestHash: hash.nullable(), turns: z.number().int().min(1) }),
+    // A reward receipt from her companion care plan, as saved (contract 70). Interaction fact, never learning evidence.
+    'reward.recorded': z.strictObject({ companionId: text, receiptId: text, kind: z.enum(['bonus_coins', 'boss_drop', 'chest_opened', 'coin_purchase', 'store_purchase',
+        'call_seconds_spent', 'arcade_minute_spent', 'video_call_earned', 'video_call_opened']), at: instant.nullable(), receipt: z.record(z.string(), z.unknown()) }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -109,7 +112,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'correction.recorded': ['parent', 'system'],
     'document.ingested': ['parent'], 'graded_test.recorded': ['parent'], 'teacher.note': ['parent'], 'paper.read': ['system'],
     'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
-    'planner.decision_recorded': ['system'],
+    'planner.decision_recorded': ['system'], 'reward.recorded': ['system'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -182,6 +185,9 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
             break;
         case 'planner.decision_recorded':
             key = [p.homeworkId, p.decisionId];
+            break;
+        case 'reward.recorded':
+            key = [p.companionId, p.receiptId];
             break;
     }
     return eventId(type, key);
