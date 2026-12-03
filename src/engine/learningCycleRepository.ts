@@ -9,6 +9,7 @@ import { letterRushConfig, spellingExplainerConfig, spellingNativeConfig } from 
 import type { BoardCanvasProof } from './adventureBoardCanvas';
 import { renderBoardDefinition, journeyFrontier, journeyStopsLeft, type AdventureBoardDefinition } from '../shared/adventureBoardDefinition';
 import fs from "fs";
+import { mirrorMathAnswers } from "../chart/mathAnswers";
 import path from "path";
 import { createHash } from "crypto";
 import type {
@@ -2258,6 +2259,7 @@ export function transitionLearningCycle(
   atomicWrite(cyclePath(next.childId, next.homeworkId, opts), next);
   appendDecisionTrace(next, decision, opts);
   bondLocksAtLockTime(current, next);
+  mirrorMathAnswers(current, next); // contract 71: every math answer also in her chart; never throws
   return next;
 }
 

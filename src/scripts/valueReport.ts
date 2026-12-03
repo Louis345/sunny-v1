@@ -1,0 +1,63 @@
+import "dotenv/config";
+import fs from "node:fs";
+import path from "node:path";
+import { openChart } from "../chart/db";
+import { chartPath } from "../chart/guard";
+import { exportEvents } from "../chart/exportEvents";
+import type { ChartEvent } from "../chart/eventTypes";
+import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
+import { buildValueReport, renderValueReport } from "../engine/valueReport";
+import { resolveChildContextDir } from "../utils/contextRoot";
+
+/**
+ * Does Sunny work? (contract 71). Read-only: her learning cycles and her chart in, a markdown (or --json) report out.
+ *
+ *   npm run sunny:report:value -- --child ila [--subject spelling|math] [--since 2026-11-01] [--json]
+ */
+export function readCycles(childId: string, rootDir?: string): LearningCycleRecordV2[] {
+  const dir = path.join(resolveChildContextDir(childId, { rootDir }), "homework", "cycles");
+  const files = (() => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).sort(); } catch { return []; } })();
+  return files.flatMap(name => {
+    try {
+      const cycle = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")) as LearningCycleRecordV2;
+      return cycle?.schemaVersion === 2 && Array.isArray(cycle.observations) ? [cycle] : [];
+    } catch (error) {
+      console.error(` 🎮 [value-report] [cycle] [unreadable] child=${childId} file=${name} reason=${error instanceof Error ? error.message : String(error)}`);
+      return [];
+    }
+  });
+}
+
+/** Her chart rows, read-only; an empty list (logged) when her chart is not on this machine. */
+export function readChartEvents(childId: string): { events: ChartEvent[]; available: boolean } {
+  try {
+    if (!process.env.SUNNY_CHART_DIR?.trim() || !fs.existsSync(chartPath(childId, {}))) {
+      console.error(` 🎮 [value-report] [chart] [unavailable] child=${childId} reason=no_chart`);
+      return { events: [], available: false };
+    }
+    const db = openChart(childId, { readonly: true });
+    try { return { events: exportEvents(db), available: true }; } finally { db.close(); }
+  } catch (error) {
+    console.error(` 🎮 [value-report] [chart] [unavailable] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`);
+    return { events: [], available: false };
+  }
+}
+
+if (require.main === module) {
+  const argv = process.argv.slice(2);
+  const arg = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1]?.trim() : undefined; };
+  try {
+    const childId = arg("child")?.toLowerCase();
+    const since = arg("since");
+    if (!childId) throw new Error("usage: --child <id> [--subject spelling|math] [--since YYYY-MM-DD] [--json]");
+    if (since && !/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error("--since must be YYYY-MM-DD");
+    const cycles = readCycles(childId);
+    const chart = readChartEvents(childId);
+    const report = buildValueReport({ childId, cycles, events: chart.events, chartAvailable: chart.available, subject: arg("subject")?.toLowerCase(), since });
+    console.error(` 🎮 [value-report] [built] [ok] child=${childId} assignments=${report.assignments.length} chart=${chart.available}`);
+    process.stdout.write(`${argv.includes("--json") ? JSON.stringify(report, null, 2) : renderValueReport(report)}\n`);
+  } catch (error) {
+    console.error(` 🎮 [value-report] [built] [failed] reason=${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}
