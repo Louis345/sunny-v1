@@ -45,6 +45,7 @@
     "sunny:forecast:lock": "npx tsx src/scripts/lockSchoolForecast.ts",
     "sunny:ready": "npx tsx src/scripts/readyOnPaperReport.ts",
     "sunny:predictions": "npx tsx src/scripts/predictionHistory.ts",
+    "sunny:ledger:backfill": "npx tsx src/scripts/backfillSessionLedger.ts",
     "sunny:child:forget": "npx tsx src/scripts/forgetChildFact.ts",
     "sunny:ingest:scan": "npx tsx src/scripts/ingestScanResult.ts --child=ila",
     "sunny:ingest:tutoring": "npx tsx src/scripts/ingestTutoring.ts",
