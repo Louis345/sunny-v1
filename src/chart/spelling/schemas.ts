@@ -97,6 +97,10 @@ export const schemas = {
         prompt: z.string().max(4096).nullable(), childResponse: z.string().max(4096).nullable(), correct: z.boolean().nullable(), score: z.number().nullable(),
         assistance: z.strictObject({ status: z.enum(['unassisted', 'assisted', 'unknown']), scaffolds: z.array(text).max(100) }),
         exposure: text, provenance: text, measurementRole: text.nullable(), observedAt: text, confounds: z.array(text).max(500) }),
+    // Who taught her this subject that ISO week, as a parent says (contract 71). Append-only: a later row for the same
+    // child, subject and week supersedes an earlier one. Context for the value report, never learning evidence.
+    'teaching.source': z.strictObject({ childId: text, subject: text, isoWeek: z.string().regex(/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/),
+        who: z.enum(['sunny', 'parent', 'both', 'school_only']), note: text.nullable(), recordedAt: instant }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -118,7 +122,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'correction.recorded': ['parent', 'system'],
     'document.ingested': ['parent'], 'graded_test.recorded': ['parent'], 'teacher.note': ['parent'], 'paper.read': ['system'],
     'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
-    'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'],
+    'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -194,6 +198,9 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
             break;
         case 'reward.recorded':
             key = [p.companionId, p.receiptId];
+            break;
+        case 'teaching.source':
+            key = [p.childId, p.subject, p.isoWeek, p.recordedAt];
             break;
         case 'math.answer_observed':
             key = p; // the whole answer as it stood: re-mirroring is a duplicate, a change is a new row
