@@ -30,6 +30,7 @@ const samples: Record<FactType, Record<string, unknown>> = {
     'voice_usage.recorded': { sessionId: 's', provider: 'elevenlabs', kind: 'tts', requests: 1, characters: 10, seconds: null },
     'planner.decision_recorded': { homeworkId: 'hw', decisionId: 'hw:r1', decidedAt: '2026-12-03T15:00:00.000Z', modelId: 'claude-opus-5-5', promptHash: 'a'.repeat(64), requestHash: 'b'.repeat(64), turns: 1 },
     'reward.recorded': { companionId: 'elli', receiptId: 'chest:hw:n1', kind: 'chest_opened', at: '2026-12-03T15:00:00.000Z', receipt: { coins: 5 } },
+    'math.answer_observed': { homeworkId: 'hw', observationId: 'o1', itemId: 'p1', nodeId: 'b1', sourceId: 'activity:s:b1', prompt: '2 + 2 = ?', childResponse: '4', correct: true, score: 1, assistance: { status: 'unassisted', scaffolds: [] }, exposure: 'unseen', provenance: 'independent_probe', measurementRole: 'fresh_checkpoint', observedAt: '2026-12-03T15:00:00.000Z', confounds: ['first_response'] },
     'session.ended': { sessionId: 's', startedAt: '2026-12-03T15:00:00.000Z', endedAt: '2026-12-03T15:30:00.000Z', durationMs: 1800000, how: 'ended_normally', result: 'completed', minutes: null, stops: { played: 2, completed: 1 }, companionLatency: { count: 0, p50Ms: null, p90Ms: null } },
 };
 describe.each(Object.entries(samples) as [
@@ -42,7 +43,7 @@ describe.each(Object.entries(samples) as [
         expect(() => validateEvent({ ...event(), actor: actors[type].includes('room') ? 'planner' : 'room' })).toThrow('actor');
         expect(() => validatePayload(type, { ...payload, correctness: 'invented' })).toThrow();
         for (const key of Object.keys(payload))
-            expect(() => validatePayload(type, { ...payload, [key]: key === "delivered" ? "invalid" : false })).toThrow();
+            expect(() => validatePayload(type, { ...payload, [key]: key === "delivered" || key === "correct" ? "invalid" : false })).toThrow();
     });
     it('rejects every missing required field', () => {
         for (const key of Object.keys(payload)) {

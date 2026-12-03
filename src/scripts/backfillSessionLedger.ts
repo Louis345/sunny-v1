@@ -10,6 +10,8 @@ import { rewardReceipts } from "../engine/rewardLedger";
 import { listSessionFolders, sessionEndedPayload, sessionFolderFacts, sessionStartedPayload, type SessionFolderFacts } from "../server/sessionLedger";
 import { defaultSessionLogRoot } from "../server/session-debug-recorder";
 import { resolveContextRoot } from "../utils/contextRoot";
+import { writeMathAnswers } from "../chart/mathAnswers";
+import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 
 /**
  * Contract 70 backfill: every saved session folder becomes session.started / session.ended rows (how=backfilled when
@@ -21,6 +23,9 @@ import { resolveContextRoot } from "../utils/contextRoot";
  *
  *   npm run sunny:ledger:backfill -- --dry-run
  *   npm run sunny:ledger:backfill
+ *
+ * With --math-answers it also mirrors every saved math answer in her learning cycles as `math.answer_observed` rows
+ * (contract 71), idempotently: an answer already in her chart as it stands is skipped.
  */
 type Row = { type: FactType; payload: Record<string, unknown>; occurredAt: string };
 type Counts = Record<string, Record<string, number>>;
@@ -57,8 +62,20 @@ function usageRows(file: string, day: string): Row[] {
 const hasLiveUsage = (db: ChartDatabase, day: string) => Boolean(db.sql.prepare(
   "SELECT 1 FROM events WHERE type='ai_usage.recorded' AND json_extract(payload,'$.familyDay')=? AND json_extract(payload,'$.source')!='daily_totals' LIMIT 1").get(day));
 
+/** Every saved math learning cycle of a child, read as saved (unreadable files are logged and skipped). */
+function mathCycles(contextRoot: string, childId: string, log: (line: string) => void): LearningCycleRecordV2[] {
+  const dir = path.join(contextRoot, childId, "homework", "cycles");
+  const files = (() => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).sort(); } catch { return []; } })();
+  return files.flatMap(name => {
+    try {
+      const cycle = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")) as LearningCycleRecordV2;
+      return cycle?.domain === "math" && Array.isArray(cycle.observations) && Array.isArray(cycle.nodes) ? [cycle] : [];
+    } catch (error) { log(` 🎮 [ledger-backfill] [math-answers] [unreadable] child=${childId} file=${name} reason=${error instanceof Error ? error.message : String(error)}`); return []; }
+  });
+}
+
 export function backfillSessionLedger(options: { sessionRoot: string; usageDir: string; contextRoot: string; dryRun: boolean; usageChild?: string;
-  log?: (line: string) => void }): Counts {
+  mathAnswers?: boolean; log?: (line: string) => void }): Counts {
   const log = options.log ?? console.log;
   const folders = listSessionFolders(options.sessionRoot).flatMap(dir => { const facts = sessionFolderFacts(dir); return facts?.childId ? [{ dir, facts }] : []; });
   const childrenByDay = new Map<string, Set<string>>();
@@ -104,7 +121,11 @@ export function backfillSessionLedger(options: { sessionRoot: string; usageDir: 
       if (!options.dryRun && missing.length) {
         chart.sql.transaction(() => { for (const row of missing) recordFact(chart, row.type, row.payload as never, { occurred_at: row.occurredAt }); }).immediate();
       }
-      log(` 🎮 [ledger-backfill] [child] [${options.dryRun ? "would-write" : "written"}] child=${childId} ${TYPES.map(type => `${type}=${counts[childId][type]}`).join(" ")}`);
+      if (options.mathAnswers) {
+        counts[childId]["math.answer_observed"] = mathCycles(options.contextRoot, childId, log)
+          .reduce((sum, cycle) => sum + writeMathAnswers(chart, cycle, cycle.observations, options.dryRun), 0);
+      }
+      log(` 🎮 [ledger-backfill] [child] [${options.dryRun ? "would-write" : "written"}] child=${childId} ${Object.entries(counts[childId]).map(([type, n]) => `${type}=${n}`).join(" ")}`);
     } catch (error) {
       log(` 🎮 [ledger-backfill] [child] [failed] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -120,7 +141,7 @@ if (require.main === module) {
   const arg = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1]?.trim() : undefined; };
   try {
     backfillSessionLedger({ sessionRoot: arg("sessions") ?? defaultSessionLogRoot(), usageDir: arg("usage") ?? path.join(process.cwd(), "logs", "claude-usage"),
-      contextRoot: arg("context") ?? resolveContextRoot(), dryRun: argv.includes("--dry-run"), usageChild: arg("usage-child")?.toLowerCase() });
+      contextRoot: arg("context") ?? resolveContextRoot(), dryRun: argv.includes("--dry-run"), usageChild: arg("usage-child")?.toLowerCase(), mathAnswers: argv.includes("--math-answers") });
   } catch (error) {
     console.error(` 🎮 [ledger-backfill] [failed] reason=${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

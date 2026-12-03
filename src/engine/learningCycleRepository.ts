@@ -7,6 +7,7 @@ import { letterRushConfig, spellingExplainerConfig, spellingNativeConfig } from 
 import type { BoardCanvasProof } from './adventureBoardCanvas';
 import { renderBoardDefinition, journeyFrontier, journeyStopsLeft, type AdventureBoardDefinition } from '../shared/adventureBoardDefinition';
 import fs from "fs";
+import { mirrorMathAnswers } from "../chart/mathAnswers";
 import path from "path";
 import { createHash } from "crypto";
 import type {
@@ -2254,6 +2255,7 @@ export function transitionLearningCycle(
   assertPublishedBoardsImmutable(current, next);
   atomicWrite(cyclePath(next.childId, next.homeworkId, opts), next);
   appendDecisionTrace(next, decision, opts);
+  mirrorMathAnswers(current, next); // contract 71: every math answer also in her chart; never throws
   return next;
 }
 
