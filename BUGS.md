@@ -410,3 +410,7 @@ Rename or nickname a companion; more loot and reward variety; sound-it-out recor
 - **Orb Catcher drew two companions.** Fixed c7f0bb64 (the app hides its floating companion while the orb scene has her); not yet on Saori.
 - **Neon FaceTime picker shows the companion's starter outfit**, not the outfit she is wearing.
 - **Showroom: floating dialogue to remove;** consolidation and music options requested from a Fable design pass.
+
+## 2026-12-03 — found reviewing the morning session (open)
+- **Boss scored an answer against the wrong word after a relaunch (records wrong evidence).** In a spelling Boss, right after the game relaunched, two typed answers that were attempts at one word were saved against a different word (the next word's id), so that word shows two misses she never made; she spelled it right later in the same Boss. Logs looked normal (each answer saved with its launch id), so only a word-by-word read caught it. Needs: a test that a relaunched Boss keeps the word on screen and the word being scored the same, then a correction of the two rows.
+- **A parent's correction to a graded test is refused** (`chart_correction_has_dependents`) when teacher notes or AI readings cite the test, so a teacher's marking mistake cannot be corrected. Needs a way to correct a cited row (or correct the item, not the whole test).
