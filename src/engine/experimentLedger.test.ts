@@ -127,9 +127,9 @@ describe("the tutor writes its experiment and no longer grades itself", () => {
     expect(shape.read_back).toBeUndefined();
     expect(shape.expect_on_her_own).toBeDefined();
     const state = kit.initialState();
-    const input = decide.schema.parse({ ...decideInput, experiment: { trying: "A hill picture, then the same problem without it.", why: "5/6 with it, 2/6 without.", conclusion_on_last: "The picture did the work." } });
+    const input = decide.schema.parse({ ...decideInput, experiment: { trying: "A hill picture, then the same problem without it.", why: "5/6 with it, 2/6 without.", conclusion_on_last: "The picture did the work.", experience_bet: { plays_every_stop: 0.7, comes_back: 0.6, why: "She finished her last boards." } } });
     expect(decide.run(state, input)).toMatchObject({ ok: true });
-    expect(state.decision?.experiment).toEqual({ trying: "A hill picture, then the same problem without it.", why: "5/6 with it, 2/6 without.", conclusionOnLast: "The picture did the work." });
+    expect(state.decision?.experiment).toEqual({ trying: "A hill picture, then the same problem without it.", why: "5/6 with it, 2/6 without.", conclusionOnLast: "The picture did the work." , experienceBet: { playsEveryStop: 0.7, comesBack: 0.6, why: "She finished her last boards." } });
   });
 
   it("keeps an older frozen question's tools exactly as asked", () => {

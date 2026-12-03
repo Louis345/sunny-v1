@@ -86,7 +86,7 @@ export function recordedToolReply(lab: RecordedToolLab, request: any): any {
     const decide = (status: string, action: string) => ({ name: "decide", input: { status, reason: "From her recorded answers.", progression_action: pick(offered("decide", "progression_action"), action),
       preserve: [], change: [], test_next: [], next_evidence_required: ["Independent recall."], prediction_evaluation_ids: offered("decide", "prediction_evaluation_ids"), revised_hypothesis: "",
       // A new question offers the experiment (owner 2026-11-24); a frozen older one asks for the self-review.
-      ...(properties("decide").experiment ? { experiment: { trying: "This board.", why: "From her answers.", conclusion_on_last: "From the ledger." } } : {}),
+      ...(properties("decide").experiment ? { experiment: { trying: "This board.", why: "From her answers.", conclusion_on_last: "From the ledger.", experience_bet: { plays_every_stop: 0.7, comes_back: 0.6, why: "She finished her last boards." } } } : {}),
       ...(properties("decide").self_review ? { self_review: { what_i_tried: "From my journal.", what_happened: "From her track record.", why: "From her answers.", what_i_keep: "What worked.", what_i_change_now: "This board." } } : {}) } });
     if (lab.decisions > 1) return message([decide("inconclusive", "await_calibration"), { name: "finish_board", input: { title: "Waiting", endpoint_label: "Finish", single_path_reason: "Awaiting graded work." } }]);
     if (turn === 0) {

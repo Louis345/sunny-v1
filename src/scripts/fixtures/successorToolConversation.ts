@@ -38,7 +38,7 @@ export function successorToolReply(recorded: unknown, request: any): any {
       why: decision.selfReview?.why ?? decision.reason, what_i_keep: decision.selfReview?.whatIKeep ?? "What she enjoyed.", what_i_change_now: decision.selfReview?.whatIChangeNow ?? (decision.change?.join(" ") || "The recorded board.") } } : {}),
     // Owner 2026-11-24: a new question offers the experiment; a recorded decision's self-review answers it.
     ...(schema("decide").experiment ? { experiment: { trying: decision.selfReview?.whatIChangeNow ?? (decision.change?.join(" ") || "The recorded board."), why: decision.selfReview?.why ?? decision.reason,
-      conclusion_on_last: decision.selfReview?.whatHappened ?? "First experiment." } } : {}),
+      conclusion_on_last: decision.selfReview?.whatHappened ?? "First experiment.", experience_bet: { plays_every_stop: 0.7, comes_back: 0.6, why: "She finished her last boards." } } } : {}),
     ...(schema("decide").expect_on_her_own && decision.expectations ? { expect_on_her_own: decision.expectations } : {}),
     ...(schema("decide").game_notes && decision.gameNotes ? { game_notes: decision.gameNotes } : {}),
     ...(schema("decide").ready_on_paper && decision.readyOnPaper ? { ready_on_paper: decision.readyOnPaper } : {}) } };

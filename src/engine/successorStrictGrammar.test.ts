@@ -58,6 +58,28 @@ describe("the next-board strict grammar does not grow with her history", () => {
   }
 });
 
+// 2026-12-03, Reina on the kiosk: after her Boss the next math board was refused with "Schemas contains too many
+// optional parameters (25)" and she got "I'll finish it for next time" the night before her test. Why the human
+// caught it: a short board and a wait. Why the logs did not alert: the 400 was logged, but nothing raised it. Why the lab
+// missed it: the fixture below asks the older questions (selfReview), not today's (experiment, game verdicts, shelf,
+// daily goal, live record), so a new optional field (experience_bet) was never counted. Invariant: today's question fits.
+describe("today's next-board question fits the strict limits", () => {
+  for (const [subject, extra] of [["spelling", {}], ["math", { problems: 30 }]] as const) {
+    it(`${subject}: experiment, game verdicts, shelf, library, daily goal and live record together stay within 24 optional fields`, () => {
+      const facts: SuccessorFacts = { ...history({ ...large, ...extra }), selfReview: false, experiment: true, gameVerdicts: true, dailyGoal: true,
+        shelf: [{ ref: "hw-lab-1/game-1", title: "Lab game", homeworkId: "hw-lab-1", playedOn: "2026-12-01", answerForm: "numeric", answers: 4, right: 3, firstTries: { alone: 2, aloneRight: 1, of: 4 } as never }],
+        playedGames: [{ nodeId: "hw-lab:b1:game", title: "Played", answers: 4, right: 2 }],
+        libraryGames: { games: [{ id: "lab-quest", title: "Lab Quest", role: "quest" }, { id: "lab-teach", title: "Lab Classroom", role: "teach" }] }, childEvidence: { childId: "lab", homeworkId: "hw-lab", asOf: "2026-12-03T00:00:00.000Z" } };
+      const strict = plannerToolDefinitions(spellingSuccessorToolkit(facts).tools).filter(tool => (tool as { strict?: boolean }).strict);
+      const budget = strictBudget(strict);
+      console.log(` 🎮 [strict-budget] [today] [${subject}] tools=${strict.map(tool => `${tool.name}:${strictBudget([tool]).optional}`).join(",")} optional=${budget.optional}`);
+      expect(budget.unsupported).toEqual([]);
+      expect(budget.optional).toBeLessThanOrEqual(24);
+      expect(budget.unions).toBeLessThanOrEqual(16);
+    });
+  }
+});
+
 // P5 (2026-11-14): with the grammar small again, the next-board stage starts strict (memory expires). Invariant: the
 // strict tools stay within the documented limits (24 optional fields, 16 either-or fields, nothing unsupported), and no
 // strict enum is ever built from her history again: no allowed value is a game, word, evaluation or problem id of hers.

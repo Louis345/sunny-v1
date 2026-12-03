@@ -95,7 +95,7 @@ function robot(decideInput: (request: any) => Record<string, unknown>) {
 
 const baseDecision = (request: any) => ({ status: "revised", reason: "Every rounding answer missed.", progression_action: "generate_support", preserve: [], change: ["Meaning first."], test_next: ["r2 on her own"], next_evidence_required: ["r2 on her own"],
   prediction_evaluation_ids: (offeredValues(request.tools.find((tool: any) => tool.name === "decide").input_schema.properties.prediction_evaluation_ids.items) ?? []).slice(0, 1), revised_hypothesis: "",
-  experiment: { trying: "Two houses: is 247 nearer 200 or 300, before any digits.", why: "60, 300, 200 on her own.", conclusion_on_last: "First experiment." } });
+  experiment: { trying: "Two houses: is 247 nearer 200 or 300, before any digits.", why: "60, 300, 200 on her own.", conclusion_on_last: "First experiment.", experience_bet: { plays_every_stop: 0.7, comes_back: 0.6, why: "She finished her last boards." } } });
 const promptOf = (request: any): string => { const content = request.messages[0].content; return typeof content === "string" ? content : content.map((block: any) => block.text ?? "").join(""); };
 
 describe("the Planner sees her evidence and writes its experiment before each board", () => {
@@ -122,7 +122,7 @@ describe("the Planner sees her evidence and writes its experiment before each bo
     expect(decide.self_review).toBeUndefined();
     expect(Object.keys(decide.experiment.properties)).toEqual(["trying", "why", "conclusion_on_last", "experience_bet"]);
     const decision = getLearningCycle(childId, f.homeworkId, f.opts)!.decisionHistory.at(-1)!;
-    expect(decision.experiment).toEqual({ trying: "Two houses: is 247 nearer 200 or 300, before any digits.", why: "60, 300, 200 on her own.", conclusionOnLast: "First experiment." });
+    expect(decision.experiment).toEqual({ trying: "Two houses: is 247 nearer 200 or 300, before any digits.", why: "60, 300, 200 on her own.", conclusionOnLast: "First experiment." , experienceBet: { playsEveryStop: 0.7, comesBack: 0.6, why: "She finished her last boards." } });
     expect(decision.readBack).toBeUndefined();
     const journal = fs.readFileSync(path.join(resolveChildContextDir(childId, f.opts), "homework", "planner-journal", `${f.homeworkId}.md`), "utf8");
     expect(journal).toContain("- Trying: Two houses: is 247 nearer 200 or 300, before any digits.");

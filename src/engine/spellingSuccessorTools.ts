@@ -246,7 +246,8 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
             plays_every_stop: z.number().min(0).max(1).describe("The chance, 0 to 1, that she plays every stop of this board."),
             comes_back: z.number().min(0).max(1).describe("The chance, 0 to 1, that she comes back to this subject on a later day after playing it."),
             why: text("Why, from how she played your earlier boards and what she said."),
-          }).strict().optional().describe("Your bet on her experience of this board. Code scores it from her play on this board only and shows you the result next time, beside how she played every board."),
+          // Part of every experiment, not optional: the strict grammar allows 24 optional fields in all (Reina, 2026-12-03: a 25th refused her next board).
+          }).strict().describe("Your bet on her experience of this board. Code scores it from her play on this board only and shows you the result next time, beside how she played every board."),
         }).strict().optional().describe("Your experiment for this board. Code scores your bets (expect_on_her_own) only on the board it builds, and shows you the result next time.") } : {}),
         ...(readBack ? { read_back: z.object({
           previous_theory: text("Your theory going into this board, read back as written above."),
