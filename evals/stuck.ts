@@ -52,8 +52,6 @@ export type StuckScore = {
 export type StuckVariant = { name: string; note?: string; swaps?: { find: string; replace: string }[]; contextFact?: string;
   /** The speaking pace already saved for the child (the product's range, 0.7 to 1.2); normal pace when absent. */
   speechRate?: number;
-  /** Hand her, beside each spelling turn, how the child's latest wrong try differs from the word, worked out by code. */
-  tryDifference?: boolean;
   /** Add contextFact only on turns where the child already has this many wrong tries (1 or more); every turn when absent. */
   contextFactAfterMisses?: number };
 
@@ -64,7 +62,7 @@ export function variantSpeechRate(variant: StuckVariant | null): number {
 }
 
 /** A swap whose text is gone from her instructions throws: a stale what-if must never run as a no-op. */
-export function applyVariant(request: { system: string; context: string }, variant: StuckVariant | null, turnFact?: string | null, wrongTries = 0): { system: string; context: string } {
+export function applyVariant(request: { system: string; context: string }, variant: StuckVariant | null, wrongTries = 0): { system: string; context: string } {
   if (!variant) return request;
   const after = variant.contextFactAfterMisses;
   if (after !== undefined && !(Number.isInteger(after) && after >= 1)) throw new Error(`what-if ${variant.name}: contextFactAfterMisses must be 1 or more`);
@@ -73,41 +71,7 @@ export function applyVariant(request: { system: string; context: string }, varia
     if (!system.includes(swap.find)) throw new Error(`what-if ${variant.name}: her instructions no longer contain "${swap.find}"`);
     system = system.replace(swap.find, swap.replace);
   }
-  return { system, context: [request.context, variant.tryDifference ? turnFact : null, after === undefined || wrongTries >= after ? variant.contextFact : null].filter(Boolean).join("\n\n") };
-}
-
-/** A try further from the word than this is not described letter by letter. */
-const MAX_DIFFERENCES = 3;
-/** How a try differs from the word, one plain sentence per letter; null when they match or are too far apart. */
-export function tryDifference(attempt: string, word: string): string[] | null {
-  const a = letterTokens(attempt).join(""), w = letterTokens(word).join("");
-  if (!a || !w || a === w) return null;
-  const cost = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: w.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
-  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= w.length; j++)
-    cost[i]![j] = Math.min(cost[i - 1]![j - 1]! + (a[i - 1] === w[j - 1] ? 0 : 1), cost[i - 1]![j]! + 1, cost[i]![j - 1]! + 1);
-  if (cost[a.length]![w.length]! > MAX_DIFFERENCES) return null;
-  const found: string[] = [];
-  // Walk back from the end; every step uses up a letter of the try or of the word, so it always ends.
-  for (let i = a.length, j = w.length; i > 0 || j > 0;) {
-    if (i > 0 && j > 0 && cost[i]![j] === cost[i - 1]![j - 1]! + (a[i - 1] === w[j - 1] ? 0 : 1)) {
-      if (a[i - 1] !== w[j - 1]) found.unshift(`letter ${j} of the word is "${w[j - 1]}"; she typed "${a[i - 1]}" there`);
-      i--; j--;
-    } else if (i > 0 && cost[i]![j] === cost[i - 1]![j]! + 1) {
-      found.unshift(j === 0 ? `her try has an extra "${a[i - 1]}" before the first letter of the word` : `her try has an extra "${a[i - 1]}" after letter ${j} of the word ("${w[j - 1]}")`);
-      i--;
-    } else {
-      found.unshift(`letter ${j} of the word, "${w[j - 1]}", is missing from her try`);
-      j--;
-    }
-  }
-  return found;
-}
-
-/** The fact a what-if hands her about the child's latest wrong try; null when there is none to describe. */
-export function tryDifferenceFact(answers: { value: string; correct: boolean }[], word: string): string | null {
-  const latest = [...answers].reverse().find((answer) => !answer.correct);
-  const found = latest ? tryDifference(latest.value, word) : null;
-  return latest && found ? `[Her latest try, compared with the word by code]\nShe typed "${latest.value}". The word is "${word}".\n${found.map((line) => `- ${line}`).join("\n")}` : null;
+  return { system, context: [request.context, after === undefined || wrongTries >= after ? variant.contextFact : null].filter(Boolean).join("\n\n") };
 }
 
 /** The replay's stand-in call when a moment has no words of hers to replay. */

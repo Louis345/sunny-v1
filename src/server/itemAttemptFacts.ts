@@ -123,6 +123,47 @@ export function itemAttemptFacts(childId: string, nodeId: string | undefined, it
   return `${open}; her answers so far: ${list}; her last answer ${span(now - last.at)} ago${before ? `, ${span(last.at - before.at)} after the one before` : ""}.`;
 }
 
+/** A try further from the word than this is not described letter by letter. */
+const MAX_DIFFERENCES = 3;
+const lettersOf = (text: string) => (text.normalize("NFC").toLowerCase().match(/[a-z]+/g) ?? []).join("");
+/** How a try differs from the word, one plain sentence per letter; null when they match or are too far apart. */
+export function tryDifference(attempt: string, word: string): string[] | null {
+  const a = lettersOf(attempt), w = lettersOf(word);
+  if (!a || !w || a === w) return null;
+  const cost = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: w.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= w.length; j++)
+    cost[i]![j] = Math.min(cost[i - 1]![j - 1]! + (a[i - 1] === w[j - 1] ? 0 : 1), cost[i - 1]![j]! + 1, cost[i]![j - 1]! + 1);
+  if (cost[a.length]![w.length]! > MAX_DIFFERENCES) return null;
+  const found: string[] = [];
+  // Walk back from the end; every step uses up a letter of the try or of the word, so it always ends.
+  for (let i = a.length, j = w.length; i > 0 || j > 0;) {
+    if (i > 0 && j > 0 && cost[i]![j] === cost[i - 1]![j - 1]! + (a[i - 1] === w[j - 1] ? 0 : 1)) {
+      if (a[i - 1] !== w[j - 1]) found.unshift(`letter ${j} of the word is "${w[j - 1]}"; she typed "${a[i - 1]}" there`);
+      i--; j--;
+    } else if (i > 0 && cost[i]![j] === cost[i - 1]![j]! + 1) {
+      found.unshift(j === 0 ? `her try has an extra "${a[i - 1]}" before the first letter of the word` : `her try has an extra "${a[i - 1]}" after letter ${j} of the word ("${w[j - 1]}")`);
+      i--;
+    } else {
+      found.unshift(`letter ${j} of the word, "${w[j - 1]}", is missing from her try`);
+      j--;
+    }
+  }
+  return found;
+}
+
+/**
+ * Her latest try on the open spelling word, compared with the word by code (parent, 2026-12-02: help on a repeated miss
+ * did not point at the letter she had wrong). A fact only: what to say about it is her companion's. Nothing before a
+ * try, once she has it right, or when the try is too far from the word to describe.
+ */
+export function itemTryDifferenceFact(childId: string, nodeId: string | undefined, itemId: string | undefined, word: string | undefined): string {
+  const last = nodeId && itemId ? items.get(gameKey(childId, nodeId))?.get(itemId)?.answers.at(-1) : undefined;
+  const found = last?.correct === false && word ? tryDifference(last.value, word) : null;
+  if (!last || !found) return "";
+  console.log(` 🎮 [item-attempts] [try-difference] child=${childId} node=${nodeId} item=${itemId} differences=${found.length}`);
+  return `[Her latest try, compared with the word by code]\nShe typed "${last.value}". The word is "${word}".\n${found.map(line => `- ${line}`).join("\n")}`;
+}
+
 /** Her pace facts from her chart: recorded traits and how she has answered on this homework, counted by code. */
 export function childPaceFacts(demographics: { diagnoses?: string[]; attentionSpan?: string } | undefined, cycle: Pick<LearningCycleRecordV2, "observations"> | null | undefined): string {
   const lines: string[] = [];

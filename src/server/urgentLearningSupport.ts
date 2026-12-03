@@ -1,5 +1,5 @@
 import { replyOverlap } from "../engine/companionPresenceAudit";
-import { childPaceFacts, itemAttemptFacts, lastOpenedItem } from "./itemAttemptFacts";
+import { childPaceFacts, itemAttemptFacts, itemTryDifferenceFact, lastOpenedItem } from "./itemAttemptFacts";
 import { sunnyHealthFacts } from "../engine/sunnyHealth";
 import { isCompanionSpeechMuted, noteCompanionHelpOnItem } from "./companionItemHelp";
 import { gamePaceFacts, noteGamePace } from "./gamePace";
@@ -256,6 +256,8 @@ export function buildActivityCompanionContext(input: {
   // Her tries on the open problem and her pace from her chart (2026-11-10): facts, the companion judges.
   const pace = activityOnScreen ? [gamePaceFacts(input.childId, input.snapshot?.nodeId), itemAttemptFacts(input.childId, input.snapshot?.nodeId, openItemId),
     input.snapshot?.nodeId ? childPaceFacts(chart?.demographics, cycle) : ""].filter(Boolean).join("\n") : "";
+  // How her latest wrong try differs from the open word, worked out by code (parent, 2026-12-02): a fact, the companion judges.
+  const tryDifferenceText = activityOnScreen ? itemTryDifferenceFact(input.childId, input.snapshot?.nodeId, openItemId, openWord) : "";
   // Her companion answering while a problem is open is help on that problem: saved with its answer (2026-11-10).
   if (openProblem && input.presence === "summoned" && input.snapshot?.nodeId && openItemId) noteCompanionHelpOnItem(input.childId, input.snapshot.nodeId, openItemId);
   const remembered = buildShowroomTalkMemoryPrompt(
@@ -296,7 +298,7 @@ export function buildActivityCompanionContext(input: {
     try { subjects = describeSubjectDoorsForCompanion(subjectDoorsFromChart(chart)); }
     catch (error) { console.warn(` 🎮 [companion-context] [subjects] [unavailable] child=${input.childId}`, error); }
   }
-  return [health, hearing, board, subjects, pace, liveBoard, tutorPlan, problemText, unseenText, recent, unnamedPets, input.speechRate === undefined ? "" : `Configured speech speed: ${input.speechRate} (1=normal; stays for every next problem in this game; another game or a check starts at normal pace).`, memory, testObjective, spelling].filter(Boolean).join("\n\n");
+  return [health, hearing, board, subjects, pace, tryDifferenceText, liveBoard, tutorPlan, problemText, unseenText, recent, unnamedPets, input.speechRate === undefined ? "" : `Configured speech speed: ${input.speechRate} (1=normal; stays for every next problem in this game; another game or a check starts at normal pace).`, memory, testObjective, spelling].filter(Boolean).join("\n\n");
 }
 
 type CompanionCycle = NonNullable<NonNullable<ReturnType<typeof readCompanionChart>>["learningCycle"]>;

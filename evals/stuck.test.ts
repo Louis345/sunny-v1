@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALL_LINE, applyVariant, tryDifference, tryDifferenceFact, variantSpeechRate, namesWord, scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase } from "./stuck";
+import { CALL_LINE, applyVariant, variantSpeechRate, namesWord, scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase } from "./stuck";
 
 // Invented words and lines only: real moments live in the private evals folder, never in the repo.
 const LIST = ["lantern", "garden", "harvest"];
@@ -72,12 +72,12 @@ describe("stuck-moment what-if", () => {
 
   it("adds the context fact only on turns with enough wrong tries, when the what-if asks for that", () => {
     const stuckOnly = { name: "stuck-only", contextFact: "[Stuck moment]", contextFactAfterMisses: 2 };
-    expect(applyVariant(request, stuckOnly, null, 1).context).toBe(request.context);
-    expect(applyVariant(request, stuckOnly, null, 2).context).toBe(`${request.context}\n\n[Stuck moment]`);
+    expect(applyVariant(request, stuckOnly, 1).context).toBe(request.context);
+    expect(applyVariant(request, stuckOnly, 2).context).toBe(`${request.context}\n\n[Stuck moment]`);
     // No count given is no wrong tries: chat and first tries never see it.
     expect(applyVariant(request, stuckOnly).context).toBe(request.context);
     // Without the option the fact rides on every turn, as before.
-    expect(applyVariant(request, { name: "always", contextFact: "[Note]" }, null, 0).context).toBe(`${request.context}\n\n[Note]`);
+    expect(applyVariant(request, { name: "always", contextFact: "[Note]" }, 0).context).toBe(`${request.context}\n\n[Note]`);
     expect(() => applyVariant(request, { name: "zero", contextFact: "[Note]", contextFactAfterMisses: 0 })).toThrow(/zero.*1 or more/);
   });
 
@@ -86,31 +86,6 @@ describe("stuck-moment what-if", () => {
     expect(variantSpeechRate({ name: "plain" })).toBe(1);
     expect(variantSpeechRate({ name: "slow", speechRate: 0.85 })).toBe(0.85);
     expect(() => variantSpeechRate({ name: "crawl", speechRate: 0.5 })).toThrow(/crawl.*0\.7.*1\.2/);
-  });
-
-  it("works out, letter by letter, how a try differs from the word", () => {
-    expect(tryDifference("lamtern", "lantern")).toEqual(['letter 3 of the word is "n"; she typed "m" there']);
-    expect(tryDifference("lantrn", "lantern")).toEqual(['letter 5 of the word, "e", is missing from her try']);
-    expect(tryDifference("lanttern", "lantern")).toEqual(['her try has an extra "t" after letter 3 of the word ("n")']);
-    expect(tryDifference("elantern", "lantern")).toEqual(['her try has an extra "e" before the first letter of the word']);
-    expect(tryDifference("Lamtrn ", "lantern")).toHaveLength(2);
-    // The same word, or a try too far away to describe letter by letter, gives nothing.
-    expect(tryDifference("lantern", "lantern")).toBeNull();
-    expect(tryDifference("harvest", "lantern")).toBeNull();
-    expect(tryDifference("", "lantern")).toBeNull();
-  });
-
-  it("turns her latest wrong try into one fact, and only when the what-if asks for it", () => {
-    const answers = [{ value: "lantrn", correct: false }, { value: "lamtern", correct: false }];
-    const fact = tryDifferenceFact(answers, "lantern");
-    expect(fact).toContain('"lamtern"');
-    expect(fact).toContain('letter 3 of the word is "n"; she typed "m" there');
-    expect(fact).not.toContain("missing");
-    expect(tryDifferenceFact([], "lantern")).toBeNull();
-    expect(tryDifferenceFact([{ value: "harvest", correct: false }], "lantern")).toBeNull();
-    const request = { system: "She likes jokes.", context: "[Board]" };
-    expect(applyVariant(request, { name: "diff", tryDifference: true, contextFact: "[Parent note]" }, fact).context).toBe(`[Board]\n\n${fact}\n\n[Parent note]`);
-    expect(applyVariant(request, { name: "plain" }, fact).context).toBe("[Board]");
   });
 });
 

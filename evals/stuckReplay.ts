@@ -28,11 +28,11 @@ import { createSpeechTools } from "../src/server/companionSpeechTools";
 import { COMPANION_SPOKEN_TURN_PROMPT, companionAbilitiesLine } from "../src/server/companionTurnTaking";
 import { buildCurrentBoardSnapshot } from "../src/server/currentBoardSnapshot";
 import { noteGamePace } from "../src/server/gamePace";
-import { noteItemAnswer, noteItemOpened } from "../src/server/itemAttemptFacts";
+import { itemTryDifferenceFact, noteItemAnswer, noteItemOpened } from "../src/server/itemAttemptFacts";
 import { buildActivityCompanionContext, noteCompanionReply } from "../src/server/urgentLearningSupport";
 import { findCaseTextInPrompts } from "./checks";
 import { PRICES } from "./judge";
-import { applyVariant, tryDifferenceFact, variantSpeechRate, scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase, type StuckExpect, type StuckScore, type StuckTurn, type StuckVariant } from "./stuck";
+import { applyVariant, variantSpeechRate, scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase, type StuckExpect, type StuckScore, type StuckTurn, type StuckVariant } from "./stuck";
 
 const EVALS_DIR = process.env.SUNNY_EVALS_DIR ?? path.join(os.homedir(), "SunnyEvals");
 const SET = process.env.STUCK_SET ?? "2026-12-02";
@@ -100,14 +100,17 @@ async function buildLive(variant: StuckVariant | null) {
         ...(spelling ? { assessmentMode: check, practiceCapture: !check } : { currentChallenge: moment.item }) } });
     const spellingAssessment = spelling ? { audioPlaybacks: 1, instrument: check ? "discovery" as const : "practice" as const, nodeId: NODE, homeworkId: "stuck-eval", itemId: ITEM,
       word: moment.item, artifactHash: "eval", audioDelivered: true, supportIds: [], lettersVisible: false } : undefined;
-    const context = buildActivityCompanionContext({ snapshot, childSpeech: turn.childLine, childId, companionId: "Elli", presence: "summoned", spellingAssessment, speechRate: variantSpeechRate(variant) });
+    const built = buildActivityCompanionContext({ snapshot, childSpeech: turn.childLine, childId, companionId: "Elli", presence: "summoned", spellingAssessment, speechRate: variantSpeechRate(variant) });
+    // A replay has no chart, so the product's builder cannot look up the open word there; the replay hands over the product's own fact from the same tries record.
+    const tryFact = spelling ? itemTryDifferenceFact(childId, NODE, ITEM, moment.item) : "";
+    const context = [built, tryFact && !built.includes(tryFact) ? tryFact : ""].filter(Boolean).join("\n\n");
     const called: string[] = [];
     let rate = variantSpeechRate(variant);
     const tools = {
       ...createReplayWordTools({ snapshot: () => snapshot, playbackBusy: () => false, assessmentItemId: () => (check ? ITEM : undefined), requestNarration: () => { called.push("spellingHelp"); } } as never),
       ...createSpeechTools({ getSpeechRate: () => rate, setSpeechRate: (speed: number) => { rate = speed; return { speed }; } } as never, () => { called.push("setSpeechRate"); }),
     };
-    const whatIf = applyVariant({ system: `${base}\n\n${COMPANION_SPOKEN_TURN_PROMPT}\n\n${COMPANION_EXPRESSION_PROMPT}\n\n${companionAbilitiesLine(Object.keys(tools))}`, context }, variant, spelling ? tryDifferenceFact(turn.answers, moment.item) : null, turn.answers.filter((answer) => !answer.correct).length);
+    const whatIf = applyVariant({ system: `${base}\n\n${COMPANION_SPOKEN_TURN_PROMPT}\n\n${COMPANION_EXPRESSION_PROMPT}\n\n${companionAbilitiesLine(Object.keys(tools))}`, context }, variant, turn.answers.filter((answer) => !answer.correct).length);
     const history: ModelMessage[] = turn.priorReplies.flatMap((reply, index): ModelMessage[] => [
       { role: "user", content: turn.priorChildLines[index] ?? "" }, { role: "assistant", content: reply }]);
     const userMessage = [turn.childLine, whatIf.context].filter(Boolean).join("\n\n");
@@ -157,7 +160,7 @@ async function main() {
   const variantName = flags.includes("--variant") ? flags[flags.indexOf("--variant") + 1] : undefined;
   if (variantName && mode !== "live") throw new Error("--variant only applies to a live replay");
   const variant = variantName ? { ...readPrivate<Omit<StuckVariant, "name">>(path.join("variants", `${variantName}.json`)), name: variantName } : null;
-  if (variant) console.log(` 🎮 [stuck-eval] [what-if] [loaded] name=${variant.name} swaps=${variant.swaps?.length ?? 0} context_fact=${variant.contextFact ? "yes" : "no"} context_fact_after_misses=${variant.contextFactAfterMisses ?? "every turn"} try_difference=${variant.tryDifference ? "yes" : "no"} speech_rate=${variantSpeechRate(variant)}`);
+  if (variant) console.log(` 🎮 [stuck-eval] [what-if] [loaded] name=${variant.name} swaps=${variant.swaps?.length ?? 0} context_fact=${variant.contextFact ? "yes" : "no"} context_fact_after_misses=${variant.contextFactAfterMisses ?? "every turn"} speech_rate=${variantSpeechRate(variant)}`);
   const moments = readPrivate<{ cases: StuckCase[] }>(`stuck-moments-${SET}.json`).cases.filter((moment) => !only || only.includes(moment.id));
   const expects = new Map(readPrivate<Key>(`answer-key-${SET}.json`).cases.map((entry) => [entry.id, entry.expects ?? null]));
   const listWords = [...new Set(moments.filter((moment) => moment.kind === "Spelling").map((moment) => moment.item))];
