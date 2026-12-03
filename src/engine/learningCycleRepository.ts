@@ -410,8 +410,11 @@ export type LearningCycleDecision = {
 
 /** One call the Planner made: whether her next answer on her own for this word or problem will be right. */
 export type PlannerExpectation = { itemId: string; onHerOwn: boolean };
+/** The tutor's bet on her experience of a board (owner 2026-12-02): the chance she plays every stop, and the chance she
+ * comes back to this subject on a later day. Scored by code from her play on that board only (contract 69). */
+export type ExperienceBet = { playsEveryStop: number; comesBack: number; why: string };
 /** What the tutor tries on this board, why, and its conclusion on the last experiment (owner 2026-11-24). */
-export type PlannerExperiment = { trying: string; why: string; conclusionOnLast: string };
+export type PlannerExperiment = { trying: string; why: string; conclusionOnLast: string; experienceBet?: ExperienceBet };
 
 /** The Planner reviews itself (contract 56, owner 2026-11-08): its words, stored with the decision. */
 export type PlannerSelfReview = { whatITried: string; whatHappened: string; why: string; whatIKeep?: string; whatIChangeNow: string };

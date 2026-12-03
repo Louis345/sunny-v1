@@ -242,6 +242,11 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
           trying: text("What you are trying on this board, and what it should change in her answers on her own."),
           why: text("Why this is the next thing to try, from her answers and her words."),
           conclusion_on_last: text("What reality said about your last experiment, from the ledger: its bets as code scored them. On a first experiment, say so."),
+          experience_bet: z.object({
+            plays_every_stop: z.number().min(0).max(1).describe("The chance, 0 to 1, that she plays every stop of this board."),
+            comes_back: z.number().min(0).max(1).describe("The chance, 0 to 1, that she comes back to this subject on a later day after playing it."),
+            why: text("Why, from how she played your earlier boards and what she said."),
+          }).strict().optional().describe("Your bet on her experience of this board. Code scores it from her play on this board only and shows you the result next time, beside how she played every board."),
         }).strict().optional().describe("Your experiment for this board. Code scores your bets (expect_on_her_own) only on the board it builds, and shows you the result next time.") } : {}),
         ...(readBack ? { read_back: z.object({
           previous_theory: text("Your theory going into this board, read back as written above."),
@@ -275,7 +280,7 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
       run: (state, input) => {
         const review = (input as { self_review?: Record<"what_i_tried" | "what_happened" | "why" | "what_i_keep" | "what_i_change_now", string> }).self_review;
         const bets = (input as { expect_on_her_own?: Array<{ item: string; right: boolean }> }).expect_on_her_own;
-        const experiment = (input as { experiment?: { trying: string; why: string; conclusion_on_last: string } }).experiment;
+        const experiment = (input as { experiment?: { trying: string; why: string; conclusion_on_last: string; experience_bet?: { plays_every_stop: number; comes_back: number; why: string } } }).experiment;
         const notes = (input as { game_notes?: Array<{ game: string; verdict: "keep" | "fix" | "retire"; why: string }> }).game_notes;
         // The school-test forecast is checked by code: every word, chances 0 to 1, a score range in order (2026-11-13).
         const forecast = (input as { school_test_forecast?: unknown }).school_test_forecast;
@@ -302,7 +307,8 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
           nextEvidenceRequired: input.next_evidence_required ?? [], predictionEvaluationIds: [...new Set(input.prediction_evaluation_ids ?? [])], revisedHypothesis: input.revised_hypothesis ?? "",
           ...(readBack ? { readBack: settleReadBack((input as { read_back?: ReadBackInput }).read_back, readBackIds) } : {}),
           ...(review ? { selfReview: { whatITried: review.what_i_tried, whatHappened: review.what_happened, why: review.why, whatIKeep: review.what_i_keep, whatIChangeNow: review.what_i_change_now } } : {}),
-          ...(experiment ? { experiment: { trying: experiment.trying, why: experiment.why, conclusionOnLast: experiment.conclusion_on_last } } : {}),
+          ...(experiment ? { experiment: { trying: experiment.trying, why: experiment.why, conclusionOnLast: experiment.conclusion_on_last,
+            ...(experiment.experience_bet ? { experienceBet: { playsEveryStop: experiment.experience_bet.plays_every_stop, comesBack: experiment.experience_bet.comes_back, why: experiment.experience_bet.why.trim() } } : {}) } } : {}),
           ...(bets?.length ? { expectations: bets.map(row => ({ itemId: row.item, onHerOwn: row.right })) } : {}),
           ...(notes?.length ? { gameNotes: notes.map(row => ({ nodeId: row.game, verdict: row.verdict, why: row.why })) } : {}),
           ...(schoolForecast ? { schoolForecast } : {}),

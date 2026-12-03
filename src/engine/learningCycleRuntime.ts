@@ -799,7 +799,12 @@ function parseSelfReview(value: unknown): PlannerSelfReview | undefined {
 function parseExperiment(value: unknown): PlannerExperiment | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const row = value as Record<string, unknown>, text = (key: string) => typeof row[key] === "string" ? String(row[key]).trim() : "";
-  return text("trying") ? { trying: text("trying"), why: text("why"), conclusionOnLast: text("conclusionOnLast") } : undefined;
+  if (!text("trying")) return undefined;
+  const bet = row.experienceBet && typeof row.experienceBet === "object" ? row.experienceBet as Record<string, unknown> : null;
+  const chance = (value: unknown) => typeof value === "number" && value >= 0 && value <= 1;
+  const experienceBet = bet && chance(bet.playsEveryStop) && chance(bet.comesBack) && typeof bet.why === "string"
+    ? { playsEveryStop: Number(bet.playsEveryStop), comesBack: Number(bet.comesBack), why: String(bet.why).trim() } : undefined;
+  return { trying: text("trying"), why: text("why"), conclusionOnLast: text("conclusionOnLast"), ...(experienceBet ? { experienceBet } : {}) };
 }
 
 function assertPredictionCitations(decision:Pick<CanonicalProgressionDecision,'predictionEvaluationIds'>, cycle:LearningCycleRecordV2):void {
