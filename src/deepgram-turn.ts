@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { noteVoiceUsage } from "./server/usageLedger";
 import { DeepgramClient } from "@deepgram/sdk";
 
 export interface FluxCallbacks {
@@ -95,6 +96,8 @@ export async function connectFlux(callbacks: FluxCallbacks): Promise<FluxHandle>
     sendAudio(chunk: Buffer) {
       if (socket.readyState === 1) {
         socket.sendMedia(chunk);
+        // Contract 70: linear16 mono at 16 kHz is 32,000 bytes per second of audio streamed to Deepgram.
+        noteVoiceUsage({ kind: "stt", provider: "deepgram", seconds: chunk.length / (FLUX_LISTEN_OPTIONS.sample_rate * 2) });
         return;
       }
       if (reconnectAudio.length < MAX_RECONNECT_AUDIO_CHUNKS) {

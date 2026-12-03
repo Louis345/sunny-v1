@@ -122,7 +122,7 @@ describe("the tutor writes its experiment and no longer grades itself", () => {
     const kit = spellingSuccessorToolkit(facts({ experiment: true, readBack: { evidenceIds: ["note:1"] } }));
     const decide = kit.tools.find(row => row.name === "decide")!;
     const shape = (decide.schema as any).shape;
-    expect(Object.keys(shape.experiment.unwrap().shape)).toEqual(["trying", "why", "conclusion_on_last"]);
+    expect(Object.keys(shape.experiment.unwrap().shape)).toEqual(["trying", "why", "conclusion_on_last", "experience_bet"]);
     expect(shape.self_review).toBeUndefined();
     expect(shape.read_back).toBeUndefined();
     expect(shape.expect_on_her_own).toBeDefined();

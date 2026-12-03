@@ -1,4 +1,5 @@
 import fs from "fs";
+import { SESSION_RECORD_FILES } from "../server/storagePolicy";
 import path from "path";
 import { execFileSync, spawnSync } from "child_process";
 
@@ -236,6 +237,21 @@ function commitAndPush(repoRoot: string): boolean {
   return true;
 }
 
+/**
+ * Removes an uploaded local log folder's traces but never a session's record files (contract 70: SESSION_RECORD_FILES
+ * are kept forever on the kiosk, whatever else was uploaded).
+ */
+export function removeUploadedLocalTraces(target: string, depth = 0): void {
+  if (depth > 12 || !fs.existsSync(target)) return;
+  const stat = fs.lstatSync(target);
+  if (!stat.isDirectory()) {
+    if (!SESSION_RECORD_FILES.has(path.basename(target))) fs.rmSync(target, { force: true });
+    return;
+  }
+  for (const entry of fs.readdirSync(target)) removeUploadedLocalTraces(path.join(target, entry), depth + 1);
+  if (fs.readdirSync(target).length === 0) fs.rmdirSync(target);
+}
+
 export function uploadSessionLogs(options: {
   sourceRoot?: string;
   repoRoot?: string;
@@ -256,7 +272,7 @@ export function uploadSessionLogs(options: {
   const deleted: string[] = [];
   if (pushed && options.deleteLocal) {
     for (const target of resolveUploadedLocalPaths(sourceRoot, files)) {
-      fs.rmSync(target, { recursive: true, force: true });
+      removeUploadedLocalTraces(target);
       deleted.push(target);
     }
   } else if (
@@ -268,7 +284,7 @@ export function uploadSessionLogs(options: {
       now: options.now,
       retentionDays: options.deleteLocalAfterDays,
     })) {
-      fs.rmSync(target, { recursive: true, force: true });
+      removeUploadedLocalTraces(target);
       deleted.push(target);
     }
   }

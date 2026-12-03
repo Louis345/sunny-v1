@@ -606,7 +606,7 @@ export class SessionManager {
     }
     this.debugRecorder = createProcessSessionDebugRecorder({
       sessionId: this.sessionId,
-      childName,
+      childName, chartChildId: this.chartChildId, homeworkId: options?.homeworkId, companion: this.companion.name,
       subject: diagKioskFast
         ? "diag"
         : normalizeSessionSubject(process.env.SUNNY_SUBJECT),
@@ -1645,10 +1645,7 @@ export class SessionManager {
 
     if (source === "eager") {
       // A call or game only listens: a pause mid-turn is not her finished turn, so it waits for the real end (12/2 call).
-      if (this.options?.sttOnly) {
-        console.log(` 🎮 [transcript] [eager-held] reason=stt_only_waits_for_end_of_turn chars=${transcript.length}`);
-        return;
-      }
+      if (this.options?.sttOnly) return void console.log(` 🎮 [transcript] [eager-held] reason=stt_only_waits_for_end_of_turn chars=${transcript.length}`);
       if (this.companionPresence === "summoned") {
         this.holdCompanionEagerTranscript(transcript);
         return;

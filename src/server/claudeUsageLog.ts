@@ -6,6 +6,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { currentUsageContext, type UsageContext } from "./usageContext";
+import { noteClaudeUsage } from "./usageLedger";
 
 type Usage = { input: number; cacheRead: number; cacheWrite: number; output: number };
 type DayTotals = Record<string, Usage & { calls: number; model: string }>;
@@ -48,9 +50,13 @@ export function usageFromResponseText(text: string): Usage | null {
   return { input: usage.input ?? 0, cacheRead: usage.cacheRead ?? 0, cacheWrite: usage.cacheWrite ?? 0, output: usage.output ?? 0 };
 }
 
-export function recordClaudeUsage(input: { part: string; model: string; usage: Usage; logDir: string; now?: Date }): void {
+export function recordClaudeUsage(input: { part: string; model: string; usage: Usage; logDir: string; now?: Date; context?: UsageContext }): void {
   const { part, model, usage } = input;
-  console.log(` 🎮 [claude-usage] [call] part=${part} model=${model} input=${usage.input} cache_read=${usage.cacheRead} cache_write=${usage.cacheWrite} output=${usage.output}`);
+  // Contract 70: the session and child this call was for, when known, ride on the line and into her chart.
+  const context = input.context ?? currentUsageContext();
+  const who = `${context?.sessionId ? ` session=${context.sessionId}` : ""}${context?.childId ? ` child=${context.childId}` : ""}`;
+  console.log(` 🎮 [claude-usage] [call] part=${part} model=${model} input=${usage.input} cache_read=${usage.cacheRead} cache_write=${usage.cacheWrite} output=${usage.output}${who}`);
+  noteClaudeUsage({ context, part, model, usage, at: input.now });
   const file = path.join(input.logDir, `${(input.now ?? new Date()).toISOString().slice(0, 10)}.json`);
   let totals: DayTotals = {};
   try { totals = JSON.parse(fs.readFileSync(file, "utf8")) as DayTotals; } catch { totals = {}; }
@@ -71,8 +77,10 @@ function countingFetch<F extends (...args: any[]) => Promise<any>>(original: F, 
     let body: unknown;
     try { body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined; } catch { body = undefined; }
     const model = (body as { model?: string } | undefined)?.model ?? "unknown";
+    const snapshot = currentUsageContext();
+    const context = snapshot ? { ...snapshot } : undefined;
     response.clone().text()
-      .then((text: string) => { const usage = usageFromResponseText(text); if (usage) recordClaudeUsage({ part: claudeCallPart(body), model, usage, logDir }); })
+      .then((text: string) => { const usage = usageFromResponseText(text); if (usage) recordClaudeUsage({ part: claudeCallPart(body), model, usage, logDir, context }); })
       .catch((error: unknown) => console.warn(` 🎮 [claude-usage] [unreadable] reason=${error instanceof Error ? error.message : String(error)}`));
     return response;
   }) as F;

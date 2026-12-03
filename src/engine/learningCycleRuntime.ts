@@ -1,4 +1,5 @@
 import { childCycles, shelfFrom, verdictTrackRecord, type GameVerdict } from "./gameTrackRecord";
+import { compressRequestCopies, plannerDecisionProvenance, recordPlannerDecisionProvenance } from "./plannerProvenance";
 import { ANSWER_SHOWN, answerShown, logAnswerShown } from "./answerInWording";
 import type { DailyGoalOrder } from "./dailyGoals";
 import {isDeepStrictEqual} from "node:util";
@@ -799,7 +800,12 @@ function parseSelfReview(value: unknown): PlannerSelfReview | undefined {
 function parseExperiment(value: unknown): PlannerExperiment | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const row = value as Record<string, unknown>, text = (key: string) => typeof row[key] === "string" ? String(row[key]).trim() : "";
-  return text("trying") ? { trying: text("trying"), why: text("why"), conclusionOnLast: text("conclusionOnLast") } : undefined;
+  if (!text("trying")) return undefined;
+  const bet = row.experienceBet && typeof row.experienceBet === "object" ? row.experienceBet as Record<string, unknown> : null;
+  const chance = (value: unknown) => typeof value === "number" && value >= 0 && value <= 1;
+  const experienceBet = bet && chance(bet.playsEveryStop) && chance(bet.comesBack) && typeof bet.why === "string"
+    ? { playsEveryStop: Number(bet.playsEveryStop), comesBack: Number(bet.comesBack), why: String(bet.why).trim() } : undefined;
+  return { trying: text("trying"), why: text("why"), conclusionOnLast: text("conclusionOnLast"), ...(experienceBet ? { experienceBet } : {}) };
 }
 
 function assertPredictionCitations(decision:Pick<CanonicalProgressionDecision,'predictionEvaluationIds'>, cycle:LearningCycleRecordV2):void {
@@ -1510,10 +1516,14 @@ async function decideOnce(
   if (decision.experiment) console.log(` 🎮 [planner-experiment] [written] [saved] homework=${cycle.homeworkId} bets=${decision.expectations?.length ?? 0}`);
   else if (!readBack && !replay) console.log(` 🎮 [planner-experiment] [none-written] [saved-without] homework=${cycle.homeworkId} bets=${decision.expectations?.length ?? 0}`);
   if (decision.readBack) console.log(` 🎮 [planner-read-back] [graded] [${decision.readBack.grade}] homework=${cycle.homeworkId} cited=${decision.readBack.evidenceIds.length} unknown=${decision.readBack.unknownEvidenceIds?.length ?? 0}${decision.readBack.claimedGrade ? ` claimed=${decision.readBack.claimedGrade}` : ""}`);
+  // Contract 70: the model and the hashes of what it was asked, from this decision's own receipts.
+  const checkpoint = plannerCheckpoint(cycle, opts);
+  const provenance = plannerDecisionProvenance(checkpoint.draftDir, checkpoint.stage);
   const saved = transitionLearningCycle(cycle.childId, cycle.homeworkId, latest.revision, {
     type: "theory_decided",
     decision: {
       ...decision,
+      ...(provenance ? { provenance } : {}),
       ...(readBack ? { readBack } : {}),
       nextAction: decision.progressionAction,
       evidenceIds,
@@ -1523,21 +1533,22 @@ async function decideOnce(
   }, opts);
   // Her folder keeps a readable journal of each decision; a failed write is logged inside and never blocks the board.
   writePlannerJournalEntry(saved, saved.decisionHistory.at(-1)!, opts);
+  const recorded = saved.decisionHistory.at(-1)!;
+  if (provenance) recordPlannerDecisionProvenance({ childId: cycle.childId, homeworkId: cycle.homeworkId, decisionId: recorded.decisionId, decidedAt: recorded.createdAt, provenance });
+  else console.log(` 🎮 [planner-provenance] [none] homework=${cycle.homeworkId} reason=no_receipt`);
   dropCommittedRequestCopies(cycle, opts);
   return saved;
 }
 
-/** A committed decision is never replayed, so its full request copies go; its answers (receipts) stay (BUGS.md S39:
- * 611 MB of request copies on the kiosk by 11/18, about 50 MB a day per child). */
+/** A committed decision is never replayed, so its full request copies are gzipped (BUGS.md S39: ~50 MB a day per
+ * child uncompressed) and kept: what the Planner was asked is part of the record (contract 70). */
 function dropCommittedRequestCopies(cycle: LearningCycleRecordV2, opts: LearningCycleRepositoryOptions): void {
   const dir = path.join(plannerCheckpoint(cycle, opts).draftDir, "provider-diagnostics");
   try {
-    if (!fs.existsSync(dir)) return;
-    const files = fs.readdirSync(dir).length;
-    fs.rmSync(dir, { recursive: true, force: true });
-    console.log(` 🎮 [storage] [request-copies] [dropped] homework=${cycle.homeworkId} files=${files}`);
+    const files = compressRequestCopies(dir);
+    if (files) console.log(` 🎮 [storage] [request-copies] [compressed] homework=${cycle.homeworkId} files=${files}`);
   } catch (error) {
-    console.warn(` 🎮 [storage] [request-copies] [kept] homework=${cycle.homeworkId} reason=${error instanceof Error ? error.message : String(error)}`);
+    console.warn(` 🎮 [storage] [request-copies] [kept-uncompressed] homework=${cycle.homeworkId} reason=${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

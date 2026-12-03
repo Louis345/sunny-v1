@@ -4,7 +4,8 @@ import path from "node:path";
 /**
  * S39: every folder Sunny grows has a lifetime. The kiosk enforces this table once at startup and logs one size line.
  * Records (learning profiles, attempts, word banks, post-session truth, the databases) are not in the table: they are
- * kept forever. Deploy backups keep the newest 5 in scripts/deploy-saori.sh. No alerts (owner, 2026-11-18).
+ * kept forever. Planner requests and receipts are records too (contract 70): a committed decision's request copies
+ * are gzipped, never deleted. Deploy backups keep the newest 5 in scripts/deploy-saori.sh. No alerts (owner, 2026-11-18).
  */
 export type StorageRule = {
   name: string;
@@ -16,6 +17,12 @@ export type StorageRule = {
   removable: (relativePath: string, isTopLevelOfFolder: boolean) => boolean;
   why: string;
 };
+
+/**
+ * A session folder's record files, kept forever (contract 70, owner 2026-12-03: "a year from now we can ask how many
+ * times and when she used Sunny on a given day, for how long"). Post-session truth is read by the chart.
+ */
+export const SESSION_RECORD_FILES = new Set(["metadata.json", "summary.md", "transcript.md", "events.ndjson", "game-traces.ndjson", "post-session-truth.json"]);
 
 export const STORAGE_POLICY: StorageRule[] = [
   {
@@ -31,16 +38,8 @@ export const STORAGE_POLICY: StorageRule[] = [
     root: "repo",
     folder: "logs/sessions",
     keepDays: 14,
-    removable: (rel) => path.basename(rel) !== "post-session-truth.json",
-    why: "call and debug traces diagnose recent sessions; post-session truth is read by the chart and is a record",
-  },
-  {
-    name: "planner-request-copies",
-    root: "repo",
-    folder: "src/context/*/homework/cycles/.planner",
-    keepDays: 14,
-    removable: (rel) => rel.split(path.sep).includes("provider-diagnostics") && rel.endsWith(".request.json"),
-    why: "full copies of each Planner request exist for replay benchmarks; the answers and receipts stay",
+    removable: (rel) => !SESSION_RECORD_FILES.has(path.basename(rel)),
+    why: "bulky call and debug traces diagnose recent sessions; each session's record files (SESSION_RECORD_FILES) are kept forever",
   },
   {
     name: "kiosk-labs",

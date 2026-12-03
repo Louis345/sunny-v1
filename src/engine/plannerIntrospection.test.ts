@@ -86,7 +86,7 @@ it("shows the next-board Planner her track record and its experiment ledger, off
   const decide = f.requests[0].tools.find((tool: any) => tool.name === "decide").input_schema;
   // Contract 63 (2026-11-23): only status, reason and progression_action are the decision; the experiment is offered.
   expect(decide.required).toEqual(["status", "reason", "progression_action"]);
-  expect(Object.keys(decide.properties.experiment.properties)).toEqual(["trying", "why", "conclusion_on_last"]);
+  expect(Object.keys(decide.properties.experiment.properties)).toEqual(["trying", "why", "conclusion_on_last", "experience_bet"]);
   expect(decide.properties.self_review).toBeUndefined();
   // The experiment is stored with the decision, and readable in her folder.
   let cycle = getLearningCycle(childId, homeworkId, f.opts)!;

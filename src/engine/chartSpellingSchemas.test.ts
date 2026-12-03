@@ -25,6 +25,12 @@ const samples: Record<FactType, Record<string, unknown>> = {
     'graded_test.recorded': { testId: 't', assignmentId: null, subject: 'math', title: 'Quiz', testDate: '2026-12-01', documentId: 'd', score: null, accommodations: [], items: [{ n: '1', skill: null, prompt: null, points: 1, response: '5', key: '5', teacherMark: 'right', help: [], ownWork: true }] },
     'teacher.note': { noteId: 'n', documentId: 'd', testId: 't', item: '1', text: 'broke down into steps', kind: 'intervention', skill: null },
     'paper.read': { testId: 't', item: '1', readerMark: 'wrong', teacherMark: 'right', disagrees: true, reason: 'she added', modelId: 'm' },
+    'session.started': { sessionId: 's', childId: 'c', subject: null, homeworkId: null, companion: 'elli', startedAt: '2026-12-03T15:00:00.000Z', gitCommit: 'abc', host: 'h', userAgent: null, network: { interface: 'en0', vpnLikely: false }, source: 'live' },
+    'ai_usage.recorded': { sessionId: 's', familyDay: '2026-12-03', model: 'claude-sonnet-4-5', part: 'tools:x', calls: 1, input: 1, output: 1, cacheRead: 0, cacheWrite: 0, costUsd: 0.001, priceTableVersion: '2026-12-03', source: 'session', callId: null },
+    'voice_usage.recorded': { sessionId: 's', provider: 'elevenlabs', kind: 'tts', requests: 1, characters: 10, seconds: null },
+    'planner.decision_recorded': { homeworkId: 'hw', decisionId: 'hw:r1', decidedAt: '2026-12-03T15:00:00.000Z', modelId: 'claude-opus-5-5', promptHash: 'a'.repeat(64), requestHash: 'b'.repeat(64), turns: 1 },
+    'reward.recorded': { companionId: 'elli', receiptId: 'chest:hw:n1', kind: 'chest_opened', at: '2026-12-03T15:00:00.000Z', receipt: { coins: 5 } },
+    'session.ended': { sessionId: 's', startedAt: '2026-12-03T15:00:00.000Z', endedAt: '2026-12-03T15:30:00.000Z', durationMs: 1800000, how: 'ended_normally', result: 'completed', minutes: null, stops: { played: 2, completed: 1 }, companionLatency: { count: 0, p50Ms: null, p90Ms: null } },
 };
 describe.each(Object.entries(samples) as [
     FactType,

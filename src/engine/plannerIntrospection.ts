@@ -8,7 +8,7 @@ import path from "node:path";
 import { resolveChildContextDir } from "../utils/contextRoot";
 import { listBoardInstances } from "./learningBoardInstances";
 import { listChildProductIssues } from "./productIssues";
-import type { LearningCycleDecision, LearningCycleNodeContract, LearningCycleRecordV2, LearningCycleRepositoryOptions, LearningObservation } from "./learningCycleRepository";
+import type { ExperienceBet, LearningCycleDecision, LearningCycleNodeContract, LearningCycleRecordV2, LearningCycleRepositoryOptions, LearningObservation } from "./learningCycleRepository";
 export type { PlannerSelfReview } from "./learningCycleRepository";
 
 /**
@@ -194,6 +194,7 @@ export function experimentLedgerSection(cycle: LearningCycleRecordV2, schoolTest
   const decisions = cycle.decisionHistory.filter(row => row.eventType === "theory_decided" && (row.experiment || row.expectations?.length));
   const calls = scorePlannerCalls(cycle), boards = listBoardInstances(cycle);
   const nodes = new Map(cycle.nodes.map(node => [node.nodeId, node]));
+  const played = boardPlay(cycle, boards);
   const bet = (call: (typeof calls)[number]) => `${call.label} ${call.onHerOwn ? "right" : "not yet"} -> ${!call.answer ? "not enough evidence (not on this board on her own)"
     : `${call.hit ? "came true" : "missed"}${call.answer.result.correct ? "" : ` ("${clip(call.answer.childResponse ?? "?", 40)}")`}`}`;
   const shown = decisions.slice(-LEDGER_EXPERIMENTS);
@@ -207,6 +208,7 @@ export function experimentLedgerSection(cycle: LearningCycleRecordV2, schoolTest
       ...(experiment?.conclusionOnLast ? [`  Your conclusion on the one before: "${clip(experiment.conclusionOnLast)}"`] : []),
       ...(stops.length ? [`  Stops: ${stops.map(node => `${activityOf(node)} "${clip(node.title, 40)}"${node.focus ? ` (aimed at: ${clip(node.focus, 80)})` : ""}`).join("; ")}`] : []),
       `  Bets: ${mine.length ? mine.map(bet).join("; ") : "none made"}`,
+      ...(experiment?.experienceBet && index >= 0 ? [experienceBetLine(experiment.experienceBet, played[index])] : []),
     ];
   });
   const scored = calls.filter(call => call.answer);
@@ -214,7 +216,36 @@ export function experimentLedgerSection(cycle: LearningCycleRecordV2, schoolTest
   const older = decisions.length - shown.length;
   return [header, ...(entries.length ? entries : ["- No experiments yet. decide's experiment and expect_on_her_own start the ledger."]),
     ...(older ? [`- ${older} earlier experiment${older === 1 ? " is" : "s are"} counted in the tally; read_record decisions has each one.`] : []),
-    tally, "read_board_wording shows the exact words your last board said to her.", "", distanceToGoalSection(cycle, schoolTest)].join("\n");
+    tally, "read_board_wording shows the exact words your last board said to her.", "", boardPlaySection(played), "", distanceToGoalSection(cycle, schoolTest)].join("\n");
+}
+
+/** How she played one board, counted by code (contract 69): stops finished, the family day she first played it, and
+ * the first later family day she came back to this subject. Interaction facts, never learning evidence. */
+type BoardPlay = { number: number; finished: number; total: number; playedOn: string | null; cameBack: string | null; movedOn: boolean };
+const BOARD_PLAY_SHOWN = 6;
+
+function boardPlay(cycle: LearningCycleRecordV2, boards: ReturnType<typeof listBoardInstances>): BoardPlay[] {
+  const days = cycle.observations.map(row => ({ day: familyDay(row.observedAt), node: observationNode(cycle, row)?.nodeId })).filter(row => row.day);
+  return boards.map((board, index) => {
+    const ids = new Set(board.nodeIds), stops = cycle.nodes.filter(node => ids.has(node.nodeId));
+    const playedOn = days.filter(row => row.node && ids.has(row.node)).map(row => row.day).sort()[0] ?? null;
+    const cameBack = playedOn ? days.map(row => row.day).filter(day => day > playedOn).sort()[0] ?? null : null;
+    return { number: index + 1, finished: stops.filter(node => node.state === "completed").length, total: stops.length, playedOn, cameBack, movedOn: index < boards.length - 1 };
+  });
+}
+
+function boardPlaySection(played: BoardPlay[]): string {
+  return ["How she played each board (counted by code from her play):", ...played.slice(-BOARD_PLAY_SHOWN).map(row =>
+    `- Board ${row.number}: ${row.finished} of ${row.total} stops finished; ${row.playedOn ? `played ${row.playedOn}; came back on a later day: ${row.cameBack ? `yes, ${row.cameBack}` : "not yet"}` : "not played yet"}.`)].join("\n");
+}
+
+/** An experience bet scored only from her play on its own board: a chance of 0.5 or more is a bet that it happens. */
+function experienceBetLine(bet: ExperienceBet, play: BoardPlay | undefined): string {
+  const all = play && play.total > 0 && play.finished === play.total;
+  const stops = !play ? "not known yet" : all || play.movedOn
+    ? `${Boolean(all) === bet.playsEveryStop >= 0.5 ? "came true" : "missed"} (${play.finished} of ${play.total})` : `not known yet (${play.finished} of ${play.total} so far)`;
+  const back = play?.cameBack ? `${bet.comesBack >= 0.5 ? "came true" : "missed"} (${play.cameBack})` : "not known yet";
+  return `  Experience bet ("${clip(bet.why)}"): plays every stop ${bet.playsEveryStop} -> ${stops}; comes back another day ${bet.comesBack} -> ${back}`;
 }
 
 /** How far she is from the goal, counted by code: spelling, each word's latest first try on her own; math, problems she
@@ -292,6 +323,7 @@ export function writePlannerJournalEntry(cycle: LearningCycleRecordV2, decision:
       `- Action: ${decision.nextAction ?? "none"} (theory ${decision.status ?? "unstated"})`,
       `- Reason: ${decision.reason}`, "",
       ...(decision.experiment ? ["### Experiment", "", `- Trying: ${decision.experiment.trying}`, `- Why: ${decision.experiment.why}`, `- Conclusion on the last: ${decision.experiment.conclusionOnLast}`,
+        ...(decision.experiment.experienceBet ? [`- Experience bet: plays every stop ${decision.experiment.experienceBet.playsEveryStop}, comes back another day ${decision.experiment.experienceBet.comesBack}; why: ${decision.experiment.experienceBet.why}`] : []),
         `- Bets: ${(decision.expectations ?? []).map(call => `${call.itemId} ${call.onHerOwn ? "right" : "not yet"}`).join(", ") || "none"}`, ""] : []),
       "### Self-review", "",
       ...(review ? [`- What I tried: ${review.whatITried}`, `- What happened: ${review.whatHappened}`, `- Why: ${review.why}`, ...(review.whatIKeep ? [`- What I keep: ${review.whatIKeep}`] : []), `- What I change now: ${review.whatIChangeNow}`] : ["- No self-review was recorded with this decision."]), "",

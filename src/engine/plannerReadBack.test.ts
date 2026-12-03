@@ -120,7 +120,7 @@ describe("the Planner sees her evidence and writes its experiment before each bo
     const decide = planner.requests[0].tools.find((tool: any) => tool.name === "decide").input_schema.properties;
     expect(decide.read_back).toBeUndefined();
     expect(decide.self_review).toBeUndefined();
-    expect(Object.keys(decide.experiment.properties)).toEqual(["trying", "why", "conclusion_on_last"]);
+    expect(Object.keys(decide.experiment.properties)).toEqual(["trying", "why", "conclusion_on_last", "experience_bet"]);
     const decision = getLearningCycle(childId, f.homeworkId, f.opts)!.decisionHistory.at(-1)!;
     expect(decision.experiment).toEqual({ trying: "Two houses: is 247 nearer 200 or 300, before any digits.", why: "60, 300, 200 on her own.", conclusionOnLast: "First experiment." });
     expect(decision.readBack).toBeUndefined();

@@ -9,6 +9,7 @@ import {
 import type { CompanionCarePlan, CompanionWearing } from "../shared/companionCareTypes";
 import { normalizeCreatureState } from "../engine/creatureCareEngine";
 import { resolveMatildaReadPath } from "./legacyHikariRead";
+import { mirrorRewardReceipts } from "../engine/rewardLedger";
 
 export type CompanionCareChartInput = {
   childId: string;
@@ -178,6 +179,8 @@ export function saveCompanionCarePlan(
     companionId: chart.companion.presetId,
     updatedAt: new Date().toISOString(),
   });
+  // Contract 70: new reward receipts also go into her chart (never throws; a failure is logged).
+  mirrorRewardReceipts(chart.childId, chart.companion.presetId, plan);
 }
 
 export function mirrorCompanionCareToLearningProfile(
