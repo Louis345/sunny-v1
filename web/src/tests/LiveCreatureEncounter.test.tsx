@@ -125,3 +125,23 @@ describe("the kiosk wires her creatures in", () => {
     expect(app).toContain("<SidekickBuddy");
   });
 });
+
+// Owner 2026-12-02: "Orb catcher has a bug, dual portraits." The orb scene draws its own companion beside the orb,
+// while the app's floating companion stayed on screen too. The encounter now tells the app when its companion is in
+// the scene (as the door hallway does), so the app hides its copy and shows it again after.
+describe("ChestThenCreature companion in scene", () => {
+  it("reports its companion in the scene only while the creature is showing, then gives it back", async () => {
+    const { ChestThenCreature } = await import("../components/LiveCreatureEncounter");
+    const inScene = vi.fn();
+    const { rerender, unmount } = render(
+      <ChestThenCreature renderChest={(collect) => <button type="button" onClick={collect}>open chest</button>}
+        encounter={encounter} childId="ila" companion={companion} onFinish={() => {}} onCompanionInScene={inScene} />,
+    );
+    expect(inScene).not.toHaveBeenCalledWith(true);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "open chest" })));
+    expect(inScene).toHaveBeenLastCalledWith(true);
+    rerender(<ChestThenCreature renderChest={null} encounter={encounter} childId="ila" companion={companion} onFinish={() => {}} onCompanionInScene={inScene} />);
+    unmount();
+    expect(inScene).toHaveBeenLastCalledWith(false);
+  });
+});

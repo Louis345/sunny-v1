@@ -123,15 +123,25 @@ export function ChestThenCreature({
   childId,
   companion,
   onFinish,
+  onCompanionInScene,
 }: {
   renderChest: ((collect: () => void) => ReactNode) | null;
   encounter: { encounterId: string; creatureId: string; charges: number; isNew: boolean; gift?: "birthday"; questions?: GiftQuestion[] } | null;
   childId: string;
   companion: CompanionConfig | null;
   onFinish: () => void;
+  /** The orb scene draws its own companion; the app hides its floating one while this is true. */
+  onCompanionInScene?: (inScene: boolean) => void;
 }) {
   const [chestDone, setChestDone] = useState(!renderChest);
   const creatureReady = Boolean(encounter && companion && childId);
+  const creatureShowing = chestDone && creatureReady;
+  useEffect(() => {
+    if (!creatureShowing || !onCompanionInScene) return undefined;
+    onCompanionInScene(true);
+    console.info(" 🎮 [creature-encounter] [companion-in-scene] [app-companion-hidden]");
+    return () => onCompanionInScene(false);
+  }, [creatureShowing, onCompanionInScene]);
   useEffect(() => {
     if (chestDone && !creatureReady) onFinish();
   }, [chestDone, creatureReady, onFinish]);

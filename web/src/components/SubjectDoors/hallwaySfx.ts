@@ -48,6 +48,16 @@ export class HallwaySfx {
     this.run("gold", (tone) => { [60, 64, 67, 72, 76].forEach((m, i) => tone(hz(m), null, "triangle", i * 0.02, 1.8, 0.065)); tone(hz(48), null, "sine", 0, 1.5, 0.12);
       [84, 88, 91, 96, 100].forEach((m, i) => tone(hz(m), null, "sine", 0.15 + i * 0.06, 0.5, 0.05)); });
   }
+  /** Her board appears after a door (owner 2026-12-02: "a magical sound when seeing the board, it's a new experience"):
+   *  a rising sparkle over a soft shimmer, then a warm landing chord. */
+  reveal(): void {
+    this.run("reveal", (tone, noise) => {
+      noise(0, 1.4, 0.05, 2500, 9000, "highpass");
+      [72, 76, 79, 84, 88, 91, 96].forEach((m, i) => tone(hz(m), null, "sine", i * 0.07, 0.7, 0.06));
+      [96, 100, 103, 108].forEach((m, i) => tone(hz(m), null, "triangle", 0.3 + i * 0.09, 0.35, 0.025));
+      [60, 67, 72, 76].forEach((m) => tone(hz(m), null, "triangle", 0.55, 1.6, 0.05));
+    });
+  }
   /** The grand door swings open. */
   fanfare(): void {
     this.run("fanfare", (tone) => {

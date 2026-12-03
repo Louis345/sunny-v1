@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { HallwaySfx } from "./hallwaySfx";
 import type { SubjectDoor, SurpriseRoom } from "../../../../src/shared/subjectDoor";
 import { REWARD_CATALOG } from "../../../../src/shared/rewardCatalog";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../NodeTreasureChest";
@@ -146,11 +147,14 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
     return () => window.removeEventListener(SUBJECT_DOOR_OPENED_EVENT, onOpened);
   }, [choose]);
 
+  // The board's arrival has its own sound, a new place appearing (owner 2026-12-02).
+  const revealSfx = useRef(new HallwaySfx());
   const flightDone = useCallback((domain: DoorDomain) => {
     refreshPacket()
       .catch((error: unknown) => console.error(` 🎮 [subject-door] [board] [refresh-failed] child=${childId} domain=${domain}`, error))
       .finally(() => {
         console.log(` 🎮 [subject-door] [board] [shown] child=${childId} domain=${domain}`);
+        revealSfx.current.reveal();
         setOpening(null);
         setView("board");
       });
