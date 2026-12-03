@@ -14,11 +14,18 @@ const chartReady = () => Boolean(process.env.SUNNY_CHART_DIR?.trim());
 export function projectSchoolNotes(events: ChartEvent[]): TeachingNote[] {
   const tests = new Map<string, Payloads['graded_test.recorded']>();
   const notes: TeachingNote[] = [];
+  // A parent's correction replaces a row's payload; the original row stays in the chart as history (owner 2026-12-03).
+  const corrections = new Map<string, { reason: string; payload: unknown }>();
+  for (const event of events) if (event.type === 'correction.recorded') {
+    const fix = event.payload as Payloads['correction.recorded'];
+    corrections.set(fix.target_event_id, { reason: fix.reason, payload: fix.replacement_payload });
+  }
   for (const event of [...events].sort((a, b) => a.sequence - b.sequence)) {
     if (event.type === 'graded_test.recorded') {
-      const test = event.payload as Payloads['graded_test.recorded'];
+      const correction = corrections.get(event.event_id);
+      const test = (correction?.payload ?? event.payload) as Payloads['graded_test.recorded'];
       tests.set(test.testId, test);
-      const score = test.score ? `${test.score.points} of ${test.score.max} points, marked by the teacher.` : 'not scored.';
+      const score = test.score ? `${test.score.points} of ${test.score.max} points, ${correction ? `after a parent's correction (${correction.reason}).` : 'marked by the teacher.'}` : 'not scored.';
       const helped = test.items.filter(item => item.help.length)
         .map(item => `Q${item.n} helped (not her own): ${item.help.map(help => help.text).join('; ')}`);
       const wrong = test.items.filter(item => item.teacherMark === 'wrong' || item.teacherMark === 'partial')

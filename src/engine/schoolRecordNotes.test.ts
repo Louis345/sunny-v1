@@ -25,3 +25,20 @@ it("turns a graded test, the teacher's notes and a disagreeing AI reading into d
   expect(section).toContain("2026-12-01, AI reading of the paper (Unit Quiz, Q5): wrong, but the teacher left it unmarked. 64 - 27 = 37; added instead");
   expect(section).not.toContain("same");
 });
+
+// Owner 2026-12-03: a teacher credited an answer that was wrong; the parent rules it a marking mistake. The chart keeps
+// the teacher's row and adds a correction; before this, school notes ignored corrections, so the tutor never saw it.
+it("applies a parent's correction to a graded test, and says the score was corrected", () => {
+  const test = { testId: "q1", assignmentId: null, subject: "math", title: "Unit Quiz", testDate: "2026-12-01", documentId: "d",
+    score: { points: 9, max: 10, markedBy: "teacher" }, accommodations: [],
+    items: [{ n: "5", skill: "subtract", prompt: null, points: 1, response: "91", key: "37", teacherMark: "right", help: [], ownWork: true }] };
+  const fixed = { ...test, score: { points: 8, max: 10, markedBy: "teacher" }, items: [{ ...test.items[0], teacherMark: "wrong" }] };
+  const notes = projectSchoolNotes([
+    row("graded_test.recorded", test, 1),
+    { ...row("correction.recorded", { target_event_id: "e1", reason: "Q5 was credited by mistake (64 - 27 = 37)", replacement_payload: fixed }, 2), actor: "parent" },
+  ] as never);
+  const section = teachingNotesSection(notes);
+  expect(section).toContain("math Unit Quiz: 8 of 10 points, after a parent's correction (Q5 was credited by mistake (64 - 27 = 37)).");
+  expect(section).toContain("Q5 wrong (subtract): she wrote 91");
+  expect(section).not.toContain("9 of 10");
+});
