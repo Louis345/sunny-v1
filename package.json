@@ -47,6 +47,7 @@
     "sunny:predictions": "npx tsx src/scripts/predictionHistory.ts",
     "sunny:ledger:backfill": "npx tsx src/scripts/backfillSessionLedger.ts",
     "sunny:teaching:who": "npx tsx src/scripts/recordTeachingSource.ts",
+    "sunny:report:value": "npx tsx src/scripts/valueReport.ts",
     "sunny:child:forget": "npx tsx src/scripts/forgetChildFact.ts",
     "sunny:ingest:scan": "npx tsx src/scripts/ingestScanResult.ts --child=ila",
     "sunny:ingest:tutoring": "npx tsx src/scripts/ingestTutoring.ts",
