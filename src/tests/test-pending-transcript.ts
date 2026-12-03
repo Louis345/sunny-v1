@@ -190,4 +190,18 @@ describe("STT-only game sessions", () => {
     );
     expect(runAgent).not.toHaveBeenCalled();
   });
+
+  // Owner 2026-12-02, FaceTime: the call answered the start of one long turn three times and never her last words.
+  // A pause mid-turn (an "eager" end) is not her finished turn; the call gets one message, when her turn really ends.
+  it("sends a call one message per turn: pauses mid-turn are not sent, the real end of turn is", async () => {
+    const ws = mockBrowserWs();
+    const session = new SessionManager(ws, "creator", true, { sttOnly: true });
+    const harness = session as unknown as { handleFluxEndOfTurn: (text: string, source: "eager" | "final") => void };
+    harness.handleFluxEndOfTurn("Why is your coat blue?", "eager");
+    harness.handleFluxEndOfTurn("Why is your coat blue? Because I picked it.", "eager");
+    harness.handleFluxEndOfTurn("Why is your coat blue? Because I picked it. Can we play a game?", "final");
+    await new Promise<void>((r) => setImmediate(r));
+    const finals = vi.mocked(ws.send).mock.calls.map(([raw]) => JSON.parse(String(raw))).filter((m) => m.type === "final");
+    expect(finals.map((m) => m.text)).toEqual(["Why is your coat blue? Because I picked it. Can we play a game?"]);
+  });
 });

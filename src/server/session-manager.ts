@@ -1644,6 +1644,11 @@ export class SessionManager {
     if (!normalized) return;
 
     if (source === "eager") {
+      // A call or game only listens: a pause mid-turn is not her finished turn, so it waits for the real end (12/2 call).
+      if (this.options?.sttOnly) {
+        console.log(` 🎮 [transcript] [eager-held] reason=stt_only_waits_for_end_of_turn chars=${transcript.length}`);
+        return;
+      }
       if (this.companionPresence === "summoned") {
         this.holdCompanionEagerTranscript(transcript);
         return;
