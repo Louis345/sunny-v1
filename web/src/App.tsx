@@ -2314,7 +2314,29 @@ function App() {
         />
       );
     } else if (plannerBoardPacket) {
-      main = directDiscoveryMode ? (
+      // Her doors come first for every surface: a new list's first check too, never a subject that takes the whole session (2026-12-03).
+      const subjectDoors = (surface: ReactNode) => (
+        <SubjectDoorsGate
+          childId={adventureChildId}
+          subjects={plannerBoardPacket.subjects ?? []}
+          inGame={directDiscoveryMode || plannerBoardInGame}
+          completedStops={plannerBoardCompletedStops}
+          companion={plannerBoardPacket.childChart.companion.config?.vrmUrl
+            ? { name: plannerBoardPacket.childChart.companion.displayName, vrmUrl: plannerBoardPacket.childChart.companion.config.vrmUrl,
+              companionId: plannerBoardPacket.childChart.companion.config.companionId, childId: adventureChildId }
+            : null}
+          refreshPacket={refreshPlannerBoardPacket}
+          sendEvent={sendSubjectDoorEvent}
+          onHallwayChange={handleSubjectHallwayChange}
+          getMouthLevel={subjectHallwayMouthLevel}
+          onDoorOpening={announceDoorOpening}
+          surpriseRoom={plannerBoardPacket.surpriseRoom ?? null}
+          onSurpriseChestOpened={(chest) => { if (chest.bonus && chest.homeworkId && chest.nodeId) sendMessage("reward_drop", { homeworkId: chest.homeworkId, nodeId: chest.nodeId }); }}
+        >
+          {surface}
+        </SubjectDoorsGate>
+      );
+      main = subjectDoors(directDiscoveryMode ? (
         effectiveDiscoveryCompletionHandoff ? preparation.screen ?? (
           <div className="flex h-screen w-screen items-center justify-center bg-zinc-950 p-6">
             <DiscoveryCompletionChapter
@@ -2347,23 +2369,6 @@ function App() {
           <div className="w-full max-w-lg"><LearningPreparationStatus {...generationProgress} onCheck={generationProgress.checkNow} onFinish={finishHomeworkSession}/></div>
         </div>
       ) : (
-        <SubjectDoorsGate
-          childId={adventureChildId}
-          subjects={plannerBoardPacket.subjects ?? []}
-          inGame={plannerBoardInGame}
-          completedStops={plannerBoardCompletedStops}
-          companion={plannerBoardPacket.childChart.companion.config?.vrmUrl
-            ? { name: plannerBoardPacket.childChart.companion.displayName, vrmUrl: plannerBoardPacket.childChart.companion.config.vrmUrl,
-              companionId: plannerBoardPacket.childChart.companion.config.companionId, childId: adventureChildId }
-            : null}
-          refreshPacket={refreshPlannerBoardPacket}
-          sendEvent={sendSubjectDoorEvent}
-          onHallwayChange={handleSubjectHallwayChange}
-          getMouthLevel={subjectHallwayMouthLevel}
-          onDoorOpening={announceDoorOpening}
-          surpriseRoom={plannerBoardPacket.surpriseRoom ?? null}
-          onSurpriseChestOpened={(chest) => { if (chest.bonus && chest.homeworkId && chest.nodeId) sendMessage("reward_drop", { homeworkId: chest.homeworkId, nodeId: chest.nodeId }); }}
-        >
         <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">
           {!plannerBoardLaunch && !postActivityEngagement ? (
             <DenButton creatureCount={creatureSnapshot?.den.creatures.length ?? 0} onOpen={() => setCreatureDenOpen(true)} />
@@ -2410,8 +2415,7 @@ function App() {
           ) : null}
           {targetedMathGenerationPending && !plannerBoardLaunch && !postActivityEngagement && <div className="absolute left-4 top-4 z-20 max-w-sm"><LearningPreparationStatus {...generationProgress} onCheck={generationProgress.checkNow} onFinish={finishHomeworkSession}/></div>}
         </div>
-        </SubjectDoorsGate>
-      );
+      ));
     } else if (plannerBoardPacketState.loading) {
       main = adventureLoadingMain;
     } else {

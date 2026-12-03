@@ -552,7 +552,7 @@ describe("direct Discovery entry", () => {
   // status, Elli speaking, "Stop for now" / "Bye for now"), never the operational panel.
   it("ends Discovery on the designed preparation chapter, never the operational status panel", () => {
     const source = readFileSync(resolve(process.cwd(), "src/App.tsx"), "utf8");
-    const discoveryBranchStart = source.indexOf("main = directDiscoveryMode ? (");
+    const discoveryBranchStart = source.indexOf("main = subjectDoors(directDiscoveryMode ? (");
     const discoveryBranchEnd = source.indexOf("targetedBoardHeldForPreparation ? (", discoveryBranchStart);
     const discoveryBranch = source.slice(discoveryBranchStart, discoveryBranchEnd);
 

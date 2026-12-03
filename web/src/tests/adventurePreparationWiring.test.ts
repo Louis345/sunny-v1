@@ -12,7 +12,7 @@ it("does not claim a targeted map is ready from packet existence alone", () => {
 });
 
 it("renders the preparation screen for the spelling Discovery chapter end and the held board", () => {
-  const surfaces = app.slice(app.indexOf("main = directDiscoveryMode ? ("), app.indexOf("<AdventureBoardExperience"));
+  const surfaces = app.slice(app.indexOf("main = subjectDoors(directDiscoveryMode ? ("), app.indexOf("<AdventureBoardExperience"));
   // Spelling uses the new screen at both points; it is checked before the old surfaces.
   expect(surfaces).toContain("effectiveDiscoveryCompletionHandoff ? preparation.screen ?? (");
   expect(surfaces).toContain(") : preparation.screen ? preparation.screen : targetedBoardHeldForPreparation ? (");
