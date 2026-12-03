@@ -237,7 +237,8 @@ export type ChildVoice = {
 
 // Clinical scores and therapy history stay with Elli and the family; a board needs who she is, not her test results.
 const ABOUT_HER_SECTIONS = /^(who she is|what works|what doesn'?t work|her life|favorite things|her goals.*|what we'?re discovering)$/i;
-const VOICE_SIGNALS = new Set(["stated_preference", "theme_affinity", "engagement", "frustration", "avoidance", "autonomy_pushback", "confidence"]);
+// What she likes, never a mood verdict on her words: a label on one tired sentence cut a test-eve board (owner, 2026-12-03).
+const VOICE_SIGNALS = new Set(["stated_preference", "theme_affinity"]);
 
 /** Low-level reader for the chart: her soul file's child-facing sections and her recent signals. */
 function readChildVoice(childId: string, rootDir: string, profile: LearningProfile): ChildVoice {
