@@ -79,6 +79,12 @@ export const schemas = {
             map: z.number().min(0), other: z.number().min(0), unmeasured: z.number().min(0), total: z.number().min(0) }).nullable(),
         stops: z.strictObject({ played: z.number().int().min(0), completed: z.number().int().min(0) }).nullable(),
         companionLatency: z.strictObject({ count: z.number().int().min(0), p50Ms: z.number().int().min(0).nullable(), p90Ms: z.number().int().min(0).nullable() }).nullable() }),
+    // One row per (session, model, part), or per call outside a session; costUsd from the dated price table, null when unknown.
+    'ai_usage.recorded': z.strictObject({ sessionId: text.nullable(), familyDay: date, model: text, part: text, calls: z.number().int().min(1),
+        input: z.number().int().min(0), output: z.number().int().min(0), cacheRead: z.number().int().min(0), cacheWrite: z.number().int().min(0),
+        costUsd: z.number().min(0).nullable(), priceTableVersion: text, source: z.enum(['session', 'outside_session', 'daily_totals']), callId: text.nullable() }),
+    'voice_usage.recorded': z.strictObject({ sessionId: text, provider: text, kind: z.enum(['tts', 'stt']), requests: z.number().int().min(1),
+        characters: z.number().int().min(0).nullable(), seconds: z.number().min(0).nullable() }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -99,7 +105,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'child.fact_learned': ['system'], 'child.fact_retracted': ['parent'],
     'correction.recorded': ['parent', 'system'],
     'document.ingested': ['parent'], 'graded_test.recorded': ['parent'], 'teacher.note': ['parent'], 'paper.read': ['system'],
-    'session.started': ['system'], 'session.ended': ['system'],
+    'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -163,6 +169,12 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'session.started':
         case 'session.ended':
             key = p.sessionId;
+            break;
+        case 'ai_usage.recorded':
+            key = [p.sessionId, p.familyDay, p.model, p.part, p.source, p.callId];
+            break;
+        case 'voice_usage.recorded':
+            key = [p.sessionId, p.provider, p.kind];
             break;
     }
     return eventId(type, key);

@@ -12,6 +12,7 @@ import { bondWeekPredictionsAtSessionEnd } from "../engine/predictionBond";
 import { getChildChart } from "../profiles/childChart";
 import { recordSessionEnded, recordSessionStarted } from "./sessionLedger";
 import { currentUsageContext } from "./usageContext";
+import { bindUsageSession, flushSessionUsage } from "./usageLedger";
 
 type JsonValue =
   | string
@@ -261,6 +262,7 @@ export function finalizeSessionDebugPacket(
   // Contract 70: the session's end row in her chart. Never throws; a failure is logged by the ledger.
   if (session.chartChildId) recordSessionEnded({ childId: session.chartChildId, sessionDir: session.debugRecorder.sessionDir,
     how: result === "completed" ? "ended_normally" : "closed", result, cycle: readSessionCycle(session) });
+  if (typeof session.sessionId === "string") flushSessionUsage(session.sessionId);
   enqueueSessionLogUpload();
   startSessionHandoff(session);
 }
@@ -268,6 +270,7 @@ export function finalizeSessionDebugPacket(
 /** Contract 70: her session's start row, from the recorder's own start time and commit. Fire and forget, logged. */
 export function startSessionLedger(recorder: SessionDebugRecorder, input: { childId: string; sessionId: string; homeworkId: string | null; companion: string | null; subject: string | null }): void {
   if (!recorder.enabled) return;
+  bindUsageSession(input.sessionId, input.childId);
   const { startedAt, gitCommit } = recorder.startFacts();
   recordSessionStarted({ ...input, startedAt, gitCommit, userAgent: currentUsageContext()?.userAgent ?? null })
     .catch(error => console.error(` 🎮 [session-ledger] [write] [failed] child=${input.childId} what=session.started reason=${error instanceof Error ? error.message : String(error)}`));

@@ -19,6 +19,7 @@ import { setupWardrobeAssetRoute } from "./server/wardrobeAssetRoute";
 import { requiredSettingsReport } from "./server/requiredSettings";
 import { installServerLogFile } from "./server/serverLogFile";
 import { recoverUnendedSessions } from "./server/sessionLedger";
+import { usageContextMiddleware } from "./server/usageContext";
 import { defaultSessionLogRoot } from "./server/session-debug-recorder";
 
 const PORT = parseInt(process.env.PORT || "3001", 10);
@@ -37,6 +38,8 @@ catch (error) { console.error(" 🎮 [session-ledger] [recovery] [failed]", erro
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: "18mb" }));
+// Contract 70: a request that names a child bills its Claude calls and voice to her (and her open session).
+app.use(usageContextMiddleware);
 
 app.get("/api/chart/status", (_req, res) => res.json({...charts.status(), learningEventsConnected: charts.status().connection === "open"}));
 setupRoutes(app);

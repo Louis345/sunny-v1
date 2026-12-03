@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { noteVoiceUsage } from "./usageLedger";
 import { sanitizeForTTS } from "./session-state";
 import { pronounceForTts } from "./ttsPronunciation";
 import { FAST_START_GENERATION_CONFIG, endsSentence } from "./elevenLabsFastStart";
@@ -69,6 +70,7 @@ export const createElevenLabsPcmSpeaker: CreateCompanionTalkSpeaker = ({
     if (!buffer || stopped) return;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     const toSend = sanitizeForTTS(normalizeForTTS(buffer)) + " ";
+    noteVoiceUsage({ kind: "tts", provider: "elevenlabs", characters: toSend.length });
     ws.send(JSON.stringify({ text: toSend, try_trigger_generation: true, ...(endsSentence(toSend.trimEnd()) && { flush: true }) }));
     buffer = "";
     hasFlushed = true;
