@@ -8,7 +8,9 @@ const item = { id: "p1", prompt: "29, 26, 23, 20, ?", lineage: { measurementRole
 const retry = (id: string, itemId: string, childResponse: string, correct: boolean, first: boolean) => ({ observationId: id, itemId, childResponse, result: { correct }, assistance: { status: "unassisted", scaffolds: [] }, provenance: "practice", observedAt: "2026-11-10T15:00:00Z", constructLinks: [], confounds: [first ? "first_try" : "retry"] });
 const cycle = { childId: "lab-kid", homeworkId: "hw-math", domain: "math", lifecycle: "baseline_ready", boards: [], decisionHistory: [],
   observations: [retry("o1", "q1", "9", false, true), retry("o2", "q1", "9", false, false), retry("o3", "q1", "8", true, false), retry("o4", "q2", "5", true, true)],
-  nodes: [{ nodeId: "kappa", title: "Kappa Hop", role: "baseline", state: "ready", evidenceIds: [], openingScreen: { purpose: "Patterns" }, evidenceContract: { itemContracts: { p1: item } } }] };
+  nodes: [{ nodeId: "kappa", title: "Kappa Hop", role: "baseline", state: "ready", evidenceIds: [], openingScreen: { purpose: "Patterns" }, evidenceContract: { itemContracts: { p1: item } } },
+    { nodeId: "bridge", title: "Word Bridge", role: "baseline", state: "ready", evidenceIds: [], openingScreen: { purpose: "Spelling" }, evidenceContract: { spellingItems: {
+      w1: { word: "lantern", response: { acceptedForms: ["lantern"] } }, w2: { word: "garden", response: { acceptedForms: ["garden"] } } } } }] };
 vi.mock("../profiles/childChart", () => ({ getChildChart: () => ({ learningCycle: cycle, homework: { waterfall: { current: { testDate: null } } },
   demographics: { age: 8, grade: 3, diagnoses: ["ADHD"], attentionSpan: "short", learningStyle: "mixed" } }) }));
 vi.mock("./companionInteractionMemory", () => ({ maybeCompactCompanionInteractionMemory: vi.fn(), recordCompanionInteractionEvent: vi.fn(), readCompanionCareMemoryForPrompt: () => null }));
@@ -79,4 +81,52 @@ it("knows a hinted word by its item id, short id or the word itself", () => {
   expect(hintedS30("s30-lab", "node-a", ["node-a:spelling.word.x", "spelling.word.x", "caterpillar"])).toBe(true);
   expect(hintedS30("s30-lab", "node-a", ["node-a:spelling.word.y", "spelling.word.y", "dangerous"])).toBe(false);
   expect(hintedS30("s30-lab", "node-b", ["caterpillar"])).toBe(false);
+});
+
+// 2026-12-02 (parent, watching a week of sessions): her companion's help on a repeated spelling miss was long and often
+// did not point at the letter she had wrong. Why a human caught it: she watched the child stop following. Why the logs
+// did not: they held every typed try, but nothing compared a try with the word. Why the lab missed it: no lab check
+// asked whether help named the real error. Code now works out the difference and gives it to her companion as a fact;
+// what to say about it stays the companion's. Invented words only.
+describe("how her latest wrong try differs from the word", () => {
+  it("works out the difference letter by letter, and gives nothing for a try too far from the word", async () => {
+    const { tryDifference } = await import("./itemAttemptFacts");
+    expect(tryDifference("lamtern", "lantern")).toEqual(['letter 3 of the word is "n"; she typed "m" there']);
+    expect(tryDifference("lantrn", "lantern")).toEqual(['letter 5 of the word, "e", is missing from her try']);
+    expect(tryDifference("lanttern", "lantern")).toEqual(['her try has an extra "t" after letter 3 of the word ("n")']);
+    expect(tryDifference("elantern", "lantern")).toEqual(['her try has an extra "e" before the first letter of the word']);
+    expect(tryDifference("Lamtrn ", "lantern")).toHaveLength(2);
+    expect(tryDifference("lantern", "lantern")).toBeNull();
+    expect(tryDifference("harvest", "lantern")).toBeNull();
+    expect(tryDifference("", "lantern")).toBeNull();
+  });
+
+  it("reads her latest wrong try from code's own record, and says nothing before a try or once she has it right", async () => {
+    const { noteItemOpened, noteItemAnswer, itemTryDifferenceFact } = await import("./itemAttemptFacts");
+    noteItemOpened("lab-kid", "bridge", "w1");
+    expect(itemTryDifferenceFact("lab-kid", "bridge", "w1", "lantern")).toBe("");
+    noteItemAnswer("lab-kid", "bridge", "w1", "lantrn", cycle as never);
+    noteItemAnswer("lab-kid", "bridge", "w1", "lamtern", cycle as never);
+    expect(itemTryDifferenceFact("lab-kid", "bridge", "w1", "lantern")).toBe(
+      '[Her latest try, compared with the word by code]\nShe typed "lamtern". The word is "lantern".\n- letter 3 of the word is "n"; she typed "m" there');
+    noteItemAnswer("lab-kid", "bridge", "w1", "lantern", cycle as never);
+    expect(itemTryDifferenceFact("lab-kid", "bridge", "w1", "lantern")).toBe("");
+    expect(itemTryDifferenceFact("lab-kid", "bridge", "never-opened", "lantern")).toBe("");
+    expect(itemTryDifferenceFact("lab-kid", undefined, "w1", "lantern")).toBe("");
+  });
+
+  it("puts the difference in her companion's turn facts while the word is open, and never on a math problem", async () => {
+    const { noteItemOpened, noteItemAnswer } = await import("./itemAttemptFacts");
+    const { buildActivityCompanionContext } = await import("./urgentLearningSupport");
+    const snapshot = (nodeId: string, itemId: string) => ({ childId: "lab-kid", sessionId: "s", nodeId, itemId, game: "generated-game", targetIsSpeakable: true, answerVisibility: "hidden", allowedActivities: [], updatedAt: new Date().toISOString() }) as never;
+    noteItemOpened("lab-kid", "bridge", "w2");
+    noteItemAnswer("lab-kid", "bridge", "w2", "gardin", cycle as never);
+    const spelling = buildActivityCompanionContext({ childId: "lab-kid", companionId: "Elli", presence: "summoned", snapshot: snapshot("bridge", "w2") });
+    expect(spelling).toContain("gardin (not right)");
+    expect(spelling).toContain('[Her latest try, compared with the word by code]\nShe typed "gardin". The word is "garden".\n- letter 5 of the word is "e"; she typed "i" there');
+    // The same facts whichever companion she has.
+    expect(buildActivityCompanionContext({ childId: "lab-kid", companionId: "Matilda", presence: "summoned", snapshot: snapshot("bridge", "w2") })).toContain('letter 5 of the word is "e"');
+    noteItemAnswer("lab-kid", "kappa", "p1", "34", cycle as never);
+    expect(buildActivityCompanionContext({ childId: "lab-kid", companionId: "Elli", presence: "summoned", snapshot: snapshot("kappa", "p1") })).not.toContain("compared with the word by code");
+  });
 });
