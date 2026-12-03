@@ -53,7 +53,9 @@ export type StuckVariant = { name: string; note?: string; swaps?: { find: string
   /** The speaking pace already saved for the child (the product's range, 0.7 to 1.2); normal pace when absent. */
   speechRate?: number;
   /** Hand her, beside each spelling turn, how the child's latest wrong try differs from the word, worked out by code. */
-  tryDifference?: boolean };
+  tryDifference?: boolean;
+  /** Add contextFact only on turns where the child already has this many wrong tries (1 or more); every turn when absent. */
+  contextFactAfterMisses?: number };
 
 export function variantSpeechRate(variant: StuckVariant | null): number {
   const rate = variant?.speechRate ?? 1;
@@ -62,14 +64,16 @@ export function variantSpeechRate(variant: StuckVariant | null): number {
 }
 
 /** A swap whose text is gone from her instructions throws: a stale what-if must never run as a no-op. */
-export function applyVariant(request: { system: string; context: string }, variant: StuckVariant | null, turnFact?: string | null): { system: string; context: string } {
+export function applyVariant(request: { system: string; context: string }, variant: StuckVariant | null, turnFact?: string | null, wrongTries = 0): { system: string; context: string } {
   if (!variant) return request;
+  const after = variant.contextFactAfterMisses;
+  if (after !== undefined && !(Number.isInteger(after) && after >= 1)) throw new Error(`what-if ${variant.name}: contextFactAfterMisses must be 1 or more`);
   let system = request.system;
   for (const swap of variant.swaps ?? []) {
     if (!system.includes(swap.find)) throw new Error(`what-if ${variant.name}: her instructions no longer contain "${swap.find}"`);
     system = system.replace(swap.find, swap.replace);
   }
-  return { system, context: [request.context, variant.tryDifference ? turnFact : null, variant.contextFact].filter(Boolean).join("\n\n") };
+  return { system, context: [request.context, variant.tryDifference ? turnFact : null, after === undefined || wrongTries >= after ? variant.contextFact : null].filter(Boolean).join("\n\n") };
 }
 
 /** A try further from the word than this is not described letter by letter. */

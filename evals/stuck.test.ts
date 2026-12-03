@@ -70,6 +70,17 @@ describe("stuck-moment what-if", () => {
     expect(() => applyVariant(request, { name: "stale", swaps: [{ find: "She whispers.", replace: "x" }] })).toThrow(/stale.*She whispers/);
   });
 
+  it("adds the context fact only on turns with enough wrong tries, when the what-if asks for that", () => {
+    const stuckOnly = { name: "stuck-only", contextFact: "[Stuck moment]", contextFactAfterMisses: 2 };
+    expect(applyVariant(request, stuckOnly, null, 1).context).toBe(request.context);
+    expect(applyVariant(request, stuckOnly, null, 2).context).toBe(`${request.context}\n\n[Stuck moment]`);
+    // No count given is no wrong tries: chat and first tries never see it.
+    expect(applyVariant(request, stuckOnly).context).toBe(request.context);
+    // Without the option the fact rides on every turn, as before.
+    expect(applyVariant(request, { name: "always", contextFact: "[Note]" }, null, 0).context).toBe(`${request.context}\n\n[Note]`);
+    expect(() => applyVariant(request, { name: "zero", contextFact: "[Note]", contextFactAfterMisses: 0 })).toThrow(/zero.*1 or more/);
+  });
+
   it("replays at normal pace unless the what-if says a pace is already saved for the child, within the product's range", () => {
     expect(variantSpeechRate(null)).toBe(1);
     expect(variantSpeechRate({ name: "plain" })).toBe(1);

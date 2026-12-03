@@ -3,7 +3,14 @@ import { CREATURE_CATALOG, LUMIPUFF_MONSTER } from "../../../src/shared/captured
 import {
   CATCH_RATE_BY_RARITY,
   MAX_DRILL_ROUNDS,
-  decideDrillCatch,
+  DRILL_GRACE_ROUNDS,
+  CREATURE_MOVES,
+  SKILL_CATCH_RATE,
+  THROW_HIT_RADII,
+  assistFor,
+  creatureDrift,
+  decideSkillCatch,
+  judgeThrow,
   eggReadyToHatch,
   proveEggItem,
   CHARGES_BY_RARITY,
@@ -173,22 +180,87 @@ describe("decideCatch: the shake catch", () => {
   });
 });
 
-// Owner, 2026-11-11: the Planner can make an encounter a drill. It sets how many answered questions the
-// catch should take; break-frees before that are scheduled (a claw machine), so practice feels like a game.
-describe("decideDrillCatch: a Planner-calibrated drill", () => {
-  it("breaks free before the planned round, with the shakes building toward it", () => {
-    expect(decideDrillCatch({ round: 1, plannedRounds: 4, rarity: "common", hitQuality: "direct", roll: () => 0 })).toMatchObject({ caught: false, shakes: 1, scheduled: true });
-    expect(decideDrillCatch({ round: 3, plannedRounds: 4, rarity: "common", hitQuality: "direct", roll: () => 0 })).toMatchObject({ caught: false, shakes: 2, scheduled: true });
+// Owner, 2026-12-02: the kids said Orb Catcher was too easy. Skill first, a little luck on top: where the orb
+// lands decides the odds, the dice only break close calls, and a miss sails past.
+describe("judgeThrow: where the orb landed", () => {
+  it("dead center is perfect, close is a hit, the edge is a graze, past the edge is a miss", () => {
+    expect(judgeThrow({ distance: 0 })).toBe("perfect");
+    expect(judgeThrow({ distance: THROW_HIT_RADII.perfect + 0.01 })).toBe("hit");
+    expect(judgeThrow({ distance: THROW_HIT_RADII.hit + 0.01 })).toBe("graze");
+    expect(judgeThrow({ distance: THROW_HIT_RADII.graze + 0.01 })).toBe("miss");
   });
 
-  it("from the planned round the creature's normal odds apply", () => {
-    expect(decideDrillCatch({ round: 4, plannedRounds: 4, rarity: "legendary", hitQuality: "near", roll: () => 0 })).toMatchObject({ caught: true, scheduled: false });
-    expect(decideDrillCatch({ round: 4, plannedRounds: 4, rarity: "legendary", hitQuality: "near", roll: () => 0.99 }).caught).toBe(false);
+  it("a golden orb (answered on the beat) lifts a contact one step, but cannot rescue a miss", () => {
+    expect(judgeThrow({ distance: THROW_HIT_RADII.hit + 0.01, golden: true })).toBe("hit");
+    expect(judgeThrow({ distance: THROW_HIT_RADII.perfect + 0.01, golden: true })).toBe("perfect");
+    expect(judgeThrow({ distance: THROW_HIT_RADII.graze + 0.01, golden: true })).toBe("miss");
+  });
+});
+
+describe("decideSkillCatch: skill sets the odds", () => {
+  it("a better throw catches more often; a miss never shakes", () => {
+    expect(SKILL_CATCH_RATE.perfect).toBeGreaterThan(SKILL_CATCH_RATE.hit);
+    expect(SKILL_CATCH_RATE.hit).toBeGreaterThan(SKILL_CATCH_RATE.graze);
+    expect(decideSkillCatch({ hit: "hit", round: 1, roll: seq(SKILL_CATCH_RATE.hit - 0.01) })).toMatchObject({ caught: true, shakes: 3, missed: false });
+    expect(decideSkillCatch({ hit: "graze", round: 1, roll: seq(SKILL_CATCH_RATE.hit - 0.01, 0.2) })).toMatchObject({ caught: false, shakes: 1 });
+    expect(decideSkillCatch({ hit: "miss", round: 1, roll: () => 0 })).toMatchObject({ caught: false, missed: true });
   });
 
-  it("never runs forever: two rounds past the plan it is always caught, and the plan is capped", () => {
-    expect(decideDrillCatch({ round: 6, plannedRounds: 4, rarity: "legendary", hitQuality: "near", roll: () => 0.999 })).toMatchObject({ caught: true, shakes: 3 });
-    expect(decideDrillCatch({ round: MAX_DRILL_ROUNDS + 2, plannedRounds: 99, rarity: "legendary", hitQuality: "near", roll: () => 0.999 }).caught).toBe(true);
+  it("in a drill, break-frees before the planned round stay scheduled, with the shakes building", () => {
+    expect(decideSkillCatch({ hit: "perfect", round: 1, plannedRounds: 4, roll: () => 0 })).toMatchObject({ caught: false, shakes: 1, scheduled: true });
+    expect(decideSkillCatch({ hit: "perfect", round: 3, plannedRounds: 4, roll: () => 0 })).toMatchObject({ caught: false, shakes: 2, scheduled: true });
+    expect(decideSkillCatch({ hit: "graze", round: 4, plannedRounds: 4, roll: () => 0.9 }).caught).toBe(false);
+    expect(decideSkillCatch({ hit: "perfect", round: 4, plannedRounds: 4, roll: () => 0.9 }).caught).toBe(true);
+  });
+
+  it("never runs forever: any contact two rounds past the plan is caught, and the plan is capped", () => {
+    expect(decideSkillCatch({ hit: "graze", round: 4 + DRILL_GRACE_ROUNDS, plannedRounds: 4, roll: () => 0.999 })).toMatchObject({ caught: true, shakes: 3 });
+    expect(decideSkillCatch({ hit: "graze", round: MAX_DRILL_ROUNDS + DRILL_GRACE_ROUNDS, plannedRounds: 99, roll: () => 0.999 }).caught).toBe(true);
+  });
+});
+
+describe("assistFor: a helping hand after misses in a row", () => {
+  it("two misses in a row slow the creature and widen the target; four make the orb home in", () => {
+    expect(assistFor(0)).toEqual({ radiusScale: 1, speedScale: 1, homing: false });
+    expect(assistFor(1)).toEqual({ radiusScale: 1, speedScale: 1, homing: false });
+    expect(assistFor(2).radiusScale).toBeGreaterThan(1);
+    expect(assistFor(2).speedScale).toBeLessThan(1);
+    expect(assistFor(2).homing).toBe(false);
+    expect(assistFor(4).homing).toBe(true);
+  });
+
+  it("Law 2: with the helping hand, misses in a row stop at four whatever she does", () => {
+    let missesInARow = 0;
+    let throwsTaken = 0;
+    // She throws as wide as possible every time.
+    while (throwsTaken < 10) {
+      throwsTaken += 1;
+      const hit = judgeThrow({ distance: 99, assist: assistFor(missesInARow) });
+      if (hit !== "miss") break;
+      missesInARow += 1;
+    }
+    expect(missesInARow).toBe(4);
+    expect(throwsTaken).toBe(5);
+  });
+
+  it("a wider target turns a near miss into a graze", () => {
+    expect(judgeThrow({ distance: THROW_HIT_RADII.graze + 0.1 })).toBe("miss");
+    expect(judgeThrow({ distance: THROW_HIT_RADII.graze + 0.1, assist: assistFor(2) })).toBe("graze");
+  });
+});
+
+describe("creatureDrift: the creature moves, rarer ones more", () => {
+  it("stays inside its range and rarer creatures roam wider and faster", () => {
+    for (const rarity of ["common", "rare", "epic", "legendary"] as const) {
+      for (let t = 0; t < 30; t += 0.37) expect(Math.abs(creatureDrift(rarity, t).x)).toBeLessThanOrEqual(CREATURE_MOVES[rarity].range + 1e-9);
+    }
+    expect(CREATURE_MOVES.legendary.range).toBeGreaterThan(CREATURE_MOVES.common.range);
+    expect(CREATURE_MOVES.legendary.speed).toBeGreaterThan(CREATURE_MOVES.common.speed);
+  });
+
+  it("actually moves (not a statue) and is the same at the same moment", () => {
+    expect(Math.abs(creatureDrift("common", 1.5).x - creatureDrift("common", 0).x)).toBeGreaterThan(0.2);
+    expect(creatureDrift("rare", 2)).toEqual(creatureDrift("rare", 2));
   });
 });
 

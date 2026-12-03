@@ -243,24 +243,91 @@ export function decideCatch(input: {
 
 /**
  * A drill (owner, 2026-11-11): the Planner may set how many answered questions a catch should take, so an
- * encounter becomes repeated practice masked as a game. Before that round the break-free is scheduled (the
- * shakes build: one early, two on the round just before); from it the creature's own odds apply; two rounds
- * past it the catch is certain, and the plan is capped, so a drill never runs forever (Law 2).
+ * encounter becomes repeated practice masked as a game. The plan is capped, so a drill never runs forever (Law 2).
  */
 export const MAX_DRILL_ROUNDS = 12;
 export const DRILL_GRACE_ROUNDS = 2;
 
-export function decideDrillCatch(input: {
+/**
+ * The skill throw (owner, 2026-12-02: "the kids complain it's too easy"). Skill first, a little luck on top:
+ * where the orb lands on the moving creature sets the odds, the dice only break close calls, and a miss sails
+ * past. Distances are world units from the creature's centre when the orb arrives. Drafts to tune with the kids.
+ */
+export type ThrowHit = "miss" | "graze" | "hit" | "perfect";
+export const THROW_HIT_RADII = { perfect: 0.22, hit: 0.55, graze: 0.95 } as const;
+export const SKILL_CATCH_RATE: Record<Exclude<ThrowHit, "miss">, number> = { graze: 0.33, hit: 0.66, perfect: 0.95 };
+
+/** The helping hand: after misses in a row the creature slows and the target widens, then the orb homes in. */
+export interface ThrowAssist {
+  radiusScale: number;
+  speedScale: number;
+  homing: boolean;
+}
+export const MISSES_BEFORE_HELP = 2;
+export const MISSES_BEFORE_HOMING = 4;
+
+export function assistFor(missesInARow: number): ThrowAssist {
+  if (missesInARow >= MISSES_BEFORE_HOMING) return { radiusScale: 1.5, speedScale: 0.5, homing: true };
+  if (missesInARow >= MISSES_BEFORE_HELP) return { radiusScale: 1.5, speedScale: 0.5, homing: false };
+  return { radiusScale: 1, speedScale: 1, homing: false };
+}
+
+const HIT_ORDER: ThrowHit[] = ["miss", "graze", "hit", "perfect"];
+
+export function judgeThrow(input: { distance: number; golden?: boolean; assist?: ThrowAssist }): ThrowHit {
+  const scale = input.assist?.radiusScale ?? 1;
+  const judged: ThrowHit = input.assist?.homing
+    ? "hit"
+    : input.distance <= THROW_HIT_RADII.perfect * scale
+      ? "perfect"
+      : input.distance <= THROW_HIT_RADII.hit * scale
+        ? "hit"
+        : input.distance <= THROW_HIT_RADII.graze * scale
+          ? "graze"
+          : "miss";
+  // A golden orb (answered on the beat) flies truer: one step up for any contact.
+  if (!input.golden || judged === "miss") return judged;
+  return HIT_ORDER[Math.min(HIT_ORDER.length - 1, HIT_ORDER.indexOf(judged) + 1)];
+}
+
+/**
+ * The catch for one throw. `round` counts throws that touched the creature (a miss is not a round). In a drill,
+ * break-frees before the planned round stay scheduled (the shakes build toward it); from it the throw's own odds
+ * apply; two rounds past it any contact catches.
+ */
+export function decideSkillCatch(input: {
+  hit: ThrowHit;
   round: number;
-  plannedRounds: number;
-  rarity: RewardRarity;
-  hitQuality: "direct" | "near" | "wide" | undefined;
+  plannedRounds?: number;
   roll?: () => number;
-}): { caught: boolean; shakes: 1 | 2 | 3; chance: number; scheduled: boolean } {
-  const planned = Math.max(1, Math.min(MAX_DRILL_ROUNDS, Math.floor(input.plannedRounds)));
-  if (input.round < planned) return { caught: false, shakes: input.round >= planned - 1 ? 2 : 1, chance: 0, scheduled: true };
-  if (input.round >= planned + DRILL_GRACE_ROUNDS) return { caught: true, shakes: 3, chance: 1, scheduled: false };
-  return { ...decideCatch({ rarity: input.rarity, hitQuality: input.hitQuality, roll: input.roll }), scheduled: false };
+}): { caught: boolean; shakes: 1 | 2 | 3; chance: number; scheduled: boolean; missed: boolean } {
+  if (input.hit === "miss") return { caught: false, shakes: 1, chance: 0, scheduled: false, missed: true };
+  const roll = input.roll ?? Math.random;
+  if (input.plannedRounds !== undefined) {
+    const planned = Math.max(1, Math.min(MAX_DRILL_ROUNDS, Math.floor(input.plannedRounds)));
+    if (input.round < planned) return { caught: false, shakes: input.round >= planned - 1 ? 2 : 1, chance: 0, scheduled: true, missed: false };
+    if (input.round >= planned + DRILL_GRACE_ROUNDS) return { caught: true, shakes: 3, chance: 1, scheduled: false, missed: false };
+  }
+  const chance = SKILL_CATCH_RATE[input.hit];
+  if (roll() < chance) return { caught: true, shakes: 3, chance, scheduled: false, missed: false };
+  return { caught: false, shakes: roll() < 0.5 ? 1 : 2, chance, scheduled: false, missed: false };
+}
+
+/** How each creature roams while she aims: rarer ones roam wider and faster (difficulty from the creature, not the dice). */
+export const CREATURE_MOVES: Record<RewardRarity, { range: number; speed: number }> = {
+  common: { range: 0.9, speed: 0.55 },
+  rare: { range: 1.3, speed: 0.8 },
+  epic: { range: 1.7, speed: 1.05 },
+  legendary: { range: 2.1, speed: 1.3 },
+};
+
+/** Where the creature is at motion-time t, as an offset from its home: two mixed waves, so it is learnable but not a metronome. */
+export function creatureDrift(rarity: RewardRarity, t: number): { x: number; y: number } {
+  const { range, speed } = CREATURE_MOVES[rarity];
+  return {
+    x: range * (0.7 * Math.sin(speed * t) + 0.3 * Math.sin(2.3 * speed * t + 1.1)),
+    y: range * 0.12 * Math.sin(1.7 * speed * t + 0.4),
+  };
 }
 
 /**
