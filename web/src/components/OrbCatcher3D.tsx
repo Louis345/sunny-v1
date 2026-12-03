@@ -5,7 +5,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import type { CapturedMonsterConfig } from "../../../src/shared/capturedMonsterCatalog";
-import { decideCatch, decideDrillCatch } from "../../../src/shared/creatureEncounters";
+import { assistFor, creatureDrift, decideSkillCatch, judgeThrow, type ThrowHit } from "../../../src/shared/creatureEncounters";
 import type { Season, SkyMood } from "../../../src/shared/skyClock";
 import { SKY, buildMeadow } from "./orbMeadowScenery";
 import { OrbAnnouncer } from "./orbAnnouncer";
@@ -22,11 +22,15 @@ import { releaseCompanionRenderer } from "../lib/releaseCompanionRenderer";
  * real arc, an impact flash, the shakes, and a burst or a click.
  */
 
-type Phase = "aim" | "flying" | "absorb" | "drop" | "shaking" | "caught" | "escape" | "away";
+type Phase = "aim" | "flying" | "missed" | "absorb" | "drop" | "shaking" | "caught" | "escape" | "away";
 
 const FLIGHT_S = 0.85;
 const SHAKE_S = 0.7;
 const MAX_TRAIL = 22;
+/** How far sideways a full pull aims, in world units at the creature. */
+const AIM_REACH = 4.5;
+const MISS_S = 0.9;
+const HIT_WORD: Record<Exclude<ThrowHit, "miss">, string> = { graze: "Graze!", hit: "Hit!", perfect: "Perfect!" };
 
 function radialTexture(inner: string, outer: string): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
@@ -370,8 +374,15 @@ export function OrbCatcher3D({ creature, throws, theme = MEADOW_PACK, drill, tim
     let aiming = false;
     const pull = new THREE.Vector2();
     let pointerStart = new THREE.Vector2();
-    let flight = { start: orbRest.clone(), end: creatureHome.clone(), peak: 2.4, swing: 0, spin: 10, duration: FLIGHT_S, direct: false };
+    let flight = { start: orbRest.clone(), end: creatureHome.clone(), peak: 2.4, spin: 10, duration: FLIGHT_S };
     let verdict = { caught: true, shakes: 3 as 1 | 2 | 3 };
+    // The skill throw: the creature roams on its own clock (paused while it is in the orb), and a helping hand
+    // follows misses in a row.
+    let motionTime = 0;
+    const creatureAt = creatureHome.clone();
+    let missesInARow = 0;
+    let goldenThrow = false;
+    const missVelocity = new THREE.Vector3();
     let shakeDone = 0;
     let cameraKick = 0;
 
@@ -384,20 +395,20 @@ export function OrbCatcher3D({ creature, throws, theme = MEADOW_PACK, drill, tim
       phase = next;
       phaseTime = 0;
     };
+    // The orb lands where she aimed: sideways pull picks the spot, a harder pull flies faster (less to lead).
     const flightFor = (strength: number, side: number) => {
       const clamped = Math.max(0, Math.min(1.3, strength));
+      const aimX = creatureHome.x + Math.max(-AIM_REACH, Math.min(AIM_REACH, side * AIM_REACH));
       return {
         start: orbRest.clone(),
-        end: creatureHome.clone().add(new THREE.Vector3(0, -0.15, 0.2)),
+        end: new THREE.Vector3(aimX, creatureHome.y - 0.15, creatureHome.z + 0.2),
         peak: 1.6 + clamped * 1.6,
-        swing: Math.max(-2.2, Math.min(2.2, side * 2.4)),
         spin: 8 + clamped * 10,
         duration: FLIGHT_S * (1.15 - 0.3 * clamped),
-        direct: clamped > 0.55 && Math.abs(side) < 0.18,
       };
     };
     const arcPoint = (plan: typeof flight, u: number, out: THREE.Vector3) =>
-      out.copy(plan.start).lerp(plan.end, u).add(new THREE.Vector3(plan.swing * Math.sin(Math.PI * u), plan.peak * 4 * u * (1 - u), 0));
+      out.copy(plan.start).lerp(plan.end, u).add(new THREE.Vector3(0, plan.peak * 4 * u * (1 - u), 0));
 
     const onDown = (event: PointerEvent) => {
       audio.resume();
@@ -433,17 +444,11 @@ export function OrbCatcher3D({ creature, throws, theme = MEADOW_PACK, drill, tim
       const strength = Math.max(0.35, Math.abs(pull.y) / 180);
       const side = -pull.x / 260;
       flight = flightFor(strength, side);
-      roundRef.current += 1;
-      setRound(roundRef.current);
-      const plan = drillRef.current;
-      // A golden orb (answered on the beat) flies true.
-      const hitQuality = flight.direct || goldenRef.current ? "direct" : "near";
+      // A golden orb (answered on the beat) flies truer; the catch is judged where it lands.
+      goldenThrow = goldenRef.current;
       goldenRef.current = false;
-      verdict = plan
-        ? decideDrillCatch({ round: roundRef.current, plannedRounds: plan.plannedRounds, rarity: creature.rarity, hitQuality, roll: rollRef.current })
-        : decideCatch({ rarity: creature.rarity, hitQuality, roll: rollRef.current });
-      if (plan) loadedRef.current = false;
-      console.log(` 🎮 [orb-3d] [throw] [released] round=${roundRef.current} strength=${strength.toFixed(2)} direct=${flight.direct} caught=${verdict.caught} shakes=${verdict.shakes}`);
+      if (drillRef.current) loadedRef.current = false;
+      console.log(` 🎮 [orb-3d] [throw] [released] strength=${strength.toFixed(2)} aimX=${flight.end.x.toFixed(2)} golden=${goldenThrow} missesInARow=${missesInARow}`);
       trailPoints.length = 0;
       audio.play(theme.cues.throw, { volume: 0.7 });
       setBanner(null);
@@ -464,26 +469,34 @@ export function OrbCatcher3D({ creature, throws, theme = MEADOW_PACK, drill, tim
       phaseTime += dt;
       // Elli watches what matters: the orb in her hand or in the air, the shaking orb, otherwise the creature.
       if (phase === "aim") elli.watch(aiming ? orb.position : needQuestionRef.current ? camera.position : creatureSprite.position);
-      else if (phase === "flying" || phase === "shaking" || phase === "drop") elli.watch(orb.position);
+      else if (phase === "flying" || phase === "missed" || phase === "shaking" || phase === "drop") elli.watch(orb.position);
       else elli.watch(creatureSprite.visible ? creatureSprite.position : orb.position);
       elli.update(dt, time);
 
       meadow.update(dt, time);
       decorUpdate(time);
 
-      // Creature idle life: bob and breathe while she is out.
-      if (phase === "aim" || phase === "flying") {
+      // Creature life: it roams (rarer ones wider and faster), bobs and breathes while she is out.
+      if (phase === "aim" || phase === "flying" || phase === "missed") {
+        const assist = assistFor(missesInARow);
+        motionTime += dt * assist.speedScale;
+        const drift = creatureDrift(creature.rarity, motionTime);
+        creatureAt.set(creatureHome.x + drift.x, creatureHome.y + drift.y, creatureHome.z);
         const bob = Math.sin(time * 2.2) * 0.08;
         // It bounces to the music.
         const groove = audio.beat();
         const hop = groove ? Math.pow(1 - groove.phase, 4) * 0.12 : 0;
-        creatureSprite.position.set(creatureHome.x, creatureHome.y + bob + hop, creatureHome.z);
+        creatureSprite.position.set(creatureAt.x, creatureAt.y + bob + hop, creatureAt.z);
+        creatureShadow.position.x = creatureAt.x;
+        aura.position.set(creatureAt.x, creatureAt.y, creatureHome.z - 0.3);
+        // The helping hand shows: a bigger glow is a bigger target.
+        aura.scale.setScalar(3.4 * assist.radiusScale);
         // A tap makes it squish and hop.
         creatureSquish = Math.max(0, creatureSquish - dt * 2.2);
         const squish = Math.sin(creatureSquish * Math.PI * 3) * creatureSquish * 0.18;
         creatureSprite.position.y += Math.sin(creatureSquish * Math.PI) * 0.5;
         creatureSprite.scale.set(creatureSize * (1 + Math.sin(time * 2.2 + 1.6) * 0.03 + squish), creatureSize * (1 - Math.sin(time * 2.2 + 1.6) * 0.03 - squish), 1);
-        aura.material.opacity = 0.22 + Math.sin(time * 1.6) * 0.08;
+        aura.material.opacity = (assist.radiusScale > 1 ? 0.4 : 0.22) + Math.sin(time * 1.6) * 0.08;
       }
 
       if (phase === "aim") {
@@ -511,26 +524,72 @@ export function OrbCatcher3D({ creature, throws, theme = MEADOW_PACK, drill, tim
         orbBall.rotation.y += dt * 0.8;
       } else if (phase === "flying") {
         const u = Math.min(1, phaseTime / flight.duration);
+        // The last helping hand: the orb curves onto the creature.
+        if (assistFor(missesInARow).homing) flight.end.lerp(new THREE.Vector3(creatureAt.x, creatureAt.y - 0.15, creatureHome.z + 0.2), Math.min(1, dt * 6));
         arcPoint(flight, u, orb.position);
         orbBall.rotation.x -= dt * flight.spin;
         orb.scale.setScalar(1 - u * 0.35);
         trailPoints.unshift(orb.position.clone());
         if (trailPoints.length > MAX_TRAIL) trailPoints.pop();
         if (u >= 1) {
-          flash.position.copy(orb.position);
-          flash.intensity = 40;
-          cameraKick = 0.35;
-          burst(orb.position, "#fff3b0", 3.2);
-          theme.cues.impact.forEach((key) => audio.play(key, { volume: 0.8 }));
-          if (flight.direct) {
-            audio.play("combo", { volume: 0.6 });
-            setBanner("Perfect!");
+          const distance = Math.hypot(orb.position.x - creatureAt.x, orb.position.y - (creatureAt.y - 0.15));
+          const hit = judgeThrow({ distance, golden: goldenThrow, assist: assistFor(missesInARow) });
+          if (hit === "miss") {
+            missesInARow += 1;
+            console.log(` 🎮 [orb-3d] [throw] [missed] distance=${distance.toFixed(2)} missesInARow=${missesInARow} help=${JSON.stringify(assistFor(missesInARow))}`);
+            // It sails past: the orb keeps going and drops, the creature hops with glee.
+            missVelocity.set((flight.end.x - flight.start.x) * 0.6, 1.2, -3.2);
+            creatureSquish = 1;
+            audio.play("jump", { volume: 0.5, rate: 1.6 });
+            elli.feel("surprised", 0.5);
+            setBanner("💨");
+            setPhase("missed");
+          } else {
+            missesInARow = 0;
+            roundRef.current += 1;
+            setRound(roundRef.current);
+            verdict = decideSkillCatch({ hit, round: roundRef.current, plannedRounds: drillRef.current?.plannedRounds, roll: rollRef.current });
+            console.log(` 🎮 [orb-3d] [throw] [landed] hit=${hit} distance=${distance.toFixed(2)} round=${roundRef.current} caught=${verdict.caught} shakes=${verdict.shakes}`);
+            flash.position.copy(orb.position);
+            flash.intensity = hit === "graze" ? 20 : 40;
+            cameraKick = hit === "graze" ? 0.15 : 0.35;
+            burst(orb.position, "#fff3b0", hit === "perfect" ? 4.2 : 3.2);
+            theme.cues.impact.forEach((key) => audio.play(key, { volume: 0.8 }));
+            if (hit === "perfect") audio.play("combo", { volume: 0.6 });
+            setBanner(HIT_WORD[hit]);
+            setPhase("absorb");
           }
-          setPhase("absorb");
+        }
+      } else if (phase === "missed") {
+        missVelocity.y -= dt * 5;
+        orb.position.addScaledVector(missVelocity, dt);
+        orb.scale.setScalar(Math.max(0.01, 0.65 * (1 - phaseTime / MISS_S)));
+        if (phaseTime >= MISS_S) {
+          orb.scale.setScalar(1);
+          orb.position.copy(orbRest);
+          trailPoints.length = 0;
+          if (drillRef.current) {
+            // A miss never costs a question: the orb comes straight back.
+            loadedRef.current = true;
+            setBanner(missesInARow >= 2 ? "🎯" : null);
+            setPhase("aim");
+          } else {
+            throwsRef.current -= 1;
+            setThrowsLeft(throwsRef.current);
+            if (throwsRef.current <= 0) {
+              setBanner(`${creature.speciesName} got away!`);
+              playAction("defeated", false);
+              elli.feel("sad", 0.6);
+              setPhase("away");
+            } else {
+              setBanner(missesInARow >= 2 ? "🎯" : null);
+              setPhase("aim");
+            }
+          }
         }
       } else if (phase === "absorb") {
         const k = Math.min(1, phaseTime / 0.6);
-        creatureSprite.position.lerpVectors(creatureHome, orb.position, k);
+        creatureSprite.position.lerpVectors(creatureAt, orb.position, k);
         creatureSprite.scale.set(creatureSize * (1 - k), creatureSize * (1 - k), 1);
         creatureMaterial.opacity = 1 - k * 0.3;
         aura.material.opacity = 0.6 * (1 - k);
@@ -594,7 +653,7 @@ export function OrbCatcher3D({ creature, throws, theme = MEADOW_PACK, drill, tim
       } else if (phase === "escape") {
         const k = Math.min(1, phaseTime / 0.6);
         const pop = k < 0.7 ? k / 0.7 : 1 + 0.15 * Math.sin((k - 0.7) * Math.PI * 3);
-        creatureSprite.position.lerpVectors(orb.position, creatureHome, Math.min(1, k * 1.4));
+        creatureSprite.position.lerpVectors(orb.position, creatureAt, Math.min(1, k * 1.4));
         creatureSprite.scale.set(creatureSize * pop, creatureSize * pop, 1);
         orb.scale.setScalar(Math.max(0.01, 0.65 * (1 - k)));
         if (k >= 1) {
@@ -643,7 +702,7 @@ export function OrbCatcher3D({ creature, throws, theme = MEADOW_PACK, drill, tim
         trailPositions.set([point.x, point.y, point.z], index * 3);
       }
       trailGeometry.attributes.position.needsUpdate = true;
-      (trail.material as THREE.PointsMaterial).opacity = phase === "flying" ? 0.9 : Math.max(0, (trail.material as THREE.PointsMaterial).opacity - dt * 2);
+      (trail.material as THREE.PointsMaterial).opacity = phase === "flying" || phase === "missed" ? 0.9 : Math.max(0, (trail.material as THREE.PointsMaterial).opacity - dt * 2);
       if (burstAge < 1.2) {
         burstAge += dt;
         for (let index = 0; index < burstCount; index += 1) {
