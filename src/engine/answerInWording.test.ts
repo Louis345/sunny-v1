@@ -20,6 +20,16 @@ describe("answerInWording", () => {
     expect(answerInWording("Is it 1.75 or 2?", 1.75)).toBe("1.75");
   });
 
+  // A rounding question names the place it rounds to ("nearest ten"); that word is the unit, not the answer.
+  // Before: a right answer of 10 or 100 was saved as answer-shown, so her own correct work counted as help.
+  it("does not read the place a rounding question names as its answer", () => {
+    expect(answerInWording("Round 12 to the nearest ten.", 10)).toBeNull();
+    expect(answerInWording("Round 149 to the nearest hundred.", 100)).toBeNull();
+    expect(answerInWording("Round 7 to the nearest 10.", 10)).toBeNull();
+    expect(answerInWording("What digit is in the tens place of 63?", 10)).toBeNull();
+    expect(answerInWording("Round ten to the nearest ten.", 10)).toBe("ten");
+  });
+
   it("does not match the answer inside a bigger number", () => {
     expect(answerInWording("36 ÷ 4 = ?", 9)).toBeNull();
     expect(answerInWording("19 + 90 + 1.9 = ?", 9)).toBeNull();

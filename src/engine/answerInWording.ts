@@ -15,9 +15,13 @@ function numberWords(value: number): string[] {
   return ones ? [`${tens}-${ONES[ones]}`, `${tens} ${ONES[ones]}`] : [tens];
 }
 
+/** A place the question names as a unit ("nearest ten", "tens place") is not a number she could read off. */
+const PLACE_NAMED = /\b(?:nearest\s+(?:ten|hundred|thousand|10|100|1,?000)|(?:ones|tens|hundreds|thousands)\s+place)\b/gi;
+
 /** The text in the wording that shows the answer (a number or its word), or null when the answer is not in it. */
-export function answerInWording(prompt: string, expected: number): string | null {
+export function answerInWording(wording: string, expected: number): string | null {
   if (!Number.isFinite(expected)) return null;
+  const prompt = wording.replace(PLACE_NAMED, " ");
   const digits = String(expected).replace(".", "\\.");
   const number = new RegExp(`(?<![\\d.,])${digits}(?![\\d]|[.,]\\d)`).exec(prompt);
   if (number) return number[0];
