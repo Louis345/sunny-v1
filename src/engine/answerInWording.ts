@@ -1,4 +1,4 @@
-// Reina, 2026-11-25: a Boss problem's own words held its answer ("The picture shows 9 circles ... 36 ÷ ? = 4").
+// 2026-11-25: a Boss problem's own words held its answer (a picture put into words, holding the number asked for).
 // Code knows a problem's wording and its answer, so code measures whether she could read the answer off the screen.
 // The Planner decides what to do about it; this only reports.
 
@@ -33,7 +33,7 @@ export function answerInWording(wording: string, expected: number): string | nul
 }
 
 /**
- * Issue #61 (Ila, 12/1): "Which one is sudden + ly?" spelled its own answer. The answer was on her screen when she
+ * Issue #61 (12/1): a question like "Which one is quick + ly?" spelled its own answer. The answer was on her screen when she
  * answered: the whole word, its parts joined ("sudden + ly"), or its letters in order ("n-i-g-h-t", "N I G H T"); for
  * a number, the wording holds it (answerInWording). Lines that are just one word each, two or more of them, are her
  * choices: a choice is where a spelling belongs, so the word among them is not a leak. Label only: it never blocks.

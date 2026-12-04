@@ -115,7 +115,7 @@ const milliseconds = (value: unknown) => Number.isFinite(value) && Number(value)
  * Untagged problems keep the old id; saved answers keep the id they were saved with.
  */
 /** Each board step and the recorded problems it showed, under its node id and the step id the Planner reads after the
- * last ":" (Ila board 13, 2026-11-23: it wrote hw-math-21cc76a6-r198-step-1 for hw-math-21cc76a6:b12:hw-math-21cc76a6-r198-step-1). */
+ * last ":" (a real board, 2026-11-23: it wrote hw-math-21cc76a6-r198-step-1 for hw-math-21cc76a6:b12:hw-math-21cc76a6-r198-step-1). */
 export function stepProblemsOf(cycle:Pick<LearningCycleRecordV2,"nodes">):Record<string,string[]>{
   const map:Record<string,string[]>={};
   for(const node of cycle.nodes){
