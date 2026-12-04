@@ -987,7 +987,7 @@ describe("adaptive math discovery", () => {
 
   it("keeps the canonical Probe contract aligned with progressive verified publication", () => {
     const learningContract = fs.readFileSync(path.join(process.cwd(), "LEARNING_FEEDBACK_LOOP.md"), "utf8");
-    expect(learningContract).toContain("Contract version: 61");
+    expect(learningContract).toContain("Contract version: 67");
     expect(learningContract).toContain("## The Planner reads its theory back (contract 61, owner 2026-11-22)");
     expect(learningContract).toContain("## The Planner reviews itself (contract 56, owner 2026-11-08)");
     expect(learningContract).toContain("How a new list begins is the Planner's decision.");
