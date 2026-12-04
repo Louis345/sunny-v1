@@ -17,7 +17,7 @@ export async function skipRatingAfterTreasure(page: Page): Promise<void> {
   await stage.waitFor({ timeout: 5000 }).catch(() => undefined);
   if (await stage.isVisible().catch(() => false)) {
     await stage.getByRole("button", { name: /tap to open/i }).click({ force: true }); // it pulses to invite a tap
-    await stage.getByRole("button", { name: /^collect$/i }).click({ timeout: 6000 });
+    await stage.getByRole("button", { name: /^collect$/i }).click({ timeout: 6000, force: true }); // animates in, like the chest
   }
 }
 
@@ -27,6 +27,6 @@ export async function collectTreasureIfShown(page: Page): Promise<void> {
   await stage.waitFor({ timeout: 5000 }).catch(() => undefined);
   if (await stage.isVisible().catch(() => false)) {
     await stage.getByRole("button", { name: /tap to open/i }).click({ force: true }); // it pulses to invite a tap
-    await stage.getByRole("button", { name: /^collect$/i }).click({ timeout: 6000 });
+    await stage.getByRole("button", { name: /^collect$/i }).click({ timeout: 6000, force: true }); // animates in, like the chest
   }
 }
