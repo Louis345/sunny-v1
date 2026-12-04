@@ -1946,5 +1946,5 @@ describe("the chart's current homework is the only one that may write the active
     expect(isStartupResumableHomework("hw-current", current)).toBe(true);
     expect(isStartupResumableHomework("hw-old-finished", current)).toBe(false);
     expect(isStartupResumableHomework("hw-any", undefined)).toBe(true); // no chart record yet: unchanged behaviour
-  });
+  }, 30_000); // starts the real worker: about 3.6 s alone, more on a busy CI runner
 });
