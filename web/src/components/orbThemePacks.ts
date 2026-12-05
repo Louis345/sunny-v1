@@ -50,11 +50,11 @@ function glowTexture(color: string): THREE.CanvasTexture {
   return new THREE.CanvasTexture(canvas);
 }
 
-/** Wrestling, competition, streaks, Japanese cheers (Reina's chart). */
+/** Wrestling, competition, streaks, Japanese cheers (from a child's chart). */
 export const CHAMPIONSHIP_PACK: OrbThemePack = {
   id: "championship",
   name: "Championship",
-  from: "Wrestler on a girls team; thrives on competition, streaks and personal bests; すごい and やった when she succeeds.",
+  from: "Competition, streaks and personal bests; Japanese cheers on success.",
   sounds: {
     ...ORB_SOUND_LIBRARY,
     taiko: "/games/cookoff/fable-reina/assets/sfx/taiko-hit.mp3",
@@ -115,11 +115,11 @@ export const CHAMPIONSHIP_PACK: OrbThemePack = {
   },
 };
 
-/** GeGeGe no Kitarō, spirits, art and stories, gentle "ready? go!", effort over accuracy (Ila's chart). */
+/** Spirits, art and stories, a gentle "ready? go!", effort over accuracy (from a child's chart). */
 export const YOKAI_NIGHT_PACK: OrbThemePack = {
   id: "yokai-night",
   name: "Yokai Night",
-  from: "Loves GeGeGe no Kitarō and Doraemon, art and stories; needs a clear 'Ready? Go!' and celebration of effort; any hint of wrong and she withdraws.",
+  from: "Spirit stories, art and gentle starts; celebrates effort.",
   sounds: {
     ...ORB_SOUND_LIBRARY,
     arrive: "/games/cookoff/fable-ila/assets/sfx/spirit-arrive.mp3",

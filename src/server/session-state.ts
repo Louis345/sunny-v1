@@ -110,6 +110,8 @@ const turnMachine = setup({
     LOADING: {
       on: {
         BEGIN_PROCESSING: "PROCESSING",
+        // A reply can finish before processing begins (one setImmediate later); it still ends the turn.
+        AGENT_COMPLETE: "SPEAKING",
         INTERRUPT: "IDLE",
         WORD_BUILDER_START: {
           target: "WORD_BUILDER",
@@ -409,7 +411,7 @@ export class TurnStateMachine {
     this.onLog(`  🔍 onAgentComplete — state: ${this.state}, buffer: "${this.ttsBuffer.slice(0, 60)}"`);
     const defer = deferFlush || this.gameTtsHold;
 
-    if (this.state === "PROCESSING" || this.state === "WORD_BUILDER") {
+    if (this.state === "LOADING" || this.state === "PROCESSING" || this.state === "WORD_BUILDER") {
       this.send({ type: "AGENT_COMPLETE" });
       if (!defer) {
         this._flushBuffer();

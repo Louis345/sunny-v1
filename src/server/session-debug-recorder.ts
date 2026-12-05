@@ -431,11 +431,7 @@ export class SessionDebugRecorder {
       const sanitized = sanitizeGameTraceValue(v, k);
       if (typeof sanitized !== "undefined") trace[k] = sanitized;
     }
-    fs.appendFileSync(
-      path.join(this.sessionDir, "game-traces.ndjson"),
-      `${JSON.stringify(trace)}\n`,
-      "utf8",
-    );
+    this.append("game-traces.ndjson", `${JSON.stringify(trace)}\n`);
   }
 
   recordGameSummary(fields: GameSummaryEvent): void {
@@ -479,22 +475,26 @@ export class SessionDebugRecorder {
       event[k] = toJsonValue(v);
     }
     this.events.push(event);
-    fs.appendFileSync(
-      path.join(this.sessionDir, "events.ndjson"),
-      `${JSON.stringify(event)}\n`,
-      "utf8",
-    );
+    this.append("events.ndjson", `${JSON.stringify(event)}\n`);
   }
 
   recordTranscript(role: "user" | "assistant" | "system", text: string): void {
     if (!this.enabled || this.finalized) return;
     const clean = text.trim();
     if (!clean) return;
-    fs.appendFileSync(
-      path.join(this.sessionDir, "transcript.md"),
-      `\n### ${new Date().toISOString()}\n\n**${role}:** ${clean}\n`,
-      "utf8",
-    );
+    this.append("transcript.md", `\n### ${new Date().toISOString()}\n\n**${role}:** ${clean}\n`);
+  }
+
+  private writeFailed = false;
+  /** A debug log never breaks a session: a failed write is logged once, and the in-memory record stays. */
+  private append(file: string, text: string): void {
+    try {
+      fs.appendFileSync(path.join(this.sessionDir, file), text, "utf8");
+    } catch (error) {
+      if (this.writeFailed) return;
+      this.writeFailed = true;
+      console.warn(` 🎮 [session-log] [write] [failed] file=${file} error=${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   recordError(message: string, detail?: unknown): void {
@@ -506,7 +506,7 @@ export class SessionDebugRecorder {
       .filter(Boolean)
       .join("\n");
     this.errors.push(line);
-    fs.appendFileSync(path.join(this.sessionDir, "errors.log"), `${line}\n`, "utf8");
+    this.append("errors.log", `${line}\n`);
   }
 
   finalize(input: SessionDebugFinalizeInput): void {

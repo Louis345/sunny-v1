@@ -19,10 +19,17 @@ import { isResumableSpellingGenerationFailure, runAdaptiveMathGeneration } from 
 import { recordedSpellingPlan, seedSpellingLab } from "./fixtures/spellingEvidenceFirst";
 
 const transport = vi.hoisted(() => ({ create: vi.fn(), clients: vi.fn() }));
-vi.mock("@anthropic-ai/sdk", () => ({ default: class {
-  messages = { create: transport.create, stream: (...args: unknown[]) => ({ finalMessage: () => transport.create(...args) }) };
-  constructor(options: unknown) { transport.clients(options); }
-} }));
+vi.mock("@anthropic-ai/sdk", () => {
+  // The real SDK's connection errors, so the transport can tell "never sent" from "maybe billed".
+  class APIConnectionError extends Error {}
+  class APIConnectionTimeoutError extends APIConnectionError {}
+  return { default: class {
+    static APIConnectionError = APIConnectionError;
+    static APIConnectionTimeoutError = APIConnectionTimeoutError;
+    messages = { create: transport.create, stream: (...args: unknown[]) => ({ finalMessage: () => transport.create(...args) }) };
+    constructor(options: unknown) { transport.clients(options); }
+  } };
+});
 vi.mock("../engine/boardNodeImageGenerator", () => ({ generateBoardNodeImages: vi.fn(async ({ plan }) => ({ plan })) }));
 
 let rootDir: string;

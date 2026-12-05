@@ -3,7 +3,7 @@ import { answerInWording, answerShown } from "./answerInWording";
 import { spellingSuccessorToolkit, type SuccessorFacts } from "./spellingSuccessorTools";
 import type { LearningCycleMathItem } from "./learningCycleRepository";
 
-// Reina, 2026-11-25, Boss board 5: "Matilda, count this as a bug. When we did nine times four, it says the answer."
+// 2026-11-25, a Boss board: a child told her companion the question showed its own answer.
 // The Planner wrote "The picture shows 9 circles. Each circle has 4 counters in it. In the equation 36 ÷ ? = 4, what
 // number goes in the box?" (answer 9): the game has no picture, so the Planner put the picture into words, and the
 // words held the answer. Why the human caught it: she read the 9 off the screen. Why the logs did not: add_problem
@@ -18,6 +18,16 @@ describe("answerInWording", () => {
     expect(answerInWording("Twenty-four stickers in 6 rows. How many stickers?", 24)).toBe("Twenty-four");
     expect(answerInWording("Half of 3.5 is ?", 1.75)).toBeNull();
     expect(answerInWording("Is it 1.75 or 2?", 1.75)).toBe("1.75");
+  });
+
+  // A rounding question names the place it rounds to ("nearest ten"); that word is the unit, not the answer.
+  // Before: a right answer of 10 or 100 was saved as answer-shown, so her own correct work counted as help.
+  it("does not read the place a rounding question names as its answer", () => {
+    expect(answerInWording("Round 12 to the nearest ten.", 10)).toBeNull();
+    expect(answerInWording("Round 149 to the nearest hundred.", 100)).toBeNull();
+    expect(answerInWording("Round 7 to the nearest 10.", 10)).toBeNull();
+    expect(answerInWording("What digit is in the tens place of 63?", 10)).toBeNull();
+    expect(answerInWording("Round ten to the nearest ten.", 10)).toBe("ten");
   });
 
   it("does not match the answer inside a bigger number", () => {
@@ -58,7 +68,7 @@ describe("add_problem tells the Planner when its wording holds the answer, and n
   });
 });
 
-// Issue #61 (Ila, 12/1, board 7 stop 1): a pattern question read "Which one is sudden + ly?" over three spellings, so
+// Issue #61 (12/1): a pattern question read "Which one is sudden + ly?" over three spellings, so
 // she matched letters instead of spelling, and the taps were saved as her own. Why the human caught it: the owner saw
 // the screen. Why the logs did not: observations kept her answer, never what the screen said. Why the lab missed it:
 // lab items never wrote the word's parts into the question. Code knows the word and the screen, so code labels it.
