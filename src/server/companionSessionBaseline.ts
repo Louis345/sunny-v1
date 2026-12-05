@@ -1,5 +1,6 @@
 type Event = Record<string, unknown>;
-export function buildCompanionSessionBaseline(events: Event[]) {
+/** Response started → browser playback acknowledgement, in ms, one per paired reply (sorted). */
+export function companionPlaybackLatencies(events: Event[]): number[] {
   const starts = new Map<string, number>();
   const heard = new Set<string>();
   const durations: number[] = [];
@@ -13,8 +14,15 @@ export function buildCompanionSessionBaseline(events: Event[]) {
       if (start !== undefined && Number.isFinite(at) && at >= start) durations.push(at-start);
     }
   }
-  durations.sort((a,b)=>a-b);
-  const percentile = (fraction:number) => durations.length ? durations[Math.max(0,Math.ceil(durations.length*fraction)-1)] : undefined;
+  return durations.sort((a,b)=>a-b);
+}
+export function latencyPercentile(sorted: number[], fraction: number): number | undefined {
+  return sorted.length ? sorted[Math.max(0,Math.ceil(sorted.length*fraction)-1)] : undefined;
+}
+export function buildCompanionSessionBaseline(events: Event[]) {
+  const durations = companionPlaybackLatencies(events);
+  const starts = new Set(events.filter(row => typeof row.requestId === 'string' && row.requestId && row.component === 'companion_timing' && row.action === 'response_started' && Number.isFinite(Date.parse(String(row.ts)))).map(row => row.requestId));
+  const percentile = (fraction:number) => latencyPercentile(durations, fraction);
   return {
     playbackLatency:{samples:durations.length,p50Ms:percentile(.5),p95Ms:percentile(.95)},
     responseStarts:starts.size,

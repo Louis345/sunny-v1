@@ -1,7 +1,17 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render as rtlRender, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { FlowGameOverlay } from "../components/FlowGameOverlay";
-import { PostActivityEngagementOverlay } from "../components/PostActivityEngagementOverlay";
+import { LAST_RESULT_HOLD_MS, PostActivityEngagementOverlay } from "../components/PostActivityEngagementOverlay";
+
+// A finished stop's reward waits LAST_RESULT_HOLD_MS (rewardAfterLastResult.test.tsx); these tests start after that hold.
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+function render(...args: Parameters<typeof rtlRender>) {
+  const result = rtlRender(...args);
+  act(() => { vi.advanceTimersByTime(LAST_RESULT_HOLD_MS); });
+  return result;
+}
+
 
 describe("FlowGameOverlay", () => {
   afterEach(() => {

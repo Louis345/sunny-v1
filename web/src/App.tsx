@@ -1,3 +1,4 @@
+import { COMPANION_LOOK_SHOWN_EVENT } from "./lib/boardPortraitLook";
 import {
   useCallback,
   useEffect,
@@ -10,8 +11,8 @@ import {
 } from "react";
 import { useSession } from "./hooks/useSession";
 import { useAdventureState } from "./hooks/useAdventureState";
-import { ChildPicker } from "./components/ChildPicker";
-import { DiscoveryAcademicCompletionCoordinator, hasCanonicalLearningCycle, postCanonicalNodeCompletion, postDiscoveryAttempt, postDiscoveryComplete } from "./utils/canonicalNodeCompletion";
+import { ChildPicker, StartScreenFrame } from "./components/ChildPicker";
+import { DiscoveryAcademicCompletionCoordinator, completionKeyAfterSave, discoveryCompletionRewards, hasCanonicalLearningCycle, postCanonicalLateTries, postCanonicalNodeCompletion, postDiscoveryAttempt, postDiscoveryComplete } from "./utils/canonicalNodeCompletion";
 import { SessionScreen } from "./components/SessionScreen";
 import { SessionEnd } from "./components/SessionEnd";
 import { SessionLoadingOverlay, sessionVoiceReady } from "./components/SessionLoadingOverlay";
@@ -27,6 +28,8 @@ import type {
 } from "../../src/shared/adventureBoardJson";
 import type { NodeConfig } from "../../src/shared/adventureTypes";
 import { buildNodeLaunchAction } from "../../src/shared/homeworkNodeRouting";
+import { RewardBreakPicker } from "./components/RewardBreakPicker";
+import { ArcadeClock, rewardBreakArcadeTerms } from "./components/CallClock";
 import { CompanionLayer, type CompanionLayerProps } from "./components/CompanionLayer";
 import { TamagotchiSheet } from "./components/TamagotchiSheet";
 import { TamagotchiStrip } from "./components/TamagotchiStrip";
@@ -35,6 +38,7 @@ import { KaraokeReadingCanvas } from "./components/KaraokeReadingCanvas";
 import { PronunciationGameCanvas } from "./components/PronunciationGameCanvas";
 import {
   PostActivityEngagementOverlay,
+  stopOpensRewardScreen,
   type PostActivityOutcome,
 } from "./components/PostActivityEngagementOverlay";
 import {
@@ -56,7 +60,6 @@ import {
 import { RewardDiagOverlay } from "./components/RewardDiagOverlay";
 import { RewardTriggerPanel } from "./components/RewardTriggerPanel";
 import { isRewardDiagEnabled, type RewardDiagEvent } from "./types/rewardDiag";
-import { CompanionShowroomPage } from "./CompanionShowroomPage";
 import { WordRadar } from "./components/WordRadar";
 import { FlowGameOverlay } from "./components/FlowGameOverlay";
 import { DIAG_WORD_RADAR_ITEMS } from "./fixtures/wordRadarDiagItems";
@@ -98,10 +101,13 @@ import {
   type HomeworkRegenerateSuccess,
 } from "./utils/adventureBoardGeneratedChoices";
 import { useChildExperiencePacket } from "./hooks/useChildExperiencePacket";
+import { SubjectDoorsGate, homeDoorVisible, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
+import { analyserLevel } from "./utils/subjectDoorEvents";
+import { createDoorAnnouncer, type DoorAnnouncer } from "./components/SubjectDoors/doorAnnouncer";
 import { useAdaptiveMathGenerationRefresh } from "./hooks/useAdaptiveMathGenerationRefresh";
 import { DiscoveryCompletionChapter } from "./components/DiscoveryCompletionChapter";
 import { LearningPreparationStatus } from "./components/LearningPreparationStatus";
-import { resolvePreparationSurface, useAppAdventurePreparation } from "./components/AdventurePreparation/useAppAdventurePreparation";
+import { resolvePreparationSurface, useAppAdventurePreparation, boardReadyRaiseHand, hasUnbuiltActivity } from "./components/AdventurePreparation/useAppAdventurePreparation";
 import { isPublishedStatus } from "./components/AdventurePreparation/preparationStatusAdapter";
 import { kioskScreenReport } from "./utils/kioskScreenReport";
 import {
@@ -110,12 +116,24 @@ import {
 } from "./context/CompanionCareContext";
 import { resolveSunnyRuntimeConfig } from "../../src/shared/runtimeConfig";
 import { BossDropReveal } from "./components/BossDropReveal";
+import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "./components/NodeTreasureChest";
+import { ChestThenCreature } from "./components/LiveCreatureEncounter";
+import { CreatureDenOverlay, DenButton } from "./components/CreatureDenOverlay";
+import { SidekickBuddy } from "./components/SidekickBuddy";
+import { newestPetCommandAt } from "./lib/petCommand";
+import { fetchCreatures, sendDenAction, startCreatureSession, type CreatureSnapshot } from "./utils/creatureApi";
+import { CREATURE_CATALOG } from "../../src/shared/capturedMonsterCatalog";
+import type { PendingCreatureEncounter } from "../../src/shared/companionCareTypes";
 import { rewardCallHeldReason } from "./utils/rewardCallOffer";
+import { boardCallTicket } from "./utils/callCompanion";
+import { pronunciationBoardCompletion } from "./utils/pronunciationBoardCompletion";
 import type { PostActivityAction } from "../../src/engine/choiceEvents";
+import { CallProgressBadge } from "./components/CallProgressBadge";
 import {
   playAdventureBoardSfx,
   playUnlockCeremonySfx,
   playGeneratedMathSfx,
+  setGameSfxSensory,
   type GeneratedMathSfxCue,
 } from "./utils/gameSfx";
 
@@ -193,6 +211,9 @@ function CompanionLayerWithCare(props: CompanionLayerProps) {
   );
 }
 
+/** Owner 2026-11-09: the food/mood strip under the companion is hidden; companion care itself stays. */
+const SHOW_CARE_STRIP = false;
+
 function CompanionEconomyControls(props: {
   visible: boolean;
   companionName: string;
@@ -201,13 +222,17 @@ function CompanionEconomyControls(props: {
   homeworkId?: string;
   /** False while the one reward-call rule holds the call; the saved ticket waits. */
   callOffered: boolean;
+  /** On the next-board screen only the call button shows (owner, 2026-11-08: call Elli while it builds). */
+  callOnly?: boolean;
+  boardPublishedAt?: string | null;
+  /** The ticket the server returned with this board's last completion (the saved list may predate it). */
+  serverTicket?: { homeworkId: string; earnedAt: string; bonusUrl?: string };
   onOpenVideoCall: (ticket: { homeworkId: string; earnedAt: string; bonusUrl?: string }) => void;
 }) {
   const companionCare = useCompanionCare();
   const [shopOpen, setShopOpen] = useState(false);
-  const earnedTicket = companionCare.care?.economy.videoCallTickets?.find(
-    (ticket) => ticket.homeworkId === props.homeworkId && !ticket.openedAt,
-  );
+  // Offered only for the board she just finished; it does not carry over (owner, 2026-11-08).
+  const earnedTicket = boardCallTicket(companionCare.care?.economy.videoCallTickets, props.serverTicket, props.homeworkId, props.boardPublishedAt);
   if (!props.visible) return null;
   return (
     <>
@@ -220,12 +245,14 @@ function CompanionEconomyControls(props: {
           Call {props.companionName}
         </button>
       ) : null}
+      {props.callOnly ? null : <>
+      {SHOW_CARE_STRIP ? (
       <TamagotchiStrip
         tamagotchi={props.tamagotchi}
         companionCare={companionCare.care}
         balance={props.balance}
         onOpenSheet={() => setShopOpen(true)}
-      />
+      />) : null}
       <TamagotchiSheet
         open={shopOpen}
         tamagotchi={props.tamagotchi}
@@ -238,6 +265,7 @@ function CompanionEconomyControls(props: {
         isPurchasing={companionCare.isPurchasing}
         onClose={() => setShopOpen(false)}
       />
+      </>}
     </>
   );
 }
@@ -608,9 +636,16 @@ function App() {
     iframeUrl: string | null;
     replayNonce: number;
     completionId: string;
+    launchedAt: number;
   } | null>(null);
   // Beating the Boss drops loot: the saved server roll, shown once per completion reply.
   const [bossDrop, setBossDrop] = useState<{ tier: "common" | "rare" | "epic" | "legendary"; coins: number } | null>(null);
+  const [nodeChest, setNodeChest] = useState<ServerNodeChest | null>(null);
+  // Her creatures (owner, 2026-11-08): an encounter the Planner placed, her den, and the sidekick by Elli.
+  const [creatureEncounter, setCreatureEncounter] = useState<PendingCreatureEncounter | null>(null);
+  const [creatureSnapshot, setCreatureSnapshot] = useState<CreatureSnapshot | null>(null);
+  const [creatureDenOpen, setCreatureDenOpen] = useState(false);
+  const [sidekickCheer, setSidekickCheer] = useState(0);
   const [postActivityEngagement, setPostActivityEngagement] = useState<{
     node: NodeConfig;
     outcome: PostActivityOutcome;
@@ -620,10 +655,17 @@ function App() {
     coinAward?: { amount: number; balance: number };
     videoCallTicket?: { homeworkId: string; earnedAt: string; bonusUrl?: string };
   } | null>(null);
+  // The chest belongs to one finished stop's panel and leaves with it.
+  useEffect(() => { if (!postActivityEngagement) setNodeChest(null); }, [postActivityEngagement]);
   const [locallyCompletedPlannerNodeIds, setLocallyCompletedPlannerNodeIds] = useState<string[]>([]);
   const [generatedMathSoundMuted, setGeneratedMathSoundMuted] = useState(false);
   const plannerBoardIframeCompletionKeyRef = useRef<string | null>(null);
+  // The saved completion per launch; her later tries are saved only after it (BUGS.md 2026-11-10 evening).
+  const plannerBoardCompletionWriteRef = useRef<{ key: string; written: Promise<unknown> } | null>(null);
   const pendingPlannerBoardLaunchRef = useRef<{node:NodeConfig;replayNonce:number}|null>(null);
+  // A reward break (2026-11-10): a round ending restarts the game; the arcade clock owns the end of the break.
+  const [rewardBreakRound, setRewardBreakRound] = useState(0);
+  const rewardBreakLastRoundRef = useRef<Record<string, unknown> | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
   const [homeworkFinishedForNow, setHomeworkFinishedForNow] = useState(false);
   const homeworkSessionFinished = homeworkFinishedForNow || state.phase === "ended";
@@ -641,6 +683,12 @@ function App() {
     "preview-complete" | "targeted-planning" | null
   >(null);
   const [selectedChildName, setSelectedChildName] = useState<string | null>(null);
+  // Her subject doors (2026-12-01): the hallway is on screen, and whether her companion stands in it (3D).
+  const [orbCompanionInScene, setOrbCompanionInScene] = useState(false);
+  const [subjectHallway, setSubjectHallway] = useState<{ shown: boolean; companionInScene: boolean }>({ shown: false, companionInScene: false });
+  const handleSubjectHallwayChange = useCallback((shown: boolean, companionInScene: boolean) => {
+    setSubjectHallway((prev) => (prev.shown === shown && prev.companionInScene === companionInScene ? prev : { shown, companionInScene }));
+  }, []);
   const [loadingSafetyReleased, setLoadingSafetyReleased] = useState(false);
   const autoStartedAdventureVoiceRef = useRef<string | null>(null);
 
@@ -677,6 +725,7 @@ function App() {
     theaterLoadingEnabled && Boolean(adventureChildId);
 
   const effectiveCompanion = activeProfileChildId ? profileCompanion : null;
+
   const activeProfileIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -729,10 +778,44 @@ function App() {
     plannerBoardRuntimeRequested,
   );
   const refreshPlannerBoardPacket = plannerBoardPacketState.refreshPacket;
+  // Every game sound follows her chart's sensory sheet (BUGS.md 2026-11-08, I4).
+  const plannerBoardSensory = plannerBoardPacketState.packet?.childChart.sensory;
+  useEffect(() => setGameSfxSensory(plannerBoardSensory), [plannerBoardSensory]);
   const plannerBoardPacket =
     plannerBoardPacketState.packet?.activeSessionPlan?.adventureBoard
       ? plannerBoardPacketState.packet
       : null;
+
+  // Her creatures: read from the server; the bond fade runs once when her session starts (never mid-homework).
+  // Reading needs only her board; the bond check (a write) waits until her session is really running:
+  // choosing a child whose session then fails must write nothing (homeworkEntryBrowser, 2026-11-08).
+  const creatureBoardReady = Boolean(adventureChildId && plannerBoardPacket);
+  const creatureSessionLive = creatureBoardReady && state.phase === "active";
+  const creatureSessionStartedRef = useRef<string | null>(null);
+  const refreshCreatures = useCallback(() => {
+    if (!adventureChildId) return;
+    fetchCreatures(adventureChildId)
+      .then((snapshot) => { if (snapshot) setCreatureSnapshot(snapshot); })
+      .catch((error: unknown) => console.error(" 🎮 [creatures] [snapshot] [failed]", error));
+  }, [adventureChildId]);
+  useEffect(() => {
+    if (!adventureChildId || !creatureBoardReady) return;
+    if (!creatureSessionLive || creatureSessionStartedRef.current === adventureChildId) {
+      refreshCreatures();
+      return;
+    }
+    creatureSessionStartedRef.current = adventureChildId;
+    startCreatureSession(adventureChildId)
+      .then((result) => console.log(` 🎮 [creatures] [session-start] [done] ranAway=${result.ranAwayId ?? "none"}`))
+      .catch((error: unknown) => console.error(" 🎮 [creatures] [session-start] [failed]", error))
+      .finally(refreshCreatures);
+  }, [adventureChildId, creatureBoardReady, creatureSessionLive, refreshCreatures]);
+  // The sidekick cheers each time her correct streak grows.
+  const lastCorrectStreakRef = useRef(0);
+  useEffect(() => {
+    if (state.correctStreak > lastCorrectStreakRef.current) setSidekickCheer((count) => count + 1);
+    lastCorrectStreakRef.current = state.correctStreak;
+  }, [state.correctStreak]);
   const homeworkVoiceStart = useMemo(
     () => resolveHomeworkVoiceSessionStart(
       plannerBoardPacket,
@@ -811,6 +894,8 @@ function App() {
     enabled: targetedMathGenerationPending && !parentPreviewActive && !homeworkSessionFinished,
     intervalMs: resolvePreparationSurface(preparationSurfaceInput) ? 10_000 : undefined,
     onStatusChanged: refreshPlannerBoardPacket,
+    keepPollingWhilePublished: hasUnbuiltActivity(plannerBoardPacket),
+    holdUntilPublished: !parentPreviewActive && !homeworkSessionFinished,
   });
   // Whether the board is ready is the server's publication fact, not a guess from portal locks.
   const preparationSurface = resolvePreparationSurface({ ...preparationSurfaceInput, published: isPublishedStatus(generationProgress.status) });
@@ -825,11 +910,45 @@ function App() {
     homeworkId: plannerBoardPacket?.activeSessionPlan?.activeHomeworkId, finishedBoardId: plannerBoardLaunch ? null : finishedBoardId, status: generationProgress.status,
     finished: homeworkSessionFinished, checkNow: generationProgress.checkNow, onFinish: finishHomeworkSession, sendMessage,
     onReveal: () => { if (finishedBoardId) { setFinishedBoardId(null); void refreshPlannerBoardPacket(); } },
+    onRefresh: () => { void refreshPlannerBoardPacket(); },
   });
   // While it is up, only the preparation UI and Elli's portrait show.
   const preparationScreenActive = preparation.screen != null;
   // One report of what the child sees, from the same decisions that render it: Elli's only screen source.
   const discoveryChapterEnd = directDiscoveryMode && Boolean(effectiveDiscoveryCompletionHandoff);
+  const companionLook = useCompanionLookShown();
+  // Her subject doors (2026-12-01): stops done on this board, the home door on her board, her door moments, her mouth.
+  const plannerBoardInGame = plannerBoardLaunch != null || postActivityEngagement != null;
+  const plannerBoardCompletedStops = (plannerBoardPacket?.activeSessionPlan?.adventureBoard?.nodes ?? [])
+    .filter((node) => node.state === "completed" || locallyCompletedPlannerNodeIds.includes(node.id)).length;
+  const subjectHomeDoorShown = Boolean(plannerBoardPacket) && !directDiscoveryMode && !preparation.screen && !targetedBoardHeldForPreparation
+    && !subjectHallway.shown && homeDoorVisible(plannerBoardPacket?.subjects ?? [], plannerBoardInGame);
+  const sendSubjectDoorEvent = useCallback((payload: SubjectDoorEvent) => {
+    sendMessage("game_event", { event: { type: "subject_door", payload } });
+  }, [sendMessage]);
+  // The announcer's door line: one recorded clip per subject, through the one voice floor; it stops when she speaks.
+  const doorAnnouncerRef = useRef<DoorAnnouncer | null>(null);
+  doorAnnouncerRef.current ??= createDoorAnnouncer();
+  useEffect(() => () => doorAnnouncerRef.current?.dispose(), []);
+  useEffect(() => { if (state.interimTranscript.trim()) doorAnnouncerRef.current?.childSpoke(); }, [state.interimTranscript]);
+  const announceDoorOpening = useCallback((domain: string) => {
+    if (!adventureChildId) return;
+    doorAnnouncerRef.current?.open(adventureChildId, domain)
+      .catch((error: unknown) => console.error(` 🎮 [subject-door] [announcer] [failed] domain=${domain}`, error));
+  }, [adventureChildId]);
+  const mouthBufferRef = useRef<Uint8Array<ArrayBuffer> | undefined>(undefined);
+  const subjectHallwayMouthLevel = useCallback(() => {
+    const node = analyserNodeRef.current;
+    if (node && mouthBufferRef.current?.length !== node.fftSize) mouthBufferRef.current = new Uint8Array(node.fftSize);
+    return analyserLevel(node, mouthBufferRef.current);
+  }, [analyserNodeRef]);
+  // At her doors her companion stands with her and hears her without being called; back on the board she rests as before.
+  const hallwayPresenceRef = useRef(false);
+  const voiceSessionActive = state.phase === "active";
+  useEffect(() => {
+    if (subjectHallway.shown && voiceSessionActive) { hallwayPresenceRef.current = true; setCompanionPresence("summoned"); }
+    else if (!subjectHallway.shown && hallwayPresenceRef.current) { hallwayPresenceRef.current = false; setCompanionPresence("collapsed"); }
+  }, [subjectHallway.shown, voiceSessionActive, setCompanionPresence]);
   const screenReportKey = JSON.stringify(kioskScreenReport({
     packet: plannerBoardPacket,
     packetLoading: plannerBoardPacketState.loading,
@@ -839,6 +958,9 @@ function App() {
     heldStatusShown: !preparation.screen && (discoveryChapterEnd || (!directDiscoveryMode && targetedBoardHeldForPreparation)),
     launch: plannerBoardLaunch ? { nodeId: plannerBoardLaunch.node.id, title: plannerBoardLaunch.node.title } : null,
     finished: homeworkSessionFinished,
+    companionLook,
+    hallway: subjectHallway.shown,
+    homeDoor: subjectHomeDoorShown,
   }));
   useEffect(() => {
     if (homeworkBoardMode) reportScreen(JSON.parse(screenReportKey));
@@ -1103,9 +1225,16 @@ function App() {
     pendingPlannerBoardLaunchRef.current = null;
   }, [plannerBoardSessionScope]);
 
+  const [rewardBreakPick, setRewardBreakPick] = useState<{ node: NodeConfig; replayNonce: number } | null>(null);
   const launchPlannerBoardNode = useCallback(
     (node: NodeConfig, replayNonce = 0) => {
       if (homeworkSessionFinishedRef.current) return false;
+      // Her reward break: she picks one of the games she owns before it opens (owner, 2026-11-09).
+      if (node.type === "mystery" && !node.gameFile) {
+        console.log(" 🎮 [reward-break] [picker] [shown]", { nodeId: node.id });
+        setRewardBreakPick({ node, replayNonce });
+        return true;
+      }
       if (!mapPreviewMode && !parentPreviewActive && !state.voiceSessionId) {
         pendingPlannerBoardLaunchRef.current = {node,replayNonce};
         console.log(" 🎮 [AdventureBoard] [launch] [waiting-for-session]", {nodeId:node.id});
@@ -1170,11 +1299,13 @@ function App() {
       plannerBoardIframeCompletionKeyRef.current = null;
       discoveryCompletionCoordinatorRef.current = new DiscoveryAcademicCompletionCoordinator();
       setCompanionPresence("collapsed");
+      rewardBreakLastRoundRef.current = null;
       setPlannerBoardLaunch({
         node,
         iframeUrl: action.kind === "iframe" ? `${action.url}${action.url.includes("?") ? "&" : "?"}launchToken=${encodeURIComponent(completionId)}` : null,
         replayNonce,
         completionId,
+        launchedAt: Date.now(),
       });
       return true;
     },
@@ -1437,6 +1568,8 @@ function App() {
     [adventureChildId, mapPreviewMode, plannerBoardPacket],
   );
 
+  // A Discovery / probe chest comes back with the academic commit; the stop's screen waits for it (2026-11-10).
+  const [discoveryRewardsPending, setDiscoveryRewardsPending] = useState(false);
   const startDiscoveryAcademicCompletion = useCallback((nodeId?: string): Promise<Record<string, unknown>> => {
     const homeworkId = plannerBoardPacket?.childChart.learningCycle?.homeworkId;
     if (!adventureChildId || !homeworkId) {
@@ -1450,7 +1583,16 @@ function App() {
         ...(nodeId ? { nodeId } : {}),
       }),
     );
-    void completionPromise.catch((error: unknown) => {
+    setDiscoveryRewardsPending(true);
+    void completionPromise.then((result) => {
+      // A finished Discovery stop opens a chest too (owner, 2026-11-07); it shows in the post-activity panel.
+      const rewards = discoveryCompletionRewards(result);
+      if (rewards.nodeChest) setNodeChest(rewards.nodeChest);
+      if (rewards.balance != null) setProfileCompanionCurrency(rewards.balance);
+      // Released with the chest in the same update, so the stop never finishes between the two.
+      setDiscoveryRewardsPending(false);
+    }, (error: unknown) => {
+      setDiscoveryRewardsPending(false);
       console.error(" 🎮 [adaptive-math] [discovery-complete] [failed]", error);
     });
     return completionPromise;
@@ -1470,8 +1612,10 @@ function App() {
   }, [adventureChildId, directDiscoveryMode, plannerBoardLaunch, plannerBoardPacket?.childChart.learningCycle?.homeworkId, state.voiceSessionId]);
 
 
-  const handlePlannerBoardFunRating = useCallback(
-    (rating: 1 | 2 | 3 | 4 | 5 | null) => {
+  /** A finished stop returns her to the map by itself (owner, 2026-11-10: no stars popup); the back-to-map choice
+   * event still records the outcome, and Discovery / probe boards still run their exit sequence. */
+  const handlePlannerBoardFinished = useCallback(
+    () => {
       const current = postActivityEngagement;
       if (!current) return;
       if (directDiscoveryMode || probeBoardMode) {
@@ -1484,10 +1628,7 @@ function App() {
           plannerBoardPacket,
           current.node,
           "back_to_map",
-          {
-            ...choiceOutcomeFromOverlay(current.outcome),
-            ...(rating != null ? { funRating: rating } : {}),
-          },
+          choiceOutcomeFromOverlay(current.outcome),
         );
         void runDiscoveryExitSequence({
           commitEngagement: () => postAdventureBoardChoiceEvent(event, { preview: mapPreviewMode })
@@ -1496,7 +1637,6 @@ function App() {
             console.log(` 🎮 [adaptive-math] [discovery-engagement] [${delivery}]`, {
               childId: adventureChildId,
               homeworkId,
-              rating,
             });
             return engagement;
           }),
@@ -1535,12 +1675,7 @@ function App() {
           });
         return;
       }
-      recordPlannerBoardPostActivityAction(
-        "back_to_map",
-        current.node,
-        current.outcome,
-        rating ?? undefined,
-      );
+      recordPlannerBoardPostActivityAction("back_to_map", current.node, current.outcome);
       closePlannerBoardLaunch();
     },
     [
@@ -1557,6 +1692,7 @@ function App() {
     ],
   );
 
+  const [lastServerCallTicket, setLastServerCallTicket] = useState<{ homeworkId: string; earnedAt: string; bonusUrl?: string } | undefined>(undefined);
   const showPlannerBoardEngagementOverlay = useCallback(
     (
       node: NodeConfig,
@@ -1565,6 +1701,10 @@ function App() {
       videoCallTicket?: { homeworkId: string; earnedAt: string; bonusUrl?: string },
     ) => {
       const outcome = plannerOutcomeFromResult(result);
+      if (videoCallTicket) {
+        setLastServerCallTicket(videoCallTicket);
+        console.log(` 🎮 [reward-loop] [call-ticket] [received] homework=${videoCallTicket.homeworkId}`);
+      }
       setPostActivityEngagement({
         node,
         outcome: { ...outcome, decisionStartedAtMs: Date.now() },
@@ -1602,10 +1742,12 @@ function App() {
       rewardId: "video_call_ticket",
       earnedBy: ticket.homeworkId,
       homeworkId: ticket.homeworkId,
+      // Her own companion answers the call (BUGS.md 2026-11-08: Ila's call greeted her as Matilda).
+      companion: plannerBoardPacket?.childChart.companion.id ?? effectiveCompanion?.companionId ?? "elli",
       ...(ticket.bonusUrl ? { bonusUrl: ticket.bonusUrl } : {}),
     });
     window.location.assign(`/companions?${query.toString()}`);
-  }, [adventureChildId, rewardCallHeld]);
+  }, [adventureChildId, rewardCallHeld, plannerBoardPacket?.childChart.companion.id, effectiveCompanion?.companionId]);
 
   const openEarnedVideoCall = useCallback(() => {
     const ticket = postActivityEngagement?.videoCallTicket;
@@ -1637,13 +1779,15 @@ function App() {
     if (plannerBoardIframeCompletionKeyRef.current === key) return;
     plannerBoardIframeCompletionKeyRef.current = key;
     const homeworkId = plannerBoardPacket?.childChart.learningCycle?.homeworkId;
-    const write = async () => {
+    const written = (async () => {
       if (!adventureChildId) throw new Error("canonical_completion_missing_child");
       await discoveryCompletionCoordinatorRef.current.flushForExit();
       return hasCanonicalLearningCycle(plannerBoardPacket) && homeworkId
-        ? postCanonicalNodeCompletion({ childId: adventureChildId, homeworkId, nodeId: launch.node.id, completionId: launch.completionId, result: {...payload,launchToken:launch.completionId,voiceSessionId:state.voiceSessionId} })
+        ? postCanonicalNodeCompletion({ childId: adventureChildId, homeworkId, nodeId: launch.node.id, completionId: launch.completionId, launchedAt: launch.launchedAt, result: {...payload,launchToken:launch.completionId,voiceSessionId:state.voiceSessionId} })
         : null;
-    };
+    })();
+    const write = () => written;
+    plannerBoardCompletionWriteRef.current = { key, written };
     void write().then(async completion => {
       try {
         await refreshPlannerBoardPacket();
@@ -1654,17 +1798,38 @@ function App() {
       const completed = completion ? completion.nodeState === "completed"
         : !hasCanonicalLearningCycle(plannerBoardPacket) && payload.completed === true && payload.earlyExit !== true;
       if (completed) setLocallyCompletedPlannerNodeIds(current => current.includes(launch.node.id) ? current : [...current, launch.node.id]);
+      plannerBoardIframeCompletionKeyRef.current = completionKeyAfterSave(plannerBoardIframeCompletionKeyRef.current, key, completed);
       if (completion?.coinAward) setProfileCompanionCurrency(completion.coinAward.balance);
       if (completion?.bossDrop) setBossDrop(completion.bossDrop);
-      showPlannerBoardEngagementOverlay(launch.node, completion ? completion.outcome : payload, completion?.coinAward, completion?.videoCallTicket);
+      if (completion?.nodeChest) setNodeChest(completion.nodeChest);
+      if (completion?.creatureEncounter) setCreatureEncounter(completion.creatureEncounter);
+      if (!stopOpensRewardScreen(payload)) {
+        // The map's Call button still needs the ticket the reward screen used to carry (Reina, 2026-12-01).
+        if (completion?.videoCallTicket) setLastServerCallTicket(completion.videoCallTicket);
+        console.log(" 🎮 [reward-break] [finish] [no-reward-screen]", { nodeId: launch.node.id, callTicket: Boolean(completion?.videoCallTicket) });
+        closePlannerBoardLaunch();
+      } else showPlannerBoardEngagementOverlay(launch.node, completion ? completion.outcome : payload, completion?.coinAward, completion?.videoCallTicket);
       console.log(" 🎮 [AdventureBoard] [canonical-completion] [saved]", { nodeId: launch.node.id, nodeState: completion?.nodeState, completed });
     }).catch((error: unknown) => {
       plannerBoardIframeCompletionKeyRef.current = null;
       console.error(" 🎮 [AdventureBoard] canonical_completion_failed", error);
       if (homeworkSessionFinishedRef.current) return;
-      setPostActivityEngagement({ node: launch.node, outcome: { completed: false }, title: "Progress could not be saved", stats: [], canTryHarder: false });
+      const held = error instanceof Error && error.message === "canonical_node_completion_held";
+      setPostActivityEngagement({ node: launch.node, outcome: { completed: false }, title: held ? "Your work is kept safe. A grown-up will finish saving it." : "Progress could not be saved", stats: [], canTryHarder: false });
     });
-  }, [adventureChildId, plannerBoardLaunch, plannerBoardPacket, refreshPlannerBoardPacket, showPlannerBoardEngagementOverlay, state.voiceSessionId]);
+  }, [adventureChildId, closePlannerBoardLaunch, plannerBoardLaunch, plannerBoardPacket, refreshPlannerBoardPacket, showPlannerBoardEngagementOverlay, state.voiceSessionId]);
+
+  /** Her reward break ends when she leaves (time up or the back button): the stop is finished, once. */
+  const finishRewardBreak = useCallback(() => {
+    const last = rewardBreakLastRoundRef.current;
+    rewardBreakLastRoundRef.current = null;
+    console.log(" 🎮 [reward-break] [finish] [back-to-map]", { nodeId: plannerBoardLaunch?.node.id, rounds: rewardBreakRound });
+    completePlannerBoardActivity({
+      completed: true,
+      rewardBreak: "finished",
+      ...(typeof last?.score === "number" ? { score: last.score, xpEarned: last.score } : {}),
+    });
+  }, [completePlannerBoardActivity, plannerBoardLaunch?.node.id, rewardBreakRound]);
 
   const handlePlannerBoardPostActivityAction = useCallback(
     (action: PostActivityAction) => {
@@ -1701,6 +1866,10 @@ function App() {
       return;
     }
     const current = postActivityEngagement;
+    if (!current && plannerBoardLaunch && rewardBreakArcadeTerms(plannerBoardLaunch.node)) {
+      finishRewardBreak();
+      return;
+    }
     if (current) {
       recordPlannerBoardPostActivityAction("back_to_map", current.node, current.outcome);
     } else if (plannerBoardLaunch) {
@@ -1714,6 +1883,7 @@ function App() {
     closePlannerBoardLaunch,
     directDiscoveryMode,
     endSession,
+    finishRewardBreak,
     plannerBoardLaunch,
     postActivityEngagement,
     probeBoardMode,
@@ -1829,11 +1999,32 @@ function App() {
         showPlannerBoardEngagementOverlay(launch.node, { completed: true });
         return;
       }
+      if (data.type === "late_tries") {
+        const tries = data.payload as { targetResults?: unknown } | undefined;
+        const homeworkId = plannerBoardPacket?.childChart.learningCycle?.homeworkId;
+        const saved = plannerBoardCompletionWriteRef.current;
+        if (!saved || saved.key !== `${launch.node.id}:${launch.replayNonce}` || !adventureChildId || !homeworkId || !Array.isArray(tries?.targetResults)) {
+          console.warn(" 🎮 [AdventureBoard] [late-tries] [no-saved-completion]", { nodeId: launch.node.id });
+          return;
+        }
+        const targetResults = tries.targetResults;
+        saved.written = saved.written.catch(() => undefined)
+          .then(() => postCanonicalLateTries({ childId: adventureChildId, homeworkId, nodeId: launch.node.id, completionId: launch.completionId, targetResults }))
+          .catch(error => console.error(" 🎮 [AdventureBoard] [late-tries] [failed]", error));
+        return;
+      }
       if (data.type !== "node_complete" && data.type !== "game_complete") return;
       const payload =
         data.payload && typeof data.payload === "object" && !Array.isArray(data.payload)
           ? data.payload as Record<string, unknown>
           : data as Record<string, unknown>;
+      if (rewardBreakArcadeTerms(launch.node)) {
+        // A round ending (game over, a win) never ends her break: the next round starts and the clock owns the end.
+        rewardBreakLastRoundRef.current = payload;
+        console.log(" 🎮 [reward-break] [round] [restarted]", { nodeId: launch.node.id, eventType: data.type });
+        window.setTimeout(() => setRewardBreakRound((round) => round + 1), 2500);
+        return;
+      }
       console.log(" 🎮 [AdventureBoard] iframe_activity_complete", {
         childId: adventureChildId,
         nodeId: launch.node.id,
@@ -1860,11 +2051,26 @@ function App() {
     return vrrCelebrateEvent ? [...base, vrrCelebrateEvent] : base;
   }, [voiceCompanionEvents, vrrCelebrateEvent]);
 
+  // Her next map is ready on the waiting screen: Elli raises her hand (BUGS.md 2026-11-12).
+  const boardReadyHand = useMemo(
+    () => boardReadyRaiseHand(adventureChildId ?? "", adventureChildId ? preparation.readyAt : null),
+    [adventureChildId, preparation.readyAt],
+  );
   const mergedCompanionCommands = useMemo(
     () =>
-      mergeCompanionCommands(voiceCompanionCommands, diagCompanionCommands),
-    [voiceCompanionCommands, diagCompanionCommands],
+      mergeCompanionCommands(voiceCompanionCommands, boardReadyHand ? [...diagCompanionCommands, boardReadyHand] : diagCompanionCommands),
+    [voiceCompanionCommands, diagCompanionCommands, boardReadyHand],
   );
+
+  // Her pet by voice (2026-11-22): the server already saved the den change; re-read her creatures so it shows or leaves.
+  const handledPetCommandRef = useRef(0);
+  useEffect(() => {
+    const newest = newestPetCommandAt(mergedCompanionCommands, handledPetCommandRef.current);
+    if (newest === null) return;
+    handledPetCommandRef.current = newest;
+    refreshCreatures();
+    console.log(` 🎮 [pet] [kiosk] [refreshed] at=${newest}`);
+  }, [mergedCompanionCommands, refreshCreatures]);
 
   useEffect(() => {
     if (!adventureMapEnabled) return;
@@ -1998,10 +2204,6 @@ function App() {
     };
   }, [profileApiChildId, profileReloadNonce]);
 
-  if (import.meta.env.VITE_MODE === "intro" || window.location.pathname === "/companions") {
-    return <CompanionShowroomPage />;
-  }
-
   if (kioskResting) {
     return (
       <KioskRestingScreen
@@ -2075,12 +2277,13 @@ function App() {
     main = (
       <HomeworkSessionRecovery
         error={state.error}
+        needsGrownUp={state.errorNeedsGrownUp}
         onRetry={() => window.location.reload()}
       />
     );
   } else if (state.phase === "picker" && (!homeworkBoardMode || !adventureChildId)) {
     main = (
-      <div className="w-screen h-screen overflow-hidden">
+      <StartScreenFrame>
         {state.error && (
           <div className="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2 bg-red-100 text-red-800 rounded-lg text-sm z-10">
             {state.error}
@@ -2100,7 +2303,7 @@ function App() {
             startSession(name);
           }}
         />
-      </div>
+      </StartScreenFrame>
     );
   } else if (homeworkBoardMode) {
     if (!adventureChildId) {
@@ -2111,7 +2314,29 @@ function App() {
         />
       );
     } else if (plannerBoardPacket) {
-      main = directDiscoveryMode ? (
+      // Her doors come first for every surface: a new list's first check too, never a subject that takes the whole session (2026-12-03).
+      const subjectDoors = (surface: ReactNode) => (
+        <SubjectDoorsGate
+          childId={adventureChildId}
+          subjects={plannerBoardPacket.subjects ?? []}
+          inGame={directDiscoveryMode || plannerBoardInGame}
+          completedStops={plannerBoardCompletedStops}
+          companion={plannerBoardPacket.childChart.companion.config?.vrmUrl
+            ? { name: plannerBoardPacket.childChart.companion.displayName, vrmUrl: plannerBoardPacket.childChart.companion.config.vrmUrl,
+              companionId: plannerBoardPacket.childChart.companion.config.companionId, childId: adventureChildId }
+            : null}
+          refreshPacket={refreshPlannerBoardPacket}
+          sendEvent={sendSubjectDoorEvent}
+          onHallwayChange={handleSubjectHallwayChange}
+          getMouthLevel={subjectHallwayMouthLevel}
+          onDoorOpening={announceDoorOpening}
+          surpriseRoom={plannerBoardPacket.surpriseRoom ?? null}
+          onSurpriseChestOpened={(chest) => { if (chest.bonus && chest.homeworkId && chest.nodeId) sendMessage("reward_drop", { homeworkId: chest.homeworkId, nodeId: chest.nodeId }); }}
+        >
+          {surface}
+        </SubjectDoorsGate>
+      );
+      main = subjectDoors(directDiscoveryMode ? (
         effectiveDiscoveryCompletionHandoff ? preparation.screen ?? (
           <div className="flex h-screen w-screen items-center justify-center bg-zinc-950 p-6">
             <DiscoveryCompletionChapter
@@ -2145,6 +2370,18 @@ function App() {
         </div>
       ) : (
         <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">
+          {!plannerBoardLaunch && !postActivityEngagement ? (
+            <DenButton creatureCount={creatureSnapshot?.den.creatures.length ?? 0} onOpen={() => setCreatureDenOpen(true)} />
+          ) : null}
+          {creatureDenOpen && adventureChildId ? (
+            <CreatureDenOverlay childId={adventureChildId} onClose={() => { setCreatureDenOpen(false); refreshCreatures(); }} />
+          ) : null}
+          {!plannerBoardLaunch && !postActivityEngagement ? (
+            <CallProgressBadge
+              stopsLeft={plannerBoardPacket?.boardProgress?.stopsLeft}
+              companionName={plannerBoardPacket?.childChart.companion.displayName ?? "your friend"}
+            />
+          ) : null}
           <AdventureBoardExperience
             packet={plannerBoardPacket}
             completedNodeIds={locallyCompletedPlannerNodeIds}
@@ -2155,16 +2392,30 @@ function App() {
             onNodeClick={handlePlannerBoardNodeClick}
             onChoiceClick={handlePlannerBoardChoiceClick}
             onChoiceVisibilityChange={handlePlannerBoardChoiceVisibilityChange}
+            holdCeremony={plannerBoardLaunch != null || preparation.screen != null}
             onUnlockCeremony={(event) => {
               console.log(" 🎮 [AdventureBoard] unlock_ceremony", event);
+              // The server log is the only proof a ceremony played on the kiosk (BUGS.md S21).
+              sendMessage("game_event", { event: { type: "unlock_ceremony", payload: { kind: event.kind, nodeId: event.nodeId, label: event.label } } });
               if (!generatedMathSoundMuted) {
                 playUnlockCeremonySfx(event.kind);
               }
             }}
           />
+          {rewardBreakPick && adventureChildId ? (
+            <RewardBreakPicker
+              childId={adventureChildId}
+              onClose={() => setRewardBreakPick(null)}
+              onPick={(game) => {
+                const pick = rewardBreakPick;
+                setRewardBreakPick(null);
+                launchPlannerBoardNode({ ...pick.node, gameFile: game.file }, pick.replayNonce);
+              }}
+            />
+          ) : null}
           {targetedMathGenerationPending && !plannerBoardLaunch && !postActivityEngagement && <div className="absolute left-4 top-4 z-20 max-w-sm"><LearningPreparationStatus {...generationProgress} onCheck={generationProgress.checkNow} onFinish={finishHomeworkSession}/></div>}
         </div>
-      );
+      ));
     } else if (plannerBoardPacketState.loading) {
       main = adventureLoadingMain;
     } else {
@@ -2261,6 +2512,13 @@ function App() {
     plannerBoardPacket != null &&
     plannerBoardLaunch == null &&
     !homeworkSessionFinished;
+  const companionSummonedNow = boardMapCompanionCompact
+    ? state.companionPresence === "summoned"
+    : plannerBoardLaunch == null || state.companionPresence === "summoned";
+  const sidekickEntry = creatureSnapshot?.den.sidekickId
+    ? creatureSnapshot.den.creatures.find((creature) => creature.creatureId === creatureSnapshot.den.sidekickId)
+    : undefined;
+  const sidekickSpecies = sidekickEntry ? CREATURE_CATALOG.find((species) => species.id === sidekickEntry.creatureId) : undefined;
   const companionPortraitMode =
     preparationScreenActive ||
     boardMapCompanionCompact ||
@@ -2338,11 +2596,14 @@ function App() {
           !targetedMathGenerationPending &&
           plannerBoardLaunch == null &&
           !homeworkSessionFinished &&
-          !preparationScreenActive
+          !preparationScreenActive &&
+          !subjectHallway.shown
         }
       />
       <CompanionEconomyControls
-        visible={homeworkBoardMode && !homeworkSessionFinished && plannerBoardLaunch == null && !preparationScreenActive}
+        visible={homeworkBoardMode && !homeworkSessionFinished && plannerBoardLaunch == null && !subjectHallway.shown}
+        callOnly={preparationScreenActive}
+        boardPublishedAt={plannerBoardPacket?.childChart.learningCycle?.boardPublishedAt ?? null}
         companionName={
           plannerBoardPacket?.childChart.companion.displayName ??
           (effectiveCompanion?.companionId
@@ -2355,6 +2616,7 @@ function App() {
         balance={profileCompanionCurrency}
         homeworkId={plannerBoardPacket?.childChart.learningCycle?.homeworkId}
         callOffered={rewardCallHeld == null}
+        serverTicket={lastServerCallTicket}
         onOpenVideoCall={(ticket) => void openVideoCallTicket(ticket)}
       />
       {adventureMapEnabled &&
@@ -2383,7 +2645,7 @@ function App() {
       <CompanionLayerWithCare
         childId={activeProfileChildId}
         companion={effectiveCompanion}
-        toggledOff={homeworkSessionFinished}
+        toggledOff={homeworkSessionFinished || subjectHallway.companionInScene || orbCompanionInScene}
         mode={companionPortraitMode ? "portrait" : "full"}
         idlePose={homeworkBoardMode ? "flank" : "center"}
         karaokeActive={
@@ -2417,6 +2679,20 @@ function App() {
         }
       />
       </CompanionCareProvider>
+      {sidekickEntry && sidekickSpecies && !homeworkSessionFinished && !creatureDenOpen && !subjectHallway.shown ? (
+        <SidekickBuddy
+          creature={sidekickSpecies}
+          nickname={sidekickEntry.nickname}
+          cheerKey={sidekickCheer}
+          companionSize={companionPortraitMode && effectiveCompanion ? (companionSummonedNow ? 188 : 68) : 0}
+          onDismiss={() => {
+            if (!adventureChildId) return;
+            void sendDenAction(adventureChildId, { action: "dismiss" })
+              .then(refreshCreatures)
+              .catch((error: unknown) => console.error(" 🎮 [creatures] [sidekick] [dismiss-failed]", error));
+          }}
+        />
+      ) : null}
       {isRewardDiagEnabled() ? (
         <>
           <RewardDiagBridge />
@@ -2551,11 +2827,28 @@ function App() {
               showBackAction={!directDiscoveryMode}
               canTryHarder={postActivityEngagement.canTryHarder}
               onAction={handlePlannerBoardPostActivityAction}
-              onFunRating={handlePlannerBoardFunRating}
-              coinAward={postActivityEngagement.coinAward}
+              onFinished={handlePlannerBoardFinished}
+              holdFinish={discoveryRewardsPending}
+              coinAward={nodeChest ? null : postActivityEngagement.coinAward}
               onOpenVideoCall={
                 postActivityEngagement.videoCallTicket && !rewardCallHeld ? openEarnedVideoCall : null
               }
+              treasure={nodeChest || creatureEncounter ? (finish) => (
+                <ChestThenCreature
+                  renderChest={nodeChest ? (collect) => (
+                    <NodeTreasureChest
+                      {...chestFromServer(nodeChest)}
+                      onOpened={() => { if (nodeChest.bonus && nodeChest.homeworkId && nodeChest.nodeId) sendMessage("reward_drop", { homeworkId: nodeChest.homeworkId, nodeId: nodeChest.nodeId }); }}
+                      onCollect={collect}
+                    />
+                  ) : null}
+                  encounter={creatureEncounter}
+                  childId={adventureChildId ?? ""}
+                  companion={effectiveCompanion}
+                  onFinish={() => { setCreatureEncounter(null); refreshCreatures(); finish(); }}
+                  onCompanionInScene={setOrbCompanionInScene}
+                />
+              ) : null}
             />
           ) : null}
         </FlowGameOverlay>
@@ -2572,6 +2865,7 @@ function App() {
             replayWords={plannerBoardLaunch.node.words ?? []}
             pronunciationConfig={plannerBoardLaunch.node.pronunciationConfig}
             interimTranscript={liveFlowStt}
+            settleTailMs={600}
             sendMessage={sendMessage}
             backgroundImageUrl={state.canvas.backgroundImageUrl}
             accentColor={state.companion?.accentColor}
@@ -2585,6 +2879,8 @@ function App() {
                 accuracy: result.accuracy,
                 wordsAttempted: result.wordsAttempted,
               });
+              // The stop counts as done, like every other game (BUGS.md 2026-11-08).
+              completePlannerBoardActivity(pronunciationBoardCompletion(result, plannerBoardLaunch.node.spellingItemBindings ?? []));
             }}
             onPostActivityAction={(action, result) => {
               recordPlannerBoardPostActivityAction(action, plannerBoardLaunch.node, {
@@ -2622,7 +2918,7 @@ function App() {
               }}
             >
               <iframe
-                key={`${plannerBoardLaunch.node.id}:${plannerBoardLaunch.replayNonce}`}
+                key={`${plannerBoardLaunch.node.id}:${plannerBoardLaunch.replayNonce}:${rewardBreakRound}`}
                 ref={adventureGameIframeRef}
                 title={plannerBoardLaunch.node.type}
                 src={plannerBoardLaunch.iframeUrl}
@@ -2631,6 +2927,17 @@ function App() {
               />
             </div>
           </div>
+          {!postActivityEngagement && adventureChildId && rewardBreakArcadeTerms(plannerBoardLaunch.node) ? (
+            <ArcadeClock
+              key={plannerBoardLaunch.completionId}
+              childId={adventureChildId}
+              playId={plannerBoardLaunch.completionId}
+              gameMode={(plannerBoardLaunch.node.gameFile ?? "space-invaders.html").replace(/\.html$/, "")}
+              active
+              freeSeconds={rewardBreakArcadeTerms(plannerBoardLaunch.node)!.freeSeconds}
+              onLeave={finishRewardBreak}
+            />
+          ) : null}
           {postActivityEngagement ? (
             <PostActivityEngagementOverlay
               title={postActivityEngagement.title}
@@ -2640,11 +2947,28 @@ function App() {
               showBackAction={!directDiscoveryMode && !probeBoardMode}
               canTryHarder={postActivityEngagement.canTryHarder}
               onAction={handlePlannerBoardPostActivityAction}
-              onFunRating={handlePlannerBoardFunRating}
-              coinAward={postActivityEngagement.coinAward}
+              onFinished={handlePlannerBoardFinished}
+              holdFinish={discoveryRewardsPending}
+              coinAward={nodeChest ? null : postActivityEngagement.coinAward}
               onOpenVideoCall={
                 postActivityEngagement.videoCallTicket && !rewardCallHeld ? openEarnedVideoCall : null
               }
+              treasure={nodeChest || creatureEncounter ? (finish) => (
+                <ChestThenCreature
+                  renderChest={nodeChest ? (collect) => (
+                    <NodeTreasureChest
+                      {...chestFromServer(nodeChest)}
+                      onOpened={() => { if (nodeChest.bonus && nodeChest.homeworkId && nodeChest.nodeId) sendMessage("reward_drop", { homeworkId: nodeChest.homeworkId, nodeId: nodeChest.nodeId }); }}
+                      onCollect={collect}
+                    />
+                  ) : null}
+                  encounter={creatureEncounter}
+                  childId={adventureChildId ?? ""}
+                  companion={effectiveCompanion}
+                  onFinish={() => { setCreatureEncounter(null); refreshCreatures(); finish(); }}
+                  onCompanionInScene={setOrbCompanionInScene}
+                />
+              ) : null}
             />
           ) : null}
         </FlowGameOverlay>
@@ -2674,3 +2998,18 @@ function App() {
 }
 
 export default App;
+
+/** The look the board portrait last said it draws (2026-11-15, W8); null until it says. */
+function useCompanionLookShown(): { outfit: string; accessory: string } | null {
+  const [look, setLook] = useState<{ outfit: string; accessory: string } | null>(null);
+  useEffect(() => {
+    const onShown = (event: Event) => {
+      const detail = (event as CustomEvent<{ outfit?: unknown; accessory?: unknown }>).detail;
+      if (detail && typeof detail.outfit === "string" && typeof detail.accessory === "string") setLook({ outfit: detail.outfit, accessory: detail.accessory });
+    };
+    window.addEventListener(COMPANION_LOOK_SHOWN_EVENT, onShown);
+    return () => window.removeEventListener(COMPANION_LOOK_SHOWN_EVENT, onShown);
+  }, []);
+  return look;
+}
+

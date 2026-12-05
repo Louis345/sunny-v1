@@ -8,7 +8,7 @@ import type { ErrorSignal } from "../algorithms/types";
 import { scanChildErrorPatterns } from "../engine/error-signals/patternDetector";
 
 export const HAIKU_MODEL = "claude-haiku-4-5-20251001";
-export const SONNET_MODEL = "claude-sonnet-4-5";
+export const SONNET_MODEL = "claude-sonnet-5";
 export const OPUS_MODEL = "claude-opus-4-6";
 
 const GAME_GOAL_BY_TYPE: Record<string, string> = {

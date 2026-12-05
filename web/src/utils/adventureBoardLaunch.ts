@@ -173,10 +173,18 @@ export function hasPendingLearningGeneration(packet: ChildExperiencePacket | nul
     || (isDirectDiscoveryPacket(packet) && completingDiscovery));
 }
 
-/** The board she was on is finished and Sunny is deciding what comes next. */
+/**
+ * The board she was on is finished and Sunny is deciding or building what comes next, in any subject (owner
+ * 2026-11-12: Reina saw her finished math board as if it were current while the next one was being built).
+ */
 export function isBoardFinishedPacket(packet: ChildExperiencePacket | null): boolean {
-  return packet?.activeSessionPlan?.domain === "spelling"
-    && ["baseline_evaluating", "quest_evaluating", "boss_evaluating"].includes(packet.childChart?.learningCycle?.lifecycle ?? "");
+  const cycle = packet?.childChart?.learningCycle;
+  if (!["spelling", "math"].includes(packet?.activeSessionPlan?.domain ?? "") || !cycle) return false;
+  if (["baseline_evaluating", "quest_evaluating", "boss_evaluating", "quest_generating", "boss_generating"].includes(cycle.lifecycle)) return true;
+  // A board whose every activity is done is finished while anything comes next: blocked (S20) or the next board's
+  // games still building (baseline_generating, 2026-11-18: Ila saw her done board 5 while board 6 built).
+  const nodes = ["blocked", "baseline_generating"].includes(cycle.lifecycle) ? packet?.activeSessionPlan?.adventureBoard?.nodes ?? [] : [];
+  return nodes.length > 0 && nodes.every(node => node.state === "completed");
 }
 
 /** A Teaching Board opens as one complete chapter; Probe siblings may unlock independently. */
@@ -381,10 +389,14 @@ export function resolvePlannerBoardLaunchNode(
   const type = nodeType(planNode?.type ?? boardNode.activityId ?? boardNode.kind);
   if (!type) return null;
 
-  const words = uniqueWords([
+  const plannedWords = uniqueWords([
     ...(planNode?.targets ?? []),
     ...(boardNode.target?.words ?? []),
   ]);
+  // Ila 2026-11-28: a reopened built spelling game started over at word 1. The server sends the words the stop still
+  // needs (her record is the source of truth); a built game gets exactly those, so it resumes and every word binds.
+  const remaining = type === "generated-game" ? packet.spellingInstruments?.[planNode?.id ?? boardNode.id]?.items.map(item => item.display) : undefined;
+  const words = remaining?.length ? uniqueWords(remaining) : plannedWords;
   const radarItems =
     type === "word-radar"
       ? packet.spellingInstruments?.[planNode?.id ?? boardNode.id]?.items ?? words.map((word) => ({
@@ -411,6 +423,7 @@ export function resolvePlannerBoardLaunchNode(
     wordRadarItems: radarItems,
     spellingAssessment: packet.spellingInstruments?.[planNode?.id ?? boardNode.id]?.assessment,
     spellingItemBindings: packet.spellingInstruments?.[planNode?.id ?? boardNode.id]?.items.map(item => ({ itemId: item.itemId, word: item.display })),
+    itemBindings: packet.itemBindings?.[planNode?.id ?? boardNode.id],
     wordRadarConfig:
       type === "word-radar"
         ? planNode?.wordRadarConfig ?? boardWordRadarConfig(boardNode)

@@ -462,7 +462,7 @@ export function resolveExperiencePlannerModel(
   opts: Pick<ExperiencePlannerOptions, "model"> = {},
   env: Partial<Pick<NodeJS.ProcessEnv, "SUNNY_EXPERIENCE_PLANNER_MODEL">> = process.env,
 ): string {
-  return opts.model ?? env.SUNNY_EXPERIENCE_PLANNER_MODEL ?? "claude-sonnet-4-5";
+  return opts.model ?? env.SUNNY_EXPERIENCE_PLANNER_MODEL ?? "claude-sonnet-5";
 }
 
 export async function runAiPsychologistExperiencePlanner(

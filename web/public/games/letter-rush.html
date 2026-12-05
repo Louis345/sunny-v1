@@ -2172,7 +2172,7 @@
         if (frozenSpelling) {
           var bindings = params.spellingItemBindings;
           if (!candidate || candidate.activityId !== "letter-rush" || candidate.domain !== "spelling"
-            || !LETTER_RUSH_MODES[candidate.mode] || !Array.isArray(candidate.words) || candidate.words.length !== bindings.length
+            || !LETTER_RUSH_MODES[candidate.mode] || !Array.isArray(candidate.words) || candidate.words.length < bindings.length
             || bindings.some(function (binding) {
               return typeof binding.itemId !== "string" || !binding.itemId || typeof binding.word !== "string"
                 || candidate.words.filter(function (word) {
@@ -2180,6 +2180,9 @@
                     && word.text.normalize("NFC").trim().toLowerCase() === binding.word.normalize("NFC").trim().toLowerCase();
                 }).length !== 1;
             })) throw new Error("letter_rush_frozen_config_mismatch");
+          // A stop she left comes back with only the words she still needs (2026-11-28); play just those (2026-12-02).
+          var bound = bindings.map(function (binding) { return binding.itemId; });
+          candidate.words = candidate.words.filter(function (word) { return word && bound.indexOf(word.id) !== -1; });
         }
         if (!candidate || typeof candidate !== "object") return sampleConfig("sample");
         var mode = candidate.mode;

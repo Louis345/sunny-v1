@@ -11,6 +11,7 @@ import {
   resolveUploadedLocalPaths,
   uploadedStatusIsVerified,
   uploadSessionLogs,
+  removeUploadedLocalTraces,
 } from "./uploadSessionLogs";
 
 function makeTempDir(): string {
@@ -154,6 +155,15 @@ describe("uploadSessionLogs", () => {
       path.join(sourceRoot, "2026-05-01"),
       path.join(sourceRoot, "2026", "05", "2026-05-01T10-00-00_reina_homework_old001"),
     ]);
+  });
+
+  it("an uploaded session folder keeps its record files locally; only its traces are removed (contract 70)", () => {
+    const session = path.join(makeTempDir(), "sessions", "2026", "05", "2026-05-01T10-00-00_lab_homework_old001");
+    const kept = ["metadata.json", "summary.md", "transcript.md", "events.ndjson", "game-traces.ndjson", "post-session-truth.json"];
+    fs.mkdirSync(path.join(session, "game-summaries"), { recursive: true });
+    for (const name of [...kept, "companion-call-trace.ndjson", "errors.log", "game-summaries/1.json"]) fs.writeFileSync(path.join(session, name), "x");
+    removeUploadedLocalTraces(session);
+    expect(fs.readdirSync(session).sort()).toEqual([...kept].sort());
   });
 
   it("requires copied upload-status proof before local logs are eligible for deletion", () => {

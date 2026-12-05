@@ -987,7 +987,10 @@ describe("adaptive math discovery", () => {
 
   it("keeps the canonical Probe contract aligned with progressive verified publication", () => {
     const learningContract = fs.readFileSync(path.join(process.cwd(), "LEARNING_FEEDBACK_LOOP.md"), "utf8");
-    expect(learningContract).toContain("Contract version: 53");
+    expect(learningContract).toContain("Contract version: 67");
+    expect(learningContract).toContain("## The Planner reads its theory back (contract 61, owner 2026-11-22)");
+    expect(learningContract).toContain("## The Planner reviews itself (contract 56, owner 2026-11-08)");
+    expect(learningContract).toContain("How a new list begins is the Planner's decision.");
     expect(learningContract).toContain("The Probe Board is the only board instance that may publish before every node is verified");
     expect(learningContract).toContain("Each probe node is implemented and verified before that node unlocks");
     expect(learningContract).toContain("unfinished siblings remain locked");
@@ -1943,5 +1946,5 @@ describe("the chart's current homework is the only one that may write the active
     expect(isStartupResumableHomework("hw-current", current)).toBe(true);
     expect(isStartupResumableHomework("hw-old-finished", current)).toBe(false);
     expect(isStartupResumableHomework("hw-any", undefined)).toBe(true); // no chart record yet: unchanged behaviour
-  });
+  }, 30_000); // starts the real worker: about 3.6 s alone, more on a busy CI runner
 });

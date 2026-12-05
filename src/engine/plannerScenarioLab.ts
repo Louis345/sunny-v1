@@ -180,7 +180,7 @@ type CostRate = {
   outputUsdPerMTok: number;
 };
 
-export const DEFAULT_BASELINE_PLANNER_MODEL = "claude-sonnet-4-5";
+export const DEFAULT_BASELINE_PLANNER_MODEL = "claude-sonnet-5";
 export const DEFAULT_STRONGER_PLANNER_MODEL = "claude-opus-4-5";
 
 function normalize(value: unknown): string {

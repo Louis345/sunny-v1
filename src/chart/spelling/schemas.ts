@@ -6,6 +6,8 @@ const word = text.refine(s => s === s.trim() && s === s.toLowerCase(), 'canonica
 const date = z.iso.date();
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const probability = z.number().min(0).max(1);
+const instant = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+const range = z.strictObject({ min: probability, max: probability }).refine(e => e.min <= e.max, 'expected min <= max');
 const strings = z.array(text).max(1000).refine(a => new Set(a).size === a.length);
 const uniqueWords = z.array(word).min(1).max(1000).refine(a => new Set(a).size === a.length);
 const aid = { assignmentId: text };
@@ -23,7 +25,82 @@ export const schemas = {
     'response.observed': z.strictObject({ ...aid, sourceResponseId:text.optional(), sessionId: text, itemId: text, attempt: z.number().int().min(1), rawResponse: z.string().max(4096).nullable(), status: z.enum(['answered', 'unknown', 'skipped', 'ambiguous']), support: z.strictObject({ audioReplays: z.number().int().min(0).nullable(), spellingShown: z.boolean().nullable(), hint: z.boolean().nullable(), companionHelp: z.boolean().nullable() }) }).refine(p => p.status !== 'answered' || p.rawResponse !== null, 'answered response requires captured text'),
     'plan.decided': z.strictObject({ ...aid, decisionIndex: z.number().int().min(1), action: z.enum(['targeted_practice', 'collect_evidence', 'await_calibration']), evaluationIds: strings.min(1), responseIds: strings.min(1), program: teachingProgram.optional() }),
     'readiness.forecast': z.strictObject({ ...aid, scheduledTestDate:date.nullable().optional(), scheduleFactId:text.nullable().optional(), probabilities: z.array(z.strictObject({ word, pCorrect: probability })).min(1).max(1000), uncertainty: text, missingEvidence: strings, responseIds: strings.min(1) }),
+    // A cross-week claim about how she learns (teaching-record spec, Phase 2). The evidence query is closed and
+    // code-owned: words and/or frozen pattern tags, one metric, an expected range. Code scores it; the claim never changes.
+    'learner.hypothesis': z.strictObject({ hypothesisId: text, claim: text, decisionIds: strings, formedInAssignmentId: text,
+        scope: z.strictObject({ patterns: z.array(z.enum(PATTERN_IDS)).max(PATTERN_IDS.length).refine(a => new Set(a).size === a.length), words: z.array(word).max(200).refine(a => new Set(a).size === a.length) })
+            .refine(s => s.patterns.length + s.words.length > 0, 'a claim names words or patterns'),
+        metric: z.enum(['first_try_unassisted', 'school_test']),
+        expected: z.strictObject({ min: probability, max: probability }).refine(e => e.min <= e.max, 'expected min <= max'),
+        falsifier: text, horizonDays: z.number().int().min(7).max(365) }),
+    // Owner 2026-12-02: every graded test of any subject, with the teacher's marks, the help given and her notes, and
+    // an AI reading of the paper kept beside the teacher's mark. The paper is a document; the original stays on Saori.
+    'document.ingested': z.strictObject({ documentId: text, kind: z.enum(['graded_test', 'homework', 'report_card', 'iep', 'newsletter', 'conference', 'other']),
+        subject: text.nullable(), documentDate: date.nullable(), author: text.nullable(), fileHash: hash, fileName: text, keptAt: text, pages: z.number().int().min(1).max(500) }),
+    'graded_test.recorded': z.strictObject({ testId: text, assignmentId: text.nullable(), subject: text, title: text, testDate: date, documentId: text,
+        score: z.strictObject({ points: z.number().min(0), max: z.number().positive(), markedBy: z.literal('teacher') }).refine(s => s.points <= s.max, 'points <= max').nullable(),
+        accommodations: z.array(text).max(50),
+        items: z.array(z.strictObject({ n: text, skill: text.nullable(), prompt: text.nullable(), points: z.number().min(0).nullable(),
+            response: z.string().max(4096).nullable(), key: z.string().max(4096).nullable(),
+            teacherMark: z.enum(['right', 'wrong', 'partial', 'unmarked']),
+            help: z.array(z.strictObject({ kind: z.enum(['prompted', 'told_to_redo', 'visual', 'reminders', 'broke_into_steps', 'read_aloud', 'other']), text })).max(20),
+            ownWork: z.boolean() }).refine(item => !(item.ownWork && item.help.length > 0), 'an answer the teacher helped with is never her own work'))
+            .min(1).max(200).refine(items => new Set(items.map(i => i.n)).size === items.length, 'unique item numbers') }),
+    'teacher.note': z.strictObject({ noteId: text, documentId: text, testId: text.nullable(), item: text.nullable(), text,
+        kind: z.enum(['intervention', 'observation', 'praise', 'other']), skill: text.nullable() }),
+    'paper.read': z.strictObject({ testId: text, item: text, readerMark: z.enum(['right', 'wrong', 'partial', 'unclear']),
+        teacherMark: z.enum(['right', 'wrong', 'partial', 'unmarked']), disagrees: z.boolean(), reason: text, modelId: text })
+        .refine(r => r.disagrees === (r.readerMark !== r.teacherMark), 'disagrees matches the two marks'),
+    // Her living profile (2026-11-11): something she said about herself in a call she opened, with her exact words.
+    // The newest fact on a topic is what companions and the Planner read; a parent can retract a wrong one.
+    'child.fact_learned': z.strictObject({ factId: text, topic: z.string().trim().min(1).max(80), statement: text,
+        kind: z.enum(['like', 'dislike', 'life_event', 'school', 'friends', 'family', 'feeling', 'health', 'other']),
+        quote: z.string().trim().min(1).max(600), speaker: z.literal('caller_child'), sessionId: text, companionId: text, sourceEventIds: strings.min(1),
+        judgment: z.enum(['consistent', 'new', 'contradicts', 'playful']).optional() }),
+    'child.fact_retracted': z.strictObject({ factId: text, reason: text }),
     'school_test.recorded': z.strictObject({ ...aid, testDate: date, photoHash: hash, sourceKind: z.enum(['image','parent_transcription']).optional(), results: z.array(z.strictObject({ word, correct: z.boolean(), writtenResponse: z.string().max(4096).nullable() })).min(1).max(1000) }),
+    // Owner 2026-11-12: the Planner's locked predictions and the graded test, bonded in her chart so any model can read
+    // months later what was predicted, by which model, when, and what she actually wrote. A lock after the test is refused.
+    'prediction.locked': z.strictObject({ ...aid, predictionId: text, word, metric: text, expected: range, confidence: probability.nullable(),
+        predictedErrors: z.array(text).max(50), rationale: text.nullable(), horizon: text.nullable(), modelId: text.nullable(), lockedAt: instant }),
+    // Written by code from the school test and the locks before it; the relation check recomputes it and refuses any difference.
+    'prediction.scored': z.strictObject({ ...aid, version: z.literal(1), schoolTestEventId: text, testDate: date,
+        rows: z.array(z.strictObject({ word, correct: z.boolean(), writtenResponse: z.string().max(4096).nullable(),
+            predictions: z.array(z.strictObject({ predictionEventId: text, predictionId: text, metric: text, expected: range, confidence: probability.nullable(), modelId: text.nullable(), lockedAt: instant })).max(100) })).min(1).max(1000),
+        summary: z.strictObject({ words: z.number().int().min(1), right: z.number().int().min(0),
+            predictedRight: z.strictObject({ min: z.number().min(0), max: z.number().min(0) }).nullable(), inRange: z.boolean().nullable() }) }),
+    // Contract 70 (owner 2026-12-03): every session is recorded. Interaction and usage facts, never learning evidence.
+    'session.started': z.strictObject({ sessionId: text, childId: text, subject: text.nullable(), homeworkId: text.nullable(), companion: text.nullable(),
+        startedAt: instant, gitCommit: text.nullable(), host: text.nullable(), userAgent: text.nullable(),
+        network: z.strictObject({ interface: text.nullable(), vpnLikely: z.boolean().nullable() }), source: z.enum(['live', 'recovered', 'backfilled']) }),
+    'session.ended': z.strictObject({ sessionId: text, startedAt: instant, endedAt: instant, durationMs: z.number().int().min(0),
+        how: z.enum(['closed', 'ended_normally', 'recovered_after_crash', 'backfilled']), result: text.nullable(),
+        minutes: z.strictObject({ learning: z.number().min(0), play: z.number().min(0), call: z.number().min(0), waiting: z.number().min(0),
+            map: z.number().min(0), other: z.number().min(0), unmeasured: z.number().min(0), total: z.number().min(0) }).nullable(),
+        stops: z.strictObject({ played: z.number().int().min(0), completed: z.number().int().min(0) }).nullable(),
+        companionLatency: z.strictObject({ count: z.number().int().min(0), p50Ms: z.number().int().min(0).nullable(), p90Ms: z.number().int().min(0).nullable() }).nullable() }),
+    // One row per (session, model, part), or per call outside a session; costUsd from the dated price table, null when unknown.
+    'ai_usage.recorded': z.strictObject({ sessionId: text.nullable(), familyDay: date, model: text, part: text, calls: z.number().int().min(1),
+        input: z.number().int().min(0), output: z.number().int().min(0), cacheRead: z.number().int().min(0), cacheWrite: z.number().int().min(0),
+        costUsd: z.number().min(0).nullable(), priceTableVersion: text, source: z.enum(['session', 'outside_session', 'daily_totals']), callId: text.nullable() }),
+    'voice_usage.recorded': z.strictObject({ sessionId: text, provider: text, kind: z.enum(['tts', 'stt']), requests: z.number().int().min(1),
+        characters: z.number().int().min(0).nullable(), seconds: z.number().min(0).nullable() }),
+    // Which model made a saved Planner decision and hashes of what it was asked (contract 70). Provenance, not a learning claim.
+    'planner.decision_recorded': z.strictObject({ homeworkId: text, decisionId: text, decidedAt: instant, modelId: text.nullable(),
+        promptHash: hash.nullable(), requestHash: hash.nullable(), turns: z.number().int().min(1) }),
+    // A reward receipt from her companion care plan, as saved (contract 70). Interaction fact, never learning evidence.
+    'reward.recorded': z.strictObject({ companionId: text, receiptId: text, kind: z.enum(['bonus_coins', 'boss_drop', 'chest_opened', 'coin_purchase', 'store_purchase',
+        'call_seconds_spent', 'arcade_minute_spent', 'video_call_earned', 'video_call_opened']), at: instant.nullable(), receipt: z.record(z.string(), z.unknown()) }),
+    // Every saved math answer, mirrored from her learning cycle (contract 71). A later change (help heard, a re-score) is a
+    // new row with the whole answer as it then stood; the latest row per observationId is the answer.
+    'math.answer_observed': z.strictObject({ homeworkId: text, observationId: text, itemId: text, nodeId: text.nullable(), sourceId: text,
+        prompt: z.string().max(4096).nullable(), childResponse: z.string().max(4096).nullable(), correct: z.boolean().nullable(), score: z.number().nullable(),
+        assistance: z.strictObject({ status: z.enum(['unassisted', 'assisted', 'unknown']), scaffolds: z.array(text).max(100) }),
+        exposure: text, provenance: text, measurementRole: text.nullable(), observedAt: text, confounds: z.array(text).max(500) }),
+    // Who taught her this subject that ISO week, as a parent says (contract 71). Append-only: a later row for the same
+    // child, subject and week supersedes an earlier one. Context for the value report, never learning evidence.
+    'teaching.source': z.strictObject({ childId: text, subject: text, isoWeek: z.string().regex(/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/),
+        who: z.enum(['sunny', 'parent', 'both', 'school_only']), note: text.nullable(), recordedAt: instant }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -39,7 +116,13 @@ export const actors: Record<FactType, readonly string[]> = {
     'child.profile_set': ['parent'], 'assignment.ingested': ['system'], 'words.tagged': ['planner'],
     'prediction.prior': ['planner'], 'item.presented': ['system'], 'response.observed': ['system'],
     'plan.decided': ['planner'], 'readiness.forecast': ['planner'], 'school_test.recorded': ['parent'],
+    'learner.hypothesis': ['planner'],
+    'prediction.locked': ['planner'], 'prediction.scored': ['system'],
+    'child.fact_learned': ['system'], 'child.fact_retracted': ['parent'],
     'correction.recorded': ['parent', 'system'],
+    'document.ingested': ['parent'], 'graded_test.recorded': ['parent'], 'teacher.note': ['parent'], 'paper.read': ['system'],
+    'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
+    'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -72,8 +155,55 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'correction.recorded':
             key = [p.target_event_id, p.replacement_payload];
             break;
+        case 'prediction.locked':
+            key = [p.assignmentId, p.predictionId];
+            break;
+        case 'prediction.scored':
+            key = [p.assignmentId, p.schoolTestEventId];
+            break;
+        case 'learner.hypothesis':
+            key = p.hypothesisId;
+            break;
+        case 'child.fact_learned':
+        case 'child.fact_retracted':
+            key = p.factId;
+            break;
         case 'child.profile_set':
             key = p;
+            break;
+        case 'document.ingested':
+            key = p.fileHash;
+            break;
+        case 'graded_test.recorded':
+            key = p.testId;
+            break;
+        case 'teacher.note':
+            key = p.noteId;
+            break;
+        case 'paper.read':
+            key = [p.testId, p.item];
+            break;
+        case 'session.started':
+        case 'session.ended':
+            key = p.sessionId;
+            break;
+        case 'ai_usage.recorded':
+            key = [p.sessionId, p.familyDay, p.model, p.part, p.source, p.callId];
+            break;
+        case 'voice_usage.recorded':
+            key = [p.sessionId, p.provider, p.kind];
+            break;
+        case 'planner.decision_recorded':
+            key = [p.homeworkId, p.decisionId];
+            break;
+        case 'reward.recorded':
+            key = [p.companionId, p.receiptId];
+            break;
+        case 'teaching.source':
+            key = [p.childId, p.subject, p.isoWeek, p.recordedAt];
+            break;
+        case 'math.answer_observed':
+            key = p; // the whole answer as it stood: re-mirroring is a duplicate, a change is a new row
             break;
     }
     return eventId(type, key);

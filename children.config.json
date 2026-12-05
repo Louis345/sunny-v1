@@ -13,7 +13,8 @@
       "showKeyboard": false
     },
     "ila": {
-      "ttsName": "Ayla",
+      "ttsName": "Ila",
+      "ttsAliases": ["Ayla"],
       "avatarImagePath": "/characters/ila.png",
       "showTimer": true,
       "showKeyboard": false,

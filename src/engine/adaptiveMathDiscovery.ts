@@ -833,6 +833,17 @@ export function readReceivedMathProviderStage(draftDir: string, stage: string): 
   return receipt.status === "received" && receipt.response != null ? receipt.response : undefined;
 }
 
+/** Network errors that mean no connection was ever opened, so nothing was sent (2026-12-02). */
+const NEVER_CONNECTED = /\b(ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|ENETDOWN)\b/;
+function connectionCauseCodes(error: unknown): string[] {
+  const codes: string[] = [];
+  for (let cause = (error as { cause?: unknown }).cause, depth = 0; cause && depth < 5; cause = (cause as { cause?: unknown }).cause, depth += 1) {
+    const code = (cause as { code?: unknown }).code;
+    if (typeof code === "string") codes.push(code);
+  }
+  return codes;
+}
+
 export async function runMathProviderStage<T>(input: {
   draftDir: string; stage: string; model: string; request: unknown;
   execute: () => Promise<T>; beforeRequest?: () => void; retryUncertain?: boolean;
@@ -841,12 +852,12 @@ export async function runMathProviderStage<T>(input: {
     attempt: number;
     startedAt: string;
     finishedAt?: string;
-    status: "in_flight" | "received" | "rejected" | "outcome_uncertain";
+    status: "in_flight" | "received" | "rejected" | "outcome_uncertain" | "not_sent";
     error?: string;
     code?: number;
   };
   type ProviderReceipt = {
-    status: "in_flight" | "received" | "rejected" | "outcome_uncertain";
+    status: "in_flight" | "received" | "rejected" | "outcome_uncertain" | "not_sent";
     response?: T;
     requestHash?: string;
     model?: string;
@@ -870,10 +881,18 @@ export async function runMathProviderStage<T>(input: {
   const priorFile = stage?.requestHash ? path.join(receipts,`${stage.requestHash}.json`) : receiptFile;
   const prior = readReceipt(priorFile);
   if (stage && !prior) throw new Error(`provider_receipt_invalid:${priorFile}`);
+  // The provider refused this exact request before and the stage moved on to a fallback: replay the same refusal, so
+  // the caller takes the same fallback after a restart instead of blocking (BUGS.md S16). No provider call.
+  const refused = priorFile !== receiptFile && prior?.status === "received" ? readReceipt(receiptFile) : undefined;
+  const refusal = refused?.status === "rejected" ? refused.attempts?.at(-1) : undefined;
+  if (refusal?.error) {
+    console.log(` 🎮 [adaptive-math] [provider-request] [rejection-replayed] stage=${input.stage}`);
+    throw Object.assign(new Error(refusal.error), refusal.code ? { status: refusal.code } : {});
+  }
   if (prior?.status === "received" && priorFile !== receiptFile) throw new Error(`provider_stage_request_changed:${input.stage}`);
   if (["in_flight", "outcome_uncertain"].includes(prior?.status ?? "") && (!input.retryUncertain || priorFile!==receiptFile)) throw new Error(`provider_outcome_uncertain:${priorFile}`);
   const saved = readReceipt(receiptFile);
-  if (saved && (!["received","rejected","in_flight","outcome_uncertain"].includes(saved.status) || (saved.status==="received" && !saved.response))) throw new Error(`provider_receipt_invalid:${receiptFile}`);
+  if (saved && (!["received","rejected","in_flight","outcome_uncertain","not_sent"].includes(saved.status) || (saved.status==="received" && !saved.response))) throw new Error(`provider_receipt_invalid:${receiptFile}`);
   if (saved?.status==="received") return saved.response!;
   if (["in_flight", "outcome_uncertain"].includes(saved?.status ?? "") && !input.retryUncertain) throw new Error(`provider_outcome_uncertain:${receiptFile}`);
   input.beforeRequest?.();
@@ -912,18 +931,25 @@ export async function runMathProviderStage<T>(input: {
     const explicitProviderRejection = status === 429
       || /(?:credit_balance_exhausted|credit balance is too low|no credits remaining|billing_hard_limit_reached|insufficient_quota|invalid_api_key)/i.test(message);
     const rejected = Boolean(status && status>=400 && status<500) || explicitProviderRejection;
-    const outcome = rejected ? "rejected" : "outcome_uncertain";
+    // 2026-12-02: a connection that failed before any reply (no network) never reached the provider: nothing was paid,
+    // so the same request may be sent again. A timeout or a cut mid-reply stays uncertain (it may have been billed).
+    // Only when the connection itself was never made (no DNS, no route, refused); any other connection error may have
+    // reached the provider after sending, so it stays uncertain.
+    const notSent = !rejected && error instanceof Anthropic.APIConnectionError && !(error instanceof Anthropic.APIConnectionTimeoutError)
+      && NEVER_CONNECTED.test(connectionCauseCodes(error).join(" "));
+    const outcome = rejected ? "rejected" : notSent ? "not_sent" : "outcome_uncertain";
     const finishedAt = new Date().toISOString();
     attempts[attempts.length - 1] = {
       ...attempts[attempts.length - 1]!,
       status: outcome,
       finishedAt,
-      error: message,
+      error: [message, ...connectionCauseCodes(error)].join(" "),
       ...(status ? { code: status } : {}),
     };
     atomicJson(receiptFile, {status:outcome,provider,model:input.model,startedAt,finishedAt,attempts});
     console.error(` 🎮 [adaptive-math] [provider-request] [${outcome}] receipt=${receiptFile}`);
     if (explicitProviderRejection) throw Object.assign(new Error(`provider_request_rejected:${receiptFile}: ${message}`), { ...(status ? { status } : {}) });
+    if (notSent) throw new Error(`provider_outcome_uncertain:${receiptFile}: not_sent: ${message}`);
     if (!status || status>=500) throw new Error(`provider_outcome_uncertain:${receiptFile}: ${message}`);
     throw error;
   }
@@ -1348,7 +1374,7 @@ export type DiscoveryEvidenceSummary = {
   version: 1;
   homeworkId: string;
   evaluationId: string;
-  coverage?: { assigned: number; attempted: number; untestedItemIds: string[]; complete: boolean };
+  coverage?: { assigned: number; attempted: number; untestedItemIds: string[]; complete: boolean; notCheckedItemIds?: string[] };
   spellingTargets?: Array<{
     word: string;
     itemId: string;
@@ -1703,10 +1729,13 @@ export async function publishDiscoveryExperience(input: {
     [domain]: next,
   });
   const now = new Date().toISOString();
+  const previousHomework = readObject(homeworkPath);
+  // A test date a parent already gave this week survives a re-ingest (E5); only setHomeworkTestDate sets one.
+  const kept = [previousHomework.current, ...Object.values((previousHomework.activeByDomain ?? {}) as object)].find(row => row?.homeworkId === input.homeworkId && row.testDate) as { testDate: string; testDateSource?: string; testDateConfirmed?: boolean } | undefined;
   const pending = {
     homeworkId: input.homeworkId,
     weekOf: now.slice(0, 10),
-    testDate: null,
+    testDate: kept?.testDate ?? null, ...(kept ? { testDateSource: kept.testDateSource, testDateConfirmed: kept.testDateConfirmed } : {}),
     returnTag: `#sunny_${input.childId}_${input.homeworkId}`,
     wordList: native?.map(item => item.word) ?? [],
     contentProfile: { practiceDomain: domain, topic: input.assignment.title },
@@ -1729,7 +1758,6 @@ export async function publishDiscoveryExperience(input: {
     const publishedCycle = getLearningCycle(input.childId, input.homeworkId, { rootDir })!;
     const publishedPlan = { ...input.activeSessionPlan, adventureBoard: projectLearningCycle(publishedCycle).activeSessionPlan.adventureBoard };
     const previousPlan = readObject(planPath);
-    const previousHomework = readObject(homeworkPath);
     const profile = readObject(profilePath);
     atomicJson(homeworkPath, {
       version: 1, childId: input.childId, selectedDomain: domain, current: pending,
@@ -2003,13 +2031,18 @@ export function buildDiscoveryEvidenceSummary(cycle: LearningCycleRecordV2): Dis
   const evaluationSourceIds = new Set(evaluations.map(node => `evaluation:${node.nodeId}`));
   const observations = cycle.observations.filter((observation) => evaluationSourceIds.has(observation.sourceId));
   const spellingItems = evaluations.flatMap(evaluation => Object.values(evaluation.evidenceContract.spellingItems ?? {}));
-  const untestedItemIds = spellingItems.filter(item => !observations.some(row => row.itemId === item.id)).map(item => item.id);
+  // Contract 54: Discovery covers the words the Planner chose to check; the rest are explicitly not checked (unknown).
+  const checked = (item: { id: string }) => evaluations.every(evaluation => !evaluation.evidenceContract.discoveryItemIds
+    || !evaluation.evidenceContract.spellingItems?.[item.id] || evaluation.evidenceContract.discoveryItemIds.includes(item.id));
+  const checkedItems = spellingItems.filter(checked);
+  const notCheckedItemIds = spellingItems.filter(item => !checked(item)).map(item => item.id);
+  const untestedItemIds = checkedItems.filter(item => !observations.some(row => row.itemId === item.id)).map(item => item.id);
   const constructIds = [...new Set([...spellingItems.map(item => item.constructId), ...observations.flatMap((observation) => observation.constructLinks.map((link) => link.constructId))])].sort();
   return {
     version: 1,
     homeworkId: cycle.homeworkId,
     evaluationId: evaluations.length === 1 ? evaluations[0]!.nodeId : `probe-board:${cycle.homeworkId}`,
-    ...(spellingItems.length ? { coverage: { assigned: spellingItems.length, attempted: spellingItems.length - untestedItemIds.length, untestedItemIds, complete: untestedItemIds.length === 0 } } : {}),
+    ...(spellingItems.length ? { coverage: { assigned: checkedItems.length, attempted: checkedItems.length - untestedItemIds.length, untestedItemIds, complete: untestedItemIds.length === 0, ...(notCheckedItemIds.length ? { notCheckedItemIds } : {}) } } : {}),
     ...(spellingItems.length ? {
       spellingTargets: spellingItems.map((item) => {
         const matching = observations.filter((observation) => observation.itemId === item.id);

@@ -15,7 +15,24 @@ const samples: Record<FactType, Record<string, unknown>> = {
     'plan.decided': { assignmentId: 'a', decisionIndex: 1, action: 'collect_evidence', evaluationIds: ['eval'], responseIds: ['response'] },
     'readiness.forecast': { assignmentId: 'a', probabilities: [{ word: 'able', pCorrect: 0.5 }], uncertainty: 'unknown', missingEvidence: [], responseIds: ['response'] },
     'school_test.recorded': { assignmentId: 'a', testDate: '2026-10-09', photoHash: 'a'.repeat(64), results: [{ word: 'able', correct: true, writtenResponse: null }] },
+    'learner.hypothesis': { hypothesisId: 'h', claim: 'She drops silent letters on a new list.', decisionIds: [], formedInAssignmentId: 'a', scope: { patterns: ['spelling.silent_letters'], words: [] }, metric: 'first_try_unassisted', expected: { min: 0, max: 0.5 }, falsifier: 'Most right on two new lists.', horizonDays: 42 },
+    'prediction.locked': { assignmentId: 'a', predictionId: 'p', word: 'able', metric: 'unassisted_recall_accuracy', expected: { min: 0.5, max: 0.75 }, confidence: 0.45, predictedErrors: ['drops the e'], rationale: 'checkpoint', horizon: 'immediate', modelId: null, lockedAt: '2026-10-03T12:00:00.000Z' },
+    'prediction.scored': { assignmentId: 'a', version: 1, schoolTestEventId: 'school', testDate: '2026-10-09', rows: [{ word: 'able', correct: true, writtenResponse: 'able', predictions: [] }], summary: { words: 1, right: 1, predictedRight: null, inRange: null } },
+    'child.fact_learned': { factId: 'f', topic: 'wrestling', statement: 'She does not like wrestling now.', kind: 'dislike', quote: 'I got hurt', speaker: 'caller_child', sessionId: 'call', companionId: 'hikari', sourceEventIds: ['e'] },
+    'child.fact_retracted': { factId: 'f', reason: 'her sister said it' },
     'correction.recorded': { target_event_id: 'target', reason: 'typo', replacement_payload: { displayName: 'New' } },
+    'document.ingested': { documentId: 'd', kind: 'graded_test', subject: 'math', documentDate: '2026-12-01', author: 'teacher', fileHash: 'a'.repeat(64), fileName: 'q.pdf', keptAt: 'archive/q.pdf', pages: 1 },
+    'graded_test.recorded': { testId: 't', assignmentId: null, subject: 'math', title: 'Quiz', testDate: '2026-12-01', documentId: 'd', score: null, accommodations: [], items: [{ n: '1', skill: null, prompt: null, points: 1, response: '5', key: '5', teacherMark: 'right', help: [], ownWork: true }] },
+    'teacher.note': { noteId: 'n', documentId: 'd', testId: 't', item: '1', text: 'broke down into steps', kind: 'intervention', skill: null },
+    'paper.read': { testId: 't', item: '1', readerMark: 'wrong', teacherMark: 'right', disagrees: true, reason: 'she added', modelId: 'm' },
+    'session.started': { sessionId: 's', childId: 'c', subject: null, homeworkId: null, companion: 'elli', startedAt: '2026-12-03T15:00:00.000Z', gitCommit: 'abc', host: 'h', userAgent: null, network: { interface: 'en0', vpnLikely: false }, source: 'live' },
+    'ai_usage.recorded': { sessionId: 's', familyDay: '2026-12-03', model: 'claude-sonnet-4-5', part: 'tools:x', calls: 1, input: 1, output: 1, cacheRead: 0, cacheWrite: 0, costUsd: 0.001, priceTableVersion: '2026-12-03', source: 'session', callId: null },
+    'voice_usage.recorded': { sessionId: 's', provider: 'elevenlabs', kind: 'tts', requests: 1, characters: 10, seconds: null },
+    'planner.decision_recorded': { homeworkId: 'hw', decisionId: 'hw:r1', decidedAt: '2026-12-03T15:00:00.000Z', modelId: 'claude-opus-5-5', promptHash: 'a'.repeat(64), requestHash: 'b'.repeat(64), turns: 1 },
+    'reward.recorded': { companionId: 'elli', receiptId: 'chest:hw:n1', kind: 'chest_opened', at: '2026-12-03T15:00:00.000Z', receipt: { coins: 5 } },
+    'teaching.source': { childId: 'synthetic-schema', subject: 'spelling', isoWeek: '2026-W49', who: 'sunny', note: null, recordedAt: '2026-12-03T15:00:00.000Z' },
+    'math.answer_observed': { homeworkId: 'hw', observationId: 'o1', itemId: 'p1', nodeId: 'b1', sourceId: 'activity:s:b1', prompt: '2 + 2 = ?', childResponse: '4', correct: true, score: 1, assistance: { status: 'unassisted', scaffolds: [] }, exposure: 'unseen', provenance: 'independent_probe', measurementRole: 'fresh_checkpoint', observedAt: '2026-12-03T15:00:00.000Z', confounds: ['first_response'] },
+    'session.ended': { sessionId: 's', startedAt: '2026-12-03T15:00:00.000Z', endedAt: '2026-12-03T15:30:00.000Z', durationMs: 1800000, how: 'ended_normally', result: 'completed', minutes: null, stops: { played: 2, completed: 1 }, companionLatency: { count: 0, p50Ms: null, p90Ms: null } },
 };
 describe.each(Object.entries(samples) as [
     FactType,
@@ -27,7 +44,7 @@ describe.each(Object.entries(samples) as [
         expect(() => validateEvent({ ...event(), actor: actors[type].includes('room') ? 'planner' : 'room' })).toThrow('actor');
         expect(() => validatePayload(type, { ...payload, correctness: 'invented' })).toThrow();
         for (const key of Object.keys(payload))
-            expect(() => validatePayload(type, { ...payload, [key]: key === "delivered" ? "invalid" : false })).toThrow();
+            expect(() => validatePayload(type, { ...payload, [key]: key === "delivered" || key === "correct" ? "invalid" : false })).toThrow();
     });
     it('rejects every missing required field', () => {
         for (const key of Object.keys(payload)) {

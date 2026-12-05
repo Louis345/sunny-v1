@@ -5,6 +5,14 @@ import path from "path";
 import { execSync, spawn } from "child_process";
 import { ttsLogLabel } from "./audit-log";
 import { shouldPersistSessionData } from "../utils/runtimeMode";
+import { writeSessionHandoff } from "../engine/sessionHandoff";
+import { writeSessionScorecard } from "../engine/sessionScorecard";
+import { getLearningCycle } from "../engine/learningCycleRepository";
+import { bondWeekPredictionsAtSessionEnd } from "../engine/predictionBond";
+import { getChildChart } from "../profiles/childChart";
+import { recordSessionEnded, recordSessionStarted } from "./sessionLedger";
+import { currentUsageContext } from "./usageContext";
+import { bindUsageSession, flushSessionUsage } from "./usageLedger";
 
 type JsonValue =
   | string
@@ -18,6 +26,9 @@ export type SessionDebugRecorderOptions = {
   rootDir?: string;
   sessionId: string;
   childName: string;
+  /** The chart child (contract 70): lets a saved folder be matched to her chart after a crash. */
+  chartChildId?: string;
+  homeworkId?: string;
   subject: string;
   mode: string;
   enabled?: boolean;
@@ -30,6 +41,10 @@ export type SessionDebugRecorderOptions = {
 export type CreateProcessRecorderInput = {
   sessionId: string;
   childName: string;
+  chartChildId?: string;
+  homeworkId?: string;
+  /** Her companion, for the session's start row (contract 70). */
+  companion?: string;
   subject: string;
   mode: string;
 };
@@ -190,13 +205,18 @@ export function currentSessionEnvFlags(): Record<string, string | undefined> {
 export function createProcessSessionDebugRecorder(
   input: CreateProcessRecorderInput,
 ): SessionDebugRecorder {
-  return new SessionDebugRecorder({
-    ...input,
+  const { companion, ...options } = input;
+  const recorder = new SessionDebugRecorder({
+    ...options,
     enabled: shouldPersistSessionData(),
     command: currentSessionCommand(),
     gitCommit: currentGitCommit(),
     envFlags: currentSessionEnvFlags(),
   });
+  // Contract 70: her session's start row and usage accounting (never awaited, never throws into the session).
+  if (input.chartChildId) startSessionLedger(recorder, { childId: input.chartChildId, sessionId: input.sessionId, homeworkId: input.homeworkId ?? null,
+    companion: companion ?? null, subject: input.subject || null });
+  return recorder;
 }
 
 export function buildSessionDebugFinalState(session: any): Record<string, unknown> {
@@ -246,7 +266,66 @@ export function finalizeSessionDebugPacket(
   });
   session.debugPacketFinalized = true;
   console.log(`  🎮 [debug] session packet saved: ${session.debugRecorder.sessionDir}`);
+  // Contract 70: the session's end row in her chart. Never throws; a failure is logged by the ledger.
+  if (session.chartChildId) recordSessionEnded({ childId: session.chartChildId, sessionDir: session.debugRecorder.sessionDir,
+    how: result === "completed" ? "ended_normally" : "closed", result, cycle: readSessionCycle(session) });
+  if (typeof session.sessionId === "string") flushSessionUsage(session.sessionId);
   enqueueSessionLogUpload();
+  startSessionHandoff(session);
+}
+
+/** Contract 70: her session's start row, from the recorder's own start time and commit. Fire and forget, logged. */
+export function startSessionLedger(recorder: SessionDebugRecorder, input: { childId: string; sessionId: string; homeworkId: string | null; companion: string | null; subject: string | null }): void {
+  if (!recorder.enabled) return;
+  bindUsageSession(input.sessionId, input.childId);
+  const { startedAt, gitCommit } = recorder.startFacts();
+  recordSessionStarted({ ...input, startedAt, gitCommit, userAgent: currentUsageContext()?.userAgent ?? null })
+    .catch(error => console.error(` 🎮 [session-ledger] [write] [failed] child=${input.childId} what=session.started reason=${error instanceof Error ? error.message : String(error)}`));
+}
+
+/** The shift handoff for the Planner (owner, 2026-11-09): written from the saved packet, never blocking the end. */
+export function startSessionHandoff(session: any, write = writeSessionHandoff,
+  deps: { lanes?: (childId: string) => string[]; scorecard?: typeof writeSessionScorecard; bond?: typeof bondWeekPredictionsAtSessionEnd; stops?: (homeworkId: string) => string[] } = {}): void {
+  if (!shouldPersistSessionData() || !session.chartChildId || !session.debugRecorder?.sessionDir) return;
+  const { lanes = readLaneHomeworkIds, scorecard = writeSessionScorecard, bond = bondWeekPredictionsAtSessionEnd } = deps;
+  const stops = deps.stops ?? ((homeworkId: string) => readStops(session.chartChildId, homeworkId));
+  const childId: string = session.chartChildId, sessionDir: string = session.debugRecorder.sessionDir;
+  const homeworkId = session.spellingLaunch?.homeworkId ?? session.options?.homeworkId ?? readCurrentHomeworkId(childId);
+  const handoff = (id?: string) => void write({ childId, sessionDir, ...(id ? { homeworkId: id } : {}) })
+    .catch(error => console.error(` 🎮 [handoff] [failed] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`));
+  const allLanes = homeworkId ? [homeworkId, ...lanes(childId).filter(id => id !== homeworkId)] : [];
+  // Her other subjects' stops, so each card's minutes never count them as its play (2026-12-02).
+  const othersOf = (id: string) => allLanes.filter(other => other !== id).flatMap(stops);
+  if (homeworkId) scorecard({ childId, homeworkId, sessionDir, otherSubjectStops: othersOf(homeworkId) });
+  // Owner 2026-11-12: the week's locked predictions on record in her chart before any graded test.
+  if (homeworkId) bond(childId, homeworkId);
+  handoff(homeworkId);
+  // 2026-12-02: she can switch subject doors mid-session; every other subject she answered in gets its own card and handoff.
+  for (const other of allLanes.slice(1)) {
+    if (!scorecard({ childId, homeworkId: other, sessionDir, onlyIfAnswered: true, otherSubjectStops: othersOf(other) })) continue;
+    bond(childId, other);
+    handoff(other);
+  }
+}
+
+/** A homework's stop ids, or none when its record can't be read. */
+function readStops(childId: string, homeworkId: string): string[] {
+  try { return (getLearningCycle(childId, homeworkId)?.nodes ?? []).map(node => node.nodeId); }
+  catch (error) {
+    console.error(` 🎮 [scorecard] [stops-unread] child=${childId} homework=${homeworkId} reason=${error instanceof Error ? error.message : String(error)}`);
+    return [];
+  }
+}
+
+/** Every subject lane's homework on her chart (the subject doors' lanes). */
+function readLaneHomeworkIds(childId: string): string[] {
+  try {
+    const lanes = Object.values(getChildChart(childId).homework?.activeByDomain ?? {}) as Array<{ homeworkId?: string; weekOf?: string } | undefined>;
+    return [...new Set(lanes.map(lane => lane?.homeworkId ?? lane?.weekOf).filter((id): id is string => Boolean(id)))];
+  } catch (error) {
+    console.error(` 🎮 [handoff] [lanes-unread] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`);
+    return [];
+  }
 }
 
 function enqueueSessionLogUpload(): void {
@@ -279,6 +358,8 @@ export class SessionDebugRecorder {
   private readonly startedAt: Date;
   private readonly sessionId: string;
   private readonly childName: string;
+  private readonly chartChildId?: string;
+  private readonly homeworkId?: string;
   private readonly subject: string;
   private readonly mode: string;
   private readonly command: string;
@@ -293,6 +374,8 @@ export class SessionDebugRecorder {
     this.startedAt = options.startedAt ?? new Date();
     this.sessionId = options.sessionId;
     this.childName = options.childName;
+    this.chartChildId = options.chartChildId;
+    this.homeworkId = options.homeworkId;
     this.subject = options.subject || "unknown";
     this.mode = options.mode || "unknown";
     this.command = options.command || process.env.npm_lifecycle_event || "unknown";
@@ -332,6 +415,10 @@ export class SessionDebugRecorder {
     });
   }
 
+  startFacts(): { startedAt: string; gitCommit: string } {
+    return { startedAt: this.startedAt.toISOString(), gitCommit: this.gitCommit };
+  }
+
   recordGameTrace(fields: GameTraceEvent): void {
     if (!this.enabled || this.finalized) return;
     const trace: Record<string, JsonValue> = {
@@ -344,11 +431,7 @@ export class SessionDebugRecorder {
       const sanitized = sanitizeGameTraceValue(v, k);
       if (typeof sanitized !== "undefined") trace[k] = sanitized;
     }
-    fs.appendFileSync(
-      path.join(this.sessionDir, "game-traces.ndjson"),
-      `${JSON.stringify(trace)}\n`,
-      "utf8",
-    );
+    this.append("game-traces.ndjson", `${JSON.stringify(trace)}\n`);
   }
 
   recordGameSummary(fields: GameSummaryEvent): void {
@@ -392,22 +475,26 @@ export class SessionDebugRecorder {
       event[k] = toJsonValue(v);
     }
     this.events.push(event);
-    fs.appendFileSync(
-      path.join(this.sessionDir, "events.ndjson"),
-      `${JSON.stringify(event)}\n`,
-      "utf8",
-    );
+    this.append("events.ndjson", `${JSON.stringify(event)}\n`);
   }
 
   recordTranscript(role: "user" | "assistant" | "system", text: string): void {
     if (!this.enabled || this.finalized) return;
     const clean = text.trim();
     if (!clean) return;
-    fs.appendFileSync(
-      path.join(this.sessionDir, "transcript.md"),
-      `\n### ${new Date().toISOString()}\n\n**${role}:** ${clean}\n`,
-      "utf8",
-    );
+    this.append("transcript.md", `\n### ${new Date().toISOString()}\n\n**${role}:** ${clean}\n`);
+  }
+
+  private writeFailed = false;
+  /** A debug log never breaks a session: a failed write is logged once, and the in-memory record stays. */
+  private append(file: string, text: string): void {
+    try {
+      fs.appendFileSync(path.join(this.sessionDir, file), text, "utf8");
+    } catch (error) {
+      if (this.writeFailed) return;
+      this.writeFailed = true;
+      console.warn(` 🎮 [session-log] [write] [failed] file=${file} error=${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   recordError(message: string, detail?: unknown): void {
@@ -419,7 +506,7 @@ export class SessionDebugRecorder {
       .filter(Boolean)
       .join("\n");
     this.errors.push(line);
-    fs.appendFileSync(path.join(this.sessionDir, "errors.log"), `${line}\n`, "utf8");
+    this.append("errors.log", `${line}\n`);
   }
 
   finalize(input: SessionDebugFinalizeInput): void {
@@ -443,6 +530,8 @@ export class SessionDebugRecorder {
     return {
       sessionId: this.sessionId,
       child: this.childName,
+      ...(this.chartChildId ? { chartChildId: this.chartChildId } : {}),
+      ...(this.homeworkId ? { homeworkId: this.homeworkId } : {}),
       subject: this.subject,
       mode: this.mode,
       startedAt: this.startedAt.toISOString(),
@@ -516,4 +605,20 @@ ${JSON.stringify(input.artifacts, null, 2)}
 Session saved locally. Upload not configured yet.
 `;
   }
+}
+
+/** This session's learning cycle, so the end row can tell learning stops from play; none when unreadable. */
+function readSessionCycle(session: any) {
+  try {
+    const homeworkId = session.spellingLaunch?.homeworkId ?? session.options?.homeworkId;
+    return homeworkId ? getLearningCycle(session.chartChildId, homeworkId) : null;
+  } catch (error) {
+    console.log(` 🎮 [session-ledger] [cycle] [unread] child=${session.chartChildId} reason=${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
+
+/** The child's current homework, for the scorecard when the session object no longer names it. */
+function readCurrentHomeworkId(childId: string): string | undefined {
+  try { return getChildChart(childId).learningCycle?.homeworkId; } catch { return undefined; }
 }

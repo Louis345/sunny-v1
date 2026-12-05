@@ -346,7 +346,7 @@ async function ocrWithClaude(
   mimeType: string
 ): Promise<string> {
   const response = await client.messages.create({
-    model: "claude-sonnet-4-5",
+    model: "claude-sonnet-5",
     max_tokens: 2000,
     messages: [
       {
@@ -381,7 +381,7 @@ async function ocrPdfWithClaude(
   prompt: string
 ): Promise<string> {
   const response = await client.messages.create({
-    model: "claude-sonnet-4-5",
+    model: "claude-sonnet-5",
     max_tokens: 4000,
     messages: [
       {
@@ -471,7 +471,7 @@ async function classifyText(
   text: string
 ): Promise<ClassificationResult> {
   const response = await client.messages.create({
-    model: "claude-sonnet-4-5",
+    model: "claude-sonnet-5",
     max_tokens: 400,
     system: `Classify this educational document.
 Return JSON only (no markdown, no code block):
@@ -526,7 +526,7 @@ async function summarizeForContext(
       : "";
 
   const response = await client.messages.create({
-    model: "claude-sonnet-4-5",
+    model: "claude-sonnet-5",
     max_tokens: 900,
     system: `You write brief entries for a child's educational companion context file (markdown).
 

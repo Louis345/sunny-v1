@@ -424,4 +424,27 @@ describe("SessionManager game narration", () => {
     expect(ends[0][1]).toMatchObject({failed:true,itemId:"sheep"});
     expect(session.activeGameNarrationRequestId).toBeNull();
   });
+
+  // Ila 2026-11-30 (owner: "tap drops"): she tapped her word while the narrator still read the stop's instruction, and
+  // the tap was dropped (`[game-narration] [suppressed] reason=playback_in_progress`, 5 times in one session), so she
+  // never heard the word she asked for. Why the human caught it: they saw her tap and hear nothing. Why the logs did
+  // not: the drop logged as a normal suppression, the same line a harmless double tap writes. Why the lab missed it:
+  // the only drop test was a double tap of the same word, which should be dropped.
+  it("her word cuts in over an instruction still playing; the same word tapped again while it plays is dropped", async () => {
+    const recordEvent = vi.fn();
+    const session: any = {
+      childName: "Ila", sessionTtsLabel: "Ila", debugRecorder: { recordEvent }, send: vi.fn(),
+      activeGameNarrationRequestId: null, pendingGameNarrationPlayback: null,
+      ttsBridge: { beginPlayback: vi.fn(), connect: vi.fn().mockResolvedValue(undefined), sendText: vi.fn(), finish: vi.fn().mockResolvedValue(undefined), hadAudioThisTurn: () => true },
+    };
+    session.bargeIn = vi.fn(() => { session.activeGameNarrationRequestId = null; session.pendingGameNarrationPlayback = null; });
+    await SessionManager.prototype.speakGameNarration.call(session, "Fox Tailor needs help. Tap each fluffy tail.", { reason: "Read the on-screen instruction", narration: "screen_text" });
+    await SessionManager.prototype.speakGameNarration.call(session, "problem.", { reason: "target_word", narration: "test_word", activityId: "generated-game" });
+    expect(session.bargeIn).toHaveBeenCalledOnce();
+    expect(session.ttsBridge.connect).toHaveBeenCalledTimes(2);
+    await SessionManager.prototype.speakGameNarration.call(session, "problem.", { reason: "target_word", narration: "test_word", activityId: "generated-game" });
+    expect(session.ttsBridge.connect).toHaveBeenCalledTimes(2);
+    expect(recordEvent).toHaveBeenCalledWith("game_narration", "request_suppressed", expect.objectContaining({ reason: "playback_in_progress" }));
+    clearTimeout(session.gameNarrationPlaybackTimer);
+  });
 });

@@ -1,4 +1,6 @@
 import {renderBoardDefinition} from "../shared/adventureBoardDefinition";
+import { pastWeeksForDraft, readPastWeeks } from "../engine/pastWeeks";
+import { schoolTestFacts, type HomeworkSources } from "../engine/schoolTestObjective";
 import { verifyPreparingBoardCanvas } from '../engine/adventureBoardCanvas';
 import { loadSunnyRuntimeEnvironment } from "./sunnyMenu";
 loadSunnyRuntimeEnvironment();
@@ -15,7 +17,7 @@ import {
   persistDirectExperience, buildDirectLearningCycleInput, runDirectBrowserSmokeCheck, mathPlannerCandidateCards, MATH_BROWSER_VERIFIER_VERSION, type DirectPlaywrightReport, type DirectArtifact, type DirectLearningExperiencePlan,
   type DirectArtworkBundle, type MathDesignPacket, type MathLearningProgram,
 } from "../engine/directMathExperience";
-import { getLearningCycle, savePaintedNodeArtwork, transitionLearningCycle } from "../engine/learningCycleRepository";
+import { getLearningCycle, lockDailyGoal, savePaintedNodeArtwork, transitionLearningCycle } from "../engine/learningCycleRepository";
 import { isPublishedArtifactNode } from "../engine/learningBoardInstances";
 import { generateCanonicalProgressionArtifact } from "../engine/canonicalProgressionGenerator";
 import { upsertProfileContentCatalog } from "../engine/learningDecisionContext";
@@ -31,7 +33,7 @@ import {
   recordGenerationFailure,
 } from "../engine/adaptiveMathDiscovery";
 import { readAssignmentSourceExtraction } from "../engine/assignmentSourceExtraction";
-import { attachSpellingDiscoveryEvidence, buildAssignmentPlanningPacket, planAssignmentFromSourceWithTelemetry, type AssignmentPlanningPacket } from "../engine/assignmentPlanner";
+import { attachSpellingDiscoveryEvidence, buildAssignmentMasteryContext, buildAssignmentPlanningPacket, planAssignmentFromSourceWithTelemetry, type AssignmentPlanningPacket } from "../engine/assignmentPlanner";
 import { buildSpellingTargetedCycleInput, normalizeSpellingNativeNodeIdentity } from "../engine/learningCycleIngest";
 import { generateBoardNodeImages } from "../engine/boardNodeImageGenerator";
 import { resolveChildContextDir } from "../utils/contextRoot";
@@ -1046,14 +1048,17 @@ async function runSpellingTargetedGeneration(childId: string, homeworkId: string
     const responseFile = path.join(draft, "spelling-targeted-response.json");
     const chart = getChildChart(childId, { rootDir });
     const packet = fs.existsSync(requestFile) ? read<AssignmentPlanningPacket>(requestFile)
-      : attachSpellingDiscoveryEvidence(buildAssignmentPlanningPacket({ childId, childChart: chart, extraction: readAssignmentSourceExtraction(path.join(draft, "assignment-extraction.json")) }), chart);
+      : attachSpellingDiscoveryEvidence(buildAssignmentPlanningPacket({ childId, childChart: chart, extraction: readAssignmentSourceExtraction(path.join(draft, "assignment-extraction.json")),
+        masteryContext: (testDate => buildAssignmentMasteryContext(testDate ? { testDate, testDateSource: "human_confirmed", testDateConfirmed: true } : {}))(schoolTestFacts(chart.homework as HomeworkSources, homeworkId)?.testDate) }), chart);
     if (!fs.existsSync(requestFile)) write(requestFile, packet);
     const saved = fs.existsSync(responseFile) ? read<{ result: Awaited<ReturnType<typeof planAssignmentFromSourceWithTelemetry>>; requestHash: string; outputHash: string; createdAt: string }>(responseFile) : undefined;
     if (saved && (saved.requestHash !== hashDiscoveryContract(packet) || saved.outputHash !== hashDiscoveryContract(saved.result))) throw new Error("spelling_targeted_checkpoint_hash_mismatch");
     const legacyReceipt=fs.existsSync(path.join(draft,"provider-receipts","spelling-targeted-planner.stage.json"));
     const result = saved?.result ?? (legacyReceipt
       ? await planAssignmentFromSourceWithTelemetry(packet,{providerReceipt:{draftDir:draft,stage:"spelling-targeted-planner",readOnlyReplay:true}})
-      : (await askLearningPlanner({domain:"spelling",childId,packet,chart,extraction:readAssignmentSourceExtraction(path.join(draft,"assignment-extraction.json")),rawResponseFile:path.join(draft,"provider-diagnostics","targeted-planner-response.json")})).planningResult);
+      : (await askLearningPlanner({domain:"spelling",childId,packet,chart,extraction:readAssignmentSourceExtraction(path.join(draft,"assignment-extraction.json")),rawResponseFile:path.join(draft,"provider-diagnostics","targeted-planner-response.json"),
+        // Her earlier weeks (owner, 2026-11-10), frozen beside the Teaching board's turns.
+        pastWeeks:pastWeeksForDraft({draftDir:path.join(draft,"provider-diagnostics"),stagePrefix:"targeted-planner-tools",build:()=>readPastWeeks(childId,{rootDir,homework:chart.homework as HomeworkSources,excludeHomeworkIds:[homeworkId]})})})).planningResult);
     const createdAt = saved?.createdAt ?? result.receivedAt ?? new Date().toISOString();
     // Preserve the accepted educational output before any visual/provider work.
     if (!saved) write(responseFile, { result, requestHash: hashDiscoveryContract(packet), outputHash: hashDiscoveryContract(result), createdAt });
@@ -1136,6 +1141,8 @@ async function runSpellingTargetedGeneration(childId: string, homeworkId: string
       assumptions: contract.assumptions,
       boardDefinition: contract.boardDefinition, agencyExperiment: contract.agencyExperiment,
     });
+    // Today's goal the Planner set with this Teaching board (subject doors); recorded once.
+    if (result.output.dailyGoal) lockDailyGoal(childId, homeworkId, result.output.dailyGoal, "teaching", { rootDir });
     await verifyPreparingBoardCanvas({...scope,directory:path.join(draft,'canvas-verification'),acceptAsAuthored:true});
     const teachingNodeIds = new Set(contract.nodes.map(node => node.nodeId));
     if (!getMathGenerationStatus(childId, homeworkId, { rootDir })?.programHash) writeMathGenerationJob({ ...scope, programHash, designHash, nodeIds: active.nodePlan.map(node => node.id).filter(nodeId => teachingNodeIds.has(nodeId)) });

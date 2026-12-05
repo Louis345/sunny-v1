@@ -1,8 +1,25 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { SessionManager } from "./session-manager";
 import { getChildChart } from "../profiles/childChart";
 vi.mock("../profiles/childChart", () => ({ getChildChart: vi.fn() }));
 afterEach(() => vi.clearAllMocks());
+// I2: companion help turns for lab-child appended ledgers and a relationship
+// file under the real src/context/lab-child. Set directly (not vi.stubEnv) so
+// the per-test vi.unstubAllEnvs() calls below keep this root in place.
+const previousContextRoot = process.env.SUNNY_CONTEXT_ROOT;
+let contextRoot = "";
+beforeAll(() => {
+  contextRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-discovery-support-"));
+  process.env.SUNNY_CONTEXT_ROOT = contextRoot;
+});
+afterAll(() => {
+  if (previousContextRoot === undefined) delete process.env.SUNNY_CONTEXT_ROOT;
+  else process.env.SUNNY_CONTEXT_ROOT = previousContextRoot;
+  fs.rmSync(contextRoot, { recursive: true, force: true });
+});
 
 it("keeps bound practice context usable when saved chart facts cannot be read", () => {
  const s=session();const cycle=vi.mocked(getChildChart).mock.results[0].value.learningCycle;
@@ -67,15 +84,22 @@ function confirmCurrentPlayback(s: SessionManager): void {
   });
 }
 describe("live spelling assistance and audio provenance", () => {
-  it("keeps the current private stimulus out of Elli context while the activity owns grading", () => {
+  // Lab invariant (Ila, 2026-11-30): the check word was "collect"; Elli was not given it, guessed "challenge" from
+  // Ila's typing, coached the wrong word for about 100 s and told Ila her correct "c-o-l-l" was wrong.
+  // A human caught it by reading the transcript beside the game trace. The logs flagged only the letters she said,
+  // not that the word was wrong. The lab missed it because this test required the word to be hidden from her.
+  // The record stays honest in code: a reply that gives the spelling marks the word assisted (test below).
+  it("gives Elli the word on a hidden check, so she never has to guess what the child is spelling", () => {
     const s=session();
     s.updateCurrentBoardSnapshot({assessmentMode:true,nodeId:"opening",itemId:"i2",phase:"response",answerVisibility:"hidden"});
     const context=s.buildCurrentBoardContextForTurn("What word?");
-    expect(context).not.toContain("light");
+    expect(context).toContain("light");
+    expect(context).not.toContain("[private stimulus]");
+    expect(context).not.toContain("not supplied in this context");
     expect(context).not.toContain("spokenStimulus");
-    expect(context).toContain("replayWord");
+    expect(context).toContain("spellingHelp replay");
     expect(context).toContain('"answerVisibility":"hidden"');
-    expect(context).toContain("Spoken repetition is not a submitted spelling answer");
+    expect(context).toContain("saying letters aloud is not a submitted answer");
   });
   it("retires a pending reply on item advance, but rejects stale launch context", () => {
     const s=session() as any;
@@ -174,6 +198,18 @@ describe("live spelling assistance and audio provenance", () => {
       scaffolds: [],
     });
   });
+  it("records spelling help Elli gives in a game-invited turn on a check word", () => {
+    // Measurement audit 2026-11-13 (c), AI-caught: a game's help button asks Elli for help as a system turn
+    // (requestInstructionReadAloud), and only child-spoken turns were checked for spelling help, so her
+    // letters on a check word were never recorded and the next answer saved as on her own.
+    const s = session() as any;
+    s.updateCurrentBoardSnapshot({ assessmentMode: true, nodeId: "opening", itemId: "i1", phase: "response", answerVisibility: "hidden" });
+    s.recordCompanionReplySupport("Let's try it together: n, i, g...");
+    expect(s.getDiscoveryAttemptContext("hw-words", "i1")?.support).toEqual({ status: "assisted", scaffolds: ["support:s1:i1"] });
+    s.updateCurrentBoardSnapshot({ assessmentMode: true, nodeId: "opening", itemId: "i2", phase: "response", answerVisibility: "hidden" });
+    s.recordCompanionReplySupport("You can do this one, take your time.");
+    expect(s.getDiscoveryAttemptContext("hw-words", "i2")?.support.status).toBe("unassisted");
+  });
   it("counts a check word as assisted only when Elli's reply gives its spelling", () => {
     // Owner rule, Nov 2: talking to Elli during a check is never help by
     // itself. The children said Elli did not respond; making her reachable
@@ -191,6 +227,24 @@ describe("live spelling assistance and audio provenance", () => {
     s.updateCurrentBoardSnapshot({ assessmentMode: true, nodeId: "opening", itemId: "i2", phase: "response", answerVisibility: "hidden" });
     s.recordCompanionHelpTurn("help", "Li... ght.");
     expect(s.getDiscoveryAttemptContext("hw-words", "i2")?.support.status).toBe("assisted");
+  });
+  // Lab invariant (AI-caught 2026-12-02, before a child met it): Elli is now given the check word, so a named letter
+  // is a real hint. Only "with n" / "letter n" and spelled runs were counted; "a C", "two L's" and "X and C" were
+  // saved as her own work. No log flagged it because the reply was never compared with the word letter by letter.
+  it.each([
+    ["collect", "It starts with a C.", "assisted"],
+    ["collect", "There are two L's in the middle.", "assisted"],
+    ["except", "The X and C hold hands.", "assisted"],
+    ["apple", "There's an A at the start.", "assisted"],
+    ["collect", "The word is collect. Want to hear it again?", "unassisted"],
+    ["salt", "Don't worry, it's a tricky one. I'll play it again.", "unassisted"],
+  ])("on %s, the reply %j leaves the word %s", (word, reply, status) => {
+    const s = session();
+    vi.mocked(getChildChart).mock.results[0].value.learningCycle.nodes[0].evidenceContract.spellingItems.i1.word = word;
+    s.updateCurrentBoardSnapshot({ assessmentMode: true, nodeId: "opening", itemId: "i1", phase: "response", answerVisibility: "hidden" });
+    s.setCompanionPresence("summoned", "voice");
+    s.recordCompanionHelpTurn("help me", reply);
+    expect(s.getDiscoveryAttemptContext("hw-words", "i1")?.support.status).toBe(status);
   });
   it("does not book help from the map onto the next activity's first word", () => {
     // Nov 1 human catch: the Planner said one check word "got help" on two
@@ -300,9 +354,9 @@ it('commits the original presentation before any answer and counts acknowledged 
  await s.speakGameNarration('night.',{assessmentMode:true,itemId:'i1'});confirmCurrentPlayback(s);
  expect(exportEvents(db).find(e=>e.type==='stimulus.played')?.payload).toMatchObject({speechRates:[0.7],delivered:true});
  (s as any).companionBridge={};
- const replay=(s.buildAgentToolkit() as any).replayWord;
+ const replay=(s.buildAgentToolkit() as any).spellingHelp;
  expect(replay).toBeDefined();
- await replay.execute({});
+ await replay.execute({action:"replay"});
  await vi.waitFor(()=>expect((s as any).pendingGameNarrationPlayback).toBeTruthy());
  confirmCurrentPlayback(s);
  expect(s.getDiscoveryAttemptContext('hw-words','i1')).toMatchObject({audioReplays:1});
@@ -369,9 +423,9 @@ it('keeps replay and delayed responses attached to their distinct launches',asyn
 
 it('keeps launch correlation through the production narration event adapter',async()=>{
  const {handleGameEventForSession}=await import('./game-event-handler');
- const speakGameNarration=vi.fn(async()=>true);
- handleGameEventForSession({speakGameNarration},{type:'narration_request',payload:{text:'night',word:'night',game:'word-radar',nodeId:'opening',itemId:'i1',assessmentMode:true,launchToken:'launch-one'}});
- expect(speakGameNarration).toHaveBeenCalledWith('night.',expect.objectContaining({itemId:'i1',launchToken:'launch-one'}));
+ const requestGameNarration=vi.fn(async()=>true);
+ handleGameEventForSession({requestGameNarration},{type:'narration_request',payload:{text:'night',word:'night',game:'word-radar',nodeId:'opening',itemId:'i1',assessmentMode:true,launchToken:'launch-one'}});
+ expect(requestGameNarration).toHaveBeenCalledWith('night.',expect.objectContaining({itemId:'i1',launchToken:'launch-one'}));
 });
 
 it.each(['closed'])('releases only the matching spelling launch on host %s',phase=>{
@@ -414,32 +468,32 @@ it("records hidden target letter disclosure in the production session trace", ()
   }
 });
 
-it("exposes replayWord without stimulus text and counts only browser-acknowledged replays",async()=>{
+it("exposes spelling-help replay and counts only browser-acknowledged replays",async()=>{
  const s=session() as any;
  s.companionBridge={};
  s.updateCurrentBoardSnapshot({game:"word-radar",assessmentMode:true,nodeId:"opening",itemId:"i1",phase:"response",answerVisibility:"hidden",currentWord:"night"});
  await s.speakGameNarration("night.",{assessmentMode:true,itemId:"i1"});confirmCurrentPlayback(s);
- const replay=s.buildAgentToolkit().replayWord;
+ const replay=s.buildAgentToolkit().spellingHelp;
  expect(replay).toBeDefined();
- const result=await replay.execute({});
+ const result=await replay.execute({action:"replay"});
  expect(JSON.stringify(result)).not.toContain("night");
  await vi.waitFor(()=>expect(s.ttsBridge.sendText).toHaveBeenCalledTimes(2));
  await vi.waitFor(()=>expect(s.pendingGameNarrationPlayback).toBeTruthy());
  expect(s.getDiscoveryAttemptContext("hw-words","i1").audioReplays).toBe(0);
  confirmCurrentPlayback(s);
  expect(s.getDiscoveryAttemptContext("hw-words","i1").audioReplays).toBe(1);
- expect(JSON.stringify(s.getFreshActivityStateForScreenshot())).not.toContain("night");
+ expect(s.getFreshActivityStateForScreenshot()).toHaveProperty("spellingTarget","night");
 });
-it("does not replay a retired item or provide replayWord during visible teaching",async()=>{
+it("does not replay a retired item or provide spelling help during visible teaching",async()=>{
  const s=session() as any;s.companionBridge={};
  s.updateCurrentBoardSnapshot({game:"word-radar",assessmentMode:true,nodeId:"opening",itemId:"i1",phase:"response",answerVisibility:"hidden",currentWord:"night"});
- const replay=s.buildAgentToolkit().replayWord;
+ const replay=s.buildAgentToolkit().spellingHelp;
  expect(replay).toBeDefined();
  s.updateCurrentBoardSnapshot({game:"word-radar",assessmentMode:true,nodeId:"opening",itemId:"i2",phase:"response",answerVisibility:"hidden",currentWord:"light"});
- expect(await replay.execute({})).toMatchObject({requested:false});
+ expect(await replay.execute({action:"replay"})).toMatchObject({requested:false});
  expect(s.ttsBridge.sendText).not.toHaveBeenCalled();
  s.updateCurrentBoardSnapshot({game:"monster-stampede",currentWord:"tonight",answerVisibility:"visible"});
- expect(s.buildAgentToolkit().replayWord).toBeUndefined();
+ expect(s.buildAgentToolkit().spellingHelp).toBeUndefined();
  expect(s.buildCurrentBoardContextForTurn()).toContain("ARPABET: T AH0 N AY1 T");
 });
 

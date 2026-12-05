@@ -7,9 +7,7 @@ const FLUSH_INTERVAL_MS = 150;
 
 /** Normalize text for TTS so names and Japanese are pronounced correctly. */
 function normalizeForTTS(text: string): string {
-  let t = text.replace(/-(?=[A-Z])/g, " ");
-  t = t.replace(/\bIla\b/gi, "EYE-lah");
-  return t;
+  return text.replace(/-(?=[A-Z])/g, " ");
 }
 
 function getPronunciationLocators(): object[] | undefined {

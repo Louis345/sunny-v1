@@ -13,7 +13,7 @@ function extractInlineGameScript(html: string): string {
   return inline;
 }
 
-function loadLetterRushHarness(options?: { config?: string; fetchedConfig?: unknown }) {
+function loadLetterRushHarness(options?: { config?: string; fetchedConfig?: unknown; spellingItemBindings?: Array<{ itemId: string; word: string }> }) {
   const html = readFileSync(letterRushPath, "utf8");
   const body = html.match(/<body>([\s\S]*?)<script>/)?.[1];
   if (!body) throw new Error("Letter Rush body not found");
@@ -31,7 +31,9 @@ function loadLetterRushHarness(options?: { config?: string; fetchedConfig?: unkn
       nodeId: "n-letter-rush-sample",
       difficulty: "1",
       preview: "go-live",
+      ...(options?.spellingItemBindings ? { spellingItemBindings: options.spellingItemBindings } : {}),
     },
+    SunnyActivity: { productIssue: vi.fn() },
     GameBridge: {
       reportState: vi.fn(),
       fireEvent: vi.fn(),
@@ -237,5 +239,30 @@ describe("Letter Rush Mastery Run behavior", () => {
     await vi.advanceTimersByTimeAsync(3300);
 
     expect(document.querySelector('button.falling[data-letter="f"]')).toBeTruthy();
+  });
+
+  // Ila 2026-12-01 (owner screenshot, board 7 stop 2): she got one word right, left, and came back to "Sunny could not
+  // load this activity". Since 11/28 a stop she leaves comes back with only the words she still needs, but Letter Rush
+  // required its frozen list to match exactly, so 4 of 5 words was refused. The log held the launch but no reason (the
+  // config route and the game's alert do not log); the lab never reopened a built-in stop after a right answer.
+  it("reopens a stop she left with only the words she still needs, never a dead screen", async () => {
+    const words = ["alpha", "beta", "gamma"].map((text) => ({ id: `item-${text}`, text, definition: `Spell ${text}.`, sentence: `Spell ${text}.` }));
+    const config = { schemaVersion: 1, activityId: "letter-rush", mode: "hear-and-spell", topic: "Week 5", domain: "spelling", learningGoal: "Spell.",
+      gradeBand: "early_elementary", scaffolds: { showWord: false }, words,
+      evidencePolicy: { writesPracticeEvidence: true, writesMasteryEvidence: false, requiresPerTargetResult: true, allowedEvidence: ["practice"] } };
+    loadLetterRushHarness({ config: "/api/activity-config/ila/hw/letter-rush.json", fetchedConfig: config,
+      spellingItemBindings: [{ itemId: "item-beta", word: "beta" }, { itemId: "item-gamma", word: "gamma" }] });
+    await vi.runAllTimersAsync();
+    expect(document.querySelector("#startSub")?.textContent).not.toMatch(/could not load/);
+    expect(document.querySelector<HTMLButtonElement>("#startBtn")?.disabled).toBe(false);
+  });
+
+  it("still refuses a stop whose words are not in its frozen list", async () => {
+    const words = [{ id: "item-alpha", text: "alpha", definition: "Spell alpha.", sentence: "Spell alpha." }];
+    loadLetterRushHarness({ config: "/api/activity-config/ila/hw/letter-rush.json",
+      fetchedConfig: { schemaVersion: 1, activityId: "letter-rush", mode: "hear-and-spell", domain: "spelling", words },
+      spellingItemBindings: [{ itemId: "item-zeta", word: "zeta" }] });
+    await vi.runAllTimersAsync();
+    expect(document.querySelector("#startSub")?.textContent).toMatch(/could not load/);
   });
 });
