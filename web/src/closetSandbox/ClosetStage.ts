@@ -169,10 +169,12 @@ export class ClosetStage {
     out.height = 460;
     const ctx = out.getContext("2d");
     if (!ctx) return "";
-    const scale = Math.min(out.width / source.width, out.height / source.height) * 1.08;
+    // Leave room around her so her head does not touch the top of the card.
+    const pad = 28;
+    const scale = Math.min(out.width / source.width, (out.height - pad * 2) / source.height);
     const w = source.width * scale;
     const h = source.height * scale;
-    ctx.drawImage(source, (out.width - w) / 2, out.height - h, w, h);
+    ctx.drawImage(source, (out.width - w) / 2, out.height - pad - h, w, h);
     return out.toDataURL("image/png");
   }
 
