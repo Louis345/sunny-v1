@@ -105,7 +105,11 @@ export function ClosetSandbox() {
   const [ownedGames, setOwnedGames] = useState<string[]>([]);
   const [wearingBy, setWearingBy] = useState<Record<string, Wearing>>({ elli: { clothes: "teal-ribbon-dress" }, matilda: { clothes: "sleeveless-dress" }, princess: { head: "star-halo" } });
   const wearing = wearingBy[companion.id] ?? {};
+  // Try-ons are kept per slot, so trying a crown keeps the dress she is trying (owner bug 12/6: "I clicked the
+  // crown and it changed her entire uniform"). `trial` is the one the buy button is for: the last one tapped.
+  const [trials, setTrials] = useState<Wearing>({});
   const [trial, setTrial] = useState<string | null>(null);
+  const clearTrials = useCallback(() => { setTrials({}); setTrial(null); }, []);
   const [tab, setTab] = useState<Slot>("clothes");
   const [looks, setLooks] = useState<Record<string, SavedLook[]>>(readLooks);
   const [muted, setMuted] = useState(false);
@@ -166,9 +170,8 @@ export function ClosetSandbox() {
   }, []);
 
   const shownWearing: Wearing = useMemo(() => {
-    const trialItem = trial ? ITEMS.get(trial) : undefined;
-    return trialItem ? { ...wearing, [trialItem.slot]: trialItem.id } : wearing;
-  }, [wearing, trial]);
+    return { ...wearing, ...Object.fromEntries(Object.entries(trials).filter(([, id]) => id)) };
+  }, [wearing, trials]);
   const lookKey = `${companion.id}|${shownWearing.clothes ?? "-"}|${shownWearing.head ?? "-"}`;
 
   useEffect(() => {
@@ -186,13 +189,15 @@ export function ClosetSandbox() {
   }, [lookKey]);
 
   // ---------- emotes ----------
-  const playEmote = useCallback((emote: SandboxEmote, source: string) => {
+  /** `move`: false keeps her face and sparkles but skips the body animation. Dressing and buying use that:
+   * a dance on every outfit change got annoying (owner, 12/6). */
+  const playEmote = useCallback((emote: SandboxEmote, source: string, move = true) => {
     const pairing = EMOTE_PAIRINGS[emote];
     stageRef.current?.setFace(pairing.face, pairing.faceWeight, 2600);
-    const picked = pickAnimation(emote);
+    const picked = move ? pickAnimation(emote) : null;
     // The stage refuses a new move while she is mid-move (cutting in looks unnatural); her face and sparkles still show.
     const animation = picked && stageRef.current?.playAnimation(picked) ? picked : null;
-    if (pairing.effect === "bounce" || pairing.effect === "shake-flash") {
+    if (move && (pairing.effect === "bounce" || pairing.effect === "shake-flash")) {
       setBodyClass(`is-${pairing.effect}`);
       window.setTimeout(() => setBodyClass(""), 1300);
     }
@@ -217,14 +222,14 @@ export function ClosetSandbox() {
         clothes: shownWearing.clothes ? itemFact(ITEMS.get(shownWearing.clothes)!) : "your own clothes",
         head: shownWearing.head ? itemFact(ITEMS.get(shownWearing.head)!) : "nothing",
       },
-      beingTriedOn: trial ? itemFact(ITEMS.get(trial)!) : null,
+      beingTriedOn: Object.values(trials).filter((id): id is string => Boolean(id)).map((id) => itemFact(ITEMS.get(id)!)),
       yourTaste: persona.taste,
       yourWish: wish ? itemFact(wish) : null,
       closet: ledger.items.map(itemFact),
       gamesOwned: ownedGames,
       muted: mutedRef.current,
     };
-  }, [coins, shownWearing, trial, persona, itemFact, ownedGames]);
+  }, [coins, shownWearing, trials, persona, itemFact, ownedGames]);
 
   const speak = useCallback(async (text: string) => {
     if (!text || mutedRef.current) return;
@@ -264,6 +269,8 @@ export function ClosetSandbox() {
   /** One reaction: her model picks the emote and words when talk is live; otherwise the stub table picks an emote. */
   const react = useCallback(async (event: string, stubKey: string) => {
     const stub = STUB_REACTION[stubKey] ?? "neutral";
+    // Wardrobe moments (wear, try on, buy, save) show her face and sparkles only; no body move.
+    const withMove = !stubKey.startsWith("wore:") && !stubKey.startsWith("bought:");
     const body = {
       companionName: companion.name,
       persona: [companion.showroom?.personality?.replace(/\.?\s*$/, "."), `In a few words: ${companion.personality.join(", ")}.`].filter(Boolean).join(" "),
@@ -274,7 +281,7 @@ export function ClosetSandbox() {
       live: talkLive,
     };
     if (!talkLive) {
-      playEmote(stub, `stub:${stubKey}`);
+      playEmote(stub, `stub:${stubKey}`, withMove);
       note(`event: ${event} → stub emote ${stub}`);
       fetch("/__closet-sandbox/talk", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
         .then((res) => res.json() as Promise<{ system?: string }>)
@@ -291,7 +298,7 @@ export function ClosetSandbox() {
       historyRef.current = [...historyRef.current, { role: "user" as const, content: event }, { role: "assistant" as const, content: json.text ?? "" }].slice(-12);
       const emote = isSandboxEmote(json.emote) ? json.emote : stub;
       setThinking(false);
-      playEmote(emote, json.emote ? "model" : "stub-fallback");
+      playEmote(emote, json.emote ? "model" : "stub-fallback", withMove);
       note(`event: ${event} → [${emote}] ${json.text ?? ""} (${json.ms ?? "?"} ms)`);
       log("closet-talk", "reply", "ok", `ms=${json.ms} emote=${emote} muted=${mutedRef.current}`);
       void speak(json.text ?? "");
@@ -299,7 +306,7 @@ export function ClosetSandbox() {
       setThinking(false);
       log("closet-talk", "reply", "failed", String(error));
       note(`talk failed: ${String(error)} → stub emote ${stub}`);
-      playEmote(stub, "stub-after-failure");
+      playEmote(stub, "stub-after-failure", withMove);
     }
   }, [companion, facts, talkLive, playEmote, note, speak]);
 
@@ -312,16 +319,19 @@ export function ClosetSandbox() {
   const tapItem = (item: LedgerItem) => {
     if (chest) return;
     if (owned.has(item.id)) {
-      const takingOff = wearing[item.slot] === item.id && !trial;
-      setTrial(null);
+      const takingOff = wearing[item.slot] === item.id && !trials[item.slot];
+      // Only this slot's try-on ends; a try-on in the other slot stays on her.
+      setTrials((rows) => ({ ...rows, [item.slot]: undefined }));
+      if (trial && ITEMS.get(trial)?.slot === item.slot) setTrial(null);
       setWearing({ ...wearing, [item.slot]: takingOff ? undefined : item.id });
       closetSfx.play(takingOff ? "take-off" : "wear");
       log("closet", takingOff ? "took-off" : "wore", "ok", `companion=${companion.id} item=${item.id}`);
       void react(takingOff ? `The child took the ${item.name} off you.` : `The child put the ${item.name} on you.`, takingOff ? "wore:other" : `wore:${tasteOf(item)}`);
       return;
     }
-    if (trial === item.id) return;
     setTrial(item.id);
+    if (trials[item.slot] === item.id) return;
+    setTrials((rows) => ({ ...rows, [item.slot]: item.id }));
     closetSfx.play("try-on");
     log("closet", "tried-on", "ok", `companion=${companion.id} item=${item.id} price=${item.price}`);
     void react(`The child is trying the ${item.name} on you. It is not owned yet; it costs ${item.price} coins and the child has ${coins}.`, `wore:${tasteOf(item)}`);
@@ -353,13 +363,15 @@ export function ClosetSandbox() {
     }
     setOwned((rows) => new Set(rows).add(item.id));
     setWearing({ ...wearing, [item.slot]: item.id });
-    setTrial(null);
+    const remaining = Object.entries(trials).find(([slot, id]) => slot !== item.slot && id)?.[1] ?? null;
+    setTrials((rows) => ({ ...rows, [item.slot]: undefined }));
+    setTrial(remaining);
     log("closet", "bought", "ok", `item=${item.id} price=${item.price} coins_left=${coins - item.price}`);
     void react(`The child bought the ${item.name} for ${item.price} coins${item.id === persona.wish ? " as a gift for you (it was your wish)" : ""} and put it on you.`, "bought:any");
   };
 
   const saveLook = () => {
-    if (trial || chest) {
+    if (Object.values(trials).some(Boolean) || chest) {
       setBuyShake(true);
       window.setTimeout(() => setBuyShake(false), 600);
       closetSfx.play("cant-afford");
@@ -387,7 +399,7 @@ export function ClosetSandbox() {
   };
 
   const wearLook = (look: SavedLook) => {
-    setTrial(null);
+    clearTrials();
     setWearing({ clothes: look.clothes, head: look.head });
     closetSfx.play("wear-look");
     log("closet", "wore-look", "ok", `companion=${companion.id} look=${look.id}`);
@@ -405,7 +417,7 @@ export function ClosetSandbox() {
   const [backNudge, setBackNudge] = useState(false);
   const goBack = () => {
     if (view === "store") {
-      setTrial(null);
+      clearTrials();
       setView("closet");
       closetSfx.stopMusic();
       closetSfx.play("door");
@@ -424,7 +436,7 @@ export function ClosetSandbox() {
   // ---------- store ----------
   const openStore = () => {
     if (chest) return;
-    setTrial(null);
+    clearTrials();
     setView("store");
     setStoreVisited(true);
     closetSfx.play("door");
@@ -438,7 +450,7 @@ export function ClosetSandbox() {
   // ---------- chests ----------
   const openChest = (kind: "normal" | "boss") => {
     if (chest) return;
-    setTrial(null);
+    clearTrials();
     setChest({ kind, phase: "rattle" });
     setShowWish(true);
     closetSfx.play("chest-rattle");
@@ -520,7 +532,7 @@ export function ClosetSandbox() {
   // She opens the closet: one first reaction per companion visit.
   useEffect(() => {
     historyRef.current = [];
-    setTrial(null);
+    clearTrials();
     void react("The child just opened your closet.", "wore:loved");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companion.id]);
@@ -589,7 +601,7 @@ export function ClosetSandbox() {
         {view === "closet" && <div className="cs-looks">
           <button type="button" className="cs-card cs-plus" aria-label="save this look" onClick={saveLook}><Plus /></button>
           {companionLooks.map((look) => (
-            <LookCard key={look.id} look={look} fresh={look.id === newLookId} on={!trial && sameLook(look, wearing)} onWear={() => wearLook(look)} onDelete={() => deleteLook(look)} />
+            <LookCard key={look.id} look={look} fresh={look.id === newLookId} on={!Object.values(trials).some(Boolean) && sameLook(look, wearing)} onWear={() => wearLook(look)} onDelete={() => deleteLook(look)} />
           ))}
         </div>}
 
@@ -688,7 +700,7 @@ export function ClosetSandbox() {
               <button type="submit">Say</button>
             </form>
             <div className="cs-owner-row">
-              <button type="button" onClick={() => { setCoins(ledger.child.coins); setOwned(new Set(ledger.child.owned)); setOwnedGames([]); setBossMisses(0); setTrial(null); setLooks({}); writeLooks({}); note("reset"); }}>Reset coins, items, looks</button>
+              <button type="button" onClick={() => { setCoins(ledger.child.coins); setOwned(new Set(ledger.child.owned)); setOwnedGames([]); setBossMisses(0); clearTrials(); setLooks({}); writeLooks({}); note("reset"); }}>Reset coins, items, looks</button>
               <button type="button" onClick={() => setCoins((value) => value + 500)}>+500 coins</button>
               <span>model: {stageState}</span>
             </div>

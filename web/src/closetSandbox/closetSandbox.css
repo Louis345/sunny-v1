@@ -222,3 +222,7 @@ html, body, #root { margin: 0; height: 100%; background: #1b1530; overflow: hidd
 /* in the shop, things for sale are shown in full colour (greyed was the closet's old "not yours" look) */
 .cs-frame.is-store .cs-bubble.is-dim { background: #fff; }
 .cs-frame.is-store .cs-bubble.is-dim > svg { opacity: 1; filter: none; }
+/* the buy button reads as a button: solid gold, gently pulsing (owner 12/6: "I don't see a buy button") */
+.cs-frame .cs-buy:not(.is-boss) { background: linear-gradient(180deg, #ffe27a, #ffc93c) !important; color: #5a3a00; box-shadow: 0 0 0 8px #fff, 0 8px 0 8px #e3a91c, 0 0 40px 14px rgba(255, 201, 60, .65); animation: cs-pop-in .3s ease-out both, cs-buy-pulse 1.4s ease-in-out .4s infinite; }
+.cs-frame .cs-buy.is-short { animation: cs-pop-in .3s ease-out both; }
+@keyframes cs-buy-pulse { 50% { transform: scale(1.07); } }
