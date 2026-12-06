@@ -96,3 +96,15 @@ export function Cross() {
     </svg>
   );
 }
+
+/** A sword: "earned from a Boss or Quest", never bought. */
+export function Sword() {
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <path d="M70 12 L88 12 L88 30 L46 72 L28 54 Z" fill="#e8eefc" stroke="#5b6b8c" strokeWidth="4" strokeLinejoin="round" />
+      <path d="M24 50 L50 76" stroke="#ff8a1f" strokeWidth="10" strokeLinecap="round" />
+      <path d="M36 66 L18 84" stroke="#7a4a1f" strokeWidth="10" strokeLinecap="round" />
+      <circle cx="15" cy="87" r="6" fill="#ffc93c" />
+    </svg>
+  );
+}

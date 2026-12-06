@@ -21,7 +21,16 @@ type FileSound = keyof typeof FILES;
 
 export type ClosetSound =
   | "wear" | "try-on" | "take-off" | "wear-look" | "buy" | "cant-afford" | "save-look" | "tab"
-  | "emote-send" | "chest-rattle" | "chest-miss" | "chest-game" | "chest-hit";
+  | "emote-send" | "chest-rattle" | "chest-miss" | "chest-game" | "chest-hit" | "door" | "register";
+
+/** Background music for the store: loops already in Sunny's public folder. */
+export const STORE_MUSIC = {
+  cart: "/games/cookoff/fable-ila/assets/sfx/cart-music.mp3",
+  arena: "/a3d/sfx/music-loop.mp3",
+  dojo: "/games/cookoff/fable-reina/assets/sfx/dojo-music.mp3",
+  kitchen: "/games/cookoff/opus-ila/assets/sfx/music.mp3",
+} as const;
+export type StoreMusic = keyof typeof STORE_MUSIC | "off";
 
 const log = (action: string, result: string, detail = "") => console.log(` 🎮 [closet-sfx] [${action}] [${result}]${detail ? ` ${detail}` : ""}`);
 
@@ -33,7 +42,45 @@ class ClosetSfx {
   private master: GainNode | null = null;
   private buffers = new Map<FileSound, AudioBuffer>();
   private loading: Promise<void> | null = null;
-  muted = false;
+  private music: HTMLAudioElement | null = null;
+  private musicTrack: StoreMusic = "off";
+  private _muted = false;
+
+  get muted(): boolean {
+    return this._muted;
+  }
+  set muted(value: boolean) {
+    if (value === this._muted) return;
+    this._muted = value;
+    if (!this.music) return;
+    if (value) this.music.pause();
+    else void this.music.play().catch((error: unknown) => log("music", "resume-failed", String(error)));
+  }
+
+  /** Starts (or switches) the looping store music. Call from a tap so the browser allows sound. */
+  startMusic(track: StoreMusic): void {
+    if (track === "off") return this.stopMusic();
+    if (this.music && this.musicTrack === track) return;
+    this.stopMusic();
+    const audio = new Audio(STORE_MUSIC[track]);
+    audio.loop = true;
+    audio.volume = 0.22;
+    this.music = audio;
+    this.musicTrack = track;
+    if (this._muted) {
+      log("music", "ready-muted", `track=${track}`);
+      return;
+    }
+    void audio.play().then(() => log("music", "playing", `track=${track}`)).catch((error: unknown) => log("music", "failed", `track=${track} error=${String(error)}`));
+  }
+
+  stopMusic(): void {
+    if (!this.music) return;
+    this.music.pause();
+    this.music = null;
+    log("music", "stopped", `track=${this.musicTrack}`);
+    this.musicTrack = "off";
+  }
 
   private ensure(): AudioContext | null {
     if (!this.ctx) {
@@ -161,8 +208,27 @@ class ClosetSfx {
     }
   }
 
+  /** A shop door bell: two soft notes, high then low. */
+  private doorBell(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    [1318.5, 1046.5].forEach((freq, i) => {
+      const t = ctx.currentTime + i * 0.22;
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      const level = ctx.createGain();
+      level.gain.setValueAtTime(0.0001, t);
+      level.gain.exponentialRampToValueAtTime(0.22, t + 0.01);
+      level.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+      osc.connect(level).connect(this.master!);
+      osc.start(t);
+      osc.stop(t + 1);
+    });
+  }
+
   play(sound: ClosetSound, tier?: LedgerTier): void {
-    if (this.muted) return;
+    if (this._muted) return;
     if (!this.ensure()) return;
     switch (sound) {
       case "wear": this.swish(true, 0.35); this.chime(4, 0.12); break;
@@ -177,6 +243,8 @@ class ClosetSfx {
       case "chest-rattle": this.file("riser", 0, 0.8); break;
       case "chest-miss": this.file("thunk"); break;
       case "chest-game": this.file("epic"); break;
+      case "door": this.doorBell(); break;
+      case "register": this.file("coin"); this.chime(3, 0.14, 0.12, 0.05); this.file("tick", 0.3, 0.5); break;
       case "chest-hit":
         this.file(tier ?? "common");
         if (tier === "legendary") this.file("fanfare", 0.6, 0.8);

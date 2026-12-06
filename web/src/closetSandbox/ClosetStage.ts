@@ -35,8 +35,12 @@ export class ClosetStage {
 
   private readonly mount: HTMLDivElement;
 
-  constructor(mount: HTMLDivElement) {
+  /** "full": head to toe (the companion). "waist-up": the top half, for the cashier behind her counter. */
+  private readonly framing: "full" | "waist-up";
+
+  constructor(mount: HTMLDivElement, framing: "full" | "waist-up" = "full") {
     this.mount = mount;
+    this.framing = framing;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -92,11 +96,12 @@ export class ClosetStage {
     return !action || action.time < ClosetStage.PROTECT_S;
   }
 
-  async show(entry: CompanionManifestEntry, look: WardrobeSelection): Promise<"ready" | "fallback" | "stale"> {
+  /** `ownModel`: load the character's own model, never a prepared wardrobe body (the cashier is not dressed). */
+  async show(entry: CompanionManifestEntry, look: WardrobeSelection, ownModel = false): Promise<"ready" | "fallback" | "stale"> {
     const token = ++this.loadToken;
     const started = performance.now();
     const isStale = () => this.disposed || token !== this.loadToken;
-    let modelUrl = ClosetStage.modelUrlFor(entry);
+    let modelUrl = ownModel ? entry.vrmUrl : ClosetStage.modelUrlFor(entry);
     let result: "ready" | "fallback" = "ready";
     let vrm: VRM;
     try {
@@ -207,6 +212,22 @@ export class ClosetStage {
     if (box.isEmpty()) return;
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
+    if (this.framing === "waist-up") {
+      // Frame from her skeleton, not the bounding box: hair pieces, halos and props can make the box far
+      // bigger than her body. Head top to just below the hips; the counter covers the bottom.
+      const head = vrm.humanoid?.getNormalizedBoneNode("head")?.getWorldPosition(new THREE.Vector3());
+      const hips = vrm.humanoid?.getNormalizedBoneNode("hips")?.getWorldPosition(new THREE.Vector3());
+      if (head && hips && head.y > hips.y) {
+        const top = head.y + (head.y - hips.y) * 0.45;
+        const bottom = hips.y - (head.y - hips.y) * 0.12;
+        size.y = top - bottom;
+        center.set(hips.x, (top + bottom) / 2, hips.z);
+      } else {
+        size.y *= 0.55;
+        center.y = box.max.y - size.y / 2;
+        log("frame", "fallback", "no head/hips bones; framing from the bounding box");
+      }
+    }
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     const byHeight = (size.y * 1.08) / 2 / Math.tan(fov / 2);
     // Height only: at attach she is still in her T-pose, so her bounding box is as wide as her arm span.

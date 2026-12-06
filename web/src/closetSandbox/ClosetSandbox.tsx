@@ -6,9 +6,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { COMPANION_MANIFEST, type CompanionManifestEntry } from "../companion/companions.generated";
 import type { WardrobeSelection } from "../lib/wardrobeStore";
 import { ClosetStage } from "./ClosetStage";
-import { Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker, Store, Back, Cross } from "./icons";
+import { Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker, Store, Back, Cross, Sword } from "./icons";
 import ledgerJson from "./sandboxLedger.json";
-import { closetSfx } from "./closetSfx";
+import { closetSfx, STORE_MUSIC, type StoreMusic } from "./closetSfx";
+import { Cashier } from "./Cashier";
+import { CASHIER_IDS, type CashierCue, type CashierId } from "./cashierRoster";
 import { EMOTE_PAIRINGS, pickAnimation, SANDBOX_EMOTES, STUB_REACTION, isSandboxEmote, type BodyEffect, type SandboxEmote } from "./sandboxEmotes";
 import "./closetSandbox.css";
 
@@ -125,6 +127,11 @@ export function ClosetSandbox() {
   const [lastPrompt, setLastPrompt] = useState("");
   const [typed, setTyped] = useState("");
   const [fit, setFit] = useState({ scale: 1, w: DESIGN_W, h: DESIGN_H });
+  const [view, setView] = useState<"closet" | "store">("closet");
+  const [cashierId, setCashierId] = useState<CashierId>("hikari");
+  const [cashierCue, setCashierCue] = useState<CashierCue | null>(null);
+  const [music, setMusic] = useState<StoreMusic>("cart");
+  const [storeVisited, setStoreVisited] = useState(false);
   const mountRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<ClosetStage | null>(null);
   const historyRef = useRef<Turn[]>([]);
@@ -323,6 +330,14 @@ export function ClosetSandbox() {
   const buyTrial = () => {
     const item = trial ? ITEMS.get(trial) : undefined;
     if (!item) return;
+    if (item.source === "boss_quest") {
+      // Boss and Quest items are earned, never sold; the sword on the button says where it comes from.
+      setBuyShake(true);
+      window.setTimeout(() => setBuyShake(false), 600);
+      closetSfx.play("cant-afford");
+      log("closet-store", "bought", "boss-only", `item=${item.id}`);
+      return;
+    }
     if (coins < item.price) {
       setBuyShake(true);
       window.setTimeout(() => setBuyShake(false), 600);
@@ -332,6 +347,10 @@ export function ClosetSandbox() {
     }
     setCoins((value) => value - item.price);
     closetSfx.play("buy", item.tier);
+    if (view === "store") {
+      closetSfx.play("register");
+      setCashierCue((cue) => ({ move: "quick_formal_bow", n: (cue?.n ?? 0) + 1 }));
+    }
     setOwned((rows) => new Set(rows).add(item.id));
     setWearing({ ...wearing, [item.slot]: item.id });
     setTrial(null);
@@ -385,7 +404,16 @@ export function ClosetSandbox() {
   // ---------- back ----------
   const [backNudge, setBackNudge] = useState(false);
   const goBack = () => {
-    // STUB: in Sunny this returns to the hallway; the sandbox is the closet alone, so the arrow only wiggles.
+    if (view === "store") {
+      setTrial(null);
+      setView("closet");
+      closetSfx.stopMusic();
+      closetSfx.play("door");
+      log("closet-store", "left", "ok");
+      void react("The child left the shop and came back to your closet.", "wore:other");
+      return;
+    }
+    // STUB: in Sunny this returns to the hallway; the sandbox has nothing behind the closet, so it only wiggles.
     closetSfx.play("tab");
     setBackNudge(true);
     window.setTimeout(() => setBackNudge(false), 600);
@@ -394,14 +422,17 @@ export function ClosetSandbox() {
   };
 
   // ---------- store ----------
-  const [storeNudge, setStoreNudge] = useState(false);
   const openStore = () => {
-    // STUB: the store screen is the next step. Until then the door wiggles so the tap is never silent.
-    closetSfx.play("tab");
-    setStoreNudge(true);
-    window.setTimeout(() => setStoreNudge(false), 600);
-    log("closet-store", "open", "not-built");
-    note("store tapped (not built yet)");
+    if (chest) return;
+    setTrial(null);
+    setView("store");
+    setStoreVisited(true);
+    closetSfx.play("door");
+    closetSfx.startMusic(music);
+    setCashierCue((cue) => ({ move: "wave", n: (cue?.n ?? 0) + 1 }));
+    log("closet-store", "entered", "ok", `music=${music} cashier=${cashierId}`);
+    const wish = ITEMS.get(persona.wish);
+    void react(`The child walked into the shop with you.${wish ? ` Your wish, the ${wish.name}, is on sale here for ${wish.price} coins; the child has ${coins}.` : ""}`, "wore:loved");
   };
 
   // ---------- chests ----------
@@ -495,7 +526,8 @@ export function ClosetSandbox() {
   }, [companion.id]);
 
   // Her closet holds only what the child owns; everything for sale lives in the store (owner + Saori review, 12/6).
-  const shelfItems = ledger.items.filter((item) => item.slot === tab && owned.has(item.id));
+  // The store holds everything not owned yet.
+  const shelfItems = ledger.items.filter((item) => item.slot === tab && (view === "store" ? !owned.has(item.id) : owned.has(item.id)));
   const trialItem = trial ? ITEMS.get(trial) : undefined;
   const wishItem = ITEMS.get(persona.wish);
   const bossOdds = Math.min(1, ledger.chests.bossQuest.legendaryStart + ledger.chests.bossQuest.legendaryStep * bossMisses);
@@ -503,7 +535,7 @@ export function ClosetSandbox() {
 
   return (
     <div className="cs-viewport">
-      <div className="cs-frame" style={{ width: fit.w, height: fit.h, transform: `scale(${fit.scale})`, "--xw": `${fit.w - DESIGN_W}px`, "--xh": `${fit.h - DESIGN_H}px` } as CSSProperties}>
+      <div className={`cs-frame${view === "store" ? " is-store" : ""}`} style={{ width: fit.w, height: fit.h, transform: `scale(${fit.scale})`, "--xw": `${fit.w - DESIGN_W}px`, "--xh": `${fit.h - DESIGN_H}px` } as CSSProperties}>
         {/* her body, emotes around her */}
         {/* She draws in front of the panel so a dance never slips behind the shelf; only the strip around her body
             takes taps, so the shelf under her arms stays tappable. */}
@@ -527,26 +559,51 @@ export function ClosetSandbox() {
         </button>
         {/* The store door. Chests left the kid screen (2026-12-06 owner review: nobody could tell what they did);
             the reward moment will reuse them after a board. Owners can still open one from the drawer. */}
-        <button type="button" className={`cs-round cs-store-btn${storeNudge ? " is-nudge" : ""}`} aria-label="store" onClick={openStore} data-testid="store"><Store /></button>
+        {view === "closet" && <button type="button" className="cs-round cs-store-btn" aria-label="store" onClick={openStore} data-testid="store"><Store /></button>}
         <div className="cs-coins" data-testid="coins"><Coin /><span>{coins}</span></div>
 
+        {/* store: awning, her wish with a coin bar, the cashier at her counter (kept loaded once visited) */}
+        {view === "store" && <div className="cs-awning" />}
+        {view === "store" && wishItem && (
+          <button type="button" className="cs-wish-card" aria-label="her wish" onClick={() => tapItem(wishItem)} style={{ "--tier": ledger.tiers[wishItem.tier].colour } as CSSProperties}>
+            <span className="cs-wish-card-heart"><Heart /></span>
+            <span className="cs-wish-card-pic"><ShapeIcon shape={wishItem.shape} colour={wishItem.colour} /></span>
+            {wishItem.source === "boss_quest" ? (
+              <span className="cs-wish-card-boss"><Sword /></span>
+            ) : (
+              <span className="cs-wish-bar">
+                <span className="cs-wish-bar-fill" style={{ width: `${Math.min(100, Math.round((coins / wishItem.price) * 100))}%` }} />
+                <span className="cs-wish-bar-text"><Coin /><b>{Math.min(coins, wishItem.price)} / {wishItem.price}</b></span>
+              </span>
+            )}
+          </button>
+        )}
+        {storeVisited && (
+          <div className="cs-cashier" style={{ visibility: view === "store" ? "visible" : "hidden" }}>
+            <Cashier id={cashierId} cue={cashierCue} active={view === "store"} />
+            <div className="cs-counter"><span className="cs-register"><Coin /></span></div>
+          </div>
+        )}
+
         {/* saved looks */}
-        <div className="cs-looks">
+        {view === "closet" && <div className="cs-looks">
           <button type="button" className="cs-card cs-plus" aria-label="save this look" onClick={saveLook}><Plus /></button>
           {companionLooks.map((look) => (
             <LookCard key={look.id} look={look} fresh={look.id === newLookId} on={!trial && sameLook(look, wearing)} onWear={() => wearLook(look)} onDelete={() => deleteLook(look)} />
           ))}
-        </div>
+        </div>}
 
         {/* shelf */}
         <div className="cs-panel" />
         <button type="button" className={`cs-round cs-tab${tab === "clothes" ? " is-on" : ""}`} aria-label="clothes" onClick={() => { setTab("clothes"); closetSfx.play("tab"); }}><ShapeIcon shape="dress" colour="#b469e6" /></button>
         <button type="button" className={`cs-round cs-tab is-head${tab === "head" ? " is-on" : ""}`} aria-label="head" onClick={() => { setTab("head"); closetSfx.play("tab"); }}><ShapeIcon shape="crown" colour="#ffc93c" /></button>
-        {trialItem && (
+        {trialItem && (trialItem.source === "boss_quest" ? (
+          <button type="button" className={`cs-buy is-boss${buyShake ? " is-shake" : ""}`} aria-label="boss only" onClick={buyTrial} data-testid="buy"><Sword /></button>
+        ) : (
           <button type="button" className={`cs-buy${coins < trialItem.price ? " is-short" : ""}${buyShake ? " is-shake" : ""}`} aria-label="buy" onClick={buyTrial} data-testid="buy">
             {trialItem.id === persona.wish ? <Heart /> : <Coin />}<span>{trialItem.price}</span>
           </button>
-        )}
+        ))}
         <div className="cs-shelf">
           {shelfItems.map((item) => {
             const isOwned = owned.has(item.id);
@@ -565,13 +622,16 @@ export function ClosetSandbox() {
                 {/* No check mark here: it read as "bought". The gold ring alone says "she has it on". */}
                 {item.id === persona.wish && !isOwned && <span className="cs-wish"><Heart /></span>}
                 {item.season && <span className="cs-season"><Snow /></span>}
-                {!isOwned && <span className="cs-price"><Coin /><b>{item.price}</b></span>}
+                {!isOwned && (item.source === "boss_quest"
+                  ? <span className="cs-price is-boss"><Sword /></span>
+                  : <span className="cs-price"><Coin /><b>{item.price}</b></span>)}
               </button>
             );
           })}
-          {shelfItems.length === 0 && (
+          {shelfItems.length === 0 && view === "closet" && (
             <button type="button" className="cs-bubble cs-shelf-store" aria-label="store" onClick={openStore}><Store /></button>
           )}
+          {shelfItems.length === 0 && view === "store" && <span className="cs-bubble cs-shelf-empty"><Sparkle /></span>}
         </div>
 
         {/* chest moment */}
@@ -602,6 +662,16 @@ export function ClosetSandbox() {
             <div className="cs-owner-row">
               {ROSTER.map((entry) => (
                 <button key={entry.id} type="button" className={entry.id === companion.id ? "is-on" : ""} onClick={() => setCompanionId(entry.id)}>{entry.name}</button>
+              ))}
+            </div>
+            <div className="cs-owner-row">Cashier:
+              {CASHIER_IDS.map((id) => (
+                <button key={id} type="button" className={id === cashierId ? "is-on" : ""} onClick={() => setCashierId(id)}>{id}</button>
+              ))}
+            </div>
+            <div className="cs-owner-row">Store music:
+              {([...Object.keys(STORE_MUSIC), "off"] as StoreMusic[]).map((track) => (
+                <button key={track} type="button" className={track === music ? "is-on" : ""} onClick={() => { setMusic(track); if (view === "store") closetSfx.startMusic(track); }}>{track}</button>
               ))}
             </div>
             <label className="cs-owner-row"><input type="checkbox" checked={talkLive} onChange={(event) => setTalkLive(event.target.checked)} /> Live talk (paid: Claude + ElevenLabs)</label>
