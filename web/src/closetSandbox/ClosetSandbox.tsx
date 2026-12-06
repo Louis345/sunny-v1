@@ -494,7 +494,8 @@ export function ClosetSandbox() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companion.id]);
 
-  const shelfItems = ledger.items.filter((item) => item.slot === tab);
+  // Her closet holds only what the child owns; everything for sale lives in the store (owner + Saori review, 12/6).
+  const shelfItems = ledger.items.filter((item) => item.slot === tab && owned.has(item.id));
   const trialItem = trial ? ITEMS.get(trial) : undefined;
   const wishItem = ITEMS.get(persona.wish);
   const bossOdds = Math.min(1, ledger.chests.bossQuest.legendaryStart + ledger.chests.bossQuest.legendaryStep * bossMisses);
@@ -561,13 +562,16 @@ export function ClosetSandbox() {
                 onClick={() => tapItem(item)}
               >
                 <ShapeIcon shape={item.shape} colour={item.colour} />
-                {worn && isOwned && <span className="cs-check"><Check /></span>}
+                {/* No check mark here: it read as "bought". The gold ring alone says "she has it on". */}
                 {item.id === persona.wish && !isOwned && <span className="cs-wish"><Heart /></span>}
                 {item.season && <span className="cs-season"><Snow /></span>}
                 {!isOwned && <span className="cs-price"><Coin /><b>{item.price}</b></span>}
               </button>
             );
           })}
+          {shelfItems.length === 0 && (
+            <button type="button" className="cs-bubble cs-shelf-store" aria-label="store" onClick={openStore}><Store /></button>
+          )}
         </div>
 
         {/* chest moment */}

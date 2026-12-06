@@ -1,7 +1,7 @@
 /* SANDBOX ONLY. Closet demo drawn at kiosk size 1470 × 860, then stretched to fill the window: --xw / --xh are the
    extra width / height (design px) beyond 1470 × 860; the right-hand side moves with --xw, tall things grow with --xh. Palette from the closet flow mock. */
 html, body, #root { margin: 0; height: 100%; background: #1b1530; overflow: hidden; }
-.cs-viewport { position: fixed; inset: 0; overflow: hidden; }
+.cs-viewport { position: fixed; inset: 0; overflow: clip; } /* clip, not hidden: the scaled frame is wider than the window in layout terms, and a hidden-overflow box can still be scrolled by focus or scrollIntoView, which slid the whole closet sideways */
 .cs-frame {
   position: relative; width: 1470px; height: 860px; transform-origin: top left; overflow: hidden;
   --xw: 0px; --xh: 0px; --rx: var(--xw); --lx: calc(var(--xw) * .3);
