@@ -6,10 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { COMPANION_MANIFEST, type CompanionManifestEntry } from "../companion/companions.generated";
 import type { WardrobeSelection } from "../lib/wardrobeStore";
 import { ClosetStage } from "./ClosetStage";
-import { ChildEmoteIcon, Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker, Store } from "./icons";
+import { Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker, Store } from "./icons";
 import ledgerJson from "./sandboxLedger.json";
 import { closetSfx } from "./closetSfx";
-import { CHILD_EMOTES, EMOTE_PAIRINGS, pickAnimation, SANDBOX_EMOTES, STUB_REACTION, isSandboxEmote, type BodyEffect, type ChildEmote, type SandboxEmote } from "./sandboxEmotes";
+import { EMOTE_PAIRINGS, pickAnimation, SANDBOX_EMOTES, STUB_REACTION, isSandboxEmote, type BodyEffect, type SandboxEmote } from "./sandboxEmotes";
 import "./closetSandbox.css";
 
 type Tier = "common" | "rare" | "epic" | "legendary";
@@ -37,7 +37,6 @@ const ROSTER: CompanionManifestEntry[] = ["elli", "matilda", "princess"]
 type Wearing = { clothes?: string; head?: string };
 type SavedLook = { id: string; clothes?: string; head?: string; picture: string };
 type Particle = { id: number; effect: BodyEffect; seed: number };
-type Floater = { id: number; kind: ChildEmote; from: number };
 type ChestRun = { kind: "normal" | "boss"; phase: "rattle" | "open"; result?: { type: "item"; item: LedgerItem } | { type: "game"; game: LedgerGame } | { type: "miss" } };
 type Turn = { role: "user" | "assistant"; content: string };
 
@@ -110,7 +109,6 @@ export function ClosetSandbox() {
   const [bossMisses, setBossMisses] = useState(0);
   const [chest, setChest] = useState<ChestRun | null>(null);
   const [particles, setParticles] = useState<Particle[]>([]);
-  const [floaters, setFloaters] = useState<Floater[]>([]);
   const [bodyClass, setBodyClass] = useState("");
   const [thinking, setThinking] = useState(false);
   const [listening, setListening] = useState(false);
@@ -371,16 +369,6 @@ export function ClosetSandbox() {
     log("closet", "deleted-look", "ok", `look=${look.id}`);
   };
 
-  // ---------- child emotes ----------
-  const sendChildEmote = (kind: ChildEmote, index: number) => {
-    const id = idRef.current++;
-    setFloaters((rows) => [...rows, { id, kind, from: index }]);
-    closetSfx.play("emote-send");
-    window.setTimeout(() => setFloaters((rows) => rows.filter((row) => row.id !== id)), 1400);
-    log("closet-emote", "child-sent", "ok", `kind=${kind}`);
-    window.setTimeout(() => void react(`The child sent you a ${kind} emote.`, `child:${kind}`), 750);
-  };
-
   // ---------- store ----------
   const [storeNudge, setStoreNudge] = useState(false);
   const openStore = () => {
@@ -553,16 +541,6 @@ export function ClosetSandbox() {
             );
           })}
         </div>
-
-        {/* child emote tray */}
-        <div className="cs-tray">
-          {CHILD_EMOTES.map((kind, index) => (
-            <button key={kind} type="button" className="cs-round cs-tray-btn" aria-label={`send ${kind}`} onClick={() => sendChildEmote(kind, index)}><ChildEmoteIcon kind={kind} /></button>
-          ))}
-        </div>
-        {floaters.map((floater) => (
-          <div key={floater.id} className="cs-floater" style={{ "--from": `${250 + floater.from * 134 + 10}px` } as CSSProperties}><ChildEmoteIcon kind={floater.kind} /></div>
-        ))}
 
         {/* chest moment */}
         {chest && (

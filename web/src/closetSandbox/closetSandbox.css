@@ -32,7 +32,7 @@ html, body, #root { margin: 0; height: 100%; background: #1b1530; overflow: hidd
 .cs-coins svg { width: 56px; height: 56px; }
 
 /* her */
-.cs-her { position: absolute; left: calc(140px + var(--lx)); top: 70px; width: 410px; height: calc(790px + var(--xh)); cursor: pointer; }
+.cs-her { position: absolute; left: 24px; top: 70px; width: calc(520px + var(--rx)); height: calc(790px + var(--xh)); cursor: pointer; }
 .cs-mount { position: absolute; inset: 0; }
 .cs-disc { position: absolute; left: -20px; right: -20px; bottom: 8px; height: 110px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(255, 201, 60, .55), rgba(255, 201, 60, 0) 70%); }
 .cs-loading { position: absolute; left: 50%; top: 45%; width: 80px; height: 80px; margin-left: -40px; animation: cs-spin 1.2s linear infinite; opacity: .6; }
@@ -44,7 +44,7 @@ html, body, #root { margin: 0; height: 100%; background: #1b1530; overflow: hidd
 .cs-her.is-bounce .cs-mount { animation: cs-bounce .45s ease-in-out 3; }
 .cs-her.is-shake-flash .cs-mount { animation: cs-shake .12s linear 6; }
 .cs-fx { position: absolute; inset: 0; pointer-events: none; }
-.cs-mic { position: absolute; left: 290px; top: 470px; width: 96px; height: 96px; border-radius: 50%; background: #e9fbf7; padding: 18px; box-sizing: border-box; box-shadow: 0 0 0 8px #43cdb8, 0 0 34px 10px rgba(67, 205, 184, .55); }
+.cs-mic { position: absolute; left: calc(50% + 85px); top: 470px; width: 96px; height: 96px; border-radius: 50%; background: #e9fbf7; padding: 18px; box-sizing: border-box; box-shadow: 0 0 0 8px #43cdb8, 0 0 34px 10px rgba(67, 205, 184, .55); }
 
 /* emote effects around her body */
 .cs-p { position: absolute; bottom: 30%; animation: cs-rise 2.2s ease-out both; }
