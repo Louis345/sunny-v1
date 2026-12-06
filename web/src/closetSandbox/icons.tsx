@@ -60,3 +60,21 @@ export const ChildEmoteIcon = ({ kind }: { kind: string }) => {
   if (kind === "wow") return face(<ellipse cx="50" cy="66" rx="9" ry="12" fill="#7a2e1a" />, <><circle cx="36" cy="42" r="7" fill="#5a3a2a" /><circle cx="64" cy="42" r="7" fill="#5a3a2a" /></>);
   return face(<path d="M34 70q16-14 32 0" stroke="#7a2e1a" strokeWidth="5" fill="none" strokeLinecap="round" />, <><circle cx="36" cy="44" r="5" fill="#5a3a2a" /><circle cx="64" cy="44" r="5" fill="#5a3a2a" /></>, <path d="M66 52q-5 10 0 14q5-4 0-14z" fill="#5bb8f5" />);
 };
+
+/** A little shop front: striped awning over a window and a door. */
+export function Store() {
+  const stripes = [0, 1, 2, 3, 4];
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <rect x="16" y="40" width="68" height="46" rx="4" fill="#fff4e0" stroke="#c2410c" strokeWidth="3" />
+      <rect x="24" y="50" width="26" height="20" rx="3" fill="#bfe3ff" stroke="#c2410c" strokeWidth="2.5" />
+      <path d="M31 66 l5 -10 l5 6 l4 -4 l5 8z" fill="#ff8fb7" />
+      <rect x="57" y="52" width="19" height="34" rx="3" fill="#ffc93c" stroke="#c2410c" strokeWidth="2.5" />
+      <circle cx="72" cy="70" r="2" fill="#c2410c" />
+      {stripes.map((i) => (
+        <path key={i} d={`M${10 + i * 16} 24 h16 v14 a8 8 0 0 1 -16 0z`} fill={i % 2 ? "#fff" : "#ff6f91"} stroke="#c2410c" strokeWidth="2.5" />
+      ))}
+      <rect x="10" y="16" width="80" height="9" rx="3" fill="#c2410c" />
+    </svg>
+  );
+}

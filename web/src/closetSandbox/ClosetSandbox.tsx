@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { COMPANION_MANIFEST, type CompanionManifestEntry } from "../companion/companions.generated";
 import type { WardrobeSelection } from "../lib/wardrobeStore";
 import { ClosetStage } from "./ClosetStage";
-import { ChildEmoteIcon, Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker } from "./icons";
+import { ChildEmoteIcon, Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker, Store } from "./icons";
 import ledgerJson from "./sandboxLedger.json";
 import { closetSfx } from "./closetSfx";
 import { CHILD_EMOTES, EMOTE_PAIRINGS, pickAnimation, SANDBOX_EMOTES, STUB_REACTION, isSandboxEmote, type BodyEffect, type ChildEmote, type SandboxEmote } from "./sandboxEmotes";
@@ -381,6 +381,17 @@ export function ClosetSandbox() {
     window.setTimeout(() => void react(`The child sent you a ${kind} emote.`, `child:${kind}`), 750);
   };
 
+  // ---------- store ----------
+  const [storeNudge, setStoreNudge] = useState(false);
+  const openStore = () => {
+    // STUB: the store screen is the next step. Until then the door wiggles so the tap is never silent.
+    closetSfx.play("tab");
+    setStoreNudge(true);
+    window.setTimeout(() => setStoreNudge(false), 600);
+    log("closet-store", "open", "not-built");
+    note("store tapped (not built yet)");
+  };
+
   // ---------- chests ----------
   const openChest = (kind: "normal" | "boss") => {
     if (chest) return;
@@ -497,11 +508,9 @@ export function ClosetSandbox() {
         <button type="button" className={`cs-round cs-mute${muted ? " is-off" : ""}`} aria-label={muted ? "unmute" : "mute"} onClick={() => { setMuted((value) => !value); window.speechSynthesis?.cancel(); audioRef.current?.pause(); log("closet", "mute", muted ? "off" : "on"); }}>
           <Speaker off={muted} />
         </button>
-        <button type="button" className="cs-round cs-chest-btn" aria-label="treasure chest" onClick={() => openChest("normal")}><Chest /></button>
-        <button type="button" className="cs-round cs-chest-btn is-boss" aria-label="boss or quest chest" onClick={() => openChest("boss")}>
-          <Chest boss />
-          <span className="cs-odds" style={{ "--odds": `${Math.round(bossOdds * 100)}%` } as CSSProperties} />
-        </button>
+        {/* The store door. Chests left the kid screen (2026-12-06 owner review: nobody could tell what they did);
+            the reward moment will reuse them after a board. Owners can still open one from the drawer. */}
+        <button type="button" className={`cs-round cs-store-btn${storeNudge ? " is-nudge" : ""}`} aria-label="store" onClick={openStore} data-testid="store"><Store /></button>
         <div className="cs-coins" data-testid="coins"><Coin /><span>{coins}</span></div>
 
         {/* saved looks */}
@@ -591,6 +600,8 @@ export function ClosetSandbox() {
                 <button key={value} type="button" className={force === value ? "is-on" : ""} onClick={() => setForce(value)}>{value}</button>
               ))}
               <span>boss odds {Math.round(bossOdds * 100)}%</span>
+              <button type="button" onClick={() => openChest("normal")}>Open chest</button>
+              <button type="button" onClick={() => openChest("boss")}>Open Boss chest</button>
             </div>
             <form className="cs-owner-row" onSubmit={(event) => { event.preventDefault(); if (typed.trim()) void react(`The child says: "${typed.trim()}"`, "child:heart"); setTyped(""); }}>
               <input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Say something to her as the child" />

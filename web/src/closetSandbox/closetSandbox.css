@@ -165,3 +165,9 @@ html, body, #root { margin: 0; height: 100%; background: #1b1530; overflow: hidd
   .cs-frame *, .cs-frame *::before { animation-duration: .001s !important; animation-iteration-count: 1 !important; }
   .cs-p, .cs-wow, .cs-wink, .cs-flash, .cs-cloud { animation: none !important; opacity: 1; }
 }
+
+/* store door (replaces the two chest buttons) */
+.cs-store-btn { top: 14px; left: calc(1046px + var(--rx)); background: #fff4e0; box-shadow: 0 0 0 6px #ff6f91, 0 6px 0 6px #c2410c; }
+.cs-store-btn > svg { width: 78%; height: 78%; }
+.cs-store-btn.is-nudge { animation: cs-store-wiggle .5s ease-in-out; }
+@keyframes cs-store-wiggle { 20% { transform: rotate(-8deg); } 40% { transform: rotate(7deg); } 60% { transform: rotate(-5deg); } 80% { transform: rotate(3deg); } }
