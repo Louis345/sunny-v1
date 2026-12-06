@@ -61,6 +61,9 @@ export class ClosetStage {
     return resolvePreparedWardrobePresentation(entry.id)?.bodyModelUrl ?? entry.vrmUrl;
   }
 
+  private lastMove: { name: string; at: number } | null = null;
+  private attachedAt = 0;
+
   async show(entry: CompanionManifestEntry, look: WardrobeSelection): Promise<"ready" | "fallback" | "stale"> {
     const token = ++this.loadToken;
     const started = performance.now();
@@ -96,6 +99,13 @@ export class ClosetStage {
     this.motor.attachVrm(vrm, this.scene, rect.width, rect.height, entry.companionConfig);
     this.vrm = vrm;
     this.frameFullBody();
+    // Attaching starts her idle loop, which would wipe a move asked for while this look was loading
+    // (dressing her reloads the model). Replay that move on the new model.
+    if (this.lastMove && this.lastMove.at > this.attachedAt && performance.now() - this.lastMove.at < 3000) {
+      this.motor.playAnimation(this.lastMove.name, { loop: false });
+      log("move", "replayed", `move=${this.lastMove.name} after_load_ms=${Math.round(performance.now() - this.lastMove.at)}`);
+    }
+    this.attachedAt = performance.now();
     this.entry = entry;
     if (previous) VRMUtils.deepDispose(previous.scene);
     log("look", "shown", `companion=${entry.id} outfit=${look.outfitId} tint=${look.outfitMaterialVariant?.tint ?? "-"} head=${look.accessoryId} model=${modelUrl} ms=${Math.round(performance.now() - started)}`);
@@ -103,6 +113,7 @@ export class ClosetStage {
   }
 
   playAnimation(name: string): void {
+    this.lastMove = { name, at: performance.now() };
     if (!this.vrm) return;
     this.motor.playAnimation(name, { loop: false });
   }

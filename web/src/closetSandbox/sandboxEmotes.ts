@@ -4,6 +4,7 @@
  * extends the list here so the kiosk's tool schemas are untouched.
  */
 import { COMPANION_EMOTES, type CompanionEmote } from "../../../src/shared/companionEmotes";
+import type { AnimationName } from "../../../src/shared/companions/companionContract";
 
 export const SANDBOX_EMOTES = [...COMPANION_EMOTES, "darn"] as const;
 export type SandboxEmote = CompanionEmote | "darn";
@@ -12,20 +13,31 @@ export type BodyEffect = "hearts" | "sparkle" | "bounce" | "shake-flash" | "sad-
 /** VRM 1.0 preset expressions every companion model has. */
 export type VrmFace = "happy" | "sad" | "angry" | "surprised" | "relaxed" | "neutral";
 
-export type EmotePairing = { effect: BodyEffect; face: VrmFace; faceWeight: number; animation?: string };
+/** `animations`: the moves she can do for this emote; one is picked at random, never the same one twice in a row. */
+export type EmotePairing = { effect: BodyEffect; face: VrmFace; faceWeight: number; animations: AnimationName[] };
 
 /** Each emote pairs a body effect with one of her model's built-in faces (epic decision 6). */
 export const EMOTE_PAIRINGS: Record<SandboxEmote, EmotePairing> = {
-  happy: { effect: "hearts", face: "happy", faceWeight: 0.9, animation: "blow_a_kiss" },
-  excited: { effect: "sparkle", face: "happy", faceWeight: 1 },
-  celebrating: { effect: "bounce", face: "happy", faceWeight: 1, animation: "dance_victory" },
-  surprised: { effect: "wow", face: "surprised", faceWeight: 1, animation: "surprise_jump" },
-  sad: { effect: "sad-drop", face: "sad", faceWeight: 0.85 },
-  thinking: { effect: "thinking-dots", face: "relaxed", faceWeight: 0.6, animation: "think" },
-  wink: { effect: "wink", face: "relaxed", faceWeight: 0.8 },
-  neutral: { effect: "none", face: "neutral", faceWeight: 0 },
-  darn: { effect: "shake-flash", face: "angry", faceWeight: 0.45, animation: "shrug" },
+  happy: { effect: "hearts", face: "happy", faceWeight: 0.9, animations: ["blow_a_kiss", "wave", "quick_formal_bow", "silly_laugh"] },
+  excited: { effect: "sparkle", face: "happy", faceWeight: 1, animations: ["hip_hop_dancing", "silly_dancing", "surprise_jump", "hip_hop_dancing_2"] },
+  celebrating: { effect: "bounce", face: "happy", faceWeight: 1, animations: ["dance_victory", "salsa_dancing", "hip_hop_dancing_2", "silly_dancing"] },
+  surprised: { effect: "wow", face: "surprised", faceWeight: 1, animations: ["surprise_jump"] },
+  sad: { effect: "sad-drop", face: "sad", faceWeight: 0.85, animations: ["defeated"] },
+  thinking: { effect: "thinking-dots", face: "relaxed", faceWeight: 0.6, animations: ["think", "thinking_2", "ponder_moment"] },
+  wink: { effect: "wink", face: "relaxed", faceWeight: 0.8, animations: ["blow_a_kiss", "quick_formal_bow"] },
+  neutral: { effect: "none", face: "neutral", faceWeight: 0, animations: [] },
+  darn: { effect: "shake-flash", face: "angry", faceWeight: 0.45, animations: ["shrug"] },
 };
+
+let lastAnimation: AnimationName | null = null;
+/** A random move for this emote, avoiding the move she just did when the emote has more than one. */
+export function pickAnimation(emote: SandboxEmote): AnimationName | null {
+  const options = EMOTE_PAIRINGS[emote].animations;
+  if (!options.length) return null;
+  const fresh = options.length > 1 ? options.filter((name) => name !== lastAnimation) : options;
+  lastAnimation = fresh[Math.floor(Math.random() * fresh.length)];
+  return lastAnimation;
+}
 
 export function isSandboxEmote(value: unknown): value is SandboxEmote {
   return typeof value === "string" && (SANDBOX_EMOTES as readonly string[]).includes(value);

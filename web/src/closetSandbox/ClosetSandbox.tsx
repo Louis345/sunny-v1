@@ -8,7 +8,8 @@ import type { WardrobeSelection } from "../lib/wardrobeStore";
 import { ClosetStage } from "./ClosetStage";
 import { ChildEmoteIcon, Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker } from "./icons";
 import ledgerJson from "./sandboxLedger.json";
-import { CHILD_EMOTES, EMOTE_PAIRINGS, SANDBOX_EMOTES, STUB_REACTION, isSandboxEmote, type BodyEffect, type ChildEmote, type SandboxEmote } from "./sandboxEmotes";
+import { closetSfx } from "./closetSfx";
+import { CHILD_EMOTES, EMOTE_PAIRINGS, pickAnimation, SANDBOX_EMOTES, STUB_REACTION, isSandboxEmote, type BodyEffect, type ChildEmote, type SandboxEmote } from "./sandboxEmotes";
 import "./closetSandbox.css";
 
 type Tier = "common" | "rare" | "epic" | "legendary";
@@ -126,6 +127,7 @@ export function ClosetSandbox() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  closetSfx.muted = muted;
 
   const note = useCallback((line: string) => setOwnerLog((rows) => [`${new Date().toLocaleTimeString()} ${line}`, ...rows].slice(0, 40)), []);
 
@@ -172,7 +174,8 @@ export function ClosetSandbox() {
   const playEmote = useCallback((emote: SandboxEmote, source: string) => {
     const pairing = EMOTE_PAIRINGS[emote];
     stageRef.current?.setFace(pairing.face, pairing.faceWeight, 2600);
-    if (pairing.animation) stageRef.current?.playAnimation(pairing.animation);
+    const animation = pickAnimation(emote);
+    if (animation) stageRef.current?.playAnimation(animation);
     if (pairing.effect === "bounce" || pairing.effect === "shake-flash") {
       setBodyClass(`is-${pairing.effect}`);
       window.setTimeout(() => setBodyClass(""), 1300);
@@ -182,7 +185,7 @@ export function ClosetSandbox() {
       setParticles((rows) => [...rows, { id, effect: pairing.effect, seed: Math.random() }]);
       window.setTimeout(() => setParticles((rows) => rows.filter((row) => row.id !== id)), 2600);
     }
-    log("closet-emote", emote, "shown", `effect=${pairing.effect} face=${pairing.face} source=${source}`);
+    log("closet-emote", emote, "shown", `effect=${pairing.effect} face=${pairing.face} move=${animation ?? "-"} source=${source}`);
   }, []);
 
   // ---------- facts for her model ----------
@@ -296,12 +299,14 @@ export function ClosetSandbox() {
       const takingOff = wearing[item.slot] === item.id && !trial;
       setTrial(null);
       setWearing({ ...wearing, [item.slot]: takingOff ? undefined : item.id });
+      closetSfx.play(takingOff ? "take-off" : "wear");
       log("closet", takingOff ? "took-off" : "wore", "ok", `companion=${companion.id} item=${item.id}`);
       void react(takingOff ? `The child took the ${item.name} off you.` : `The child put the ${item.name} on you.`, takingOff ? "wore:other" : `wore:${tasteOf(item)}`);
       return;
     }
     if (trial === item.id) return;
     setTrial(item.id);
+    closetSfx.play("try-on");
     log("closet", "tried-on", "ok", `companion=${companion.id} item=${item.id} price=${item.price}`);
     void react(`The child is trying the ${item.name} on you. It is not owned yet; it costs ${item.price} coins and the child has ${coins}.`, `wore:${tasteOf(item)}`);
   };
@@ -312,10 +317,12 @@ export function ClosetSandbox() {
     if (coins < item.price) {
       setBuyShake(true);
       window.setTimeout(() => setBuyShake(false), 600);
+      closetSfx.play("cant-afford");
       log("closet", "bought", "refused", `item=${item.id} price=${item.price} coins=${coins}`);
       return;
     }
     setCoins((value) => value - item.price);
+    closetSfx.play("buy", item.tier);
     setOwned((rows) => new Set(rows).add(item.id));
     setWearing({ ...wearing, [item.slot]: item.id });
     setTrial(null);
@@ -327,6 +334,7 @@ export function ClosetSandbox() {
     if (trial || chest) {
       setBuyShake(true);
       window.setTimeout(() => setBuyShake(false), 600);
+      closetSfx.play("cant-afford");
       return;
     }
     const picture = stageRef.current?.snapshot() ?? "";
@@ -335,6 +343,7 @@ export function ClosetSandbox() {
     setLooks(next);
     writeLooks(next);
     setNewLookId(look.id);
+    closetSfx.play("save-look");
     window.setTimeout(() => setNewLookId(null), 1400);
     log("closet", "saved-look", "ok", `companion=${companion.id} clothes=${look.clothes ?? "-"} head=${look.head ?? "-"}`);
     void react("The child saved your current look as a picture card.", "wore:loved");
@@ -343,6 +352,7 @@ export function ClosetSandbox() {
   const wearLook = (look: SavedLook) => {
     setTrial(null);
     setWearing({ clothes: look.clothes, head: look.head });
+    closetSfx.play("wear-look");
     log("closet", "wore-look", "ok", `companion=${companion.id} look=${look.id}`);
     void react("The child put a whole saved look on you.", "wore:loved");
   };
@@ -357,6 +367,7 @@ export function ClosetSandbox() {
   const sendChildEmote = (kind: ChildEmote, index: number) => {
     const id = idRef.current++;
     setFloaters((rows) => [...rows, { id, kind, from: index }]);
+    closetSfx.play("emote-send");
     window.setTimeout(() => setFloaters((rows) => rows.filter((row) => row.id !== id)), 1400);
     log("closet-emote", "child-sent", "ok", `kind=${kind}`);
     window.setTimeout(() => void react(`The child sent you a ${kind} emote.`, `child:${kind}`), 750);
@@ -368,6 +379,7 @@ export function ClosetSandbox() {
     setTrial(null);
     setChest({ kind, phase: "rattle" });
     setShowWish(true);
+    closetSfx.play("chest-rattle");
     playEmote("thinking", "chest-rattle");
     log("closet-chest", "rattle", "started", `kind=${kind}`);
     window.setTimeout(() => {
@@ -395,13 +407,16 @@ export function ClosetSandbox() {
       const chestName = kind === "boss" ? "Boss/Quest" : "treasure";
       if (result.type === "item") {
         const item = result.item;
+        closetSfx.play("chest-hit", item.tier);
         setOwned((rows) => new Set(rows).add(item.id));
         setWearing({ ...wearing, [item.slot]: item.id });
         void react(`A ${chestName} chest opened and dropped the ${item.name} (${item.tier}). It is the child's now, and the child put it on you straight away.${item.id === persona.wish ? " It was your wish." : ""}`, "chest:hit");
       } else if (result.type === "game") {
         setOwnedGames((rows) => [...rows, result.game.id]);
+        closetSfx.play("chest-game");
         void react(`A ${chestName} chest opened and dropped a game: ${result.game.name}. You and the child can play it together later.`, "chest:game");
       } else {
+        closetSfx.play("chest-miss");
         void react(`A ${chestName} chest opened and nothing dropped this time.${wish && !owned.has(wish.id) ? ` You were hoping for your wish, the ${wish.name}.` : ""}`, "chest:miss");
       }
       window.setTimeout(() => setShowWish(false), 600);
@@ -491,8 +506,8 @@ export function ClosetSandbox() {
 
         {/* shelf */}
         <div className="cs-panel" />
-        <button type="button" className={`cs-round cs-tab${tab === "clothes" ? " is-on" : ""}`} aria-label="clothes" onClick={() => setTab("clothes")}><ShapeIcon shape="dress" colour="#b469e6" /></button>
-        <button type="button" className={`cs-round cs-tab is-head${tab === "head" ? " is-on" : ""}`} aria-label="head" onClick={() => setTab("head")}><ShapeIcon shape="crown" colour="#ffc93c" /></button>
+        <button type="button" className={`cs-round cs-tab${tab === "clothes" ? " is-on" : ""}`} aria-label="clothes" onClick={() => { setTab("clothes"); closetSfx.play("tab"); }}><ShapeIcon shape="dress" colour="#b469e6" /></button>
+        <button type="button" className={`cs-round cs-tab is-head${tab === "head" ? " is-on" : ""}`} aria-label="head" onClick={() => { setTab("head"); closetSfx.play("tab"); }}><ShapeIcon shape="crown" colour="#ffc93c" /></button>
         {trialItem && (
           <button type="button" className={`cs-buy${coins < trialItem.price ? " is-short" : ""}${buyShake ? " is-shake" : ""}`} aria-label="buy" onClick={buyTrial} data-testid="buy">
             {trialItem.id === persona.wish ? <Heart /> : <Coin />}<span>{trialItem.price}</span>
