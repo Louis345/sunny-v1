@@ -14,6 +14,41 @@ import { loadCompanionVrm } from "../utils/loadCompanionVrm";
 import { resolveVrmExpressionName } from "../utils/vrmRequirements";
 import type { VrmFace } from "./sandboxEmotes";
 
+/** A colourway for one of Sunny's three fitted accessory shapes. `main`: the crown's gold, the ears' fur, the
+ * halo's glow. `accent`: the crown's jewel, the ears' inner part. */
+export type AccessoryColours = { main: string; accent?: string };
+
+/** The shared accessory code makes each shape in fixed colours; the main part is the one in these colours. */
+const MAIN_PART_COLOURS = new Set([0xffc83d, 0x7c3aed, 0xfff1a8]);
+
+/** SANDBOX ONLY: repaint a worn accessory in a colourway, keeping its fitted size and place. */
+function recolourAccessory(root: THREE.Object3D, accessoryId: string, colours: AccessoryColours): void {
+  let group: THREE.Object3D | undefined;
+  root.traverse((object) => {
+    if (object.name === `sunny-wardrobe-${accessoryId}`) group = object;
+  });
+  if (!group) {
+    log("accessory", "recolour-missed", `accessory=${accessoryId} (not on her)`);
+    return;
+  }
+  const painted = new Set<THREE.Material>();
+  group.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    if (painted.has(material) || !material.color) return;
+    painted.add(material);
+    const isMain = MAIN_PART_COLOURS.has(material.color.getHex());
+    const hex = isMain ? colours.main : colours.accent;
+    if (!hex) return;
+    material.color.set(hex);
+    // The halo glows: tint its glow too, a little darker so the colour still reads.
+    if (material.emissiveIntensity > 1) material.emissive.set(hex).multiplyScalar(0.7);
+    else if (material.emissive) material.emissive.set(hex).multiplyScalar(0.15);
+  });
+  log("accessory", "recoloured", `accessory=${accessoryId} main=${colours.main} accent=${colours.accent ?? "-"}`);
+}
+
 const log = (action: string, result: string, detail = "") => console.log(` 🎮 [closet-sandbox] [${action}] [${result}]${detail ? ` ${detail}` : ""}`);
 
 type FaceOverride = { face: VrmFace; weight: number; startedAt: number; durationMs: number };
@@ -97,7 +132,7 @@ export class ClosetStage {
   }
 
   /** `ownModel`: load the character's own model, never a prepared wardrobe body (the cashier is not dressed). */
-  async show(entry: CompanionManifestEntry, look: WardrobeSelection, ownModel = false): Promise<"ready" | "fallback" | "stale"> {
+  async show(entry: CompanionManifestEntry, look: WardrobeSelection, ownModel = false, accessoryColours?: AccessoryColours): Promise<"ready" | "fallback" | "stale"> {
     const token = ++this.loadToken;
     const started = performance.now();
     const isStale = () => this.disposed || token !== this.loadToken;
@@ -123,6 +158,7 @@ export class ClosetStage {
       VRMUtils.deepDispose(vrm.scene);
       return "stale";
     }
+    if (accessoryColours && look.accessoryId !== "none") recolourAccessory(vrm.scene, look.accessoryId, accessoryColours);
     vrm.scene.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (mesh.isMesh) mesh.frustumCulled = false;

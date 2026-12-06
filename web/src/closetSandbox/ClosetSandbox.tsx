@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { COMPANION_MANIFEST, type CompanionManifestEntry } from "../companion/companions.generated";
 import type { WardrobeSelection } from "../lib/wardrobeStore";
-import { ClosetStage } from "./ClosetStage";
+import { ClosetStage, type AccessoryColours } from "./ClosetStage";
 import { Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker, Store, Back, Cross, Sword } from "./icons";
 import ledgerJson from "./sandboxLedger.json";
 import { closetSfx, STORE_MUSIC, type StoreMusic } from "./closetSfx";
@@ -19,7 +19,7 @@ type Slot = "clothes" | "head";
 type LedgerItem = {
   id: string; name: string; slot: Slot; shape: string; colour: string; tier: Tier; price: number;
   season: string | null; source?: string; styleTags: string[];
-  look: { outfitId: "sleeveless-dress" | "comet-hoodie" | "constellation-blazer"; tint: string } | { accessoryId: "crown" | "cat-ears" | "halo" };
+  look: { outfitId: "sleeveless-dress" | "comet-hoodie" | "constellation-blazer"; tint: string } | { accessoryId: "crown" | "cat-ears" | "halo"; colours?: AccessoryColours };
 };
 type LedgerGame = { id: string; name: string; shape: string; colour: string; tier: Tier };
 type Taste = { loves: string[]; dislikes: string[]; source: string; since: string };
@@ -75,6 +75,12 @@ function lookFor(wearing: Wearing): WardrobeSelection {
   }
   if (head && "accessoryId" in head.look) selection.accessoryId = head.look.accessoryId;
   return selection;
+}
+
+/** Sandbox-only colourways of the three fitted accessory shapes (a silver crown, fox ears…). */
+function headColoursFor(wearing: Wearing): AccessoryColours | undefined {
+  const head = wearing.head ? ITEMS.get(wearing.head) : undefined;
+  return head && "accessoryId" in head.look ? head.look.colours : undefined;
 }
 
 function pickWeighted<T>(rows: { value: T; weight: number }[]): T | undefined {
@@ -178,7 +184,7 @@ export function ClosetSandbox() {
     const stage = stageRef.current;
     if (!stage) return;
     setStageState("loading");
-    stage.show(companion, lookFor(shownWearing))
+    stage.show(companion, lookFor(shownWearing), false, headColoursFor(shownWearing))
       .then((result) => { if (result !== "stale") setStageState(result); })
       .catch((error: unknown) => {
         console.error(" 🎮 [closet-sandbox] [look] [failed]", error);
