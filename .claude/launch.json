@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "closet-sandbox",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd web && npx vite --config vite.closet-sandbox.config.ts"],
+      "port": 5179,
+      "url": "http://localhost:5179"
+    }
+  ]
+}

@@ -1,0 +1,641 @@
+/**
+ * SANDBOX ONLY: a clickable demo of the wardrobe revamp closet, for the owner's design feedback. Never merged to
+ * main, never deployed to the kiosk. Coins, purchases, looks and chests are local make-believe; no chart writes.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { COMPANION_MANIFEST, type CompanionManifestEntry } from "../companion/companions.generated";
+import type { WardrobeSelection } from "../lib/wardrobeStore";
+import { ClosetStage } from "./ClosetStage";
+import { ChildEmoteIcon, Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker } from "./icons";
+import ledgerJson from "./sandboxLedger.json";
+import { CHILD_EMOTES, EMOTE_PAIRINGS, SANDBOX_EMOTES, STUB_REACTION, isSandboxEmote, type BodyEffect, type ChildEmote, type SandboxEmote } from "./sandboxEmotes";
+import "./closetSandbox.css";
+
+type Tier = "common" | "rare" | "epic" | "legendary";
+type Slot = "clothes" | "head";
+type LedgerItem = {
+  id: string; name: string; slot: Slot; shape: string; colour: string; tier: Tier; price: number;
+  season: string | null; source?: string; styleTags: string[];
+  look: { outfitId: "sleeveless-dress" | "comet-hoodie" | "constellation-blazer"; tint: string } | { accessoryId: "crown" | "cat-ears" | "halo" };
+};
+type LedgerGame = { id: string; name: string; shape: string; colour: string; tier: Tier };
+type Taste = { loves: string[]; dislikes: string[]; source: string; since: string };
+const ledger = ledgerJson as unknown as {
+  tiers: Record<Tier, { colour: string; rank: number }>;
+  items: LedgerItem[];
+  games: LedgerGame[];
+  child: { coins: number; owned: string[] };
+  companions: Record<string, { taste: Taste; wishes: string[] }>;
+  chests: { normal: { hitChance: number; gameChance: number; tiers: Partial<Record<Tier, number>> }; bossQuest: { legendaryStart: number; legendaryStep: number } };
+};
+const ITEMS = new Map(ledger.items.map((item) => [item.id, item]));
+const ROSTER: CompanionManifestEntry[] = ["elli", "matilda", "princess"]
+  .map((id) => COMPANION_MANIFEST.find((entry) => entry.id === id))
+  .filter((entry): entry is CompanionManifestEntry => Boolean(entry));
+
+type Wearing = { clothes?: string; head?: string };
+type SavedLook = { id: string; clothes?: string; head?: string; picture: string };
+type Particle = { id: number; effect: BodyEffect; seed: number };
+type Floater = { id: number; kind: ChildEmote; from: number };
+type ChestRun = { kind: "normal" | "boss"; phase: "rattle" | "open"; result?: { type: "item"; item: LedgerItem } | { type: "game"; game: LedgerGame } | { type: "miss" } };
+type Turn = { role: "user" | "assistant"; content: string };
+
+const log = (component: string, action: string, result: string, detail = "") =>
+  console.log(` 🎮 [${component}] [${action}] [${result}]${detail ? ` ${detail}` : ""}`);
+
+const LOOKS_KEY = "closet-sandbox-looks-v1";
+function readLooks(): Record<string, SavedLook[]> {
+  try {
+    return JSON.parse(localStorage.getItem(LOOKS_KEY) ?? "{}") as Record<string, SavedLook[]>;
+  } catch (error: unknown) {
+    log("closet", "looks-read", "failed", String(error));
+    return {};
+  }
+}
+function writeLooks(looks: Record<string, SavedLook[]>): void {
+  try {
+    localStorage.setItem(LOOKS_KEY, JSON.stringify(looks));
+  } catch (error: unknown) {
+    log("closet", "looks-write", "failed", String(error));
+  }
+}
+
+function lookFor(wearing: Wearing): WardrobeSelection {
+  const clothes = wearing.clothes ? ITEMS.get(wearing.clothes) : undefined;
+  const head = wearing.head ? ITEMS.get(wearing.head) : undefined;
+  const selection: WardrobeSelection = { accessoryId: "none", outfitId: "none" };
+  if (clothes && "outfitId" in clothes.look) {
+    selection.outfitId = clothes.look.outfitId;
+    selection.outfitMaterialVariant = { id: clothes.id, tint: clothes.look.tint };
+  }
+  if (head && "accessoryId" in head.look) selection.accessoryId = head.look.accessoryId;
+  return selection;
+}
+
+function pickWeighted<T>(rows: { value: T; weight: number }[]): T | undefined {
+  const total = rows.reduce((sum, row) => sum + row.weight, 0);
+  let roll = Math.random() * total;
+  for (const row of rows) {
+    roll -= row.weight;
+    if (roll <= 0) return row.value;
+  }
+  return rows.at(-1)?.value;
+}
+
+const DESIGN_W = 1470;
+const DESIGN_H = 860;
+
+export function ClosetSandbox() {
+  const [companionId, setCompanionId] = useState("elli");
+  const companion = ROSTER.find((entry) => entry.id === companionId) ?? ROSTER[0];
+  const [coins, setCoins] = useState(ledger.child.coins);
+  const [owned, setOwned] = useState(() => new Set(ledger.child.owned));
+  const seed = ledger.companions[companion.id];
+  // One wish at a time: the first of her wishes the child does not own yet.
+  const persona = { taste: seed.taste, wish: seed.wishes.find((id) => !owned.has(id)) ?? "" };
+  const [ownedGames, setOwnedGames] = useState<string[]>([]);
+  const [wearingBy, setWearingBy] = useState<Record<string, Wearing>>({ elli: { clothes: "teal-ribbon-dress" }, matilda: { clothes: "sleeveless-dress" }, princess: { head: "star-halo" } });
+  const wearing = wearingBy[companion.id] ?? {};
+  const [trial, setTrial] = useState<string | null>(null);
+  const [tab, setTab] = useState<Slot>("clothes");
+  const [looks, setLooks] = useState<Record<string, SavedLook[]>>(readLooks);
+  const [muted, setMuted] = useState(false);
+  const [talkLive, setTalkLive] = useState(false);
+  const [force, setForce] = useState<"auto" | "hit" | "miss" | "game">("auto");
+  const [bossMisses, setBossMisses] = useState(0);
+  const [chest, setChest] = useState<ChestRun | null>(null);
+  const [particles, setParticles] = useState<Particle[]>([]);
+  const [floaters, setFloaters] = useState<Floater[]>([]);
+  const [bodyClass, setBodyClass] = useState("");
+  const [thinking, setThinking] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [showWish, setShowWish] = useState(false);
+  const [stageState, setStageState] = useState<"loading" | "ready" | "fallback">("loading");
+  const [newLookId, setNewLookId] = useState<string | null>(null);
+  const [buyShake, setBuyShake] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [ownerLog, setOwnerLog] = useState<string[]>([]);
+  const [lastPrompt, setLastPrompt] = useState("");
+  const [typed, setTyped] = useState("");
+  const [scale, setScale] = useState(1);
+  const mountRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<ClosetStage | null>(null);
+  const historyRef = useRef<Turn[]>([]);
+  const idRef = useRef(1);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+
+  const note = useCallback((line: string) => setOwnerLog((rows) => [`${new Date().toLocaleTimeString()} ${line}`, ...rows].slice(0, 40)), []);
+
+  // Fit the 1470 × 860 kiosk frame to the window.
+  useEffect(() => {
+    const fit = () => setScale(Math.min(window.innerWidth / DESIGN_W, window.innerHeight / DESIGN_H));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+
+  useEffect(() => {
+    if (!mountRef.current) return;
+    const stage = new ClosetStage(mountRef.current);
+    stageRef.current = stage;
+    (window as unknown as { __closetStage?: ClosetStage }).__closetStage = stage;
+    return () => {
+      stage.dispose();
+      stageRef.current = null;
+    };
+  }, []);
+
+  const shownWearing: Wearing = useMemo(() => {
+    const trialItem = trial ? ITEMS.get(trial) : undefined;
+    return trialItem ? { ...wearing, [trialItem.slot]: trialItem.id } : wearing;
+  }, [wearing, trial]);
+  const lookKey = `${companion.id}|${shownWearing.clothes ?? "-"}|${shownWearing.head ?? "-"}`;
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    setStageState("loading");
+    stage.show(companion, lookFor(shownWearing))
+      .then((result) => { if (result !== "stale") setStageState(result); })
+      .catch((error: unknown) => {
+        console.error(" 🎮 [closet-sandbox] [look] [failed]", error);
+        setStageState("fallback");
+      });
+    // lookKey captures companion + look.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookKey]);
+
+  // ---------- emotes ----------
+  const playEmote = useCallback((emote: SandboxEmote, source: string) => {
+    const pairing = EMOTE_PAIRINGS[emote];
+    stageRef.current?.setFace(pairing.face, pairing.faceWeight, 2600);
+    if (pairing.animation) stageRef.current?.playAnimation(pairing.animation);
+    if (pairing.effect === "bounce" || pairing.effect === "shake-flash") {
+      setBodyClass(`is-${pairing.effect}`);
+      window.setTimeout(() => setBodyClass(""), 1300);
+    }
+    if (pairing.effect !== "none") {
+      const id = idRef.current++;
+      setParticles((rows) => [...rows, { id, effect: pairing.effect, seed: Math.random() }]);
+      window.setTimeout(() => setParticles((rows) => rows.filter((row) => row.id !== id)), 2600);
+    }
+    log("closet-emote", emote, "shown", `effect=${pairing.effect} face=${pairing.face} source=${source}`);
+  }, []);
+
+  // ---------- facts for her model ----------
+  const itemFact = useCallback((item: LedgerItem) => ({
+    name: item.name, slot: item.slot, colour: item.colour, tier: item.tier, owned: owned.has(item.id), price: item.price,
+    season: item.season, styleTags: item.styleTags, ...(item.source === "boss_quest" ? { onlyFrom: "Boss and Quest chests" } : {}),
+  }), [owned]);
+  const facts = useCallback(() => {
+    const wish = ITEMS.get(persona.wish);
+    return {
+      childCoins: coins,
+      youAreWearing: {
+        clothes: shownWearing.clothes ? itemFact(ITEMS.get(shownWearing.clothes)!) : "your own clothes",
+        head: shownWearing.head ? itemFact(ITEMS.get(shownWearing.head)!) : "nothing",
+      },
+      beingTriedOn: trial ? itemFact(ITEMS.get(trial)!) : null,
+      yourTaste: persona.taste,
+      yourWish: wish ? itemFact(wish) : null,
+      closet: ledger.items.map(itemFact),
+      gamesOwned: ownedGames,
+      muted: mutedRef.current,
+    };
+  }, [coins, shownWearing, trial, persona, itemFact, ownedGames]);
+
+  const speak = useCallback(async (text: string) => {
+    if (!text || mutedRef.current) return;
+    const voiceId = companion.voices.find((voice) => voice.default)?.id ?? companion.voices[0]?.id;
+    setSpeaking(true);
+    const stage = stageRef.current;
+    const done = () => {
+      setSpeaking(false);
+      if (stage) { stage.speaking = false; stage.analyser = null; }
+    };
+    try {
+      const res = await fetch("/__closet-sandbox/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, voiceId }) });
+      if (!res.ok) throw new Error(`speak ${res.status}`);
+      const url = URL.createObjectURL(await res.blob());
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      const ctx = new AudioContext();
+      const analyser = ctx.createAnalyser();
+      ctx.createMediaElementSource(audio).connect(analyser);
+      analyser.connect(ctx.destination);
+      if (stage) stage.analyser = analyser;
+      audio.onended = () => { done(); void ctx.close(); URL.revokeObjectURL(url); };
+      await audio.play();
+      log("closet-voice", "play", "elevenlabs");
+    } catch (error: unknown) {
+      log("closet-voice", "fallback", "browser-voice", String(error));
+      if (!("speechSynthesis" in window)) { done(); return; }
+      if (stage) stage.speaking = true;
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.pitch = 1.3;
+      utterance.onend = done;
+      utterance.onerror = done;
+      window.speechSynthesis.speak(utterance);
+    }
+  }, [companion]);
+
+  /** One reaction: her model picks the emote and words when talk is live; otherwise the stub table picks an emote. */
+  const react = useCallback(async (event: string, stubKey: string) => {
+    const stub = STUB_REACTION[stubKey] ?? "neutral";
+    const body = {
+      companionName: companion.name,
+      persona: [companion.showroom?.personality?.replace(/\.?\s*$/, "."), `In a few words: ${companion.personality.join(", ")}.`].filter(Boolean).join(" "),
+      facts: facts(),
+      event,
+      history: historyRef.current,
+      emotes: [...SANDBOX_EMOTES],
+      live: talkLive,
+    };
+    if (!talkLive) {
+      playEmote(stub, `stub:${stubKey}`);
+      note(`event: ${event} → stub emote ${stub}`);
+      fetch("/__closet-sandbox/talk", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+        .then((res) => res.json() as Promise<{ system?: string }>)
+        .then((json) => setLastPrompt(json.system ?? ""))
+        .catch((error: unknown) => log("closet-talk", "dry", "failed", String(error)));
+      return;
+    }
+    setThinking(true);
+    try {
+      const res = await fetch("/__closet-sandbox/talk", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const json = (await res.json()) as { text?: string; emote?: string | null; error?: string; ms?: number; system?: string };
+      if (!res.ok) throw new Error(json.error ?? `talk ${res.status}`);
+      setLastPrompt(json.system ?? "");
+      historyRef.current = [...historyRef.current, { role: "user" as const, content: event }, { role: "assistant" as const, content: json.text ?? "" }].slice(-12);
+      const emote = isSandboxEmote(json.emote) ? json.emote : stub;
+      setThinking(false);
+      playEmote(emote, json.emote ? "model" : "stub-fallback");
+      note(`event: ${event} → [${emote}] ${json.text ?? ""} (${json.ms ?? "?"} ms)`);
+      log("closet-talk", "reply", "ok", `ms=${json.ms} emote=${emote} muted=${mutedRef.current}`);
+      void speak(json.text ?? "");
+    } catch (error: unknown) {
+      setThinking(false);
+      log("closet-talk", "reply", "failed", String(error));
+      note(`talk failed: ${String(error)} → stub emote ${stub}`);
+      playEmote(stub, "stub-after-failure");
+    }
+  }, [companion, facts, talkLive, playEmote, note, speak]);
+
+  // ---------- closet actions ----------
+  const tasteOf = (item: LedgerItem) =>
+    item.styleTags.some((tag) => persona.taste.dislikes.includes(tag)) ? "disliked" : item.styleTags.some((tag) => persona.taste.loves.includes(tag)) ? "loved" : "other";
+
+  const setWearing = (next: Wearing) => setWearingBy((rows) => ({ ...rows, [companion.id]: next }));
+
+  const tapItem = (item: LedgerItem) => {
+    if (chest) return;
+    if (owned.has(item.id)) {
+      const takingOff = wearing[item.slot] === item.id && !trial;
+      setTrial(null);
+      setWearing({ ...wearing, [item.slot]: takingOff ? undefined : item.id });
+      log("closet", takingOff ? "took-off" : "wore", "ok", `companion=${companion.id} item=${item.id}`);
+      void react(takingOff ? `The child took the ${item.name} off you.` : `The child put the ${item.name} on you.`, takingOff ? "wore:other" : `wore:${tasteOf(item)}`);
+      return;
+    }
+    if (trial === item.id) return;
+    setTrial(item.id);
+    log("closet", "tried-on", "ok", `companion=${companion.id} item=${item.id} price=${item.price}`);
+    void react(`The child is trying the ${item.name} on you. It is not owned yet; it costs ${item.price} coins and the child has ${coins}.`, `wore:${tasteOf(item)}`);
+  };
+
+  const buyTrial = () => {
+    const item = trial ? ITEMS.get(trial) : undefined;
+    if (!item) return;
+    if (coins < item.price) {
+      setBuyShake(true);
+      window.setTimeout(() => setBuyShake(false), 600);
+      log("closet", "bought", "refused", `item=${item.id} price=${item.price} coins=${coins}`);
+      return;
+    }
+    setCoins((value) => value - item.price);
+    setOwned((rows) => new Set(rows).add(item.id));
+    setWearing({ ...wearing, [item.slot]: item.id });
+    setTrial(null);
+    log("closet", "bought", "ok", `item=${item.id} price=${item.price} coins_left=${coins - item.price}`);
+    void react(`The child bought the ${item.name} for ${item.price} coins${item.id === persona.wish ? " as a gift for you (it was your wish)" : ""} and put it on you.`, "bought:any");
+  };
+
+  const saveLook = () => {
+    if (trial || chest) {
+      setBuyShake(true);
+      window.setTimeout(() => setBuyShake(false), 600);
+      return;
+    }
+    const picture = stageRef.current?.snapshot() ?? "";
+    const look: SavedLook = { id: `look-${Date.now()}`, clothes: wearing.clothes, head: wearing.head, picture };
+    const next = { ...looks, [companion.id]: [look, ...(looks[companion.id] ?? [])] };
+    setLooks(next);
+    writeLooks(next);
+    setNewLookId(look.id);
+    window.setTimeout(() => setNewLookId(null), 1400);
+    log("closet", "saved-look", "ok", `companion=${companion.id} clothes=${look.clothes ?? "-"} head=${look.head ?? "-"}`);
+    void react("The child saved your current look as a picture card.", "wore:loved");
+  };
+
+  const wearLook = (look: SavedLook) => {
+    setTrial(null);
+    setWearing({ clothes: look.clothes, head: look.head });
+    log("closet", "wore-look", "ok", `companion=${companion.id} look=${look.id}`);
+    void react("The child put a whole saved look on you.", "wore:loved");
+  };
+  const deleteLook = (look: SavedLook) => {
+    const next = { ...looks, [companion.id]: (looks[companion.id] ?? []).filter((row) => row.id !== look.id) };
+    setLooks(next);
+    writeLooks(next);
+    log("closet", "deleted-look", "ok", `look=${look.id}`);
+  };
+
+  // ---------- child emotes ----------
+  const sendChildEmote = (kind: ChildEmote, index: number) => {
+    const id = idRef.current++;
+    setFloaters((rows) => [...rows, { id, kind, from: index }]);
+    window.setTimeout(() => setFloaters((rows) => rows.filter((row) => row.id !== id)), 1400);
+    log("closet-emote", "child-sent", "ok", `kind=${kind}`);
+    window.setTimeout(() => void react(`The child sent you a ${kind} emote.`, `child:${kind}`), 750);
+  };
+
+  // ---------- chests ----------
+  const openChest = (kind: "normal" | "boss") => {
+    if (chest) return;
+    setTrial(null);
+    setChest({ kind, phase: "rattle" });
+    setShowWish(true);
+    playEmote("thinking", "chest-rattle");
+    log("closet-chest", "rattle", "started", `kind=${kind}`);
+    window.setTimeout(() => {
+      const unowned = ledger.items.filter((item) => !owned.has(item.id));
+      let result: NonNullable<ChestRun["result"]>;
+      if (kind === "boss") {
+        const odds = Math.min(1, ledger.chests.bossQuest.legendaryStart + ledger.chests.bossQuest.legendaryStep * bossMisses);
+        const legendary = unowned.filter((item) => item.tier === "legendary");
+        const hit = force === "hit" || (force === "auto" && Math.random() < odds);
+        result = hit && legendary.length ? { type: "item", item: legendary[0] } : { type: "miss" };
+        setBossMisses((value) => (result.type === "miss" ? value + 1 : 0));
+        log("closet-chest", "roll", result.type, `kind=boss odds=${odds.toFixed(2)} misses_before=${bossMisses}`);
+      } else {
+        const roll = Math.random();
+        const game = ledger.games.find((row) => !ownedGames.includes(row.id));
+        const tiers = ledger.chests.normal.tiers;
+        const pool = unowned.filter((item) => item.tier !== "legendary").map((item) => ({ value: item, weight: tiers[item.tier] ?? 0 }));
+        if ((force === "game" || (force === "auto" && roll < ledger.chests.normal.gameChance)) && game) result = { type: "game", game };
+        else if ((force === "hit" || (force === "auto" && roll < ledger.chests.normal.gameChance + ledger.chests.normal.hitChance)) && pool.length) result = { type: "item", item: pickWeighted(pool)! };
+        else result = { type: "miss" };
+        log("closet-chest", "roll", result.type, `kind=normal roll=${roll.toFixed(2)} force=${force}`);
+      }
+      setChest({ kind, phase: "open", result });
+      const wish = ITEMS.get(persona.wish);
+      const chestName = kind === "boss" ? "Boss/Quest" : "treasure";
+      if (result.type === "item") {
+        const item = result.item;
+        setOwned((rows) => new Set(rows).add(item.id));
+        setWearing({ ...wearing, [item.slot]: item.id });
+        void react(`A ${chestName} chest opened and dropped the ${item.name} (${item.tier}). It is the child's now, and the child put it on you straight away.${item.id === persona.wish ? " It was your wish." : ""}`, "chest:hit");
+      } else if (result.type === "game") {
+        setOwnedGames((rows) => [...rows, result.game.id]);
+        void react(`A ${chestName} chest opened and dropped a game: ${result.game.name}. You and the child can play it together later.`, "chest:game");
+      } else {
+        void react(`A ${chestName} chest opened and nothing dropped this time.${wish && !owned.has(wish.id) ? ` You were hoping for your wish, the ${wish.name}.` : ""}`, "chest:miss");
+      }
+      window.setTimeout(() => setShowWish(false), 600);
+    }, 1800);
+  };
+  const closeChest = () => {
+    if (chest?.phase !== "open") return;
+    setChest(null);
+    log("closet-chest", "closed", "ok");
+  };
+
+  // ---------- talking to her ----------
+  const startListening = () => {
+    if (chest) return;
+    const Recognition = (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition
+      ?? (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition;
+    if (!Recognition) {
+      log("closet-talk", "listen", "unavailable", "no SpeechRecognition in this browser; use the owner drawer to type");
+      note("mic: this browser has no speech recognition; type in the owner drawer instead");
+      setListening(true);
+      window.setTimeout(() => setListening(false), 1200);
+      return;
+    }
+    const recognition = new Recognition();
+    recognition.lang = "en-US";
+    recognition.interimResults = false;
+    recognition.onresult = (event) => {
+      const text = event.results[0]?.[0]?.transcript ?? "";
+      log("closet-talk", "heard", "ok", `chars=${text.length}`);
+      if (text) void react(`The child says: "${text}"`, "child:heart");
+    };
+    recognition.onerror = (event) => log("closet-talk", "listen", "error", String(event.error));
+    recognition.onend = () => setListening(false);
+    setListening(true);
+    recognition.start();
+    log("closet-talk", "listen", "started");
+  };
+
+  // She opens the closet: one first reaction per companion visit.
+  useEffect(() => {
+    historyRef.current = [];
+    setTrial(null);
+    void react("The child just opened your closet.", "wore:loved");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companion.id]);
+
+  const shelfItems = ledger.items.filter((item) => item.slot === tab);
+  const trialItem = trial ? ITEMS.get(trial) : undefined;
+  const wishItem = ITEMS.get(persona.wish);
+  const bossOdds = Math.min(1, ledger.chests.bossQuest.legendaryStart + ledger.chests.bossQuest.legendaryStep * bossMisses);
+  const companionLooks = looks[companion.id] ?? [];
+
+  return (
+    <div className="cs-viewport">
+      <div className="cs-frame" style={{ transform: `scale(${scale})` } as CSSProperties}>
+        {/* her body, emotes around her */}
+        <div className={`cs-her ${bodyClass}${listening ? " is-listening" : ""}${speaking ? " is-speaking" : ""}`} onClick={startListening} data-testid="her">
+          <div className="cs-disc" />
+          <div ref={mountRef} className="cs-mount" />
+          {stageState === "loading" && <div className="cs-loading"><Sparkle /></div>}
+          <div className="cs-fx">
+            {particles.map((particle) => <Effect key={particle.id} particle={particle} />)}
+            {thinking && <div className="cs-dots"><i /><i /><i /></div>}
+            {showWish && wishItem && <div className="cs-wish-bubble"><Heart /><ShapeIcon shape={wishItem.shape} colour={wishItem.colour} /></div>}
+            {listening && <div className="cs-mic"><Mic /></div>}
+          </div>
+        </div>
+
+        {/* top: mute, chests, coins */}
+        <button type="button" className={`cs-round cs-mute${muted ? " is-off" : ""}`} aria-label={muted ? "unmute" : "mute"} onClick={() => { setMuted((value) => !value); window.speechSynthesis?.cancel(); audioRef.current?.pause(); log("closet", "mute", muted ? "off" : "on"); }}>
+          <Speaker off={muted} />
+        </button>
+        <button type="button" className="cs-round cs-chest-btn" aria-label="treasure chest" onClick={() => openChest("normal")}><Chest /></button>
+        <button type="button" className="cs-round cs-chest-btn is-boss" aria-label="boss or quest chest" onClick={() => openChest("boss")}>
+          <Chest boss />
+          <span className="cs-odds" style={{ "--odds": `${Math.round(bossOdds * 100)}%` } as CSSProperties} />
+        </button>
+        <div className="cs-coins" data-testid="coins"><Coin /><span>{coins}</span></div>
+
+        {/* saved looks */}
+        <div className="cs-looks">
+          <button type="button" className="cs-card cs-plus" aria-label="save this look" onClick={saveLook}><Plus /></button>
+          {companionLooks.map((look) => (
+            <LookCard key={look.id} look={look} fresh={look.id === newLookId} on={!trial && look.clothes === wearing.clothes && look.head === wearing.head} onWear={() => wearLook(look)} onDelete={() => deleteLook(look)} />
+          ))}
+        </div>
+
+        {/* shelf */}
+        <div className="cs-panel" />
+        <button type="button" className={`cs-round cs-tab${tab === "clothes" ? " is-on" : ""}`} aria-label="clothes" onClick={() => setTab("clothes")}><ShapeIcon shape="dress" colour="#b469e6" /></button>
+        <button type="button" className={`cs-round cs-tab is-head${tab === "head" ? " is-on" : ""}`} aria-label="head" onClick={() => setTab("head")}><ShapeIcon shape="crown" colour="#ffc93c" /></button>
+        {trialItem && (
+          <button type="button" className={`cs-buy${coins < trialItem.price ? " is-short" : ""}${buyShake ? " is-shake" : ""}`} aria-label="buy" onClick={buyTrial} data-testid="buy">
+            {trialItem.id === persona.wish ? <Heart /> : <Coin />}<span>{trialItem.price}</span>
+          </button>
+        )}
+        <div className="cs-shelf">
+          {shelfItems.map((item) => {
+            const isOwned = owned.has(item.id);
+            const worn = shownWearing[item.slot] === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`cs-bubble tier-${item.tier}${isOwned ? "" : " is-dim"}${worn ? (isOwned ? " is-on" : " is-trial") : ""}`}
+                style={{ "--tier": ledger.tiers[item.tier].colour } as CSSProperties}
+                aria-label={item.name}
+                data-item={item.id}
+                onClick={() => tapItem(item)}
+              >
+                <ShapeIcon shape={item.shape} colour={item.colour} />
+                {worn && isOwned && <span className="cs-check"><Check /></span>}
+                {item.id === persona.wish && !isOwned && <span className="cs-wish"><Heart /></span>}
+                {item.season && <span className="cs-season"><Snow /></span>}
+                {!isOwned && <span className="cs-price"><Coin /><b>{item.price}</b></span>}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* child emote tray */}
+        <div className="cs-tray">
+          {CHILD_EMOTES.map((kind, index) => (
+            <button key={kind} type="button" className="cs-round cs-tray-btn" aria-label={`send ${kind}`} onClick={() => sendChildEmote(kind, index)}><ChildEmoteIcon kind={kind} /></button>
+          ))}
+        </div>
+        {floaters.map((floater) => (
+          <div key={floater.id} className="cs-floater" style={{ "--from": `${250 + floater.from * 134 + 10}px` } as CSSProperties}><ChildEmoteIcon kind={floater.kind} /></div>
+        ))}
+
+        {/* chest moment */}
+        {chest && (
+          <div className="cs-chest-stage" onClick={closeChest} data-testid="chest-stage">
+            <div className={`cs-big-chest${chest.phase === "rattle" ? " is-rattle" : " is-open"}${chest.kind === "boss" ? " is-boss" : ""}`}><Chest boss={chest.kind === "boss"} /></div>
+            {chest.phase === "open" && chest.result?.type === "item" && (
+              <div className={`cs-drop tier-${chest.result.item.tier}`} style={{ "--tier": ledger.tiers[chest.result.item.tier].colour } as CSSProperties}>
+                <ShapeIcon shape={chest.result.item.shape} colour={chest.result.item.colour} />
+              </div>
+            )}
+            {chest.phase === "open" && chest.result?.type === "game" && (
+              <div className="cs-drop tier-epic" style={{ "--tier": ledger.tiers.epic.colour } as CSSProperties}><ShapeIcon shape="chess" colour="#2b2340" /></div>
+            )}
+            {chest.phase === "open" && chest.result?.type === "miss" && (
+              <>
+                <div className="cs-puff"><i /><i /><i /><i /><i /></div>
+                {wishItem && <div className="cs-missed-wish"><ShapeIcon shape={wishItem.shape} colour={wishItem.colour} /></div>}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* owner drawer: not part of the kid screen */}
+        <button type="button" className="cs-owner-tab" aria-label="owner controls" onClick={() => setDrawer((value) => !value)}>⚙</button>
+        {drawer && (
+          <div className="cs-owner">
+            <div className="cs-owner-row">
+              {ROSTER.map((entry) => (
+                <button key={entry.id} type="button" className={entry.id === companion.id ? "is-on" : ""} onClick={() => setCompanionId(entry.id)}>{entry.name}</button>
+              ))}
+            </div>
+            <label className="cs-owner-row"><input type="checkbox" checked={talkLive} onChange={(event) => setTalkLive(event.target.checked)} /> Live talk (paid: Claude + ElevenLabs)</label>
+            <div className="cs-owner-row">Next chest:
+              {(["auto", "hit", "miss", "game"] as const).map((value) => (
+                <button key={value} type="button" className={force === value ? "is-on" : ""} onClick={() => setForce(value)}>{value}</button>
+              ))}
+              <span>boss odds {Math.round(bossOdds * 100)}%</span>
+            </div>
+            <form className="cs-owner-row" onSubmit={(event) => { event.preventDefault(); if (typed.trim()) void react(`The child says: "${typed.trim()}"`, "child:heart"); setTyped(""); }}>
+              <input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Say something to her as the child" />
+              <button type="submit">Say</button>
+            </form>
+            <div className="cs-owner-row">
+              <button type="button" onClick={() => { setCoins(ledger.child.coins); setOwned(new Set(ledger.child.owned)); setOwnedGames([]); setBossMisses(0); setTrial(null); setLooks({}); writeLooks({}); note("reset"); }}>Reset coins, items, looks</button>
+              <button type="button" onClick={() => setCoins((value) => value + 500)}>+500 coins</button>
+              <span>model: {stageState}</span>
+            </div>
+            <details><summary>Her last prompt (facts only)</summary><pre>{lastPrompt}</pre></details>
+            <div className="cs-owner-log">{ownerLog.map((line, index) => <div key={index}>{line}</div>)}</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type SpeechRecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  onresult: ((event: { results: { [index: number]: { [index: number]: { transcript: string } } } }) => void) | null;
+  onerror: ((event: { error: unknown }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+};
+
+function LookCard({ look, fresh, on, onWear, onDelete }: { look: SavedLook; fresh: boolean; on: boolean; onWear: () => void; onDelete: () => void }) {
+  const pressTimer = useRef<number | null>(null);
+  const longPressed = useRef(false);
+  return (
+    <button
+      type="button"
+      className={`cs-card${fresh ? " is-new" : ""}${on ? " is-on" : ""}`}
+      aria-label="saved look"
+      onPointerDown={() => { longPressed.current = false; pressTimer.current = window.setTimeout(() => { longPressed.current = true; onDelete(); }, 900); }}
+      onPointerUp={() => { if (pressTimer.current) window.clearTimeout(pressTimer.current); }}
+      onPointerLeave={() => { if (pressTimer.current) window.clearTimeout(pressTimer.current); }}
+      onClick={() => { if (!longPressed.current) onWear(); }}
+    >
+      {look.picture ? <img src={look.picture} alt="" /> : <Sparkle />}
+      {on && <span className="cs-check"><Check /></span>}
+    </button>
+  );
+}
+
+function Effect({ particle }: { particle: Particle }) {
+  const count = { hearts: 8, sparkle: 10, bounce: 14, "shake-flash": 1, "sad-drop": 1, "thinking-dots": 0, wow: 1, wink: 1, none: 0 }[particle.effect];
+  const pieces = Array.from({ length: count }, (_, index) => {
+    const r = (Math.sin(particle.seed * 1000 + index * 7.3) + 1) / 2;
+    return { index, x: 15 + r * 70, delay: index * 0.08 + r * 0.2, size: 44 + r * 34 };
+  });
+  if (particle.effect === "shake-flash") return <div className="cs-flash" />;
+  if (particle.effect === "sad-drop") return <div className="cs-sad"><div className="cs-cloud" /><div className="cs-drop-tear" /></div>;
+  if (particle.effect === "wow") return <div className="cs-wow"><span>!</span></div>;
+  if (particle.effect === "wink") return <div className="cs-wink"><Sparkle colour="#ff7ab6" /></div>;
+  return (
+    <>
+      {pieces.map((piece) => (
+        <div
+          key={piece.index}
+          className={`cs-p cs-p-${particle.effect}`}
+          style={{ left: `${piece.x}%`, animationDelay: `${piece.delay}s`, width: piece.size, height: piece.size, "--hue": `${Math.round(piece.x * 4)}deg` } as CSSProperties}
+        >
+          {particle.effect === "hearts" ? <Heart /> : particle.effect === "sparkle" ? <Sparkle /> : <i />}
+        </div>
+      ))}
+    </>
+  );
+}

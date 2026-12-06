@@ -1,0 +1,56 @@
+{
+  "about": "SANDBOX ONLY. Made-up ledger for the wardrobe revamp demo. Coins, owned items, tastes and wishes are invented; nothing here is read by the kiosk. Her wish is the first of her wishes the child does not own yet (one wish at a time).",
+  "tiers": {
+    "common": { "colour": "#9a9aa8", "rank": 1 },
+    "rare": { "colour": "#3b8cff", "rank": 2 },
+    "epic": { "colour": "#a54bff", "rank": 3 },
+    "legendary": { "colour": "#ff8a1f", "rank": 4 }
+  },
+  "items": [
+    { "id": "sleeveless-dress", "name": "Navy Ribbon Dress", "slot": "clothes", "shape": "dress", "colour": "#24306b", "tier": "common", "price": 130, "season": null, "styleTags": ["elegant", "navy", "classic"], "look": { "outfitId": "sleeveless-dress", "tint": "#ffffff" } },
+    { "id": "teal-ribbon-dress", "name": "Teal Ribbon Dress", "slot": "clothes", "shape": "dress", "colour": "#43cdb8", "tier": "common", "price": 130, "season": null, "styleTags": ["playful", "teal", "bright"], "look": { "outfitId": "sleeveless-dress", "tint": "#64ffd2" } },
+    { "id": "sky-ribbon-dress", "name": "Sky Ribbon Dress", "slot": "clothes", "shape": "dress", "colour": "#5bb8f5", "tier": "common", "price": 130, "season": null, "styleTags": ["classic", "blue", "bright"], "look": { "outfitId": "sleeveless-dress", "tint": "#7cc8ff" } },
+    { "id": "sunflower-ribbon-dress", "name": "Sunflower Ribbon Dress", "slot": "clothes", "shape": "dress", "colour": "#ffd23f", "tier": "common", "price": 140, "season": null, "styleTags": ["bold", "gold", "royal"], "look": { "outfitId": "sleeveless-dress", "tint": "#ffd24a" } },
+    { "id": "rose-ribbon-dress", "name": "Rose Ribbon Dress", "slot": "clothes", "shape": "dress", "colour": "#ff8fb7", "tier": "rare", "price": 150, "season": null, "styleTags": ["cute", "rose", "sparkly"], "look": { "outfitId": "sleeveless-dress", "tint": "#ff8fb2" } },
+    { "id": "plum-ribbon-dress", "name": "Plum Ribbon Dress", "slot": "clothes", "shape": "dress", "colour": "#b469e6", "tier": "rare", "price": 150, "season": null, "styleTags": ["elegant", "purple", "magical", "sparkly"], "look": { "outfitId": "sleeveless-dress", "tint": "#c878ff" } },
+    { "id": "ruby-ribbon-dress", "name": "Ruby Ribbon Dress", "slot": "clothes", "shape": "dress", "colour": "#d8314f", "tier": "rare", "price": 140, "season": null, "styleTags": ["bold", "red", "royal"], "look": { "outfitId": "sleeveless-dress", "tint": "#e0384f" } },
+    { "id": "snow-ribbon-dress", "name": "Snow Ribbon Dress", "slot": "clothes", "shape": "dress", "colour": "#eef3ff", "tier": "rare", "price": 140, "season": null, "styleTags": ["elegant", "white", "classic"], "look": { "outfitId": "sleeveless-dress", "tint": "#f4f6ff" } },
+    { "id": "comet-hoodie", "name": "Comet Hoodie", "slot": "clothes", "shape": "hoodie", "colour": "#f2f0f7", "tier": "rare", "price": 110, "season": null, "styleTags": ["playful", "celestial", "cozy"], "look": { "outfitId": "comet-hoodie", "tint": "#ffffff" } },
+    { "id": "constellation-blazer", "name": "Constellation Blazer", "slot": "clothes", "shape": "blazer", "colour": "#2b3f7a", "tier": "rare", "price": 120, "season": null, "styleTags": ["tailored", "classic", "elegant", "celestial"], "look": { "outfitId": "constellation-blazer", "tint": "#ffffff" } },
+
+    { "id": "frost-ribbon-dress", "name": "Frost Ribbon Dress", "slot": "clothes", "shape": "dress", "colour": "#bfe3ff", "tier": "rare", "price": 160, "season": "winter-2026", "styleTags": ["sparkly", "icy", "elegant"], "look": { "outfitId": "sleeveless-dress", "tint": "#bfe3ff" } },
+    { "id": "cocoa-hoodie", "name": "Cocoa Hoodie", "slot": "clothes", "shape": "hoodie", "colour": "#a0704a", "tier": "common", "price": 90, "season": "winter-2026", "styleTags": ["cozy", "brown", "playful"], "look": { "outfitId": "comet-hoodie", "tint": "#c79a72" } },
+    { "id": "holly-ribbon-dress", "name": "Holly Ribbon Dress", "slot": "clothes", "shape": "dress", "colour": "#2fa35f", "tier": "epic", "price": 320, "season": "winter-2026", "styleTags": ["festive", "green", "elegant"], "look": { "outfitId": "sleeveless-dress", "tint": "#3fbf6f" } },
+    { "id": "midnight-blazer", "name": "Midnight Blazer", "slot": "clothes", "shape": "blazer", "colour": "#3b2a7a", "tier": "epic", "price": 300, "season": "winter-2026", "styleTags": ["tailored", "purple", "classic"], "look": { "outfitId": "constellation-blazer", "tint": "#7a5cff" } },
+    { "id": "aurora-gown", "name": "Aurora Gown", "slot": "clothes", "shape": "dress", "colour": "#7de3ff", "tier": "legendary", "price": 900, "season": "winter-2026", "source": "boss_quest", "styleTags": ["sparkly", "celestial", "elegant", "royal"], "look": { "outfitId": "sleeveless-dress", "tint": "#8ff0ff" } },
+
+    { "id": "royal-crown", "name": "Royal Crown", "slot": "head", "shape": "crown", "colour": "#ffc93c", "tier": "rare", "price": 50, "season": null, "styleTags": ["gold", "royal", "sparkly"], "look": { "accessoryId": "crown" } },
+    { "id": "cat-ears", "name": "Cat Ears", "slot": "head", "shape": "cat", "colour": "#a974e0", "tier": "common", "price": 40, "season": null, "styleTags": ["cute", "playful", "purple"], "look": { "accessoryId": "cat-ears" } },
+    { "id": "star-halo", "name": "Star Halo", "slot": "head", "shape": "halo", "colour": "#ffe27a", "tier": "rare", "price": 60, "season": null, "styleTags": ["celestial", "sparkly", "gold"], "look": { "accessoryId": "halo" } }
+  ],
+  "games": [
+    { "id": "chess-game", "name": "Chess with her", "shape": "chess", "colour": "#2b2340", "tier": "epic", "note": "a chest can drop a game as well as clothes" }
+  ],
+  "child": {
+    "coins": 240,
+    "owned": ["sleeveless-dress", "teal-ribbon-dress", "rose-ribbon-dress", "comet-hoodie", "star-halo", "cat-ears"]
+  },
+  "companions": {
+    "elli": {
+      "taste": { "loves": ["sparkly", "celestial", "purple"], "dislikes": ["brown"], "source": "persona seed", "since": "2026-12-05" },
+      "wishes": ["plum-ribbon-dress", "frost-ribbon-dress", "aurora-gown"]
+    },
+    "matilda": {
+      "taste": { "loves": ["tailored", "classic", "blue"], "dislikes": ["cute"], "source": "persona seed", "since": "2026-12-05" },
+      "wishes": ["midnight-blazer", "constellation-blazer", "aurora-gown"]
+    },
+    "princess": {
+      "taste": { "loves": ["elegant", "royal", "gold"], "dislikes": ["cozy"], "source": "persona seed", "since": "2026-12-05" },
+      "wishes": ["royal-crown", "snow-ribbon-dress", "aurora-gown"]
+    }
+  },
+  "chests": {
+    "normal": { "hitChance": 0.4, "gameChance": 0.15, "tiers": { "common": 6, "rare": 3, "epic": 1 } },
+    "bossQuest": { "legendaryStart": 0.25, "legendaryStep": 0.2, "note": "legendaries only from Boss and Quest chests; odds rise after each miss" }
+  }
+}

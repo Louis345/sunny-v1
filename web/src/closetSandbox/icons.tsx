@@ -1,0 +1,62 @@
+/** SANDBOX ONLY. Picture icons for the closet demo (kid screens are pictures, not words). */
+import type { ReactNode } from "react";
+
+const Svg = ({ children }: { children: ReactNode }) => (
+  <svg viewBox="0 0 100 100" aria-hidden="true">{children}</svg>
+);
+
+export const ShapeIcon = ({ shape, colour }: { shape: string; colour: string }) => {
+  switch (shape) {
+    case "dress":
+      return <Svg><path d="M39 12h22l-3 18 24 58H18l24-58z" fill={colour} stroke="rgba(0,0,0,.18)" strokeWidth="2" /><path d="M42 30h16" stroke="rgba(0,0,0,.25)" strokeWidth="5" /><path d="M24 76h52" stroke="rgba(255,255,255,.45)" strokeWidth="4" /></Svg>;
+    case "hoodie":
+      return <Svg><path d="M32 18l-20 14 9 16 9-6v46h40V42l9 6 9-16-20-14c-2 10-9 14-18 14s-16-4-18-14z" fill={colour} /><path d="M40 20q10 14 20 0" fill="none" stroke="rgba(0,0,0,.25)" strokeWidth="4" /><circle cx="50" cy="56" r="7" fill="#ffd34d" /></Svg>;
+    case "blazer":
+      return <Svg><path d="M30 16l-18 14 8 58h60l8-58-18-14-20 22z" fill={colour} /><path d="M30 16l20 40 20-40" fill="none" stroke="#fff" strokeWidth="5" /><circle cx="50" cy="66" r="4" fill="#ffd34d" /><circle cx="50" cy="78" r="4" fill="#ffd34d" /></Svg>;
+    case "crown":
+      return <Svg><path d="M14 72V30l20 20 16-30 16 30 20-20v42z" fill={colour} stroke="#d39a10" strokeWidth="3" /><circle cx="50" cy="56" r="7" fill="#e6477e" /></Svg>;
+    case "cat":
+      return <Svg><path d="M14 76l10-56 26 32z" fill={colour} /><path d="M86 76L76 20 50 52z" fill={colour} /><path d="M22 62l5-28 13 16z M78 62l-5-28-13 16z" fill="#ffb6d5" /></Svg>;
+    case "halo":
+      return <Svg><ellipse cx="50" cy="56" rx="36" ry="16" fill="none" stroke={colour} strokeWidth="10" /><path d="M50 10l4 10 10 4-10 4-4 10-4-10-10-4 10-4z" fill="#ffc93c" /></Svg>;
+    case "chess":
+      return <Svg><rect x="18" y="18" width="64" height="64" rx="6" fill="#fff" stroke={colour} strokeWidth="4" />{[0, 1, 2, 3].map((r) => [0, 1, 2, 3].map((c) => ((r + c) % 2 ? <rect key={`${r}${c}`} x={18 + c * 16} y={18 + r * 16} width="16" height="16" fill={colour} /> : null)))}<path d="M50 30a7 7 0 1 1 0 .1M43 70h14l-3-24h-8z" fill="#ffc93c" stroke="#fff" strokeWidth="2" /></Svg>;
+    default:
+      return <Svg><circle cx="50" cy="50" r="30" fill={colour} /></Svg>;
+  }
+};
+
+export const Coin = () => <Svg><circle cx="50" cy="50" r="42" fill="#ffc93c" stroke="#d39a10" strokeWidth="6" /><circle cx="50" cy="50" r="26" fill="none" stroke="#fff3c4" strokeWidth="6" /></Svg>;
+export const Heart = ({ colour = "#ff5c93" }: { colour?: string }) => <Svg><path d="M50 84L16 50a20 20 0 0 1 34-26 20 20 0 0 1 34 26z" fill={colour} /></Svg>;
+export const Plus = () => <Svg><path d="M50 18v64M18 50h64" stroke="#b469e6" strokeWidth="14" strokeLinecap="round" /></Svg>;
+export const Check = () => <Svg><path d="M20 52l20 20 40-44" fill="none" stroke="#fff" strokeWidth="16" strokeLinecap="round" strokeLinejoin="round" /></Svg>;
+export const Snow = () => <Svg><g stroke="#5bb8f5" strokeWidth="8" strokeLinecap="round"><path d="M50 10v80M15 30l70 40M85 30L15 70" /></g></Svg>;
+export const Sparkle = ({ colour = "#ffc93c" }: { colour?: string }) => <Svg><path d="M50 6l9 30 31 14-31 14-9 30-9-30-31-14 31-14z" fill={colour} /></Svg>;
+export const Speaker = ({ off }: { off: boolean }) => (
+  <Svg>
+    <path d="M14 38h16l22-18v60L30 62H14z" fill="#2b2340" />
+    {off
+      ? <path d="M64 36l24 28M88 36L64 64" stroke="#e6477e" strokeWidth="9" strokeLinecap="round" />
+      : <><path d="M64 36a20 20 0 0 1 0 28" fill="none" stroke="#2b2340" strokeWidth="7" strokeLinecap="round" /><path d="M74 26a34 34 0 0 1 0 48" fill="none" stroke="#2b2340" strokeWidth="7" strokeLinecap="round" /></>}
+  </Svg>
+);
+export const Mic = () => <Svg><rect x="36" y="10" width="28" height="48" rx="14" fill="#2b2340" /><path d="M24 46a26 26 0 0 0 52 0" fill="none" stroke="#2b2340" strokeWidth="8" strokeLinecap="round" /><path d="M50 72v16M36 90h28" stroke="#2b2340" strokeWidth="8" strokeLinecap="round" /></Svg>;
+export const Chest = ({ boss }: { boss?: boolean }) => (
+  <Svg>
+    <path d="M12 46h76v38a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6z" fill={boss ? "#c2410c" : "#9a5b2e"} />
+    <path d="M12 46V36a24 22 0 0 1 24-20h28a24 22 0 0 1 24 20v10z" fill={boss ? "#f97316" : "#c27a42"} />
+    <path d="M12 46h76" stroke={boss ? "#ffd166" : "#ffc93c"} strokeWidth="6" />
+    <path d="M30 18v72M70 18v72" stroke={boss ? "#ffd166" : "#ffc93c"} strokeWidth="6" />
+    <rect x="42" y="40" width="16" height="18" rx="3" fill="#ffe27a" stroke="#8a5a00" strokeWidth="3" />
+    {boss && <path d="M36 8l6 8 8-10 8 10 6-8v10H36z" fill="#ffd166" />}
+  </Svg>
+);
+export const ChildEmoteIcon = ({ kind }: { kind: string }) => {
+  if (kind === "heart") return <Heart />;
+  const face = (mouth: ReactNode, eyes: ReactNode, extra?: ReactNode) => (
+    <Svg><circle cx="50" cy="50" r="40" fill="#ffd94a" stroke="#e8a900" strokeWidth="4" />{eyes}{mouth}{extra}</Svg>
+  );
+  if (kind === "laugh") return face(<path d="M28 56q22 30 44 0z" fill="#7a2e1a" />, <><path d="M30 40q6-8 12 0M58 40q6-8 12 0" stroke="#5a3a2a" strokeWidth="5" fill="none" strokeLinecap="round" /></>);
+  if (kind === "wow") return face(<ellipse cx="50" cy="66" rx="9" ry="12" fill="#7a2e1a" />, <><circle cx="36" cy="42" r="7" fill="#5a3a2a" /><circle cx="64" cy="42" r="7" fill="#5a3a2a" /></>);
+  return face(<path d="M34 70q16-14 32 0" stroke="#7a2e1a" strokeWidth="5" fill="none" strokeLinecap="round" />, <><circle cx="36" cy="44" r="5" fill="#5a3a2a" /><circle cx="64" cy="44" r="5" fill="#5a3a2a" /></>, <path d="M66 52q-5 10 0 14q5-4 0-14z" fill="#5bb8f5" />);
+};
