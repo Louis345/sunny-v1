@@ -48,6 +48,8 @@ export class ClosetStage {
     this.scene.add(key);
     this.motor.setCamera(this.camera);
     this.resize();
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(mount);
     const loop = () => {
       if (this.disposed) return;
       this.frame = requestAnimationFrame(loop);
@@ -63,6 +65,30 @@ export class ClosetStage {
 
   private lastMove: { name: string; at: number } | null = null;
   private attachedAt = 0;
+  /** A move she was in the middle of when her model was swapped: resumed at the same moment on the new one. */
+  private resume: { name: string; time: number; at: number } | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+
+  /** The motor's current clip (its fields are private; read-only peek, nothing is written through this). */
+  private motorClip(): { name: string | null; action: THREE.AnimationAction | null } {
+    const motor = this.motor as unknown as { currentAnimationName: string | null; currentAnimationAction: THREE.AnimationAction | null };
+    return { name: motor.currentAnimationName, action: motor.currentAnimationAction };
+  }
+
+  /** True while she is doing a move (anything but standing idle); the motor goes back to idle when a move ends. */
+  isMoving(): boolean {
+    const { name } = this.motorClip();
+    return name !== null && name !== "idle" && name !== "idle_stand";
+  }
+
+  /** A move is protected from being cut off for its first few seconds; after that a new move blends in, so a
+   * long dance never holds her other reactions up. */
+  private static readonly PROTECT_S = 4;
+  private isMidMove(): boolean {
+    if (!this.isMoving()) return false;
+    const { action } = this.motorClip();
+    return !action || action.time < ClosetStage.PROTECT_S;
+  }
 
   async show(entry: CompanionManifestEntry, look: WardrobeSelection): Promise<"ready" | "fallback" | "stale"> {
     const token = ++this.loadToken;
@@ -95,13 +121,20 @@ export class ClosetStage {
       if (mesh.isMesh) mesh.frustumCulled = false;
     });
     const previous = this.vrm;
-    const rect = this.mount.getBoundingClientRect();
-    this.motor.attachVrm(vrm, this.scene, rect.width, rect.height, entry.companionConfig);
+    const before = this.motorClip();
+    const carry = this.isMoving() && before.name
+      ? { name: before.name, time: before.action?.time ?? 0, at: performance.now() }
+      : null;
+    this.motor.attachVrm(vrm, this.scene, this.mount.clientWidth, this.mount.clientHeight, entry.companionConfig);
     this.vrm = vrm;
     this.frameFullBody();
     // Attaching starts her idle loop, which would wipe a move asked for while this look was loading
     // (dressing her reloads the model). Replay that move on the new model.
-    if (this.lastMove && this.lastMove.at > this.attachedAt && performance.now() - this.lastMove.at < 3000) {
+    if (carry) {
+      this.motor.playAnimation(carry.name, { loop: false });
+      this.resume = carry;
+      log("move", "carried-over", `move=${carry.name} at_s=${carry.time.toFixed(2)}`);
+    } else if (this.lastMove && this.lastMove.at > this.attachedAt && performance.now() - this.lastMove.at < 3000) {
       this.motor.playAnimation(this.lastMove.name, { loop: false });
       log("move", "replayed", `move=${this.lastMove.name} after_load_ms=${Math.round(performance.now() - this.lastMove.at)}`);
     }
@@ -112,10 +145,16 @@ export class ClosetStage {
     return result;
   }
 
-  playAnimation(name: string): void {
+  /** Starts a move unless she is in the middle of one: cutting a move off mid-way looks unnatural. */
+  playAnimation(name: string): boolean {
+    if (this.isMidMove()) {
+      log("move", "skipped", `move=${name} busy=${this.motorClip().name}`);
+      return false;
+    }
     this.lastMove = { name, at: performance.now() };
-    if (!this.vrm) return;
+    if (!this.vrm) return true;
     this.motor.playAnimation(name, { loop: false });
+    return true;
   }
 
   setFace(face: VrmFace, weight: number, durationMs: number): void {
@@ -138,12 +177,13 @@ export class ClosetStage {
   }
 
   resize(): void {
-    const rect = this.mount.getBoundingClientRect();
-    const w = Math.max(1, rect.width);
-    const h = Math.max(1, rect.height);
-    this.renderer.setSize(w, h, false);
-    this.renderer.domElement.style.width = `${w}px`;
-    this.renderer.domElement.style.height = `${h}px`;
+    // The closet frame is CSS-scaled: lay the canvas out at the mount's own (unscaled) size, and draw it at
+    // the size it really appears on screen so she stays sharp.
+    const w = Math.max(1, this.mount.clientWidth);
+    const h = Math.max(1, this.mount.clientHeight);
+    const onScreen = this.mount.getBoundingClientRect().width / w || 1;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio * onScreen, 2.5));
+    this.renderer.setSize(w, h, true);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.motor.syncCameraToMount(w, h);
@@ -170,11 +210,31 @@ export class ClosetStage {
 
   dispose(): void {
     this.disposed = true;
+    this.resizeObserver?.disconnect();
     cancelAnimationFrame(this.frame);
     this.motor.dispose();
     if (this.vrm) VRMUtils.deepDispose(this.vrm.scene);
     this.renderer.dispose();
     this.renderer.domElement.remove();
+  }
+
+  /** Once the carried-over move's clip is playing on the new model, jump it to where the old model was. */
+  private applyResume(): void {
+    const resume = this.resume;
+    if (!resume) return;
+    const { name, action } = this.motorClip();
+    const waited = (performance.now() - resume.at) / 1000;
+    if (name !== resume.name || waited > 3) {
+      this.resume = null;
+      log("move", "resume-dropped", `move=${resume.name} now=${name ?? "-"} waited_s=${waited.toFixed(2)}`);
+      return;
+    }
+    // Detaching the old model cleared the motor's action, so the first action now is the carried move.
+    if (!action) return;
+    const duration = action.getClip().duration;
+    action.time = Math.min(duration - 0.05, resume.time + waited);
+    this.resume = null;
+    log("move", "resumed", `move=${resume.name} at_s=${action.time.toFixed(2)} of_s=${duration.toFixed(2)}`);
   }
 
   private tick(): void {
@@ -189,6 +249,7 @@ export class ClosetStage {
       activeNodeScreen: null,
       analyser: this.analyser,
     });
+    this.applyResume();
     this.applyFaceOverride();
     this.renderer.render(this.scene, this.camera);
   }

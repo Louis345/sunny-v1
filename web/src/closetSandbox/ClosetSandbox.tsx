@@ -83,8 +83,12 @@ function pickWeighted<T>(rows: { value: T; weight: number }[]): T | undefined {
   return rows.at(-1)?.value;
 }
 
+/** The layout is drawn for a 1470 × 860 kiosk. FIT_H > 860 zooms out a little; the frame then stretches to
+ * fill the whole window, and the right-hand side (chests, looks, shelf) follows the right edge. */
 const DESIGN_W = 1470;
 const DESIGN_H = 860;
+const FIT_H = 940;
+const MIN_W = 1380;
 
 export function ClosetSandbox() {
   const [companionId, setCompanionId] = useState("elli");
@@ -119,7 +123,7 @@ export function ClosetSandbox() {
   const [ownerLog, setOwnerLog] = useState<string[]>([]);
   const [lastPrompt, setLastPrompt] = useState("");
   const [typed, setTyped] = useState("");
-  const [scale, setScale] = useState(1);
+  const [fit, setFit] = useState({ scale: 1, w: DESIGN_W, h: DESIGN_H });
   const mountRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<ClosetStage | null>(null);
   const historyRef = useRef<Turn[]>([]);
@@ -131,12 +135,15 @@ export function ClosetSandbox() {
 
   const note = useCallback((line: string) => setOwnerLog((rows) => [`${new Date().toLocaleTimeString()} ${line}`, ...rows].slice(0, 40)), []);
 
-  // Fit the 1470 × 860 kiosk frame to the window.
+  // Fill the window edge to edge, zoomed out a little from the kiosk size.
   useEffect(() => {
-    const fit = () => setScale(Math.min(window.innerWidth / DESIGN_W, window.innerHeight / DESIGN_H));
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+    const refit = () => {
+      const scale = Math.min(window.innerHeight / FIT_H, window.innerWidth / MIN_W);
+      setFit({ scale, w: window.innerWidth / scale, h: window.innerHeight / scale });
+    };
+    refit();
+    window.addEventListener("resize", refit);
+    return () => window.removeEventListener("resize", refit);
   }, []);
 
   useEffect(() => {
@@ -174,8 +181,9 @@ export function ClosetSandbox() {
   const playEmote = useCallback((emote: SandboxEmote, source: string) => {
     const pairing = EMOTE_PAIRINGS[emote];
     stageRef.current?.setFace(pairing.face, pairing.faceWeight, 2600);
-    const animation = pickAnimation(emote);
-    if (animation) stageRef.current?.playAnimation(animation);
+    const picked = pickAnimation(emote);
+    // The stage refuses a new move while she is mid-move (cutting in looks unnatural); her face and sparkles still show.
+    const animation = picked && stageRef.current?.playAnimation(picked) ? picked : null;
     if (pairing.effect === "bounce" || pairing.effect === "shake-flash") {
       setBodyClass(`is-${pairing.effect}`);
       window.setTimeout(() => setBodyClass(""), 1300);
@@ -471,7 +479,7 @@ export function ClosetSandbox() {
 
   return (
     <div className="cs-viewport">
-      <div className="cs-frame" style={{ transform: `scale(${scale})` } as CSSProperties}>
+      <div className="cs-frame" style={{ width: fit.w, height: fit.h, transform: `scale(${fit.scale})`, "--xw": `${fit.w - DESIGN_W}px`, "--xh": `${fit.h - DESIGN_H}px` } as CSSProperties}>
         {/* her body, emotes around her */}
         <div className={`cs-her ${bodyClass}${listening ? " is-listening" : ""}${speaking ? " is-speaking" : ""}`} onClick={startListening} data-testid="her">
           <div className="cs-disc" />
