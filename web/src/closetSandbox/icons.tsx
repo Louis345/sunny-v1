@@ -78,3 +78,21 @@ export function Store() {
     </svg>
   );
 }
+
+/** Back arrow. */
+export function Back() {
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <path d="M60 22 L32 50 L60 78" fill="none" stroke="#6b4fa3" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** A small X for removing a saved look. */
+export function Cross() {
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <path d="M30 30 L70 70 M70 30 L30 70" stroke="#fff" strokeWidth="14" strokeLinecap="round" />
+    </svg>
+  );
+}

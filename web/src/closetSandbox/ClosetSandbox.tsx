@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { COMPANION_MANIFEST, type CompanionManifestEntry } from "../companion/companions.generated";
 import type { WardrobeSelection } from "../lib/wardrobeStore";
 import { ClosetStage } from "./ClosetStage";
-import { Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker, Store } from "./icons";
+import { Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker, Store, Back, Cross } from "./icons";
 import ledgerJson from "./sandboxLedger.json";
 import { closetSfx } from "./closetSfx";
 import { EMOTE_PAIRINGS, pickAnimation, SANDBOX_EMOTES, STUB_REACTION, isSandboxEmote, type BodyEffect, type SandboxEmote } from "./sandboxEmotes";
@@ -44,9 +44,12 @@ const log = (component: string, action: string, result: string, detail = "") =>
   console.log(` 🎮 [${component}] [${action}] [${result}]${detail ? ` ${detail}` : ""}`);
 
 const LOOKS_KEY = "closet-sandbox-looks-v1";
+const sameLook = (a: { clothes?: string; head?: string }, b: { clothes?: string; head?: string }) => a.clothes === b.clothes && a.head === b.head;
 function readLooks(): Record<string, SavedLook[]> {
   try {
-    return JSON.parse(localStorage.getItem(LOOKS_KEY) ?? "{}") as Record<string, SavedLook[]>;
+    const stored = JSON.parse(localStorage.getItem(LOOKS_KEY) ?? "{}") as Record<string, SavedLook[]>;
+    // Older sandbox builds let the same look be saved many times; keep the newest copy of each.
+    return Object.fromEntries(Object.entries(stored).map(([id, rows]) => [id, rows.filter((row, index) => rows.findIndex((other) => sameLook(other, row)) === index)]));
   } catch (error: unknown) {
     log("closet", "looks-read", "failed", String(error));
     return {};
@@ -343,6 +346,15 @@ export function ClosetSandbox() {
       closetSfx.play("cant-afford");
       return;
     }
+    const existing = (looks[companion.id] ?? []).find((row) => sameLook(row, wearing));
+    if (existing) {
+      // Already saved: point at that card instead of making a copy.
+      setNewLookId(existing.id);
+      closetSfx.play("tab");
+      window.setTimeout(() => setNewLookId(null), 1400);
+      log("closet", "saved-look", "already-saved", `companion=${companion.id} look=${existing.id}`);
+      return;
+    }
     const picture = stageRef.current?.snapshot() ?? "";
     const look: SavedLook = { id: `look-${Date.now()}`, clothes: wearing.clothes, head: wearing.head, picture };
     const next = { ...looks, [companion.id]: [look, ...(looks[companion.id] ?? [])] };
@@ -366,7 +378,19 @@ export function ClosetSandbox() {
     const next = { ...looks, [companion.id]: (looks[companion.id] ?? []).filter((row) => row.id !== look.id) };
     setLooks(next);
     writeLooks(next);
+    closetSfx.play("take-off");
     log("closet", "deleted-look", "ok", `look=${look.id}`);
+  };
+
+  // ---------- back ----------
+  const [backNudge, setBackNudge] = useState(false);
+  const goBack = () => {
+    // STUB: in Sunny this returns to the hallway; the sandbox is the closet alone, so the arrow only wiggles.
+    closetSfx.play("tab");
+    setBackNudge(true);
+    window.setTimeout(() => setBackNudge(false), 600);
+    log("closet", "back", "not-built");
+    note("back tapped (goes to the hallway in Sunny)");
   };
 
   // ---------- store ----------
@@ -480,7 +504,10 @@ export function ClosetSandbox() {
     <div className="cs-viewport">
       <div className="cs-frame" style={{ width: fit.w, height: fit.h, transform: `scale(${fit.scale})`, "--xw": `${fit.w - DESIGN_W}px`, "--xh": `${fit.h - DESIGN_H}px` } as CSSProperties}>
         {/* her body, emotes around her */}
-        <div className={`cs-her ${bodyClass}${listening ? " is-listening" : ""}${speaking ? " is-speaking" : ""}`} onClick={startListening} data-testid="her">
+        {/* She draws in front of the panel so a dance never slips behind the shelf; only the strip around her body
+            takes taps, so the shelf under her arms stays tappable. */}
+        <div className={`cs-her ${bodyClass}${listening ? " is-listening" : ""}${speaking ? " is-speaking" : ""}`} data-testid="her">
+          <div className="cs-her-hit" onClick={startListening} />
           <div className="cs-disc" />
           <div ref={mountRef} className="cs-mount" />
           {stageState === "loading" && <div className="cs-loading"><Sparkle /></div>}
@@ -492,7 +519,8 @@ export function ClosetSandbox() {
           </div>
         </div>
 
-        {/* top: mute, chests, coins */}
+        {/* top: back, mute, store, coins */}
+        <button type="button" className={`cs-round cs-back${backNudge ? " is-nudge" : ""}`} aria-label="back" onClick={goBack} data-testid="back"><Back /></button>
         <button type="button" className={`cs-round cs-mute${muted ? " is-off" : ""}`} aria-label={muted ? "unmute" : "mute"} onClick={() => { setMuted((value) => !value); window.speechSynthesis?.cancel(); audioRef.current?.pause(); log("closet", "mute", muted ? "off" : "on"); }}>
           <Speaker off={muted} />
         </button>
@@ -505,7 +533,7 @@ export function ClosetSandbox() {
         <div className="cs-looks">
           <button type="button" className="cs-card cs-plus" aria-label="save this look" onClick={saveLook}><Plus /></button>
           {companionLooks.map((look) => (
-            <LookCard key={look.id} look={look} fresh={look.id === newLookId} on={!trial && look.clothes === wearing.clothes && look.head === wearing.head} onWear={() => wearLook(look)} onDelete={() => deleteLook(look)} />
+            <LookCard key={look.id} look={look} fresh={look.id === newLookId} on={!trial && sameLook(look, wearing)} onWear={() => wearLook(look)} onDelete={() => deleteLook(look)} />
           ))}
         </div>
 
@@ -609,21 +637,14 @@ type SpeechRecognitionLike = {
 };
 
 function LookCard({ look, fresh, on, onWear, onDelete }: { look: SavedLook; fresh: boolean; on: boolean; onWear: () => void; onDelete: () => void }) {
-  const pressTimer = useRef<number | null>(null);
-  const longPressed = useRef(false);
   return (
-    <button
-      type="button"
-      className={`cs-card${fresh ? " is-new" : ""}${on ? " is-on" : ""}`}
-      aria-label="saved look"
-      onPointerDown={() => { longPressed.current = false; pressTimer.current = window.setTimeout(() => { longPressed.current = true; onDelete(); }, 900); }}
-      onPointerUp={() => { if (pressTimer.current) window.clearTimeout(pressTimer.current); }}
-      onPointerLeave={() => { if (pressTimer.current) window.clearTimeout(pressTimer.current); }}
-      onClick={() => { if (!longPressed.current) onWear(); }}
-    >
-      {look.picture ? <img src={look.picture} alt="" /> : <Sparkle />}
+    <div className={`cs-card${fresh ? " is-new" : ""}${on ? " is-on" : ""}`}>
+      <button type="button" className="cs-card-wear" aria-label="saved look" onClick={onWear}>
+        {look.picture ? <img src={look.picture} alt="" /> : <Sparkle />}
+      </button>
       {on && <span className="cs-check"><Check /></span>}
-    </button>
+      <button type="button" className="cs-card-x" aria-label="remove look" onClick={onDelete}><Cross /></button>
+    </div>
   );
 }
 

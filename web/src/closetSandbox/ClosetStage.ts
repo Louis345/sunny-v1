@@ -65,6 +65,8 @@ export class ClosetStage {
 
   private lastMove: { name: string; at: number } | null = null;
   private attachedAt = 0;
+  /** Where across the canvas she stands (0..1): the middle of her own space, which is narrower than the canvas. */
+  private standAt = 0.5;
   /** A move she was in the middle of when her model was swapped: resumed at the same moment on the new one. */
   private resume: { name: string; time: number; at: number } | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -171,10 +173,12 @@ export class ClosetStage {
     if (!ctx) return "";
     // Leave room around her so her head does not touch the top of the card.
     const pad = 28;
-    const scale = Math.min(out.width / source.width, (out.height - pad * 2) / source.height);
-    const w = source.width * scale;
+    // Only her own space (the canvas also reaches over the panel's edge).
+    const srcW = source.width * Math.min(1, this.standAt * 2);
+    const scale = Math.min(out.width / srcW, (out.height - pad * 2) / source.height);
+    const w = srcW * scale;
     const h = source.height * scale;
-    ctx.drawImage(source, (out.width - w) / 2, out.height - pad - h, w, h);
+    ctx.drawImage(source, 0, 0, srcW, source.height, (out.width - w) / 2, out.height - pad - h, w, h);
     return out.toDataURL("image/png");
   }
 
@@ -184,6 +188,8 @@ export class ClosetStage {
     const w = Math.max(1, this.mount.clientWidth);
     const h = Math.max(1, this.mount.clientHeight);
     const onScreen = this.mount.getBoundingClientRect().width / w || 1;
+    const space = this.mount.parentElement?.clientWidth ?? w;
+    this.standAt = Math.min(0.5, space / 2 / w);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio * onScreen, 2.5));
     this.renderer.setSize(w, h, true);
     this.camera.aspect = w / h;
@@ -205,8 +211,12 @@ export class ClosetStage {
     const byHeight = (size.y * 1.08) / 2 / Math.tan(fov / 2);
     // Height only: at attach she is still in her T-pose, so her bounding box is as wide as her arm span.
     const distance = byHeight;
-    this.camera.position.set(center.x, center.y, center.z + distance);
-    this.camera.lookAt(center.x, center.y, center.z);
+    // The canvas reaches past her own space (over the panel's edge) so a dance is never cut off; aim the camera
+    // so she stands at the middle of her space, not the middle of the canvas.
+    const visibleWidth = 2 * Math.tan(fov / 2) * distance * this.camera.aspect;
+    const sideways = (0.5 - this.standAt) * visibleWidth;
+    this.camera.position.set(center.x + sideways, center.y, center.z + distance);
+    this.camera.lookAt(center.x + sideways, center.y, center.z);
     this.camera.updateProjectionMatrix();
   }
 
