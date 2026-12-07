@@ -10,6 +10,7 @@ import { Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker
 import ledgerJson from "./sandboxLedger.json";
 import { closetSfx, STORE_MUSIC, type StoreMusic } from "./closetSfx";
 import { getCompanionTalkAudioContextCtor, streamCompanionTalk } from "../utils/companionTalkStream";
+import { useClosetConversation } from "./useClosetConversation";
 import { Cashier } from "./Cashier";
 import { CASHIER_IDS, type CashierCue, type CashierId } from "./cashierRoster";
 import { EMOTE_PAIRINGS, pickAnimation, STUB_REACTION, isSandboxEmote, type BodyEffect, type SandboxEmote } from "./sandboxEmotes";
@@ -140,7 +141,6 @@ export function ClosetSandbox() {
   const [particles, setParticles] = useState<Particle[]>([]);
   const [bodyClass, setBodyClass] = useState("");
   const [thinking, setThinking] = useState(false);
-  const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [showWish, setShowWish] = useState(false);
   const [stageState, setStageState] = useState<"loading" | "ready" | "fallback">("loading");
@@ -272,6 +272,8 @@ export function ClosetSandbox() {
   }, [muted]);
 
   const stopTurnRef = useRef<(() => void) | null>(null);
+  /** Her words this turn and whether she has the floor, for barge-in and echo checks. */
+  const herRef = useRef({ busy: false, words: "" });
   const turnSeqRef = useRef(0);
   const eventTimerRef = useRef<number | null>(null);
 
@@ -302,6 +304,7 @@ export function ClosetSandbox() {
       ...(input.shoppingEvent ? { shoppingEvent: input.shoppingEvent } : {}),
     };
     setLastPrompt(JSON.stringify(payload, null, 2));
+    herRef.current = { busy: true, words: "" };
     const sentAt = performance.now();
     let firstWordAt: number | null = null;
     let firstAudioAt: number | null = null;
@@ -327,6 +330,7 @@ export function ClosetSandbox() {
             update({ firstWordMs: Math.round(firstWordAt - from), state: "speaking" });
           }
           text += delta;
+          herRef.current.words = text;
           update({ said: text });
         },
         onFirstAudio: () => {
@@ -339,6 +343,7 @@ export function ClosetSandbox() {
       });
       setThinking(false);
       if (result.interrupted) {
+        if (turnSeqRef.current === seq) herRef.current.busy = false;
         update({ state: "stopped" });
         log("closet-talk", "turn", "interrupted", `seq=${seq}`);
         return;
@@ -355,11 +360,13 @@ export function ClosetSandbox() {
       note(`${input.heard ? `child: "${input.heard}"` : `event: ${input.event}`} → [${emote}] ${said}`);
       void result.waitForPlaybackEnd().then(() => {
         if (turnSeqRef.current !== seq) return;
+        herRef.current.busy = false;
         setSpeaking(false);
         const stage = stageRef.current;
         if (stage) { stage.speaking = false; stage.analyser = null; }
       });
     } catch (error: unknown) {
+      herRef.current.busy = false;
       setThinking(false);
       setSpeaking(false);
       update({ state: "failed", said: String(error) });
@@ -575,38 +582,25 @@ export function ClosetSandbox() {
   };
 
   // ---------- talking to her ----------
-  const startListening = () => {
-    if (chest) return;
-    // Barge-in: tapping her while she talks stops her (one voice at a time) and listens.
-    stopTurnRef.current?.();
+  /** Always listening once the child taps the mic (or her): she answers each finished sentence. */
+  const conversation = useClosetConversation({
+    onTurn: (heard, speechEndAt, heardAt) => {
+      if (!talkLive) { note(`heard "${heard}" (live talk off)`); return; }
+      void runTurn({ heard, stubKey: "child:heart", speechEndAt, heardAt });
+    },
+    onBargeIn: () => {
+      stopTurnRef.current?.();
+      herRef.current.busy = false;
+      setSpeaking(false);
+      setThinking(false);
+      const stage = stageRef.current;
+      if (stage) { stage.speaking = false; stage.analyser = null; }
+    },
+    her: () => herRef.current,
+  });
+  const toggleMic = () => {
     audioPath();
-    const Recognition = (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition
-      ?? (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition;
-    if (!Recognition) {
-      log("closet-talk", "listen", "unavailable", "no SpeechRecognition in this browser; use the owner drawer to type");
-      note("mic: this browser has no speech recognition; type in the owner drawer instead");
-      setListening(true);
-      window.setTimeout(() => setListening(false), 1200);
-      return;
-    }
-    const recognition = new Recognition();
-    recognition.lang = "en-US";
-    recognition.interimResults = false;
-    let speechEndAt: number | undefined;
-    recognition.onspeechend = () => { speechEndAt = performance.now(); };
-    recognition.onresult = (event) => {
-      const heardAt = performance.now();
-      const text = event.results[0]?.[0]?.transcript ?? "";
-      log("closet-talk", "heard", "ok", `chars=${text.length} sttMs=${speechEndAt ? Math.round(heardAt - speechEndAt) : "n/a"}`);
-      if (!text) return;
-      if (!talkLive) { note(`heard "${text}" (live talk off)`); return; }
-      void runTurn({ heard: text, stubKey: "child:heart", speechEndAt: speechEndAt ?? heardAt, heardAt });
-    };
-    recognition.onerror = (event) => log("closet-talk", "listen", "error", String(event.error));
-    recognition.onend = () => setListening(false);
-    setListening(true);
-    recognition.start();
-    log("closet-talk", "listen", "started");
+    conversation.toggle();
   };
 
   // She opens the closet: one first reaction per companion visit.
@@ -632,8 +626,8 @@ export function ClosetSandbox() {
         {/* her body, emotes around her */}
         {/* She draws in front of the panel so a dance never slips behind the shelf; only the strip around her body
             takes taps, so the shelf under her arms stays tappable. */}
-        <div className={`cs-her ${bodyClass}${listening ? " is-listening" : ""}${speaking ? " is-speaking" : ""}`} data-testid="her">
-          <div className="cs-her-hit" onClick={startListening} />
+        <div className={`cs-her ${bodyClass}${conversation.micOn && !speaking ? " is-listening" : ""}${speaking ? " is-speaking" : ""}`} style={{ "--level": conversation.level } as CSSProperties} data-testid="her">
+          <div className="cs-her-hit" onClick={() => { if (!conversation.micOn) toggleMic(); }} />
           <div className="cs-disc" />
           <div ref={mountRef} className="cs-mount" />
           {stageState === "loading" && <div className="cs-loading"><Sparkle /></div>}
@@ -641,7 +635,6 @@ export function ClosetSandbox() {
             {particles.map((particle) => <Effect key={particle.id} particle={particle} />)}
             {thinking && <div className="cs-dots"><i /><i /><i /></div>}
             {showWish && wishItem && <div className="cs-wish-bubble"><Heart /><ShapeIcon shape={wishItem.shape} colour={wishItem.colour} /></div>}
-            {listening && <div className="cs-mic"><Mic /></div>}
           </div>
         </div>
 
@@ -649,6 +642,10 @@ export function ClosetSandbox() {
         <button type="button" className={`cs-round cs-back${backNudge ? " is-nudge" : ""}`} aria-label="back" onClick={goBack} data-testid="back"><Back /></button>
         <button type="button" className={`cs-round cs-mute${muted ? " is-off" : ""}`} aria-label={muted ? "unmute" : "mute"} onClick={() => { setMuted((value) => !value); log("closet", "mute", muted ? "off" : "on"); }}>
           <Speaker off={muted} />
+        </button>
+        <button type="button" className={`cs-round cs-mic-orb${conversation.micOn ? " is-on" : turns.length === 0 ? " is-invite" : " is-off"}`} style={{ "--level": conversation.level } as CSSProperties} aria-label={conversation.micOn ? "stop talking" : "talk to her"} onClick={toggleMic} data-testid="mic">
+          <span className="cs-mic-ripple" /><span className="cs-mic-ripple is-2" />
+          <Mic off={!conversation.micOn} />
         </button>
         {/* The store door. Chests left the kid screen (2026-12-06 owner review: nobody could tell what they did);
             the reward moment will reuse them after a board. Owners can still open one from the drawer. */}
@@ -751,7 +748,8 @@ export function ClosetSandbox() {
         {/* dev-only latency readout while the owner talks to her (not part of the kid screen) */}
         {talkLive && (
           <div className="cs-latency" data-testid="latency">
-            {turns.length === 0 && <div className="cs-latency-hint">tap her to talk</div>}
+            {conversation.hearing && <div className="cs-latency-hint">hearing: {conversation.hearing}</div>}
+            {turns.length === 0 && !conversation.hearing && <div className="cs-latency-hint">{conversation.micOn ? "listening: just talk" : "tap the mic once, then just talk"}</div>}
             {turns.slice(0, 3).map((turn) => (
               <div key={turn.seq} className={`cs-latency-row is-${turn.state}`}>
                 <div className="cs-latency-times">
@@ -813,15 +811,6 @@ export function ClosetSandbox() {
   );
 }
 
-type SpeechRecognitionLike = {
-  lang: string;
-  interimResults: boolean;
-  onresult: ((event: { results: { [index: number]: { [index: number]: { transcript: string } } } }) => void) | null;
-  onerror: ((event: { error: unknown }) => void) | null;
-  onend: (() => void) | null;
-  onspeechend: (() => void) | null;
-  start: () => void;
-};
 
 function LookCard({ look, fresh, on, onWear, onDelete }: { look: SavedLook; fresh: boolean; on: boolean; onWear: () => void; onDelete: () => void }) {
   return (

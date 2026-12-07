@@ -40,7 +40,14 @@ export const Speaker = ({ off }: { off: boolean }) => (
       : <><path d="M64 36a20 20 0 0 1 0 28" fill="none" stroke="#2b2340" strokeWidth="7" strokeLinecap="round" /><path d="M74 26a34 34 0 0 1 0 48" fill="none" stroke="#2b2340" strokeWidth="7" strokeLinecap="round" /></>}
   </Svg>
 );
-export const Mic = () => <Svg><rect x="36" y="10" width="28" height="48" rx="14" fill="#2b2340" /><path d="M24 46a26 26 0 0 0 52 0" fill="none" stroke="#2b2340" strokeWidth="8" strokeLinecap="round" /><path d="M50 72v16M36 90h28" stroke="#2b2340" strokeWidth="8" strokeLinecap="round" /></Svg>;
+export const Mic = ({ off = false }: { off?: boolean }) => (
+  <Svg>
+    <rect x="36" y="10" width="28" height="48" rx="14" fill={off ? "#8a8399" : "#fff"} />
+    <path d="M24 46a26 26 0 0 0 52 0" fill="none" stroke={off ? "#8a8399" : "#fff"} strokeWidth="8" strokeLinecap="round" />
+    <path d="M50 72v16M36 90h28" stroke={off ? "#8a8399" : "#fff"} strokeWidth="8" strokeLinecap="round" />
+    {off && <path d="M18 18L82 82" stroke="#e5484d" strokeWidth="9" strokeLinecap="round" />}
+  </Svg>
+);
 export const Chest = ({ boss }: { boss?: boolean }) => (
   <Svg>
     <path d="M12 46h76v38a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6z" fill={boss ? "#c2410c" : "#9a5b2e"} />
