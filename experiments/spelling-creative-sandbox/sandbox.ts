@@ -112,8 +112,8 @@ export function staticChecks(html: string, child: SandboxChild): Check[] {
   const math = child.subject === "math";
   // A game may carry its words or problems, or take them from Sunny's contract.
   const missing = math
-    ? (/GAME_PARAMS\s*\.\s*itemBindings/.test(html) ? [] : (child.problems ?? []).map(problem => problem.display).filter(display => !html.includes(display)))
-    : /GAME_PARAMS\s*\.\s*words/.test(html) ? [] : child.words.filter(word => !html.toLowerCase().includes(word.toLowerCase()));
+    ? (/GAME_PARAMS\s*\??\.\s*itemBindings/.test(html) ? [] : (child.problems ?? []).map(problem => problem.display).filter(display => !html.includes(display)))
+    : /GAME_PARAMS\s*\??\.\s*words/.test(html) ? [] : child.words.filter(word => !html.toLowerCase().includes(word.toLowerCase()));
   const items = math ? "problems" : "words";
   return [
     { name: "game in reply", passed: html.length > 0, detail: html.length ? `${Math.round(html.length / 1000)}k characters` : "no HTML document in the reply" },

@@ -97,6 +97,9 @@ describe("math, on the same footing", () => {
     const checks = staticChecks(good, mathKid);
     expect(checks.find(check => check.name === "reports answers")?.passed).toBe(true);
     expect(checks.find(check => check.name === "all her problems in the game")?.passed).toBe(true);
+    // 2026-12-06: a real game read them as window.GAME_PARAMS?.itemBindings and was wrongly marked as missing them.
+    expect(staticChecks(good.replace("window.GAME_PARAMS.itemBindings", "window.GAME_PARAMS?.itemBindings"), mathKid).find(check => check.name === "all her problems in the game")?.passed).toBe(true);
+    expect(staticChecks(`<script>const w = window.GAME_PARAMS?.words</script>`, speller).find(check => check.name === "all her words in the game")?.passed).toBe(true);
     const spellingOnly = good.replace('domain:"math"', 'domain:"spelling"').replace("GAME_PARAMS.itemBindings", "[]");
     expect(staticChecks(spellingOnly, mathKid).find(check => check.name === "all her problems in the game")?.passed).toBe(false);
   });

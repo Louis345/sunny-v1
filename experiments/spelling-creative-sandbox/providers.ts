@@ -78,11 +78,16 @@ async function askGoogle(request: AskRequest, fetcher: typeof fetch, env: Record
     role: message.role === "assistant" ? "model" : "user",
     parts: parts(message.content).map(part => part.type === "text" ? { text: part.text } : { inlineData: { mimeType: "image/png", data: part.pngBase64 } }),
   }));
-  const reply = await postJson(fetcher, "google", `https://generativelanguage.googleapis.com/v1beta/models/${request.model}:generateContent`, { "x-goog-api-key": keyFor(env, "GEMINI_API_KEY") },
-    { contents, generationConfig: { maxOutputTokens: request.maxOutput, thinkingConfig: { thinkingLevel: request.effort } } });
-  const candidate = reply.candidates?.[0];
-  const text = (candidate?.content?.parts ?? []).filter((part: any) => typeof part.text === "string" && !part.thought).map((part: any) => part.text).join("\n");
-  const usage = reply.usageMetadata ?? {};
+  // Streamed (2026-12-06): a long build without streaming outlived Node's 5-minute header timeout. Thought summaries
+  // keep chunks flowing while it thinks; they never enter the answer.
+  const response = await fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${request.model}:streamGenerateContent?alt=sse`, { method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": keyFor(env, "GEMINI_API_KEY") },
+    body: JSON.stringify({ contents, generationConfig: { maxOutputTokens: request.maxOutput, thinkingConfig: { thinkingLevel: request.effort, includeThoughts: true } } }) });
+  if (!response.ok) throw new Error(`sandbox_provider_failed:google:${response.status}:${(await response.text()).slice(0, 200)}`);
+  const chunks = (await response.text()).split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)));
+  const text = chunks.flatMap(chunk => chunk.candidates?.[0]?.content?.parts ?? []).filter((part: any) => typeof part.text === "string" && !part.thought).map((part: any) => part.text).join("");
+  const candidate = [...chunks].reverse().find(chunk => chunk.candidates?.[0]?.finishReason)?.candidates?.[0];
+  const usage = [...chunks].reverse().find(chunk => chunk.usageMetadata)?.usageMetadata ?? {};
   // Google bills thinking tokens as output.
   return { text, inputTokens: usage.promptTokenCount ?? 0, outputTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0), stop: String(candidate?.finishReason ?? "") };
 }

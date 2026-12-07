@@ -4,7 +4,7 @@ import { askText, costFor, PRICES, providerFor } from "./providers";
 type Call = { url: string; init: { method?: string; headers?: Record<string, string>; body?: string } };
 const fakeFetch = (reply: unknown, calls: Call[]) => (async (url: string, init: Call["init"]) => {
   calls.push({ url, init });
-  return { ok: true, status: 200, json: async () => reply, text: async () => JSON.stringify(reply) };
+  return { ok: true, status: 200, json: async () => reply, text: async () => typeof reply === "string" ? reply : JSON.stringify(reply) };
 }) as unknown as typeof fetch;
 
 describe("one ask, any provider", () => {
@@ -27,11 +27,17 @@ describe("one ask, any provider", () => {
     expect(result).toMatchObject({ text: "<html>ok</html>", inputTokens: 120, outputTokens: 3400 });
   });
 
-  it("asks Google's Gemini API and bills thinking tokens as output", async () => {
+  // 2026-12-06: a long Boss build waited past Node's 5-minute header timeout ("fetch failed"). Streaming sends
+  // headers at once, so a long build never times out; the chunks are joined back into one answer.
+  it("streams Google's Gemini API, joins the chunks, and bills thinking tokens as output", async () => {
     const calls: Call[] = [];
-    const reply = { candidates: [{ finishReason: "STOP", content: { parts: [{ text: "<html>hi</html>" }] } }], usageMetadata: { promptTokenCount: 90, candidatesTokenCount: 2000, thoughtsTokenCount: 500 } };
+    const chunk = (body: unknown) => `data: ${JSON.stringify(body)}\r\n\r\n`;
+    const reply = chunk({ candidates: [{ content: { parts: [{ text: "<html>" }] } }] })
+      + chunk({ candidates: [{ content: { parts: [{ text: "thinking", thought: true }, { text: "hi</html>" }] } }] })
+      + chunk({ candidates: [{ finishReason: "STOP", content: { parts: [] } }], usageMetadata: { promptTokenCount: 90, candidatesTokenCount: 2000, thoughtsTokenCount: 500 } });
     const result = await askText({ model: "gemini-4-neon", maxOutput: 64000, effort: "high", messages: [{ role: "user", content: "Build a game" }] }, { fetch: fakeFetch(reply, calls), env: { GEMINI_API_KEY: "test-key" } });
-    expect(calls[0]!.url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent");
+    expect(result.stop).toBe("STOP");
+    expect(calls[0]!.url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse");
     expect(calls[0]!.init.headers!["x-goog-api-key"]).toBe("test-key");
     const body = JSON.parse(calls[0]!.init.body!);
     expect(body.generationConfig).toMatchObject({ maxOutputTokens: 64000, thinkingConfig: { thinkingLevel: "high" } });
