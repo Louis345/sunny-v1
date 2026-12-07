@@ -21,12 +21,12 @@ export const LIBRARY_GAMES: Record<LibraryGameId, { id: LibraryGameId; title: st
   "elli-classroom": { id: "elli-classroom", title: "Elli's Classroom", childId: "any", subject: "math", role: "teach", entryPath: "/games/cookoff/elli-classroom/index.html" },
 };
 
-/** One product rule for where a library game may stand: a teach game on an ordinary step, a Quest or Boss game on its encounter. */
+/** One product rule for where a library game may stand: on an ordinary practice step, never on a Quest or Boss. A Quest
+ * or Boss is always a new game, so each one is a surprise and an honest check (owner, 2026-12-07). */
 export function libraryGameForStep(id: string | undefined, role: string): LibraryGameId | undefined {
   const game = id ? LIBRARY_GAMES[id as LibraryGameId] : undefined;
   if (!game) return undefined;
-  if (game.role === "teach") return role === "baseline" ? game.id : undefined;
-  return game.role === role ? game.id : undefined;
+  return role === "baseline" ? game.id : undefined;
 }
 
 export type ClassroomLesson = { lessonId: string; title: string; subject: string; concept: string; madeOn: string; dir: string };
@@ -156,14 +156,15 @@ export function libraryGameHtml(input: { id: LibraryGameId; childId: string; nod
  */
 export function libraryGameOffer(input: { subject: string; encounterOffered: boolean; childId?: string; rootDir?: string }): { games: Array<{ id: LibraryGameId; title: string; role: LibraryGameRole; builtFor: string }>; line: string } {
   const lessons = input.childId ? classroomLessons(input.childId, input.subject, { rootDir: input.rootDir }) : [];
-  const games = Object.values(LIBRARY_GAMES).filter(game => game.subject === input.subject && (game.role !== "teach" || lessons.length))
+  // Her own games only, never her twin's (owner, 2026-12-07); a teach game plays her own saved lesson.
+  const games = Object.values(LIBRARY_GAMES).filter(game => game.subject === input.subject && (game.role === "teach" ? lessons.length > 0 : !input.childId || game.childId === input.childId))
     .map(game => ({ id: game.id, title: game.title, role: game.role, builtFor: game.childId }));
-  const encounterGames = games.filter(game => game.role !== "teach"), teach = games.find(game => game.role === "teach");
-  const encounterLine = input.encounterOffered && encounterGames.length
-    ? `These hand-built 3D games are ready: ${encounterGames.map(game => `${game.id} = ${game.title} (${game.role}, first built for ${game.builtFor})`).join("; ")}. Each takes any step's ${input.subject === "math" ? "problems" : "words"}. Whether and when is your call from her evidence; to use one, put library_game on your quest or boss step.\n`
+  const practiceGames = games.filter(game => game.role !== "teach"), teach = games.find(game => game.role === "teach");
+  const practiceLine = practiceGames.length
+    ? `These hand-built 3D games of hers are ready for a practice step: ${practiceGames.map(game => `${game.id} = ${game.title}`).join("; ")}. Each takes any step's ${input.subject === "math" ? "problems" : "words"}. Whether and when is your call from her evidence; to use one, put library_game on an ordinary step. A Quest or Boss is always a new game.\n`
     : "";
   const teachLine = teach && lessons[0]
     ? `${teach.id} = ${teach.title}: a 3D lesson where her companion teaches at a chalkboard, made for her outside Sunny from her record: "${lessons[0].title}" (${lessons[0].concept}, made ${lessons[0].madeOn}). It teaches, then gives her this step's ${input.subject === "math" ? "problems" : "words"} as her turn, recorded as practice. Whether and when is your call from her evidence; to use it, put library_game ${teach.id} on an ordinary step without check_first.\n`
     : "";
-  return { games, line: `${encounterLine}${teachLine}` };
+  return { games, line: `${practiceLine}${teachLine}` };
 }

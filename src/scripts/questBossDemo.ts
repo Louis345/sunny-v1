@@ -6,6 +6,7 @@ import { plainDraw, successorToolReply } from "./fixtures/successorToolConversat
 import { buildSpellingRecallItems } from "../engine/learningCycleIngest";
 import { createLearningCycle, getLearningCycle, type LearningCycleRecordV2, type LearningCycleRepositoryOptions } from "../engine/learningCycleRepository";
 import { prepareSuccessorBoard } from "../engine/canonicalProgressionGenerator";
+import type { SpellingGameClient } from "../engine/spellingGameBuilder";
 import { resolveAdaptiveMathDraftDir } from "../engine/adaptiveMathDiscovery";
 import { resolveChildContextDir } from "../utils/contextRoot";
 
@@ -23,10 +24,11 @@ const items = () => buildSpellingRecallItems({ homeworkId: DEMO_HOMEWORK_ID, wor
 /** The decision a Planner would make at each stage of the demo, answered through the same locked tools. */
 function demoDecision(cycle: LearningCycleRecordV2) {
   // A warm-up stop first, so finishing it unlocks the encounter in front of you: that is when the ceremony plays.
+  // Owner 2026-12-07: a Quest or Boss is always a new game built for her; the demo's is built free by DEMO_GAME below.
   const step = (id: string, title: string, encounter?: "quest" | "boss") => ({ nodeId: `${DEMO_HOMEWORK_ID}:${id}`, title, academicTarget: "Spell each word from memory", openingPurpose: "Check", ...(encounter ? { encounter } : {}),
-    spelling: { builtInActivityId: RADAR, wordIds: items().map(item => item.wordId) } });
-  const board = (title: string, encounter: "quest" | "boss", name: string) => ({ nextInstruments: [step("warm-up", "Warm-up"), step(RADAR, name, encounter)],
-    boardDefinition: { ...linearJourneyFixture([`${DEMO_HOMEWORK_ID}:warm-up`, `${DEMO_HOMEWORK_ID}:${RADAR}`]), title } });
+    spelling: { builtInActivityId: encounter ? "generated-game" : RADAR, wordIds: items().map(item => item.wordId) } });
+  const board = (title: string, encounter: "quest" | "boss", name: string) => ({ nextInstruments: [step("warm-up", "Warm-up"), step(encounter, name, encounter)],
+    boardDefinition: { ...linearJourneyFixture([`${DEMO_HOMEWORK_ID}:warm-up`, `${DEMO_HOMEWORK_ID}:${encounter}`]), title } });
   const base = { status: "supported", reason: "Demo: recorded decision for the free Quest/Boss walkthrough.", preserve: [], change: [], testNext: [], nextEvidenceRequired: ["Typed words"], predictionEvaluationIds: [] };
   if (cycle.lifecycle === "baseline_evaluating") return { ...base, progressionAction: "generate_quest", ...board("Quest Board", "quest", "Quest: Lantern Trail") };
   if (cycle.lifecycle === "quest_evaluating") return { ...base, progressionAction: "generate_boss", ...board("Boss Board", "boss", "Boss: Storm Dragon") };
@@ -42,6 +44,24 @@ export function freeDemoPlannerFor(childId: string, homeworkId: string, opts: Le
   console.log(` 🎮 [quest-boss-demo] [planner] [recorded] lifecycle=${cycle.lifecycle} action=${decision.progressionAction}`);
   const client = { messages: { stream: (payload: unknown) => ({ finalMessage: async () => successorToolReply(decision, payload) }) } } as never;
   return { client, draw: plainDraw };
+}
+
+/** The demo's Quest and Boss game, answered in code so the walkthrough stays free: words hidden, typed alone. */
+const DEMO_GAME = `<!doctype html><html><head><title>Storm Lantern</title></head><body data-sunny-no-help style="margin:0;background:#140c2e;color:#fff;font:24px system-ui">
+<main style="padding:40px;text-align:center"><h1>Storm Lantern</h1><p data-sunny-key>Spell the word you hear.</p><input id="box" aria-label="Your spelling" style="font-size:28px"><button id="go">Check</button><p id="note"></p></main><script>
+const words = window.GAME_PARAMS.words; let i = 0; const box = document.getElementById("box");
+window.reportStep("listen and type", "Spell the word you hear."); window.openSpellingItem(words[i], "Lantern 1 of " + words.length);
+document.getElementById("go").onclick = () => { const typed = box.value.trim(); const correct = typed === words[i];
+  window.fireAttemptEvent({ domain: "spelling", target: words[i], attemptedValue: typed, correct }); box.value = "";
+  document.getElementById("note").textContent = correct ? "Lit!" : "Next lantern"; i += 1;
+  if (i < words.length) window.openSpellingItem(words[i], "Lantern " + (i + 1) + " of " + words.length); else window.sendNodeComplete({ completed: true }); };
+</script></body></html>`;
+
+/** The demo child's game builder, answered in code; undefined for every other child. */
+export function freeDemoGameClientFor(childId: string, homeworkId: string): SpellingGameClient | undefined {
+  if (childId !== DEMO_CHILD_ID || homeworkId !== DEMO_HOMEWORK_ID) return undefined;
+  console.log(" 🎮 [quest-boss-demo] [game] [recorded] provider_calls=0");
+  return { messages: { stream: () => ({ finalMessage: async () => ({ content: [{ type: "text", text: DEMO_GAME }], usage: { input_tokens: 0, output_tokens: 0 }, stop_reason: "end_turn" }) as never }) } };
 }
 
 /** Starts the demo over: her first check and first board are done, and the Quest board is ready. */

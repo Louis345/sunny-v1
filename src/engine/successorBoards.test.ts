@@ -170,10 +170,14 @@ function bindAll(rootDir: string): LearningCycleRecordV2 {
   const preparing = preparingBoardInstance(cycle)!;
   if(preparing.definition)cycle=transitionLearningCycle(CHILD,HW,cycle.revision,{type:'board_canvas_verified',boardId:preparing.boardId,proof:{definitionHash:createHash('sha256').update(JSON.stringify(preparing.definition)).digest('hex'),rendererHash:'unit-renderer-proof',viewports:['1280x720','768x1024'],screenshots:['/test/a.png','/test/b.png'],verifiedAt:'2026-10-09T00:00:00Z'}},{rootDir});
   for (const nodeId of preparing.nodeIds) {
+    // Owner 2026-12-07: a Quest or Boss is always a new game built for her. A built game that reports hints (as the
+    // builder records) lets her first tries count as on her own; one that does not leaves help unknown.
+    const builtGame = cycle.nodes.find((node) => node.nodeId === nodeId)?.implementationType === "generated-game";
     cycle = transitionLearningCycle(CHILD, HW, cycle.revision, {
       type: "artifact_bound",
       nodeId,
-      artifact: { contentId: nodeId, artifactId: nodeId, localArtifactPath: `/games/${encodeURIComponent(nodeId)}.html`, localArtworkPath: "/generated/a.png", contractFingerprint: nodeId, validationStatus: "passed" },
+      artifact: { contentId: nodeId, artifactId: nodeId, localArtifactPath: `/games/${encodeURIComponent(nodeId)}.html`, localArtworkPath: "/generated/a.png", contractFingerprint: nodeId, validationStatus: "passed",
+        ...(builtGame ? { creativeProvenance: { rationale: "built for her", qualityPrediction: "plays", creatorPromptHash: "test", artworkPromptHash: "test", reportsHints: true } } : {}) },
     }, { rootDir });
   }
   return cycle;
