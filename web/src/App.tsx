@@ -571,6 +571,7 @@ function App() {
   const {
     state,
     startSession,
+    followSessionHomework,
     bargeIn,
     endSession,
     resetToPicker,
@@ -849,6 +850,11 @@ function App() {
     startSession,
     state.phase,
   ]);
+  // Her door choice moved the plan to another homework: a voice reconnect must ask for that one (2026-12-07).
+  useEffect(() => {
+    if (!homeworkVoiceStart || homeworkVoiceStart.childId !== adventureChildId?.trim().toLowerCase()) return;
+    followSessionHomework(homeworkVoiceStart.homeworkId);
+  }, [adventureChildId, followSessionHomework, homeworkVoiceStart]);
   const plannerBoardSessionScope = resolvePlannerBoardSessionScope(
     adventureChildId,
     plannerBoardPacket?.activeSessionPlan?.activeHomeworkId,
