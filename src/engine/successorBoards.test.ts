@@ -276,6 +276,20 @@ describe("successor boards (contract 21)", () => {
 
   });
 
+  // Owner 2026-12-07: a Quest or Boss is always a new game built for her, even when an older saved decision replays a
+  // library game, a shelf game to build from, or a menu mechanic there.
+  it("builds a new game on the Quest even when a saved decision names an old one there", async () => {
+    const rootDir = root();
+    await finishBaselineBoard(rootDir);
+    const quest = { ...instrument("lantern", "Lantern Rescue", ["q-1", "b-1"], "quest"), libraryGame: "opus-reina", buildFrom: "hw-old/p1", repairChange: "a harder level" };
+    const decided = await advanceCanonicalCycleFromEvidence({ childId: CHILD, homeworkId: HW, decide: async () => decision("generate_quest", { instruments: [questSuccessor.instruments[0]!, quest as never] }) }, { rootDir });
+    const node = decided.nodes.find(row => row.role === "quest")!;
+    expect(node.implementationType).toBe("generated-game");
+    expect(node).not.toHaveProperty("libraryGame");
+    expect(node).not.toHaveProperty("buildFrom");
+    expect(node).not.toHaveProperty("repairChange");
+  });
+
   it("test 6: an authorized Quest is visible and follows its authored warmup", async () => {
     const rootDir = root();
     await finishBaselineBoard(rootDir);

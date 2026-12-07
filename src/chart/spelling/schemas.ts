@@ -213,7 +213,7 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
             break;
         case 'game.created': key = [p.homeworkId, p.nodeId, p.artifactId]; break;
         case 'game.placed': key = [p.homeworkId, p.nodeId]; break;
-        case 'game.judged': key = [p.homeworkId, p.nodeId, p.verdict, p.why]; break;
+        case 'game.judged': key = [p.homeworkId, p.nodeId, p.verdict, p.why, p.change]; break;
         case 'game.retired': key = [p.homeworkId, p.nodeId, p.why]; break;
     }
     return eventId(type, key);

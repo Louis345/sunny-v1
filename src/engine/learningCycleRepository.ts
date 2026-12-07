@@ -1481,12 +1481,12 @@ function prepareSuccessorBoard(
     // A game and mode from the menu is set up fresh for this step's words, the way the Teaching board sets it up.
     // A library game is served as it is: no menu setup and no built-in re-run behind it (owner, 2026-11-11).
     // Where a library game may stand is one rule (libraryGameForStep): an ordinary step, never a Quest or Boss.
-    const libraryGame = libraryGameForStep(prescription.libraryGame, role);
+    const libraryGame = libraryGameForStep(prescription.libraryGame, role, next.childId);
     // Owner 2026-12-07: a Quest or Boss is always a new game built for her, even when an older saved decision replays a
     // library game, a menu game or a re-run there.
     const encounterStop = role === "quest" || role === "boss";
-    if (encounterStop && (prescription.libraryGame || (spelling?.activity && spelling.activity.type !== "generated-game")))
-      console.log(` 🎮 [learning-board] [encounter] [always-new] node=${nodeId} role=${role} replaced=${prescription.libraryGame ?? spelling?.activity?.type}`);
+    if (encounterStop && (prescription.libraryGame || prescription.buildFrom || (spelling?.activity && spelling.activity.type !== "generated-game")))
+      console.log(` 🎮 [learning-board] [encounter] [always-new] node=${nodeId} role=${role} replaced=${prescription.libraryGame ?? prescription.buildFrom ?? spelling?.activity?.type}`);
     const fresh = libraryGame || (encounterStop && spelling?.activity?.type !== "generated-game") ? undefined : spelling?.activity;
     let freshSetup: Record<string, unknown> | undefined, freshReady = Boolean(fresh);
     if (fresh) {
@@ -1527,8 +1527,8 @@ function prepareSuccessorBoard(
       openingScreen: { title: prescription.title, purpose: prescription.openingPurpose },
       ...(prescription.creatureEncounter ? { creatureEncounter: { reason: prescription.creatureEncounter.reason, itemIds: (spellingItems ?? []).map(item => item.id) } } : {}),
       ...(prescription.focus ? { focus: prescription.focus } : {}),
-      ...(prescription.buildFrom ? { buildFrom: prescription.buildFrom } : {}),
-      ...(prescription.buildFrom && prescription.repairChange ? { repairChange: prescription.repairChange } : {}),
+      ...(prescription.buildFrom && !encounterStop ? { buildFrom: prescription.buildFrom } : {}),
+      ...(prescription.buildFrom && prescription.repairChange && !encounterStop ? { repairChange: prescription.repairChange } : {}),
       generationPrompt: prompt,
       ...(role === "mystery" ? {} : { prediction: {
         claim: `This ${role === "baseline" ? "support instrument" : role} follows the Planner decision: ${input.reason}`,

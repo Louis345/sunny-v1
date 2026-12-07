@@ -71,6 +71,19 @@ describe("mirrored into her chart", () => {
     expect(rows().map(row => row.type)).toEqual(["game.created"]);
   });
 
+  it("writes a game that was replayed or recorded without a model call as recorded, never as a model's build", () => {
+    const replayed = built("b1", "boss", { artifactBinding: { artifactId: "b1-v1", localArtifactPath: "/x", creativeProvenance: { builderModel: "recorded" } } });
+    expect(gameLibraryFacts(cycle([game("b1", "boss")]), cycle([replayed]))).toEqual([]);
+  });
+
+  it("keeps a later note with a new change as its own row, and never writes one row twice in a batch", () => {
+    const before = cycle([built("p1", "baseline")]);
+    const after = cycle([built("p1", "baseline")], [{ decisionId: "d1", gameNotes: [{ nodeId: "p1", verdict: "repair", why: "covered button", change: "move the button" }] },
+      { decisionId: "d2", gameNotes: [{ nodeId: "p1", verdict: "repair", why: "covered button", change: "bigger button" }, { nodeId: "p1", verdict: "repair", why: "covered button", change: "bigger button" }] }]);
+    mirrorGameLibrary(before, after);
+    expect(rows().map(row => (row.payload as { change?: string }).change)).toEqual(["move the button", "bigger button"]);
+  });
+
   it("never throws into the save when the chart write fails", () => {
     vi.stubEnv("SUNNY_CHART_DIR", path.join(root, "missing", "\u0000bad"));
     expect(() => mirrorGameLibrary(cycle([game("b1", "boss")]), cycle([built("b1", "boss")]))).not.toThrow();

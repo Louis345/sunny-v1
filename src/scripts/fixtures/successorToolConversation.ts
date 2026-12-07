@@ -61,8 +61,10 @@ export function successorToolReply(recorded: unknown, request: any): any {
   // A recorded daily goal is set with the one goal tool, when the question offers it (subject doors).
   const goal = names.includes("set_daily_goal") && decision.dailyGoal ? [{ name: "set_daily_goal", input: decision.dailyGoal }] : [];
   if (decision.progressionAction === "await_calibration") return message([decide, ...goal, { name: "finish_board", input: { title: "Waiting", endpoint_label: "Finish", single_path_reason: "Awaiting graded work." } }]);
-  // Contract 64: a new question saves each game note with its own note_game call; a recorded "fix" reads as a rebuild.
-  const notes = names.includes("note_game") ? (decision.gameNotes ?? []).map(note => ({ name: "note_game", input: { game: note.game, verdict: note.verdict === "fix" ? "rebuild" : note.verdict, why: note.why } })) : [];
+  // Contract 64: a new question saves each game note with its own note_game call. A recorded older verdict is sent in the
+  // one list (owner, 2026-12-07): keep → reuse, fix → repair, rebuild → new, demote → retire, not_enough_yet → watch.
+  const older: Record<string, string> = { keep: "reuse", fix: "repair", rebuild: "new", demote: "retire", not_enough_yet: "watch" };
+  const notes = names.includes("note_game") ? (decision.gameNotes ?? []).map(note => ({ name: "note_game", input: { game: note.game, verdict: older[note.verdict] ?? note.verdict, why: note.why, ...(older[note.verdict] === "repair" ? { change: note.why } : {}) } })) : [];
   if (assistantTurns === 0) return message([decide, ...goal, ...notes, ...steps.map(step => ({ name: step.name, input: step.input }))]);
   const answers = (request.messages.at(-1).content as any[]).filter(block => block.type === "tool_result" && !block.is_error).map(block => JSON.parse(block.content));
   // The Planner's one look at its board: a recorded decision accepts what it built.

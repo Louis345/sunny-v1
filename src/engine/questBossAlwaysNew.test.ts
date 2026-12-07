@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { libraryGameForStep, libraryGameOffer } from "./libraryGames";
 import { spellingSuccessorToolkit, type SuccessorFacts } from "./spellingSuccessorTools";
-import { GAME_CSP, ENCOUNTER_GOAL, gameBuilderModel, spellingGameProblems } from "./spellingGameBuilder";
+import { GAME_CSP, ENCOUNTER_GOAL, builderModelFor, gameBuilderModel, spellingGameProblems, withoutSecurityRule } from "./spellingGameBuilder";
 import { adaptiveProgressionModel } from "./directMathExperience";
 import { GAME_VERDICTS, encounterHistory, normalizeGameVerdict, shelfFrom } from "./gameTrackRecord";
 import type { LearningCycleRecordV2 } from "./learningCycleRepository";
@@ -20,6 +20,12 @@ describe("Quest and Boss are always a new game", () => {
     expect(libraryGameForStep("opus-reina", "baseline")).toBe("opus-reina");
     expect(libraryGameForStep("elli-classroom", "baseline")).toBe("elli-classroom");
     expect(libraryGameForStep("elli-classroom", "quest")).toBeUndefined();
+  });
+
+  it("never serves her twin's library game, even from an older saved decision", () => {
+    expect(libraryGameForStep("opus-reina", "baseline", "ila")).toBeUndefined();
+    expect(libraryGameForStep("opus-reina", "baseline", "reina")).toBe("opus-reina");
+    expect(libraryGameForStep("elli-classroom", "baseline", "ila")).toBe("elli-classroom");
   });
 
   it("offers a child only her own library games, never her twin's", () => {
@@ -58,6 +64,25 @@ describe("Quest and Boss are always a new game", () => {
   });
 });
 
+describe("spelling Quest and Boss are new games too", () => {
+  const spellingFacts = (): SuccessorFacts => ({
+    builtIns: [{ nodeId: "radar-check", title: "Radar Check", implementationType: "word-radar", wordIds: ["w-1"], responseMode: "typed", checkpoint: true }],
+    activities: [{ id: "generated-game", checkpoint: false, setup: { type: "generated-game" } }, { id: "word-radar:hidden", checkpoint: true, setup: { type: "word-radar" } }],
+    rerunnable: () => true, evaluationIds: [], allowedActions: ["generate_quest"], idPrefix: "next",
+  } as unknown as SuccessorFacts);
+  const spellingStep = (built_in: string) => ({ built_in, words: ["w-1"], title: "Lantern Vault", purpose: "Check her words.", story: "The vault opens.", picture: "A vault", encounter: "quest" });
+  const decided = () => ({ next: 0, steps: [], decision: { progressionAction: "generate_quest" } }) as never;
+
+  it("refuses a hidden-word check or a re-run as the Quest, and accepts a new game", () => {
+    const tool = spellingSuccessorToolkit(spellingFacts()).tools.find(row => row.name === "add_step")!;
+    for (const id of ["word-radar:hidden", "radar-check"]) {
+      const out = tool.run(decided(), tool.schema.parse(spellingStep(id)));
+      expect(out.ok ? "" : out.error).toMatch(/always a new game built for her/);
+    }
+    expect(tool.run(decided(), tool.schema.parse(spellingStep("generated-game"))).ok).toBe(true);
+  });
+});
+
 describe("who builds which game", () => {
   it("Opus 5.5 builds Quest and Boss; Sonnet 5.5 builds every other game", () => {
     expect(gameBuilderModel({ role: "quest" })).toBe("claude-opus-5-5");
@@ -65,6 +90,14 @@ describe("who builds which game", () => {
     expect(gameBuilderModel({ role: "baseline" })).toBe("claude-sonnet-5-5");
     expect(adaptiveProgressionModel({ role: "boss" })).toBe("claude-opus-5-5");
     expect(adaptiveProgressionModel({ role: "baseline" })).toBe("claude-sonnet-5-5");
+  });
+
+  it("records who made a bound game: the model, or recorded/replay when no model call made it now", () => {
+    expect(builderModelFor("model", { role: "boss" })).toBe("claude-opus-5-5");
+    expect(builderModelFor("recorded", { role: "boss" })).toBe("recorded");
+    expect(builderModelFor("replay", { role: "baseline" })).toBe("replay");
+    // A build whose bind lost the race to her session is still the model's.
+    expect(fs.readFileSync(path.join(__dirname, "spellingGameBuilder.ts"), "utf8")).toMatch(/requestHash, elapsedMs: 0, inputTokens: 0, outputTokens: 0, builtBy: "model"/);
   });
 });
 
@@ -76,6 +109,18 @@ describe("room to be creative", () => {
     expect(spellingGameProblems(`<script>fetch("https://cdn.jsdelivr.net/x")</script>`).join(" ")).toMatch(/reaches outside/);
     expect(GAME_CSP).toContain("https://cdn.jsdelivr.net");
     expect(GAME_CSP).toContain("connect-src 'none'");
+  });
+
+  it("flags a module import from a site outside the approved ones", () => {
+    expect(spellingGameProblems(`<script type="module">import * as T from "https://evil.example.com/three.js";</script>`).join(" ")).toMatch(/reaches outside/);
+    expect(spellingGameProblems(`<script type="module">const T = await import("https://evil.example.com/x.js");</script>`).join(" ")).toMatch(/reaches outside/);
+    expect(spellingGameProblems(`<script type="module">import * as T from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";</script>`).join(" ")).not.toMatch(/reaches outside/);
+  });
+
+  it("strips an older game's security rule before a rebuild, so a new library is never blocked", () => {
+    const old = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; connect-src 'none'"><p>game</p>`;
+    expect(withoutSecurityRule(old)).toBe("<p>game</p>");
+    expect(withoutSecurityRule(`${GAME_CSP}<p>game</p>`)).toBe("<p>game</p>");
   });
 
   it("asks for an intense, rewarding Quest/Boss and lets it use any approved library", () => {

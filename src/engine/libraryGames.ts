@@ -23,9 +23,14 @@ export const LIBRARY_GAMES: Record<LibraryGameId, { id: LibraryGameId; title: st
 
 /** One product rule for where a library game may stand: on an ordinary practice step, never on a Quest or Boss. A Quest
  * or Boss is always a new game, so each one is a surprise and an honest check (owner, 2026-12-07). */
-export function libraryGameForStep(id: string | undefined, role: string): LibraryGameId | undefined {
+export function libraryGameForStep(id: string | undefined, role: string, childId?: string): LibraryGameId | undefined {
   const game = id ? LIBRARY_GAMES[id as LibraryGameId] : undefined;
   if (!game) return undefined;
+  // Her own games only, never her twin's, even from an older saved decision (owner, 2026-12-07).
+  if (childId && game.childId !== "any" && game.childId !== childId) {
+    console.log(` 🎮 [library] [step] [refused-twin] game=${game.id} child=${childId}`);
+    return undefined;
+  }
   return role === "baseline" ? game.id : undefined;
 }
 

@@ -11,8 +11,9 @@ import { resolveAdaptiveMathDraftDir } from "../engine/adaptiveMathDiscovery";
 import { resolveChildContextDir } from "../utils/contextRoot";
 
 /** The free Quest/Boss demo (owner, 2026-11-05): "I want to see it before the kids see it" without paying
- * for generation. Only the demo child exists here; filler words, a hidden-word Radar for every encounter,
- * the plain map layout, and Planner decisions answered by code. A real child never reaches this file. */
+ * for generation. Only the demo child exists here; filler words, a hidden-word Radar warm-up, a recorded new game for
+ * every encounter (owner, 2026-12-07), the plain map layout, and Planner decisions answered by code. The kiosk loads
+ * this file for every child; each hook returns nothing for a real child. */
 export const DEMO_CHILD_ID = "demo-pashley";
 export const DEMO_HOMEWORK_ID = "hw-spelling-quest-boss-demo";
 const WORDS = ["rocket", "garden", "puzzle", "window"];

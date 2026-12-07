@@ -24,7 +24,7 @@ const isGame = (node: LearningCycleNodeContract) => node.role !== "mystery" && B
 /** A built game is one a model made for her now: not a library game served as it is, and not a played game brought back. */
 function builderOf(node: LearningCycleNodeContract): string | undefined {
   const model = node.artifactBinding?.creativeProvenance?.builderModel;
-  return model && model !== "replay" && !model.startsWith("library-game:") ? model : undefined;
+  return model && model !== "replay" && model !== "recorded" && !model.startsWith("library-game:") ? model : undefined;
 }
 
 function placement(node: LearningCycleNodeContract, notes: Note[]): Pick<Payloads["game.placed"], "action" | "from"> {
@@ -51,8 +51,9 @@ export function gameLibraryFacts(before: Cycle, after: Cycle): GameFact[] {
   const notes = notesOf(after);
   for (const node of after.nodes) if (!was.has(node.nodeId) && isGame(node))
     facts.push({ type: "game.placed", payload: { homeworkId: after.homeworkId, nodeId: node.nodeId, title: node.title, role: node.role, ...placement(node, notes) } });
-  const seen = new Set(notesOf(before).map(note => JSON.stringify([note.nodeId, note.verdict, note.why])));
-  const judged = notes.filter(note => !seen.has(JSON.stringify([note.nodeId, note.verdict, note.why])));
+  const key = (note: Note) => JSON.stringify([note.nodeId, note.verdict, note.why, note.change ?? null]);
+  const seen = new Set(notesOf(before).map(key));
+  const judged = notes.filter(note => !seen.has(key(note)));
   for (const note of judged) {
     const verdict = normalizeGameVerdict(note.verdict);
     if (!verdict || !note.why?.trim()) continue;
@@ -70,7 +71,9 @@ export function mirrorGameLibrary(before: Cycle, after: Cycle): void {
     const facts = gameLibraryFacts(before, after);
     if (!facts.length) return;
     const written = withLedgerChart(after.childId, "game-library", db => {
-      const missing = facts.filter(row => !db.sql.prepare("SELECT 1 FROM events WHERE event_id=?").get(factId(row.type, row.payload)));
+      const ids = new Set<string>();
+      // One row per fact: a fact already in her chart, or twice in this save, is written once.
+      const missing = facts.filter(row => { const id = factId(row.type, row.payload); if (ids.has(id)) return false; ids.add(id); return !db.sql.prepare("SELECT 1 FROM events WHERE event_id=?").get(id); });
       if (missing.length) db.sql.transaction(() => { for (const row of missing) recordFact(db, row.type, row.payload as never); }).immediate();
       return missing.length;
     });
