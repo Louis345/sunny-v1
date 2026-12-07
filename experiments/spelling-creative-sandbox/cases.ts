@@ -1,7 +1,13 @@
 /** Fictional children for the spelling sandbox, 10 words each. None is a real child; real charts are never
  * read. Profiles match the Planner harness cases (`src/harness/harnessChildren.ts` on PR #49). A run may
  * instead take child files from a folder outside the repo (`--children=`), copied there by hand. */
-export type SandboxChild = { id: string; name?: string; grade: number; words: string[]; missedWords: string[]; soul: string; history?: string };
+export type MathProblem = { itemId: string; display: string; answer: string };
+/** One child for one round. `player` is the name on the kids' page only; it is never sent to a model. */
+export type SandboxChild = { id: string; name?: string; player?: string; subject?: "spelling" | "math"; grade: number; words: string[]; missedWords: string[]; soul: string; history?: string;
+  /** Math: what this assignment teaches, and her problems (the game checks her answers against `answer`). */
+  skill?: string; problems?: MathProblem[];
+  /** Quest and Boss games she already has, so the ask can say: make something new. */
+  library?: string[] };
 
 export const SANDBOX_CHILDREN: SandboxChild[] = [
   {

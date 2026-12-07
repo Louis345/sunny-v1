@@ -21,6 +21,29 @@ Code records every answer, the time played, and whether she finished or stopped 
 
 A model that wins here reaches Sunny only on the owner's green light.
 
+## Boss bench (2026-12-06): any company's model, spelling and math
+
+`--set=boss` asks each model for a **Boss**: the finale where everything she practiced comes together in one intense,
+rewarding fight. Any public library from cdn.jsdelivr.net, unpkg.com or cdnjs.cloudflare.com may be used (three.js for
+3D); nothing else outside. The ask lists the Quest and Boss games she already has and says: make something new.
+
+- **Contestants:** Claude models (`ANTHROPIC_API_KEY`), `gpt-*` (`OPENAI_API_KEY`) and `gemini-*` (`GEMINI_API_KEY`),
+  all at effort `high`. A model without a price in `providers.ts` never runs, so the cost column never shows a false $0.
+- **Math:** a child file with `"subject": "math"`, a `skill` and `problems` (`itemId`, `display`, `answer`); games read
+  them from `GAME_PARAMS.itemBindings` and report `domain: "math"`.
+- **Anonymous children:** ids `ila` and `reina` are refused from any source. `_banned.json` in the children folder lists
+  terms (names, birth dates, medical details) that stop the run before any model is asked if they appear in an ask.
+  A child file's `player` is the name on the kids' page only; it is never sent to a model.
+- **Judged on:** her face after each game (🔥 👍 😴) and her pick (engagement), her answers (knowledge transfer),
+  grown-up 1–5 scores for creativity and graphics, and cost per game. The kids see each maker's name.
+
+```bash
+npx tsx experiments/spelling-creative-sandbox/sandbox.ts --set=boss --children=$HOME/SunnyBench/children \
+  --models=claude-sonnet-5-5,claude-opus-5-5,claude-fable-5-2,gpt-6.2-sol,gemini-4-neon \
+  --pickers=Ila,Reina,Saori,Dad --max-cost-usd=40 --max-tokens=2000000
+npx vitest run -c experiments/spelling-creative-sandbox/vitest.config.ts
+```
+
 ```bash
 # $0: a fake built-in game, no network
 npx tsx experiments/spelling-creative-sandbox/sandbox.ts --dry

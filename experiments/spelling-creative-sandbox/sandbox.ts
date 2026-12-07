@@ -1,13 +1,14 @@
 import "dotenv/config";
-import Anthropic from "@anthropic-ai/sdk";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
-import { requestForModel } from "../../src/engine/plannerTransport";
 import { SANDBOX_CHILDREN, type SandboxChild } from "./cases";
+import { askText, costFor, labelFor, PRICES, providerFor, type AskRequest, type AskResult } from "./providers";
+
+export { PRICES };
 
 /**
  * Spelling creative sandbox. Every model gets the same ask for the same fictional child (her profile and
@@ -18,24 +19,18 @@ import { SANDBOX_CHILDREN, type SandboxChild } from "./cases";
  * reaches Sunny only on the owner's green light. Never touches a real child or Sunny's running code.
  */
 export type Check = { name: string; passed: boolean; detail: string };
-export type Variant = "plain" | "goal" | "painted";
+export type Variant = "plain" | "goal" | "painted" | "boss";
 export type Candidate = { model: string; scene?: string; images?: number; html: string; inputTokens: number; outputTokens: number; costUsd: number; ms: number; error?: string; checks: Check[]; screenshot?: string; firstTry?: { costUsd: number; inputTokens: number; outputTokens: number; error?: string }; repair?: { costUsd: number; inputTokens: number; outputTokens: number; problems: string[]; firstChecks: Check[]; error?: string } };
 export type Ask = { prompt: string; hash: string };
 export type SandboxRun = { runId: string; createdAt: string; variant?: Variant; pickers: string[]; cases: Array<{ child: SandboxChild; ask: Ask; candidates: Candidate[] }> };
 
-/** Dollars per million tokens, from the Claude API model table (cached 2026-10-06). */
-export const PRICES: Record<string, { input: number; output: number }> = {
-  "claude-sonnet-5": { input: 2, output: 10 },
-  "claude-sonnet-5-5": { input: 2, output: 10 },
-  "claude-opus-5-5": { input: 4, output: 20 },
-  "claude-opus-5": { input: 5, output: 25 },
-  "claude-fable-5-1": { input: 10, output: 50 },
-  "claude-haiku-5-5": { input: 0.1, output: 0.5 },
-};
 const EFFORT = "high"; // the same for every model, as Sunny's Planner uses
 const REAL_CHILDREN = new Set(["ila", "reina"]);
-// Games run with nothing outside the frame: no network, no external files.
-const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:">`;
+// Games reach nothing outside the frame except a few public code libraries (three.js and the like, owner 2026-12-06).
+export const LIBRARY_HOSTS = ["cdn.jsdelivr.net", "unpkg.com", "cdnjs.cloudflare.com"];
+const LIBRARIES = LIBRARY_HOSTS.map(host => `https://${host}`).join(" ");
+const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' ${LIBRARIES}; connect-src ${LIBRARIES}; style-src 'unsafe-inline' ${LIBRARIES}; img-src data: blob: ${LIBRARIES}; media-src data: blob:; font-src data: ${LIBRARIES}; worker-src blob:">`;
+const libraryUrl = (url: string) => { try { return LIBRARY_HOSTS.includes(new URL(url).host); } catch { return false; } };
 
 const GOAL = `This should be the most exciting thing she sees today. When it opens she should gasp and want to go in.
 Invent a world she has never seen, made for her: a real place with drama, light and danger, not an app screen. Choose your own colors and make them bold. Avoid the first idea anyone would have for this theme.
@@ -43,33 +38,61 @@ Keep her coming back, and help her spell these words without help.`;
 const PAINTED_RULE = `No external files, no internet. A painter will make the background for your game: use it in CSS as var(--painting), for example background-image: var(--painting). Draw everything else with CSS, SVG, canvas or emoji.`;
 const PAINTED_REPLY = `First write one line starting with SCENE: and one paragraph describing the painting. Then build the game on top of that painting. After the SCENE line, reply with only the HTML document.`;
 
+const BOSS = `This is her Boss: the finale of her week in Sunny. She has already played her Quest; now everything she practiced this week comes together in one fight against a boss.
+Make it intense and rewarding: real stakes, a boss she wants to beat, and a moment of triumph when she does. It should be the most exciting thing she plays all week, and she should want to play it again.
+Impress her any way you can: graphics, 3D, motion, sound effects, story.`;
+const LIBRARY_RULE = `You may load any public code library from ${LIBRARY_HOSTS.join(", ")} (for example three.js for 3D). Nothing else from outside: no other sites, no fetch, no image URLs; draw or generate everything else (CSS, SVG, canvas, WebGL, emoji, Web Audio).`;
+
+/** What she must do in the game, by subject: the part every model must get right for her answers to count. */
+function itemRules(child: SandboxChild): string {
+  if (child.subject === "math") {
+    const problems = child.problems ?? [];
+    return `- Her ${problems.length} problems are in window.GAME_PARAMS.itemBindings: each has itemId, display and answer. She answers every problem at least once, alone, without help: never show the answer before she tries.
+- After every answer, call window.fireAttemptEvent({domain: "math", target: "<the problem's itemId>", attemptedValue: "<what she entered>", correct: true or false}).`;
+  }
+  return `- She spells each of her ${child.words.length} words at least once, by typing or tapping letters. While she spells a word, do not show that word on screen; give a clue instead: Elli says it, a picture or emoji, or a sentence with a blank.
+- After every spelling attempt, call window.fireAttemptEvent({domain: "spelling", target: "<the target word>", attemptedValue: "<what she typed>", correct: true or false}).`;
+}
+
 /** The one ask every model gets for this child. Its fingerprint proves the comparison was fair. */
 export function buildAsk(child: SandboxChild, variant: Variant = "plain", bar?: string): Ask {
-  const goal = variant === "plain" ? "Make it something she will want to play again, and that helps her spell these words without help." : GOAL;
-  const drawing = variant === "painted" ? PAINTED_RULE : "No external files, no internet, no image URLs; draw with CSS, SVG, canvas or emoji.";
+  const math = child.subject === "math";
+  const boss = variant === "boss";
+  const goal = boss ? BOSS : variant === "plain" ? "Make it something she will want to play again, and that helps her spell these words without help." : GOAL;
+  const drawing = boss ? LIBRARY_RULE : variant === "painted" ? PAINTED_RULE : "No external files, no internet, no image URLs; draw with CSS, SVG, canvas or emoji.";
   const reply = variant === "painted" ? PAINTED_REPLY : "Reply with only the HTML document.";
-  const prompt = `Build one spelling game for a child. It runs inside Sunny, a study helper for kids.
+  const work = math
+    ? `What this assignment teaches: ${child.skill ?? "(not given)"}
+Her ${(child.problems ?? []).length} problems: ${(child.problems ?? []).map(problem => problem.display).join("; ")}`
+    : `Her ${child.words.length} ${boss ? "words to spell, alone and without help" : "spelling words"}: ${child.words.join(", ")}
+Words she missed on her first check: ${child.missedWords.join(", ") || "none"}`;
+  const library = child.library?.length ? `\nQuest and Boss games she already has in Sunny. Do not repeat or copy them; invent something new for her:\n${child.library.map(game => `- ${game}`).join("\n")}\n` : "";
+  const prompt = `Build one ${math ? "math" : "spelling"} ${boss ? "Boss game" : "game"} for a child. It runs inside Sunny, a study helper for kids.
 
 About her (her own profile; empty means we know nothing yet):
 ${child.soul.trim() || "(no profile yet)"}
 Grade: ${child.grade}
-Her ${child.words.length} spelling words: ${child.words.join(", ")}
-Words she missed on her first check: ${child.missedWords.join(", ") || "none"}
-${child.history ? `\nHow she has played Sunny's games so far:\n${child.history.trim()}\n` : ""}${bar ? `\nThe bar: below is a Sunny game she chooses to play again. Match its energy and polish, but do not copy it; invent something new for her.\n<bar-game>\n${bar}\n</bar-game>\n` : ""}
+${work}
+${child.history ? `\nHow she has played Sunny's games so far:\n${child.history.trim()}\n` : ""}${library}${bar ? `\nThe bar: below is a Sunny game she chooses to play again. Match its energy and polish, but do not copy it; invent something new for her.\n<bar-game>\n${bar}\n</bar-game>\n` : ""}
 ${goal}
 
 How the game must work:
-- One complete, self-contained HTML document: inline CSS and JavaScript only. ${drawing} It runs in a sandboxed frame about 900×650 pixels, with mouse or touch.
-- Sunny's game contract is already loaded in the page, the same one Sunny's own games use. window.GAME_PARAMS.words holds her words.
-- Elli is her companion and speaks for the game. To say anything aloud (a word, a clue, an instruction, a cheer), call parent.postMessage({type: "narration_request", text: "<what to say>", reason: "<why>"}, "*"). Do not use speechSynthesis.
-- At big moments (a streak, a miss, a win), call window.fireCompanionEvent("<moment>", {word: "<word>"}) so Elli can react.
-- She spells each of her ${child.words.length} words at least once, by typing or tapping letters. While she spells a word, do not show that word on screen; give a clue instead: Elli says it, a picture or emoji, or a sentence with a blank.
-- After every spelling attempt, call window.fireAttemptEvent({domain: "spelling", target: "<the target word>", attemptedValue: "<what she typed>", correct: true or false}).
+- One complete, self-contained HTML document: inline CSS and JavaScript. ${drawing} It runs in a sandboxed frame about 900×650 pixels, with mouse or touch.
+- Sunny's game contract is already loaded in the page, the same one Sunny's own games use. ${math ? "window.GAME_PARAMS.itemBindings holds her problems." : "window.GAME_PARAMS.words holds her words."}
+- Elli is her companion and speaks for the game. To say anything aloud (${math ? "a problem" : "a word"}, a clue, an instruction, a cheer), call parent.postMessage({type: "narration_request", text: "<what to say>", reason: "<why>"}, "*"). Do not use speechSynthesis.
+- At big moments (a streak, a miss, a win), call window.fireCompanionEvent("<moment>", {${math ? "itemId" : "word"}: "<${math ? "itemId" : "word"}>"}) so Elli can react.
+${itemRules(child)}
 - When she finishes, call window.sendNodeComplete({completed: true}).
 - Keep instructions short and have Elli say them. A wrong answer never ends the game.
 
 ${reply}`;
   return { prompt, hash: crypto.createHash("sha256").update(prompt).digest("hex") };
+}
+
+/** A child's ask must not carry anything that names her (names, birth dates, medical details). Whole words only. */
+export function assertAnonymous(text: string, banned: readonly string[]): void {
+  const hit = banned.map(term => term.trim()).filter(Boolean).find(term => new RegExp(`(^|[^\\p{L}\\p{N}])${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "iu").test(text));
+  if (hit) throw new Error(`sandbox_not_anonymous:${hit}`);
 }
 
 /** The HTML document in a model's reply, with or without a code fence. */
@@ -82,23 +105,30 @@ export function extractHtml(text: string): string {
 
 /** Facts readable from the source before anything runs. */
 export function staticChecks(html: string, child: SandboxChild): Check[] {
-  const external = html.match(/(?:src|href)\s*=\s*["']\s*(?:https?:)?\/\/[^"']+|\bfetch\s*\(|XMLHttpRequest|new\s+WebSocket|@import\s+url\(\s*["']?https?:/gi) ?? [];
-  // A game may carry its words, or take them from Sunny's contract (window.GAME_PARAMS.words).
-  const missing = /GAME_PARAMS\s*\.\s*words/.test(html) ? [] : child.words.filter(word => !html.toLowerCase().includes(word.toLowerCase()));
+  // Any address outside the approved code libraries (the SVG namespace is a name, not a request), and any
+  // request the game makes itself.
+  const addresses = (html.match(/(?:https?:)?\/\/[a-z0-9.-]+\.[a-z]{2,}[^\s"'`)<>]*/gi) ?? []).filter(url => !/^(?:https?:)?\/\/www\.w3\.org\//i.test(url) && !libraryUrl(url.startsWith("//") ? `https:${url}` : url));
+  const external = [...addresses, ...(html.match(/\bfetch\s*\(|XMLHttpRequest|new\s+WebSocket/g) ?? [])];
+  const math = child.subject === "math";
+  // A game may carry its words or problems, or take them from Sunny's contract.
+  const missing = math
+    ? (/GAME_PARAMS\s*\.\s*itemBindings/.test(html) ? [] : (child.problems ?? []).map(problem => problem.display).filter(display => !html.includes(display)))
+    : /GAME_PARAMS\s*\.\s*words/.test(html) ? [] : child.words.filter(word => !html.toLowerCase().includes(word.toLowerCase()));
+  const items = math ? "problems" : "words";
   return [
     { name: "game in reply", passed: html.length > 0, detail: html.length ? `${Math.round(html.length / 1000)}k characters` : "no HTML document in the reply" },
     { name: "no internet", passed: external.length === 0, detail: external.length ? `reaches outside: ${[...new Set(external)].slice(0, 3).join(" ")}` : "nothing outside the page" },
     { name: "reports answers", passed: /fireAttemptEvent|spelling-answer/.test(html), detail: /fireAttemptEvent|spelling-answer/.test(html) ? "reports each attempt" : "never reports an attempt" },
     { name: "says when done", passed: /sendNodeComplete|spelling-done/.test(html), detail: /sendNodeComplete|spelling-done/.test(html) ? "says when she finishes" : "never says it is done" },
     { name: "Elli speaks", passed: html.includes("narration_request") && !/speechSynthesis/.test(html), detail: html.includes("narration_request") ? (/speechSynthesis/.test(html) ? "asks Elli, but also uses the browser voice" : "speech goes to Elli") : "no speech for Elli (browser voice or silent)" },
-    { name: "all her words in the game", passed: missing.length === 0, detail: missing.length ? `missing: ${missing.join(", ")}` : "every word is in the game" },
+    { name: `all her ${items} in the game`, passed: missing.length === 0, detail: missing.length ? `missing: ${missing.join(", ")}` : `every one of her ${items} is in the game` },
   ];
 }
 
 // Sunny's own game contract, inlined so the game stays offline. It reads its parameters from the page address,
 // which a sandboxed frame does not have, so the child's are filled in right after it loads.
 const CONTRACT = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../../web/public/games/_contract.js"), "utf8").replace(/<\/script/gi, "<\\/script");
-const contractFor = (child: SandboxChild) => `<script>${CONTRACT}</script><script>Object.assign(window.GAME_PARAMS,${JSON.stringify({ words: child.words, childId: child.id, childName: child.name ?? child.id, companion: "elli", companionName: "Elli", nodeId: "sandbox", sessionId: "sandbox" }).replace(/</g, "\\u003c")});
+const contractFor = (child: SandboxChild) => `<script>${CONTRACT}</script><script>Object.assign(window.GAME_PARAMS,${JSON.stringify({ words: child.words, ...(child.subject === "math" ? { itemBindings: child.problems ?? [] } : {}), childId: child.id, childName: child.name ?? child.id, companion: "elli", companionName: "Elli", nodeId: "sandbox", sessionId: "sandbox" }).replace(/</g, "\\u003c")});
 // Games that still use the browser voice are heard in Elli's voice too.
 if(window.speechSynthesis){speechSynthesis.speak=u=>parent.postMessage({type:"narration_request",text:String(u&&u.text||""),reason:"speech"},"*");speechSynthesis.cancel=()=>{};}</script>`;
 export const frameDoc = (html: string, child: SandboxChild) => { const head = `${CSP}${contractFor(child)}`; return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, match => `${match}${head}`) : `${head}${html}`; };
@@ -110,7 +140,7 @@ export async function browserCheck(html: string, child: SandboxChild): Promise<{
   try {
     const page = await browser.newPage({ viewport: { width: 940, height: 700 } });
     const requests: string[] = [], errors: string[] = [], messages: Array<{ type?: string }> = [];
-    await page.route("**/*", route => { const url = route.request().url(); if (!url.startsWith("about:") && !url.startsWith("data:")) requests.push(url); return route.abort(); });
+    await page.route("**/*", route => { const url = route.request().url(); if (libraryUrl(url)) return route.continue(); if (!url.startsWith("about:") && !url.startsWith("data:")) requests.push(url); return route.abort(); });
     page.on("console", message => { if (message.type() === "error" && !/Content Security Policy/i.test(message.text())) errors.push(message.text().slice(0, 160)); });
     page.on("pageerror", error => errors.push(error.message.slice(0, 160)));
     await page.exposeFunction("__sandboxMessage", (data: { type?: string }) => { messages.push(data); });
@@ -152,7 +182,8 @@ export async function browserCheck(html: string, child: SandboxChild): Promise<{
   } finally { await browser.close(); }
 }
 
-type Client = { messages: { stream: (request: Anthropic.Messages.MessageStreamParams) => { finalMessage: () => Promise<Anthropic.Messages.Message> } } };
+/** How a model is asked: any provider, the same request shape. Tests and dry runs pass their own. */
+export type Asker = (request: AskRequest) => Promise<AskResult>;
 
 /** Grok paints the model's scene for a game. The picture goes into the game itself, so the game stays offline. */
 async function paintScene(scene: string, dry: boolean): Promise<string> {
@@ -170,19 +201,17 @@ async function paintScene(scene: string, dry: boolean): Promise<string> {
 }
 const withPainting = (html: string, painting: string) => { const style = `<style>:root{--painting:url("${painting}")}</style>`; return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, match => `${match}${style}`) : `${style}${html}`; };
 
-/** One game per model and child, asked through Sunny's one rule for how each model is asked. */
-export async function askModel(client: Client, model: string, ask: Ask, maxOutput = 64_000): Promise<Candidate> {
+/** One game per model and child: the same ask, the same effort, whichever company made the model. */
+export async function askModel(asker: Asker, model: string, ask: Ask, maxOutput = 64_000): Promise<Candidate> {
   const started = Date.now();
   try {
-    const message = await client.messages.stream(requestForModel({ model, max_tokens: maxOutput, output_config: { effort: EFFORT }, messages: [{ role: "user", content: ask.prompt }] } as Anthropic.Messages.MessageStreamParams)).finalMessage();
-    const text = message.content.flatMap(block => block.type === "text" ? [block.text] : []).join("\n");
-    const inputTokens = message.usage?.input_tokens ?? 0, outputTokens = message.usage?.output_tokens ?? 0;
-    const price = PRICES[model];
-    const costUsd = price ? (inputTokens * price.input + outputTokens * price.output) / 1e6 : 0;
+    const answer = await asker({ model, maxOutput, effort: EFFORT, messages: [{ role: "user", content: ask.prompt }] });
+    const { text, inputTokens, outputTokens } = answer;
+    const costUsd = costFor(model, inputTokens, outputTokens);
     const html = extractHtml(text);
-    console.log(` 🎮 [spelling-sandbox] [game] [received] model=${model} chars=${html.length} tokens=${inputTokens + outputTokens} cost_usd=${costUsd.toFixed(3)} stop=${message.stop_reason}`);
+    console.log(` 🎮 [spelling-sandbox] [game] [received] model=${model} chars=${html.length} tokens=${inputTokens + outputTokens} cost_usd=${costUsd.toFixed(3)} stop=${answer.stop}`);
     const scene = text.match(/^\s*SCENE:\s*(.+)$/m)?.[1]?.trim();
-    return { model, ...(scene ? { scene } : {}), html, inputTokens, outputTokens, costUsd, ms: Date.now() - started, checks: [], ...(html ? {} : { error: `no game in the reply (stop=${message.stop_reason})` }) };
+    return { model, ...(scene ? { scene } : {}), html, inputTokens, outputTokens, costUsd, ms: Date.now() - started, checks: [], ...(html ? {} : { error: `no game in the reply (stop=${answer.stop})` }) };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.error(` 🎮 [spelling-sandbox] [game] [failed] model=${model} reason=${reason}`);
@@ -201,10 +230,24 @@ if(i>=words.length){window.sendNodeComplete({completed:true});document.getElemen
 document.getElementById("check").onclick=check;document.getElementById("box").addEventListener("keydown",e=>{if(e.key==="Enter")check()});</script></body></html>`;
 }
 
-const dryClient: Client = { messages: { stream: request => ({ finalMessage: async () => {
-  const child = SANDBOX_CHILDREN.find(row => String((request.messages[0] as { content: string }).content).includes(row.words.join(", ")))!;
-  return { id: "dry", type: "message", role: "assistant", model: request.model, stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: "text", text: `${String((request.messages[0] as { content: string }).content).includes("SCENE:") ? "SCENE: A purple practice hall.\n" : ""}${dryGame(child)}` }] } as unknown as Anthropic.Messages.Message;
-} }) } };
+/** A small working math game, for a $0 run. */
+export function dryMathGame(): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><style>body{font:22px system-ui;text-align:center;background:#dbeafe;margin:0;padding:24px}button,input{font:inherit;padding:8px 14px;border-radius:10px}#problem{font-size:56px}</style></head><body>
+<h1>Practice boss</h1><div id="problem"></div><p><input id="box" inputmode="numeric" autocomplete="off"> <button id="check">Check</button></p><p id="note"></p>
+<script>const items=window.GAME_PARAMS.itemBindings;let i=0;const show=()=>{document.getElementById("problem").textContent=items[i].display;parent.postMessage({type:"narration_request",text:items[i].display,reason:"problem"},"*")};
+const check=()=>{const box=document.getElementById("box"),typed=box.value.trim(),correct=typed===String(items[i].answer);
+window.fireAttemptEvent({domain:"math",target:items[i].itemId,attemptedValue:typed,correct});if(!correct)window.fireCompanionEvent("miss",{itemId:items[i].itemId});document.getElementById("note").textContent=correct?"Hit!":"Missed, next one.";box.value="";i++;
+if(i>=items.length){window.sendNodeComplete({completed:true});document.getElementById("note").textContent="Boss down!";}else show()};
+document.getElementById("check").onclick=check;document.getElementById("box").addEventListener("keydown",e=>{if(e.key==="Enter")check()});show();</script></body></html>`;
+}
+
+/** A $0 stand-in for every provider: the right practice game for whichever child the ask is about. */
+const dryAsker = (children: SandboxChild[]): Asker => async request => {
+  const prompt = String(request.messages[0]?.content ?? "");
+  const child = children.find(row => row.subject === "math" ? (row.problems ?? []).every(problem => prompt.includes(problem.display)) && prompt.includes("math") : row.words.length > 0 && prompt.includes(row.words.join(", ")));
+  if (!child) throw new Error("sandbox_dry_child_not_found");
+  return { text: `${prompt.includes("SCENE:") ? "SCENE: A purple practice hall.\n" : ""}${child.subject === "math" ? dryMathGame() : dryGame(child)}`, inputTokens: 0, outputTokens: 0, stop: "end_turn" };
+};
 
 /** A fixed shuffle per run and child, so A, B and C never follow the order the models were asked in. */
 export function blindOrder<T>(runId: string, caseId: string, items: T[]): T[] {
@@ -229,7 +272,8 @@ export function renderPage(run: SandboxRun): string {
       reveal[card] = { model: candidate.model, tokens: candidate.inputTokens + candidate.outputTokens, costUsd: Math.round(candidate.costUsd * 1000) / 1000, seconds: Math.round(candidate.ms / 1000), images: candidate.images ?? 0, scene: candidate.scene ?? null, error: candidate.error ?? null, checks: candidate.checks, notes: notesFor(candidate) };
       return { card, candidate };
     });
-    return { id: child.id, all: cards.map(row => row.card), games: cards.filter(row => playable(row.candidate)).map(row => ({ card: row.card, html: frameDoc(row.candidate.html, child), shot: row.candidate.screenshot ?? null })) };
+    // The kids see each maker's name (owner, 2026-12-06): they judge the game, not the brand.
+    return { id: child.id, player: child.player ?? null, all: cards.map(row => row.card), games: cards.filter(row => playable(row.candidate)).map(row => ({ card: row.card, label: labelFor(row.candidate.model), html: frameDoc(row.candidate.html, child), shot: row.candidate.screenshot ?? null })) };
   });
   const data = JSON.stringify({ runId: run.runId, variant: run.variant ?? "plain", players: run.pickers, rounds, reveal }).replace(/</g, "\\u003c");
   const template = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "play-page.html"), "utf8");
@@ -240,28 +284,44 @@ export function renderPage(run: SandboxRun): string {
  * there; the sandbox never opens Sunny's charts, and never writes back. */
 export function loadChildren(directory: string): SandboxChild[] {
   if (path.resolve(directory).startsWith(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."))) throw new Error(`sandbox_children_inside_repo:${directory}`);
-  return fs.readdirSync(directory).filter(file => file.endsWith(".json")).sort().map(file => JSON.parse(fs.readFileSync(path.join(directory, file), "utf8")) as SandboxChild);
+  return fs.readdirSync(directory).filter(file => file.endsWith(".json") && !file.startsWith("_")).sort().map(file => JSON.parse(fs.readFileSync(path.join(directory, file), "utf8")) as SandboxChild);
 }
 
-export async function runSandbox(input: { models: string[]; variant?: Variant; caseIds?: string[]; childrenDir?: string; maxOutput?: number; bar?: string; pickers?: string[]; dry?: boolean; maxTokens?: number; outputRoot?: string; client?: Client; skipBrowser?: boolean }): Promise<{ run: SandboxRun; file: string }> {
+/** Terms that must never reach a model (names, birth dates, medical details): `_banned.json` beside the child files. */
+export function loadBanned(directory: string): string[] {
+  const file = path.join(directory, "_banned.json");
+  return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as string[]) : [];
+}
+
+export async function runSandbox(input: { models: string[]; variant?: Variant; caseIds?: string[]; childrenDir?: string; maxOutput?: number; bar?: string; pickers?: string[]; dry?: boolean; maxTokens?: number; maxCostUsd?: number; outputRoot?: string; asker?: Asker; skipBrowser?: boolean }): Promise<{ run: SandboxRun; file: string }> {
   const pool = input.childrenDir ? loadChildren(input.childrenDir) : SANDBOX_CHILDREN;
   const children = pool.filter(child => !input.caseIds?.length || input.caseIds.includes(child.id));
-  // Real children come only from the owner's copied files, never from the built-in cases.
-  if (!input.childrenDir) for (const child of children) if (REAL_CHILDREN.has(child.id)) throw new Error(`sandbox_real_child_refused:${child.id}`);
+  // Children are anonymous (owner, 2026-12-06): a real child's id is refused from any source.
+  for (const child of children) if (REAL_CHILDREN.has(child.id.toLowerCase())) throw new Error(`sandbox_real_child_refused:${child.id}`);
+  // Every model is known and priced before anything is spent.
+  for (const model of input.models) { providerFor(model); costFor(model, 0, 0); }
   const bar = input.bar ? fs.readFileSync(input.bar, "utf8") : undefined;
+  // Every ask is built and checked for names before any model is asked.
+  const banned = input.childrenDir ? loadBanned(input.childrenDir) : [];
+  const asks = new Map(children.map(child => [child.id, buildAsk(child, input.variant ?? "plain", bar)]));
+  for (const ask of asks.values()) assertAnonymous(ask.prompt, banned);
+  console.log(` 🎮 [spelling-sandbox] [asks] [anonymous] children=${children.length} banned_terms=${banned.length}`);
   const cap = input.maxTokens ?? 200_000, variant = input.variant ?? "plain";
   const runId = new Date().toISOString().replace(/[:.]/g, "-") + `-${variant}` + (input.dry ? "-dry" : "");
   const run: SandboxRun = { runId, createdAt: new Date().toISOString(), variant, pickers: input.pickers ?? ["Ila", "Reina", "Saori"], cases: [] };
-  const client = input.client ?? (input.dry ? dryClient : new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 0 }));
-  let tokens = 0;
+  const asker = input.asker ?? (input.dry ? dryAsker(children) : (request: AskRequest) => askText(request));
+  let tokens = 0, spent = 0;
   for (const child of children) {
-    const ask = buildAsk(child, variant, bar), candidates: Candidate[] = [];
-    // The models build in parallel for one child; the cap is checked before each child.
-    const asked = tokens >= cap
-      ? input.models.map(model => ({ model, html: "", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 0, error: `token cap ${cap} reached; not asked`, checks: [] } as Candidate))
-      : await Promise.all(input.models.map(model => askModel(client, model, ask, input.maxOutput)));
+    const ask = asks.get(child.id)!, candidates: Candidate[] = [];
+    // The models build in parallel for one child; both caps are checked before each child.
+    const stop = tokens >= cap ? `token cap ${cap} reached; not asked` : input.maxCostUsd !== undefined && spent >= input.maxCostUsd ? `cost cap $${input.maxCostUsd} reached; not asked` : "";
+    if (stop) console.log(` 🎮 [spelling-sandbox] [child] [skipped] child=${child.id} reason=${stop}`);
+    const asked = stop
+      ? input.models.map(model => ({ model, html: "", inputTokens: 0, outputTokens: 0, costUsd: 0, ms: 0, error: stop, checks: [] } as Candidate))
+      : await Promise.all(input.models.map(model => askModel(asker, model, ask, input.maxOutput)));
     for (const candidate of asked) {
       tokens += candidate.inputTokens + candidate.outputTokens;
+      spent += candidate.costUsd;
       if (candidate.html && variant === "painted") {
         try {
           if (!candidate.scene) throw new Error("no SCENE line in the reply");
@@ -289,7 +349,6 @@ export async function runSandbox(input: { models: string[]; variant?: Variant; c
   fs.writeFileSync(path.join(directory, "run.json"), JSON.stringify({ ...run, cases: run.cases.map(row => ({ ...row, candidates: row.candidates.map(({ html: _html, screenshot: _shot, ...rest }) => rest) })) }, null, 2));
   const file = path.join(directory, "index.html");
   fs.writeFileSync(file, renderPage(run));
-  const spent = run.cases.flatMap(row => row.candidates).reduce((sum, row) => sum + row.costUsd, 0);
   console.log(` 🎮 [spelling-sandbox] [page] [written] file=${file} cases=${run.cases.length} models=${input.models.length} tokens=${tokens} cost_usd=${spent.toFixed(2)}`);
   return { run, file };
 }
@@ -330,7 +389,7 @@ export function scriptErrors(html: string): string[] {
 
 /** One repair round, the same rule for every model: a game with a problem code can see goes back to the model
  * that built it, with its own game, the problems and a screenshot, and comes back whole. */
-export async function repairRun(directory: string, maxOutput = 64_000, client: Client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 0 })): Promise<string> {
+export async function repairRun(directory: string, maxOutput = 64_000, asker: Asker = request => askText(request)): Promise<string> {
   const saved = JSON.parse(fs.readFileSync(path.join(directory, "run.json"), "utf8")) as SandboxRun;
   for (const { child, ask, candidates } of saved.cases) for (const candidate of candidates) {
     const file = path.join(directory, `${child.id}-${candidate.model}.html`);
@@ -346,16 +405,15 @@ export async function repairRun(directory: string, maxOutput = 64_000, client: C
     const shot = browser.screenshot?.replace(/^data:image\/png;base64,/, "");
     const started = Date.now();
     try {
-      const message = await client.messages.stream(requestForModel({ model: candidate.model, max_tokens: maxOutput, output_config: { effort: EFFORT }, messages: [
+      const answer = await asker({ model: candidate.model, maxOutput, effort: EFFORT, messages: [
         { role: "user", content: ask.prompt },
         { role: "assistant", content: game },
-        { role: "user", content: [...(shot ? [{ type: "image" as const, source: { type: "base64" as const, media_type: "image/png" as const, data: shot } }] : []), { type: "text" as const, text: feedback }] },
-      ] } as Anthropic.Messages.MessageStreamParams)).finalMessage();
-      const text = message.content.flatMap(block => block.type === "text" ? [block.text] : []).join("\n");
-      const inputTokens = message.usage?.input_tokens ?? 0, outputTokens = message.usage?.output_tokens ?? 0, price = PRICES[candidate.model];
-      const costUsd = price ? (inputTokens * price.input + outputTokens * price.output) / 1e6 : 0;
+        { role: "user", content: [...(shot ? [{ type: "image" as const, pngBase64: shot }] : []), { type: "text" as const, text: feedback }] },
+      ] });
+      const { text, inputTokens, outputTokens } = answer;
+      const costUsd = costFor(candidate.model, inputTokens, outputTokens);
       const fixed = extractHtml(text);
-      candidate.repair = { costUsd, inputTokens, outputTokens, problems, firstChecks: checks, ...(fixed ? {} : { error: `no game in the reply (stop=${message.stop_reason})` }) };
+      candidate.repair = { costUsd, inputTokens, outputTokens, problems, firstChecks: checks, ...(fixed ? {} : { error: `no game in the reply (stop=${answer.stop})` }) };
       if (fixed) { candidate.html = painting ? withPainting(fixed, painting.match(/url\("([^"]*)"\)/)![1]!) : fixed; fs.writeFileSync(file, candidate.html); }
       console.log(` 🎮 [spelling-sandbox] [repair] [${fixed ? "received" : "empty"}] model=${candidate.model} child=${child.id} problems=${problems.length} cost_usd=${costUsd.toFixed(3)} seconds=${Math.round((Date.now() - started) / 1000)}`);
     } catch (error) {
@@ -387,5 +445,6 @@ if (process.argv.some(value => value.startsWith("--repair="))) {
     pickers: list(arg("pickers")),
     dry: process.argv.includes("--dry"),
     maxTokens: arg("max-tokens") ? Number(arg("max-tokens")) : undefined,
+    maxCostUsd: arg("max-cost-usd") ? Number(arg("max-cost-usd")) : undefined,
   }).catch(error => { console.error(` 🎮 [spelling-sandbox] [run] [failed] reason=${error instanceof Error ? error.message : String(error)}`); process.exitCode = 1; });
 }
