@@ -34,14 +34,29 @@
     { "id": "fox-ears", "name": "Fox Ears", "slot": "head", "shape": "cat", "colour": "#f08a3c", "tier": "rare", "price": 55, "season": null, "styleTags": ["playful", "orange", "bold"], "look": { "accessoryId": "cat-ears", "colours": { "main": "#f08a3c", "accent": "#fff1e0" } } },
     { "id": "pink-cat-ears", "name": "Pink Cat Ears", "slot": "head", "shape": "cat", "colour": "#ff8fb7", "tier": "common", "price": 40, "season": null, "styleTags": ["cute", "pink", "playful"], "look": { "accessoryId": "cat-ears", "colours": { "main": "#ff8fb7", "accent": "#ffe3ee" } } },
     { "id": "moon-halo", "name": "Moon Halo", "slot": "head", "shape": "halo", "colour": "#b9a8ff", "tier": "rare", "price": 65, "season": null, "styleTags": ["celestial", "purple", "magical"], "look": { "accessoryId": "halo", "colours": { "main": "#b9a8ff" } } },
-    { "id": "holly-halo", "name": "Holly Halo", "slot": "head", "shape": "halo", "colour": "#3fbf6f", "tier": "epic", "price": 120, "season": "winter-2026", "styleTags": ["festive", "green", "sparkly"], "look": { "accessoryId": "halo", "colours": { "main": "#3fbf6f" } } }
+    { "id": "holly-halo", "name": "Holly Halo", "slot": "head", "shape": "halo", "colour": "#3fbf6f", "tier": "epic", "price": 120, "season": "winter-2026", "styleTags": ["festive", "green", "sparkly"], "look": { "accessoryId": "halo", "colours": { "main": "#3fbf6f" } } },
+
+    { "id": "candy-cane-crown", "name": "Candy Cane Crown", "slot": "head", "shape": "crown", "colour": "#e8364f", "tier": "rare", "price": 80, "season": "christmas-2026", "styleTags": ["festive", "red", "playful"], "look": { "accessoryId": "crown", "colours": { "main": "#e8364f", "accent": "#ffffff" } } },
+    { "id": "reindeer-ears", "name": "Reindeer Ears", "slot": "head", "shape": "cat", "colour": "#a0704a", "tier": "common", "price": 45, "season": "christmas-2026", "styleTags": ["festive", "brown", "cute"], "look": { "accessoryId": "cat-ears", "colours": { "main": "#a0704a", "accent": "#ff5c5c" } } },
+    { "id": "sakura-dress", "name": "Sakura Ribbon Dress", "slot": "clothes", "shape": "dress", "colour": "#c8283c", "tier": "epic", "price": 280, "season": "kimono-2026", "standIn": "kimono", "styleTags": ["elegant", "red", "festive"], "look": { "outfitId": "sleeveless-dress", "tint": "#d8364a" } },
+    { "id": "wave-dress", "name": "Wave Ribbon Dress", "slot": "clothes", "shape": "dress", "colour": "#1f2b6b", "tier": "epic", "price": 280, "season": "kimono-2026", "standIn": "kimono", "styleTags": ["elegant", "navy", "classic"], "look": { "outfitId": "sleeveless-dress", "tint": "#2a3a8f" } },
+    { "id": "sakura-halo", "name": "Sakura Halo", "slot": "head", "shape": "halo", "colour": "#ffb7d0", "tier": "rare", "price": 75, "season": "kimono-2026", "styleTags": ["cute", "pink", "magical"], "look": { "accessoryId": "halo", "colours": { "main": "#ffb7d0" } } }
   ],
   "games": [
     { "id": "chess-game", "name": "Chess with her", "shape": "chess", "colour": "#2b2340", "tier": "epic", "note": "a chest can drop a game as well as clothes" }
   ],
+  "book": {
+    "about": "The season book (owner and family pick, 2026-12-07). The Studio adds items here; each drops at random when she finishes nodes on her board, and only then is it in the store to buy. The kimono page uses ribbon-dress stand-ins: the real kimono lives on christmas/drop-2026 and needs eight shared wardrobe files.",
+    "pages": [
+      { "id": "winter", "name": "Winter", "icon": "snow", "colours": ["#5bb8f5", "#d9f0ff"], "items": ["frost-ribbon-dress", "cocoa-hoodie", "aurora-gown", "snow-crown", "bunny-ears"] },
+      { "id": "christmas", "name": "Christmas", "icon": "tree", "colours": ["#d8314f", "#2fa35f"], "items": ["holly-ribbon-dress", "midnight-blazer", "holly-halo", "candy-cane-crown", "reindeer-ears"] },
+      { "id": "kimono", "name": "Kimono", "icon": "blossom", "colours": ["#c8283c", "#ffb7d0"], "items": ["sakura-dress", "wave-dress", "sakura-halo"] }
+    ]
+  },
   "child": {
     "coins": 240,
-    "owned": ["sleeveless-dress", "teal-ribbon-dress", "rose-ribbon-dress", "comet-hoodie", "star-halo", "cat-ears"]
+    "owned": ["sleeveless-dress", "teal-ribbon-dress", "rose-ribbon-dress", "comet-hoodie", "star-halo", "cat-ears"],
+    "dropped": ["holly-halo"]
   },
   "companions": {
     "elli": {

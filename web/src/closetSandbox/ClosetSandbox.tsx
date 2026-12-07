@@ -6,7 +6,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { COMPANION_MANIFEST, type CompanionManifestEntry } from "../companion/companions.generated";
 import type { WardrobeSelection } from "../lib/wardrobeStore";
 import { ClosetStage, type AccessoryColours } from "./ClosetStage";
-import { Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker, Store, Back, Cross, Sword } from "./icons";
+import { Book, Check, Chest, Coin, Heart, Mic, Plus, ShapeIcon, Snow, Sparkle, Speaker, Store, Back, Cross, Sword } from "./icons";
+import { SeasonBook } from "./SeasonBook";
+import { bookState as bookStateOf, releasedToStore, spreadOf, type BookPage, type BookState } from "./seasonBookRules";
 import ledgerJson from "./sandboxLedger.json";
 import { closetSfx, STORE_MUSIC, type StoreMusic } from "./closetSfx";
 import { getCompanionTalkAudioContextCtor, streamCompanionTalk } from "../utils/companionTalkStream";
@@ -29,11 +31,14 @@ const ledger = ledgerJson as unknown as {
   tiers: Record<Tier, { colour: string; rank: number }>;
   items: LedgerItem[];
   games: LedgerGame[];
-  child: { coins: number; owned: string[] };
+  child: { coins: number; owned: string[]; dropped: string[] };
+  book: { pages: BookPage[] };
   companions: Record<string, { taste: Taste; wishes: string[] }>;
   chests: { normal: { hitChance: number; gameChance: number; tiers: Partial<Record<Tier, number>> }; bossQuest: { legendaryStart: number; legendaryStep: number } };
 };
 const ITEMS = new Map(ledger.items.map((item) => [item.id, item]));
+/** Season-book items: the Studio's newest. Each must drop from her board before the store sells it. */
+const BOOK_PAGE = new Map(ledger.book.pages.flatMap((page) => page.items.map((id) => [id, page] as const)));
 const ROSTER: CompanionManifestEntry[] = ["elli", "matilda", "princess"]
   .map((id) => COMPANION_MANIFEST.find((entry) => entry.id === id))
   .filter((entry): entry is CompanionManifestEntry => Boolean(entry));
@@ -118,6 +123,15 @@ export function ClosetSandbox() {
   const companion = ROSTER.find((entry) => entry.id === companionId) ?? ROSTER[0];
   const [coins, setCoins] = useState(ledger.child.coins);
   const [owned, setOwned] = useState(() => new Set(ledger.child.owned));
+  const [dropped, setDropped] = useState(() => new Set(ledger.child.dropped));
+  const [bookOpen, setBookOpen] = useState(false);
+  const [bookSpread, setBookSpread] = useState(0);
+  const [justDropped, setJustDropped] = useState<string | null>(null);
+  /** Two barriers (owner and family, 12/7): a book item drops first, then the store sells it. */
+  const released = useCallback((item: LedgerItem) => releasedToStore(item.id, ledger.book.pages, dropped), [dropped]);
+  const bookState = useCallback((id: string): BookState => bookStateOf(id, owned, dropped), [owned, dropped]);
+  /** Only items no one can buy at all are null-priced: a Boss item outside the book. A book item, once dropped, sells. */
+  const forSale = (item: LedgerItem) => item.source !== "boss_quest" || BOOK_PAGE.has(item.id);
   const seed = ledger.companions[companion.id];
   // One wish at a time: the first of her wishes the child does not own yet.
   const persona = { taste: seed.taste, wish: seed.wishes.find((id) => !owned.has(id)) ?? "" };
@@ -235,20 +249,21 @@ export function ClosetSandbox() {
     const name = (id?: string) => (id ? ITEMS.get(id)?.name ?? null : null);
     const fact = (item: LedgerItem) => ({
       name: item.name, slot: item.slot, colour: item.colour, tier: item.tier,
-      price: item.source === "boss_quest" ? null : item.price, owned: owned.has(item.id), styleTags: item.styleTags,
+      price: forSale(item) ? item.price : null, owned: owned.has(item.id), styleTags: item.styleTags,
       ...(item.season ? { season: item.season } : {}),
+      ...(BOOK_PAGE.has(item.id) ? { book: { page: BOOK_PAGE.get(item.id)!.name, dropped: dropped.has(item.id) } } : {}),
     });
     return {
-      screen: view,
+      screen: bookOpen ? "book" : view,
       coins,
       wearing: { clothes: name(wearing.clothes), head: name(wearing.head) },
       tryingOn: Object.values(trials).filter((id): id is string => Boolean(id)).map((id) => ITEMS.get(id)!.name),
       taste: { loves: persona.taste.loves, dislikes: persona.taste.dislikes },
-      wish: wish ? { name: wish.name, colour: wish.colour, tier: wish.tier, price: wish.source === "boss_quest" ? null : wish.price } : null,
+      wish: wish ? { name: wish.name, colour: wish.colour, tier: wish.tier, price: forSale(wish) ? wish.price : null } : null,
       items: ledger.items.map(fact),
       ...(event ? { event } : {}),
     };
-  }, [view, coins, wearing, trials, persona, owned]);
+  }, [view, bookOpen, coins, wearing, trials, persona, owned, dropped]);
 
   /** One shared audio path: Sunny's PCM player → lip-sync analyser → mute gain → speakers. */
   const audioPathRef = useRef<{ ctx: AudioContext; analyser: AnalyserNode; gain: GainNode } | null>(null);
@@ -413,13 +428,23 @@ export function ClosetSandbox() {
     setTrials((rows) => ({ ...rows, [item.slot]: item.id }));
     closetSfx.play("try-on");
     log("closet", "tried-on", "ok", `companion=${companion.id} item=${item.id} price=${item.price}`);
-    void react(`The child is trying the ${item.name} on you. It is not owned yet; it costs ${item.price} coins and the child has ${coins}.`, `wore:${tasteOf(item)}`);
+    void react(released(item)
+      ? `The child is trying the ${item.name} on you. It is not owned yet; it costs ${item.price} coins and the child has ${coins}.`
+      : `The child is trying the ${item.name} on you from the season book. It has not dropped yet, so it is not in the store and cannot be bought until it drops from the child's board.`, `wore:${tasteOf(item)}`);
   };
 
   const buyTrial = () => {
     const item = trial ? ITEMS.get(trial) : undefined;
     if (!item) return;
-    if (item.source === "boss_quest") {
+    if (!released(item)) {
+      // Still in the book: it has to drop from her board first. The chest on the button says so.
+      setBuyShake(true);
+      window.setTimeout(() => setBuyShake(false), 600);
+      closetSfx.play("cant-afford");
+      log("closet-store", "bought", "not-dropped", `item=${item.id}`);
+      return;
+    }
+    if (!forSale(item)) {
       // Boss and Quest items are earned, never sold; the sword on the button says where it comes from.
       setBuyShake(true);
       window.setTimeout(() => setBuyShake(false), 600);
@@ -492,9 +517,49 @@ export function ClosetSandbox() {
     log("closet", "deleted-look", "ok", `look=${look.id}`);
   };
 
+  // ---------- season book ----------
+  const openBook = () => {
+    setBookOpen(true);
+    const wish = ITEMS.get(persona.wish);
+    setBookSpread(wish && BOOK_PAGE.has(wish.id) ? spreadOf(ledger.book.pages, wish.id) : 0);
+    closetSfx.play("wear-look");
+    log("closet-book", "opened", "ok");
+    void react("The child opened the season book with you.", "wore:loved");
+  };
+  const closeBook = () => {
+    setBookOpen(false);
+    closetSfx.play("tab");
+    log("closet-book", "closed", "ok");
+  };
+  const turnBook = (spread: number) => {
+    if (spread === bookSpread) return;
+    setBookSpread(spread);
+    closetSfx.play("tab");
+    log("closet-book", "page", "turned", `spread=${spread}`);
+  };
+  /** DEV ONLY (owner drawer): stands in for a random drop from a finished node on her board. */
+  const dropBookItem = (id?: string) => {
+    const waiting = ledger.book.pages.flatMap((page) => page.items).filter((itemId) => !owned.has(itemId) && !dropped.has(itemId));
+    const pick = id ?? waiting[Math.floor(Math.random() * waiting.length)];
+    const item = pick ? ITEMS.get(pick) : undefined;
+    if (!item || !waiting.includes(item.id)) { note("nothing left to drop"); return; }
+    setDropped((rows) => new Set(rows).add(item.id));
+    setJustDropped(item.id);
+    window.setTimeout(() => setJustDropped((row) => (row === item.id ? null : row)), 1800);
+    if (bookOpen) setBookSpread(spreadOf(ledger.book.pages, item.id));
+    closetSfx.play("chest-hit", item.tier);
+    log("closet-book", "dropped", "ok", `item=${item.id} page=${BOOK_PAGE.get(item.id)?.id} source=dev-control`);
+    note(`dropped ${item.name} into the store`);
+    void react(`The ${item.name} just dropped from a node the child finished on her board. It has left the season book's waiting list and is in the store now for ${item.price} coins; the child has ${coins}.${item.id === persona.wish ? " It is your wish." : ""}`, "chest:hit");
+  };
+
   // ---------- back ----------
   const [backNudge, setBackNudge] = useState(false);
   const goBack = () => {
+    if (view === "store" && bookOpen) {
+      closeBook();
+      return;
+    }
     if (view === "store") {
       clearTrials();
       setView("closet");
@@ -523,7 +588,10 @@ export function ClosetSandbox() {
     setCashierCue((cue) => ({ move: "wave", n: (cue?.n ?? 0) + 1 }));
     log("closet-store", "entered", "ok", `music=${music} cashier=${cashierId}`);
     const wish = ITEMS.get(persona.wish);
-    void react(`The child walked into the shop with you.${wish ? ` Your wish, the ${wish.name}, is on sale here for ${wish.price} coins; the child has ${coins}.` : ""}`, "wore:loved");
+    const wishLine = !wish ? "" : released(wish)
+      ? ` Your wish, the ${wish.name}, is on sale here for ${wish.price} coins; the child has ${coins}.`
+      : ` Your wish, the ${wish.name}, is in the season book and has not dropped yet, so the shop does not sell it yet.`;
+    void react(`The child walked into the shop with you.${wishLine}`, "wore:loved");
   };
 
   // ---------- chests ----------
@@ -614,7 +682,8 @@ export function ClosetSandbox() {
 
   // Her closet holds only what the child owns; everything for sale lives in the store (owner + Saori review, 12/6).
   // The store holds everything not owned yet.
-  const shelfItems = ledger.items.filter((item) => item.slot === tab && (view === "store" ? !owned.has(item.id) : owned.has(item.id)));
+  // The store holds only what has been released: everything outside the book, and book items that dropped.
+  const shelfItems = ledger.items.filter((item) => item.slot === tab && (view === "store" ? !owned.has(item.id) && released(item) : owned.has(item.id)));
   const trialItem = trial ? ITEMS.get(trial) : undefined;
   const wishItem = ITEMS.get(persona.wish);
   const bossOdds = Math.min(1, ledger.chests.bossQuest.legendaryStart + ledger.chests.bossQuest.legendaryStep * bossMisses);
@@ -650,6 +719,8 @@ export function ClosetSandbox() {
         {/* The store door. Chests left the kid screen (2026-12-06 owner review: nobody could tell what they did);
             the reward moment will reuse them after a board. Owners can still open one from the drawer. */}
         {view === "closet" && <button type="button" className="cs-round cs-store-btn" aria-label="store" onClick={openStore} data-testid="store"><Store /></button>}
+        {/* The season book lives in the store, where the store door sits in the closet. */}
+        {view === "store" && <button type="button" className={`cs-round cs-book-btn${bookOpen ? " is-on" : ""}`} aria-label="season book" onClick={() => (bookOpen ? closeBook() : openBook())} data-testid="book"><Book /></button>}
         <div className="cs-coins" data-testid="coins"><Coin /><span>{coins}</span></div>
 
         {/* store: awning, her wish with a coin bar, the cashier at her counter (kept loaded once visited) */}
@@ -657,8 +728,10 @@ export function ClosetSandbox() {
         {view === "store" && wishItem && (
           <button type="button" className="cs-wish-card" aria-label="her wish" onClick={() => tapItem(wishItem)} style={{ "--tier": ledger.tiers[wishItem.tier].colour } as CSSProperties}>
             <span className="cs-wish-card-heart"><Heart /></span>
-            <span className="cs-wish-card-pic"><ShapeIcon shape={wishItem.shape} colour={wishItem.colour} /></span>
-            {wishItem.source === "boss_quest" ? (
+            <span className={`cs-wish-card-pic${released(wishItem) ? "" : " is-waiting"}`}><ShapeIcon shape={wishItem.shape} colour={wishItem.colour} /></span>
+            {!released(wishItem) ? (
+              <span className="cs-wish-card-boss is-book"><Book /></span>
+            ) : !forSale(wishItem) ? (
               <span className="cs-wish-card-boss"><Sword /></span>
             ) : (
               <span className="cs-wish-bar">
@@ -687,10 +760,12 @@ export function ClosetSandbox() {
         <div className="cs-panel" />
         <button type="button" className={`cs-round cs-tab${tab === "clothes" ? " is-on" : ""}`} aria-label="clothes" onClick={() => { setTab("clothes"); closetSfx.play("tab"); }}><ShapeIcon shape="dress" colour="#b469e6" /></button>
         <button type="button" className={`cs-round cs-tab is-head${tab === "head" ? " is-on" : ""}`} aria-label="head" onClick={() => { setTab("head"); closetSfx.play("tab"); }}><ShapeIcon shape="crown" colour="#ffc93c" /></button>
-        {trialItem && (trialItem.source === "boss_quest" ? (
+        {trialItem && (!released(trialItem) ? (
+          <button type="button" className={`cs-buy is-boss is-waiting${bookOpen ? " in-book" : ""}${buyShake ? " is-shake" : ""}`} aria-label="not dropped yet" onClick={buyTrial} data-testid="buy"><Chest /></button>
+        ) : !forSale(trialItem) ? (
           <button type="button" className={`cs-buy is-boss${buyShake ? " is-shake" : ""}`} aria-label="boss only" onClick={buyTrial} data-testid="buy"><Sword /></button>
         ) : (
-          <button type="button" className={`cs-buy${coins < trialItem.price ? " is-short" : ""}${buyShake ? " is-shake" : ""}`} aria-label="buy" onClick={buyTrial} data-testid="buy">
+          <button type="button" className={`cs-buy${coins < trialItem.price ? " is-short" : ""}${bookOpen ? " in-book" : ""}${buyShake ? " is-shake" : ""}`} aria-label="buy" onClick={buyTrial} data-testid="buy">
             {trialItem.id === persona.wish ? <Heart /> : <Coin />}<span>{trialItem.price}</span>
           </button>
         ))}
@@ -712,7 +787,7 @@ export function ClosetSandbox() {
                 {/* No check mark here: it read as "bought". The gold ring alone says "she has it on". */}
                 {item.id === persona.wish && !isOwned && <span className="cs-wish"><Heart /></span>}
                 {item.season && <span className="cs-season"><Snow /></span>}
-                {!isOwned && (item.source === "boss_quest"
+                {!isOwned && (!forSale(item)
                   ? <span className="cs-price is-boss"><Sword /></span>
                   : <span className="cs-price"><Coin /><b>{item.price}</b></span>)}
               </button>
@@ -723,6 +798,22 @@ export function ClosetSandbox() {
           )}
           {shelfItems.length === 0 && view === "store" && <span className="cs-bubble cs-shelf-empty"><Sparkle /></span>}
         </div>
+
+        {view === "store" && bookOpen && (
+          <SeasonBook
+            pages={ledger.book.pages}
+            item={(id) => ITEMS.get(id)}
+            stateOf={bookState}
+            tierColour={(tier) => ledger.tiers[tier as Tier]?.colour ?? "#9a9aa8"}
+            shownOn={(id) => Object.values(trials).includes(id) || (owned.has(id) && Object.values(shownWearing).includes(id))}
+            wishId={persona.wish}
+            justDropped={justDropped}
+            spread={bookSpread}
+            onSpread={turnBook}
+            onTap={(entry) => tapItem(ITEMS.get(entry.id)!)}
+            onClose={closeBook}
+          />
+        )}
 
         {/* chest moment */}
         {chest && (
@@ -793,12 +884,18 @@ export function ClosetSandbox() {
               <button type="button" onClick={() => openChest("normal")}>Open chest</button>
               <button type="button" onClick={() => openChest("boss")}>Open Boss chest</button>
             </div>
+            <div className="cs-owner-row">Season book, drop it:
+              <button type="button" onClick={() => dropBookItem()}>random</button>
+              {ledger.book.pages.flatMap((page) => page.items).filter((id) => !owned.has(id) && !dropped.has(id)).map((id) => (
+                <button key={id} type="button" onClick={() => dropBookItem(id)}>{ITEMS.get(id)?.name}</button>
+              ))}
+            </div>
             <form className="cs-owner-row" onSubmit={(event) => { event.preventDefault(); if (typed.trim()) void runTurn({ heard: typed.trim(), stubKey: "child:heart" }); setTyped(""); }}>
               <input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="Say something to her as the child" />
               <button type="submit">Say</button>
             </form>
             <div className="cs-owner-row">
-              <button type="button" onClick={() => { setCoins(ledger.child.coins); setOwned(new Set(ledger.child.owned)); setOwnedGames([]); setBossMisses(0); clearTrials(); setLooks({}); writeLooks({}); note("reset"); }}>Reset coins, items, looks</button>
+              <button type="button" onClick={() => { setCoins(ledger.child.coins); setOwned(new Set(ledger.child.owned)); setDropped(new Set(ledger.child.dropped)); setOwnedGames([]); setBossMisses(0); clearTrials(); setLooks({}); writeLooks({}); note("reset"); }}>Reset coins, items, drops, looks</button>
               <button type="button" onClick={() => setCoins((value) => value + 500)}>+500 coins</button>
               <span>model: {stageState}</span>
             </div>

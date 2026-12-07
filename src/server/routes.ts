@@ -2958,7 +2958,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         if (talk.closetFacts) {
           const facts = talk.closetFacts;
           console.log(
-            ` 🎮 [closet-talk] [turn] [told] companion=${talk.companionId} screen=${facts.screen} coins=${facts.coins} wearing=${JSON.stringify(facts.wearing)} trying=${JSON.stringify(facts.tryingOn)} wish=${JSON.stringify(facts.wish?.name ?? null)} taste=${JSON.stringify(facts.taste ?? null)} items=${facts.items.length} event=${JSON.stringify(facts.event ?? null)} heard=${JSON.stringify(talk.question)}`,
+            ` 🎮 [closet-talk] [turn] [told] companion=${talk.companionId} screen=${facts.screen} coins=${facts.coins} wearing=${JSON.stringify(facts.wearing)} trying=${JSON.stringify(facts.tryingOn)} wish=${JSON.stringify(facts.wish?.name ?? null)} taste=${JSON.stringify(facts.taste ?? null)} items=${facts.items.length} book={waiting:${facts.items.filter((entry) => entry.book && !entry.book.dropped && !entry.owned).length},inStore:${facts.items.filter((entry) => entry.book?.dropped && !entry.owned).length}} event=${JSON.stringify(facts.event ?? null)} heard=${JSON.stringify(talk.question)}`,
           );
         }
         const messages = buildShowroomClaudeMessages({

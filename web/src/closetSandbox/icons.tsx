@@ -115,3 +115,41 @@ export function Sword() {
     </svg>
   );
 }
+
+/** The season book: a picture book with a star on the cover. */
+export function Book() {
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <path d="M50 26 C40 18 24 16 12 20 V82 C24 78 40 80 50 88 Z" fill="#7a5cff" stroke="#3b2a7a" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M50 26 C60 18 76 16 88 20 V82 C76 78 60 80 50 88 Z" fill="#9b82ff" stroke="#3b2a7a" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M50 26 V88" stroke="#3b2a7a" strokeWidth="3" />
+      <path d="M69 36 l4 9 10 1 -8 6 3 10 -9-5 -9 5 3-10 -8-6 10-1z" fill="#ffc93c" />
+      <path d="M20 40 h20 M20 52 h20 M20 64 h16" stroke="#fff" strokeWidth="4" strokeLinecap="round" opacity=".7" />
+    </svg>
+  );
+}
+
+/** A Christmas tree (the Christmas page). */
+export function Tree() {
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <path d="M50 10 L78 46 H64 L84 74 H16 L36 46 H22 Z" fill="#2fa35f" stroke="#1d6b3d" strokeWidth="3" strokeLinejoin="round" />
+      <rect x="43" y="74" width="14" height="14" rx="2" fill="#8a5a34" />
+      <circle cx="42" cy="40" r="4" fill="#ff5c5c" /><circle cx="58" cy="56" r="4" fill="#ffc93c" /><circle cx="38" cy="64" r="4" fill="#5bb8f5" />
+      <path d="M50 2 l3 6 7 1 -5 5 1 7 -6-3 -6 3 1-7 -5-5 7-1z" fill="#ffc93c" />
+    </svg>
+  );
+}
+
+/** A cherry blossom (the kimono page). */
+export function Blossom() {
+  const petals = [0, 1, 2, 3, 4];
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      {petals.map((i) => (
+        <ellipse key={i} cx="50" cy="28" rx="15" ry="22" fill="#ffb7d0" stroke="#e0598b" strokeWidth="2.5" transform={`rotate(${i * 72} 50 50)`} />
+      ))}
+      <circle cx="50" cy="50" r="10" fill="#ffe08a" />
+    </svg>
+  );
+}

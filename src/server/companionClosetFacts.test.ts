@@ -58,3 +58,31 @@ describe("closet facts for her talk (facts only, no scripted lines)", () => {
     expect(closetItemsNamed("Ooh, the plum ribbon dress! Not the cocoa hoodie though.", resolveClosetFacts(facts)!)).toEqual(["Plum Ribbon Dress", "Cocoa Hoodie"]);
   });
 });
+
+describe("season book facts (owner and family pick, 12/7: new items drop from her board first, then she buys them)", () => {
+  const withBook = {
+    ...facts,
+    screen: "book",
+    items: [
+      ...facts.items,
+      { name: "Frost Ribbon Dress", slot: "clothes", colour: "#bfe3ff", tier: "rare", price: 160, owned: false, styleTags: ["icy"], book: { page: "Winter", dropped: false } },
+      { name: "Holly Halo", slot: "head", colour: "#3fbf6f", tier: "epic", price: 120, owned: false, styleTags: ["festive"], book: { page: "Christmas", dropped: true } },
+    ],
+  };
+
+  it("accepts the book screen and each book item's page and drop state", () => {
+    const resolved = resolveClosetFacts(withBook);
+    expect(resolved?.screen).toBe("book");
+    expect(resolved?.items[3].book).toEqual({ page: "Winter", dropped: false });
+    expect(resolved?.items[4].book).toEqual({ page: "Christmas", dropped: true });
+    expect(resolved?.items[0].book).toBeUndefined();
+  });
+
+  it("tells her which book items have not dropped yet and which are in the store now", () => {
+    const text = closetFactLines(resolveClosetFacts(withBook)!).join("\n");
+    expect(text).toMatch(/Frost Ribbon Dress[^\n]*season book \(Winter\)[^\n]*not dropped yet/);
+    expect(text).toMatch(/Holly Halo[^\n]*season book \(Christmas\)[^\n]*dropped, in the store/);
+    expect(text).toMatch(/drops? at random[^\n]*nodes/i);
+  });
+});
+

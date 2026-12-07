@@ -15,10 +15,12 @@ export type ShowroomClosetItemFact = {
   owned: boolean;
   styleTags: string[];
   season?: string;
+  /** A season-book item: on which page, and whether it has dropped from her board into the store yet. */
+  book?: { page: string; dropped: boolean };
 };
 
 export type ShowroomClosetFacts = {
-  screen: "closet" | "store";
+  screen: "closet" | "store" | "book";
   coins: number;
   wearing: { clothes: string | null; head: string | null };
   tryingOn: string[];
@@ -55,6 +57,8 @@ function item(value: unknown): ShowroomClosetItemFact | null {
   const cost = price(raw.price);
   if (!name || (raw.slot !== "clothes" && raw.slot !== "head") || cost === undefined || typeof raw.owned !== "boolean") return null;
   const season = text(raw.season);
+  const bookRaw = raw.book && typeof raw.book === "object" ? (raw.book as Record<string, unknown>) : null;
+  const page = bookRaw ? text(bookRaw.page, 30) : null;
   return {
     name,
     slot: raw.slot,
@@ -64,6 +68,7 @@ function item(value: unknown): ShowroomClosetItemFact | null {
     owned: raw.owned,
     styleTags: textList(raw.styleTags, MAX_TAGS) ?? [],
     ...(season ? { season } : {}),
+    ...(page && typeof bookRaw!.dropped === "boolean" ? { book: { page, dropped: bookRaw!.dropped } } : {}),
   };
 }
 
@@ -72,7 +77,7 @@ export function resolveClosetFacts(value: unknown): ShowroomClosetFacts | undefi
   if (value == null) return undefined;
   if (typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
-  if (raw.screen !== "closet" && raw.screen !== "store") return null;
+  if (raw.screen !== "closet" && raw.screen !== "store" && raw.screen !== "book") return null;
   if (typeof raw.coins !== "number" || !Number.isFinite(raw.coins) || raw.coins < 0) return null;
   if (!Array.isArray(raw.items)) return null;
   const wearing = (raw.wearing && typeof raw.wearing === "object" ? raw.wearing : {}) as Record<string, unknown>;
@@ -93,12 +98,17 @@ export function resolveClosetFacts(value: unknown): ShowroomClosetFacts | undefi
   };
 }
 
+const SCREEN_NAME = { closet: "closet", store: "store", book: "season book (open in the store)" } as const;
+
+const bookText = (book: ShowroomClosetItemFact["book"]) =>
+  !book ? "" : ` | season book (${book.page}): ${book.dropped ? "dropped, in the store" : "not dropped yet (not in the store)"}`;
+
 const priceText = (value: number | null) => (value === null ? "not for sale (earned from a Boss or Quest)" : `${value} coins`);
 
 /** Her prompt's closet/store facts: what is true right now, nothing she should think or say. */
 export function closetFactLines(facts: ShowroomClosetFacts): string[] {
   const lines = [
-    `Closet and store facts (code-provided truth right now; the screen shows the ${facts.screen}):`,
+    `Closet and store facts (code-provided truth right now; the screen shows the ${SCREEN_NAME[facts.screen]}):`,
     `You are wearing: clothes = ${facts.wearing.clothes ?? "your own clothes"}; on your head = ${facts.wearing.head ?? "nothing"}.`,
     `Being tried on you right now (not bought): ${facts.tryingOn.join(", ") || "nothing"}.`,
     `The child's coins: ${facts.coins}.`,
@@ -109,9 +119,12 @@ export function closetFactLines(facts: ShowroomClosetFacts): string[] {
   lines.push(facts.wish
     ? `Your wish: the ${facts.wish.name} (${facts.wish.colour}, ${facts.wish.tier}, ${priceText(facts.wish.price)}).`
     : "Your wish: none right now.");
-  lines.push("Every item in the closet and store (name | slot | colour | tier | price | owned | style):");
+  if (facts.items.some((entry) => entry.book)) {
+    lines.push("The season book holds the newest items. A book item drops at random when the child finishes nodes on her board; only then is it in the store, where the child can buy it with coins.");
+  }
+  lines.push("Every item in the closet, store and season book (name | slot | colour | tier | price | owned | style):");
   for (const entry of facts.items) {
-    lines.push(`- ${entry.name} | ${entry.slot} | ${entry.colour} | ${entry.tier} | ${priceText(entry.price)} | ${entry.owned ? "owned" : "not owned"} | ${entry.styleTags.join(", ") || "-"}${entry.season ? ` | ${entry.season}` : ""}`);
+    lines.push(`- ${entry.name} | ${entry.slot} | ${entry.colour} | ${entry.tier} | ${priceText(entry.price)} | ${entry.owned ? "owned" : "not owned"} | ${entry.styleTags.join(", ") || "-"}${entry.season ? ` | ${entry.season}` : ""}${bookText(entry.book)}`);
   }
   if (facts.event) lines.push(`Just now on the screen (this is not the child's words): ${facts.event}`);
   return lines;
