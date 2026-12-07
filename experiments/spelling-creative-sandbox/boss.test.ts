@@ -75,6 +75,18 @@ describe("the kids' page", () => {
     expect(page).toContain("sel.dataset.score=score");
   });
 
+  // 2026-12-07: a child with spelling and math rounds was walked through spelling only; the math round never showed.
+  it("lets a child with two subjects choose spelling or math", async () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "bench-out-")); dirs.push(out);
+    const both = [{ ...speller, player: "Kid" }, { ...mathKid, id: "child-c", player: "Kid" }];
+    const { file } = await runSandbox({ models: ["gpt-6.2-sol"], variant: "boss", childrenDir: childrenDir(both), dry: true, skipBrowser: true, outputRoot: out });
+    const page = fs.readFileSync(file, "utf8");
+    expect(page).toContain('"subject":"spelling"');
+    expect(page).toContain('"subject":"math"');
+    expect(page).toContain('id="subject"');
+    expect(page).toContain("b.dataset.subject=s");
+  });
+
   it("gives every model the same ask, proven by its fingerprint", () => {
     expect(buildAsk(speller, "boss").hash).toBe(buildAsk(speller, "boss").hash);
     expect(buildAsk(speller, "boss").hash).not.toBe(buildAsk(speller, "plain").hash);

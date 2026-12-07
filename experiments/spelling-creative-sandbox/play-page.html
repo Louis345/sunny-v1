@@ -45,6 +45,7 @@ select{font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--
 </head>
 <body>
 <section class="view" id="names"><h1>Who's playing?</h1><div class="names" id="nameButtons"></div></section>
+<section class="view" id="subject"><h1 id="subjectTitle">Pick one!</h1><div class="names" id="subjectButtons"></div></section>
 <section class="view" id="play"><div class="stage" id="stage"></div><div class="below"><span class="maker" id="maker"></span><button class="big" id="next"></button></div></section>
 <section class="view" id="rate"><h1>How was it?</h1><div class="names faces"><button class="big" data-face="fire">🔥</button><button class="big quiet" data-face="good">👍</button><button class="big quiet" data-face="bored">😴</button></div></section>
 <section class="view" id="choose"><h1>Which one do you want to play again?</h1><div class="choices" id="choices"></div></section>
@@ -63,7 +64,7 @@ const $=id=>document.getElementById(id);
 const load=()=>{try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return {}}};
 const save=()=>{try{localStorage.setItem(key,JSON.stringify(state))}catch{}};
 const state=Object.assign({picks:{},plays:[],scores:{}},load());
-let player=null,round=null,order=[],index=0,frame=null,current=null,revealed=false;
+let subject=null,player=null,round=null,order=[],index=0,frame=null,current=null,revealed=false;
 
 const show=id=>{document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id===id));$('grown').style.display=id==='names'?'':'none';$('gate').style.display='none'};
 const hash=text=>[...text].reduce((sum,c)=>(sum*31+c.charCodeAt(0))>>>0,7);
@@ -73,7 +74,14 @@ const pickKey=(r,p)=>r.id+'|'+p;
 // A child plays only the games built for her; a grown-up (a name with no round of her own) plays them all.
 const owner=r=>(r.player||r.id).toLowerCase();
 const mine=r=>!data.rounds.some(x=>owner(x)===player.toLowerCase())||owner(r)===player.toLowerCase();
-const nextRound=()=>data.rounds.find(r=>r.games.length&&mine(r)&&!state.picks[pickKey(r,player)]);
+const subjectOf=r=>r.subject||'spelling';
+const nextRound=()=>data.rounds.find(r=>r.games.length&&mine(r)&&!state.picks[pickKey(r,player)]&&(!subject||subjectOf(r)===subject));
+// A child with more than one subject picks which to play; a finished subject shows a check (2026-12-07).
+const SUBJECTS={spelling:'✏️ Spelling',math:'➗ Math'};
+function chooseSubject(){subject=null;const rounds=data.rounds.filter(r=>r.games.length&&mine(r));const subs=[...new Set(rounds.map(subjectOf))];
+ if(subs.length<2){subject=null;return startRound()}
+ const left=subs.filter(s=>rounds.some(r=>subjectOf(r)===s&&!state.picks[pickKey(r,player)]));if(!left.length)return finish();
+ const box=$('subjectButtons');box.innerHTML='';subs.forEach(s=>{const b=document.createElement('button');b.className='big'+(left.includes(s)?'':' quiet');b.dataset.subject=s;b.textContent=(SUBJECTS[s]||s)+(left.includes(s)?'':' ✅');b.disabled=!left.includes(s);b.onclick=()=>{subject=s;startRound()};box.appendChild(b)});show('subject')}
 
 function startRound(){round=nextRound();if(!round)return finish();order=shuffled(round.games,player+':'+round.id);index=0;playGame()}
 function fit(){const stage=$('stage'),scale=Math.min(innerWidth/900,(innerHeight-84)/650);stage.style.width=900*scale+'px';stage.style.height=650*scale+'px';if(frame)frame.style.transform='scale('+scale+')'}
@@ -107,10 +115,10 @@ function choose(){show('choose');const box=$('choices');box.textContent='';
   if(game.shot){const i=document.createElement('img');i.src=game.shot;i.alt='A game';b.appendChild(i)}else{const s=document.createElement('span');s.textContent='🎮';b.appendChild(s)}
   if(game.label){const n=document.createElement('b');n.textContent=game.label;b.appendChild(n)}
   b.onclick=()=>pick(game);box.appendChild(b)})}
-function pick(game){state.picks[pickKey(round,player)]=game.card;save();nextRound()?show('more'):finish()}
+function pick(game){state.picks[pickKey(round,player)]=game.card;save();if(nextRound())return show('more');subject=null;nextRound()?show('more'):finish()}
 function finish(){show('thanks');setTimeout(()=>{player=null;show('names')},2500)}
-$('yes').onclick=startRound;$('no').onclick=finish;
-data.players.forEach(name=>{const b=document.createElement('button');b.className='big';b.textContent=name;b.onclick=()=>{player=name;startRound()};$('nameButtons').appendChild(b)});
+$('yes').onclick=()=>subject?startRound():chooseSubject();$('no').onclick=finish;
+data.players.forEach(name=>{const b=document.createElement('button');b.className='big';b.textContent=name;b.onclick=()=>{player=name;chooseSubject()};$('nameButtons').appendChild(b)});
 
 $('grown').onclick=()=>{$('gate').style.display='block';$('gateAnswer').value='';$('gateAnswer').focus()};
 $('gateAnswer').oninput=e=>{if(e.target.value.trim()==='56'){report();show('parent')}};

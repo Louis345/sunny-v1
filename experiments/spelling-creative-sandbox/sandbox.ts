@@ -273,7 +273,7 @@ export function renderPage(run: SandboxRun): string {
       return { card, candidate };
     });
     // The kids see each maker's name (owner, 2026-12-06): they judge the game, not the brand.
-    return { id: child.id, player: child.player ?? null, all: cards.map(row => row.card), games: cards.filter(row => playable(row.candidate)).map(row => ({ card: row.card, label: labelFor(row.candidate.model), html: frameDoc(row.candidate.html, child), shot: row.candidate.screenshot ?? null })) };
+    return { id: child.id, player: child.player ?? null, subject: child.subject ?? "spelling", all: cards.map(row => row.card), games: cards.filter(row => playable(row.candidate)).map(row => ({ card: row.card, label: labelFor(row.candidate.model), html: frameDoc(row.candidate.html, child), shot: row.candidate.screenshot ?? null })) };
   });
   const data = JSON.stringify({ runId: run.runId, variant: run.variant ?? "plain", players: run.pickers, rounds, reveal }).replace(/</g, "\\u003c");
   const template = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "play-page.html"), "utf8");
