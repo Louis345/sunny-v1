@@ -326,6 +326,7 @@ import {
   recordCompanionGameResult,
 } from "./companionInteractionMemory";
 import { applyCompanionRelationshipToolUses, buildCompanionCallContext } from "./companionChildFacts";
+import { closetItemsNamed } from "./companionClosetFacts";
 import {
   readCompanionVideoCallTracePacket,
   recordCompanionVideoCallTraceEvent,
@@ -2949,7 +2950,17 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           conversationIntent: talk.conversationIntent,
           callClock: talk.callClockEvent ? showroomCallClockFacts(talk.childId, talk.callClockEvent) : undefined,
           companionMemory,
+          // The streaming call used to drop these, so the store never reached her in calls (2026-12-06).
+          shoppingContext: talk.shoppingContext,
+          shoppingEvent: talk.shoppingEvent,
+          closetFacts: talk.closetFacts,
         });
+        if (talk.closetFacts) {
+          const facts = talk.closetFacts;
+          console.log(
+            ` 🎮 [closet-talk] [turn] [told] companion=${talk.companionId} screen=${facts.screen} coins=${facts.coins} wearing=${JSON.stringify(facts.wearing)} trying=${JSON.stringify(facts.tryingOn)} wish=${JSON.stringify(facts.wish?.name ?? null)} taste=${JSON.stringify(facts.taste ?? null)} items=${facts.items.length} event=${JSON.stringify(facts.event ?? null)} heard=${JSON.stringify(talk.question)}`,
+          );
+        }
         const messages = buildShowroomClaudeMessages({
           question: talk.question,
           mode: talk.mode,
@@ -3200,6 +3211,12 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         console.log(
           ` 🎮 [companion-talk-stream] completed child=${talk.childId} companion=${talk.companionId} firstToken=${latencySpans.firstTokenMs ?? "n/a"}ms firstAudio=${latencySpans.firstAudioMs ?? "n/a"}ms total=${latencySpans.requestToResponseMs}ms`,
         );
+        if (talk.closetFacts) {
+          // Read afterwards to judge her agency (did she voice a like, dislike or want of her own?); it never steers her.
+          console.log(
+            ` 🎮 [closet-talk] [turn] [said] companion=${talk.companionId} named=${JSON.stringify(closetItemsNamed(spokenText, talk.closetFacts))} emotes=${companionCommands.length} firstTokenMs=${latencySpans.firstTokenMs ?? "n/a"} firstAudioMs=${latencySpans.firstAudioMs ?? "n/a"} totalMs=${latencySpans.requestToResponseMs ?? "n/a"} said=${JSON.stringify(spokenText)}`,
+          );
+        }
         sse("done", {
           ok: true,
           text: spokenText,

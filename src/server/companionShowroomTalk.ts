@@ -1,3 +1,4 @@
+import { closetFactLines, resolveClosetFacts, type ShowroomClosetFacts } from "./companionClosetFacts";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { readCompanionBaseSection } from "../companions/loader";
@@ -205,6 +206,8 @@ export type ResolvedShowroomTalkRequest = {
   lastVisualSummary?: string;
   shoppingContext?: ShowroomShoppingContext;
   shoppingEvent?: ShowroomShoppingEvent;
+  /** The closet/store screen's facts (owner 2026-12-06: facts only, her opinions are her own). */
+  closetFacts?: ShowroomClosetFacts;
   callClockEvent?: ShowroomCallClockEvent;
   companionLook?: ShowroomCompanionLook;
 };
@@ -902,6 +905,10 @@ export function resolveShowroomTalkRequest(
   if (shoppingEvent === null) {
     return { ok: false, status: 400, error: "invalid_shopping_event" };
   }
+  const closetFacts = resolveClosetFacts(raw.closetFacts);
+  if (closetFacts === null) {
+    return { ok: false, status: 400, error: "invalid_closet_facts" };
+  }
   const callClockEvent = raw.callClockEvent == null ? undefined
     : CALL_CLOCK_EVENTS.find((event) => event === raw.callClockEvent) ?? null;
   if (callClockEvent === null) {
@@ -927,6 +934,7 @@ export function resolveShowroomTalkRequest(
       ...(mode === "video_call" && conversationIntent && { conversationIntent }),
       ...(mode === "video_call" && shoppingContext && { shoppingContext }),
       ...(mode === "video_call" && shoppingEvent && { shoppingEvent }),
+      ...(mode === "video_call" && closetFacts && { closetFacts }),
       ...(mode === "video_call" && callClockEvent && { callClockEvent }),
       ...(mode === "video_call" && callTraceId && { callTraceId }),
       ...(mode === "video_call" && turnId && { turnId }),
@@ -983,6 +991,7 @@ export function buildShowroomTalkSystemPrompt(input: {
   companionMemory?: string;
   shoppingContext?: ShowroomShoppingContext;
   shoppingEvent?: ShowroomShoppingEvent;
+  closetFacts?: ShowroomClosetFacts;
   callClock?: ShowroomCallClockFacts;
 }): string {
   const callSource = input.callSource ?? "showroom";
@@ -1090,6 +1099,7 @@ export function buildShowroomTalkSystemPrompt(input: {
       `Saved item ids: ${shopping.savedItemIds.join(", ") || "none"}.`,
     );
   }
+  if (input.closetFacts) lines.push(...closetFactLines(input.closetFacts));
   if (input.shoppingEvent?.type === "item_reviewed") {
     lines.push(
       `Live store event: the child selected item id=${input.shoppingEvent.itemId} for review.`,

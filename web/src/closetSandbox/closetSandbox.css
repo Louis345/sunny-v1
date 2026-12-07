@@ -226,3 +226,12 @@ html, body, #root { margin: 0; height: 100%; background: #1b1530; overflow: hidd
 .cs-frame .cs-buy:not(.is-boss) { background: linear-gradient(180deg, #ffe27a, #ffc93c) !important; color: #5a3a00; box-shadow: 0 0 0 8px #fff, 0 8px 0 8px #e3a91c, 0 0 40px 14px rgba(255, 201, 60, .65); animation: cs-pop-in .3s ease-out both, cs-buy-pulse 1.4s ease-in-out .4s infinite; }
 .cs-frame .cs-buy.is-short { animation: cs-pop-in .3s ease-out both; }
 @keyframes cs-buy-pulse { 50% { transform: scale(1.07); } }
+
+/* dev-only latency readout (owner testing live talk) */
+.cs-latency { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: 620px; z-index: 9; font: 15px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: #f3effa; pointer-events: none; }
+.cs-latency-hint { background: rgba(27, 21, 48, .7); border-radius: 10px; padding: 6px 10px; text-align: center; }
+.cs-latency-row { background: rgba(27, 21, 48, .82); border-radius: 10px; padding: 6px 10px; margin-top: 4px; }
+.cs-latency-row:not(:first-child) { opacity: .55; }
+.cs-latency-row.is-failed { background: rgba(140, 20, 40, .85); }
+.cs-latency-times { display: flex; gap: 14px; font-weight: 700; color: #ffd24a; }
+.cs-latency-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

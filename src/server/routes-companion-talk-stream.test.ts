@@ -212,6 +212,40 @@ describe("POST /api/companions/:companionId/talk/stream", () => {
   // Owner, 2026-11-21 (Nuance Labs comparison): Claude took 1.3–2.0 s to start each FaceTime reply. Why the human caught
   // it: a side-by-side call felt slow. Why logs missed it: cache use was never logged on this route. Why the lab missed
   // it: no test checked that the cached part of the prompt stays the same from one turn to the next.
+  it("gives her the closet and store facts in a streamed call, after the cached part (the stream used to drop them)", async () => {
+    await postStream({
+      childId: "showroom",
+      question: "do you like it?",
+      mode: "video_call",
+      showroomTheme: "crystal",
+      callSource: "dev_preview",
+      relationshipState: "selected",
+      shoppingEvent: { type: "try_on_started", itemId: "plum-ribbon-dress" },
+      closetFacts: {
+        screen: "store",
+        coins: 240,
+        wearing: { clothes: "Teal Ribbon Dress", head: null },
+        tryingOn: ["Plum Ribbon Dress"],
+        taste: { loves: ["purple"], dislikes: ["brown"] },
+        wish: { name: "Plum Ribbon Dress", colour: "#c878ff", tier: "rare", price: 150 },
+        items: [{ name: "Plum Ribbon Dress", slot: "clothes", colour: "#c878ff", tier: "rare", price: 150, owned: false, styleTags: ["purple"] }],
+        event: "The child just tried the Plum Ribbon Dress on you.",
+      },
+    });
+    const system = anthropicState.streamCalls[0]?.system as Array<{ text: string }>;
+    expect(system[0].text).not.toContain("Closet and store facts");
+    const facts = system.slice(1).map((block) => block.text).join("\n");
+    expect(facts).toContain("Closet and store facts");
+    expect(facts).toContain("Plum Ribbon Dress | clothes | #c878ff | rare | 150 coins | not owned");
+    expect(facts).toContain("Live store event: the child just tried on item id=plum-ribbon-dress.");
+  });
+
+  it("refuses malformed closet facts", async () => {
+    const result = await postStream({ childId: "showroom", question: "hi", mode: "video_call", closetFacts: { screen: "kitchen", coins: 1, items: [] } });
+    expect(result.status).toBe(400);
+    expect(result.body).toContain("invalid_closet_facts");
+  });
+
   it("keeps the cached opening of the prompt identical across turns of one call, and times the context build", async () => {
     const base = { childId: "ila", mode: "video_call", showroomTheme: "crystal", callSource: "dev_preview", relationshipState: "selected" };
     await postStream({ ...base, question: "hi elli!", conversationIntent: "social" });

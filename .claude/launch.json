@@ -7,6 +7,12 @@
       "runtimeArgs": ["-c", "cd web && npx vite --config vite.closet-sandbox.config.ts"],
       "port": 5179,
       "url": "http://localhost:5179"
+    },
+    {
+      "name": "sunny-api-sandbox",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "DOTENV_CONFIG_PATH=${SUNNY_ENV_PATH:-$HOME/Development/sunny/.env} SUNNY_STATELESS=true PORT=3001 npx tsx src/server.ts"],
+      "port": 3001
     }
   ]
 }
