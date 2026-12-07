@@ -40,7 +40,7 @@ rewarding fight. Any public library from cdn.jsdelivr.net, unpkg.com or cdnjs.cl
 ```bash
 npx tsx experiments/spelling-creative-sandbox/sandbox.ts --set=boss --children=$HOME/SunnyBench/children \
   --models=claude-sonnet-5-5,claude-opus-5-5,claude-fable-5-2,gpt-6.2-sol,gemini-4-neon \
-  --pickers=Ila,Reina,Saori,Dad --max-cost-usd=40 --max-tokens=2000000
+  --pickers=<player names> --max-cost-usd=40 --max-tokens=2000000
 npx vitest run -c experiments/spelling-creative-sandbox/vitest.config.ts
 ```
 
