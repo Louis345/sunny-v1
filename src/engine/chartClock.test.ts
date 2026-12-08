@@ -79,7 +79,7 @@ describe("a lock is written to the chart when it is made", () => {
   });
 });
 
-// 2026-12-02 audit: one spelling week got 20 school forecasts locked on 12/2, after its recorded test date (11/30).
+// 2026-12-02 audit: one spelling week got 20 school forecasts locked on 12/2, after its recorded test date.
 // The chart only refused locks once the graded paper itself was entered, so a "prediction" made after the test
 // was taken, but before the paper came home, was accepted as a prediction.
 describe("the chart refuses a lock made on or after the test day", () => {

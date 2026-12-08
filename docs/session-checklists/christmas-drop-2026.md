@@ -77,7 +77,7 @@ new check in this file.
 ## Results (2026-11-25, lab server and Storybook on this Mac, no provider keys)
 
 Photos are kept on the dev Mac only (out of the public repo): all 12 pieces on Elli, the four garments, the two chest
-reveals and the closet row. In this build Reina's Matilda wears the same prepared body as Elli (the lab log said
+reveals and the closet row. In this build the second child's Matilda wears the same prepared body as Elli (the lab log said
 `companion=matilda body=/companions/elli-wardrobe-identity-preserved-v1.vrm`), so the Elli photos are what both girls
 see. Matilda's own prepared body is covered by the automated S1 test.
 
