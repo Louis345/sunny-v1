@@ -284,7 +284,9 @@ describe("successor boards (contract 21)", () => {
     const quest = { ...instrument("lantern", "Lantern Rescue", ["q-1", "b-1"], "quest"), libraryGame: "opus-reina", buildFrom: "hw-old/p1", repairChange: "a harder level" };
     const decided = await advanceCanonicalCycleFromEvidence({ childId: CHILD, homeworkId: HW, decide: async () => decision("generate_quest", { instruments: [questSuccessor.instruments[0]!, quest as never] }) }, { rootDir });
     const node = decided.nodes.find(row => row.role === "quest")!;
-    expect(node.implementationType).toBe("generated-game");
+    // A math Quest is written fresh by the math creator (Opus for Quest/Boss): no library, menu or re-run type stands on it.
+    expect(node.implementationType).toBeUndefined();
+    expect(node).not.toHaveProperty("reusedFrom");
     expect(node).not.toHaveProperty("libraryGame");
     expect(node).not.toHaveProperty("buildFrom");
     expect(node).not.toHaveProperty("repairChange");

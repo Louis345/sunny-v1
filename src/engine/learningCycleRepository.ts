@@ -1521,7 +1521,7 @@ function prepareSuccessorBoard(
         // No implementationType: the stop launches as its role (Quest/Boss, or an ordinary step for the Classroom), served from where bindGeneratedHtml writes it.
         : libraryGame ? { libraryGame }
         : source ? { implementationType: source.implementationType, reusedFrom: source.nodeId } : fresh && freshReady ? { implementationType: fresh.type as LearningCycleNodeContract["implementationType"] }
-        : builtForHer || (encounterStop && (spellingItems?.length || mathItems?.length)) ? { implementationType: "generated-game" as LearningCycleNodeContract["implementationType"] } : {}),
+        : builtForHer || (encounterStop && spellingItems?.length) ? { implementationType: "generated-game" as LearningCycleNodeContract["implementationType"] } : {}),
       theme: prescription.theme,
       ...(design ? { design } : {}),
       openingScreen: { title: prescription.title, purpose: prescription.openingPurpose },
