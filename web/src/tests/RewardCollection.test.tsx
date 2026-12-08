@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { RewardCollection } from "../components/RewardCollection";
 import { collectionView } from "../../../src/shared/rewardCatalog";
 
@@ -26,29 +26,5 @@ it("lets her play a game or wear an outfit she owns", () => {
   expect(onUse.mock.calls.map(call => call[0].id)).toEqual(["game:asteroid", "outfit:royal-crown"]);
 });
 
-// 2026-11-15 (Ila, Princess's closet): Wear on Cat Ears did nothing (they do not fit Princess yet; the only sign was a
-// line of text elsewhere on the page), and every dress showed the same teal emoji. Rule: a button she can see always
-// works; a dress shows its real colour.
-describe("only buttons that work, and dresses in their real colour", () => {
-  it("shows Wear only on what fits this companion; the rest is dimmed with no button", () => {
-    render(<RewardCollection ownedIds={["outfit:cat-ears", "outfit:sky-ribbon-dress"]} onUse={() => {}} canUse={(item) => item.id !== "outfit:cat-ears"} />);
-    const ears = screen.getByTestId("reward-tile-outfit:cat-ears");
-    expect(ears.querySelector("button")).toBeNull();
-    expect(ears.getAttribute("data-fits")).toBe("false");
-    expect(screen.getByTestId("reward-tile-outfit:sky-ribbon-dress").querySelector("button")?.textContent).toBe("Wear");
-  });
-
-  // 2026-11-28 (Ila on Yukari): a dimmed owned item says, in a picture, which companion can wear it.
-  it("tags an owned item that does not fit with the companions it does fit", () => {
-    render(<RewardCollection ownedIds={["outfit:cat-ears"]} canUse={() => false} fitsOnOf={() => [{ id: "elli", name: "Elli" }]} />);
-    const ears = screen.getByTestId("reward-tile-outfit:cat-ears");
-    expect(within(ears).getByTestId("fits-on-elli").getAttribute("aria-label")).toBe("Fits Elli");
-    expect(within(screen.getByTestId("reward-tile-outfit:rose-ribbon-dress")).queryByTestId("fits-on-elli")).toBeNull();
-  });
-
-  it("paints each outfit's icon in its real colour", () => {
-    render(<RewardCollection ownedIds={[]} tintOf={(item) => (item.id === "outfit:sky-ribbon-dress" ? "#7cc8ff" : undefined)} />);
-    const icon = screen.getByTestId("reward-tile-outfit:sky-ribbon-dress").querySelector(".reward-tile__icon") as HTMLElement;
-    expect(icon.style.backgroundColor).toBe("rgb(124, 200, 255)");
-  });
-});
+// The closet's invariants that lived here (a dimmed owned item shows who can wear it; a dress in its real colour) moved
+// to ClosetStore.test.tsx with the closet (wardrobe PR 2, 2026-12-07).

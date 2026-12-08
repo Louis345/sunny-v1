@@ -11,7 +11,7 @@ import {
   resolveEquippedWardrobeSelection,
 } from "../lib/wardrobeStore";
 import { resolvePreparedWardrobePresentation } from "../lib/wardrobeBodyProfiles";
-import { walletShopItems } from "../lib/wardrobeWallet";
+import { closetItems } from "../components/closet/closetItems";
 import prepared from "../lib/wardrobePrepared.generated.json";
 
 // Kimono outfit (owner, 2026-12-02: both girls asked for a kimono; nothing may be bought). A printed variant of the
@@ -57,7 +57,7 @@ describe("the kimono outfit in the catalog", () => {
 
   // Owner approved both prints 2026-12-02: they are goal items now, 1,500 coins each, unlocked by the surprise room.
   it("is approved: off the try-on list, priced 1,500 coins in both catalogs, on the shop shelf, never in a chest", () => {
-    const shelf = walletShopItems(WARDROBE_STORE_CATALOG, []).map(item => item.id);
+    const shelf = closetItems({ testing: false }).filter(item => item.price !== null).map(item => item.id);
     for (const id of KIMONO_IDS) {
       expect(AWAITING_TRY_ON_ITEM_IDS).not.toContain(id);
       expect(REWARD_CATALOG.find(row => row.wardrobeItemId === id), id).toMatchObject({ price: 1500, goal: true });

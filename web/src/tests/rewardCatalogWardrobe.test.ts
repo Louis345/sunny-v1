@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { LEDGER_ITEMS, REWARD_CATALOG, ledgerItemForWardrobe } from "../../../src/shared/itemLedger";
-import { AWAITING_TRY_ON_ITEM_IDS, WARDROBE_STORE_CATALOG, getCompatibleWardrobeItems } from "../lib/wardrobeStore";
-import { walletShopItems } from "../lib/wardrobeWallet";
+import { AWAITING_TRY_ON_ITEM_IDS, WARDROBE_STORE_CATALOG } from "../lib/wardrobeStore";
+import { closetItems, closetShelf } from "../components/closet/closetItems";
 import prepared from "../lib/wardrobePrepared.generated.json";
 
 const ELLI_BODY = (prepared as Array<{ companionId: string; modelUrl: string }>).find(body => body.companionId === "elli")!.modelUrl;
@@ -40,7 +40,7 @@ it("every non-seasonal earnable item is priced; seasonal items are chest-only", 
 });
 
 it("the hoodie, the blazer and at least seven distinct dress colours are on Elli's shelf", () => {
-  const shelf = walletShopItems(getCompatibleWardrobeItems(WARDROBE_STORE_CATALOG, ELLI_BODY, "elli"), []).map(item => item.id);
+  const shelf = closetShelf(closetItems({ testing: false }), { view: "store", slot: "clothes", owned: new Set(), companion: { id: "elli", modelUrl: ELLI_BODY } }).filter(entry => entry.item.price !== null).map(entry => entry.item.id);
   expect(shelf).toEqual(expect.arrayContaining(["comet-hoodie", "constellation-blazer"]));
   const dresses = WARDROBE_STORE_CATALOG.filter(item => item.templateId === "ribbon-dress" && shelf.includes(item.id));
   expect(dresses.length).toBeGreaterThanOrEqual(7);

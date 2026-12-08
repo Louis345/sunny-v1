@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { REWARD_GAMES } from "../../../src/shared/gameRegistry.generated";
 import { ARCADE_RULES } from "../../../src/shared/rewardCatalog";
 
-/** Spending elsewhere in the call (the outfit shop) announces her new saved balance with this event. */
+/** Spending elsewhere in the call (the closet's store) announces her new saved balance with this event. */
 export const COINS_CHANGED_EVENT = "sunny:coins-changed";
 export type CoinsChangedDetail = { childId: string; coins: number };
 
@@ -219,7 +219,7 @@ export function CallClock({ childId, callId, active, onMoment, onGoodbye }: {
 
   if (!active || !clock) return null;
   return (
-    // Bottom-left: the call's X, "Back to the call", Games and Go Shopping all live top-right (owner 2026-11-12).
+    // Bottom-left: the call's X, Games and the closet door all live top-right (owner 2026-11-12).
     <>
     <div className="pointer-events-auto fixed bottom-4 left-4 z-[1000]" data-testid="call-clock">
       <div className="flex items-center gap-3 rounded-full bg-black/60 px-4 py-2 text-white shadow-lg">

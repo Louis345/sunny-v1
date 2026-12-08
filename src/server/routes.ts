@@ -326,6 +326,7 @@ import {
   recordCompanionGameResult,
 } from "./companionInteractionMemory";
 import { applyCompanionRelationshipToolUses, buildCompanionCallContext } from "./companionChildFacts";
+import { closetItemsNamed } from "./companionClosetFacts";
 import {
   readCompanionVideoCallTracePacket,
   recordCompanionVideoCallTraceEvent,
@@ -418,8 +419,6 @@ const COMPANION_VIDEO_CALL_TRACE_EVENTS = new Set<CompanionVideoCallTraceEventNa
   "wardrobe_voice_requested",
   "wardrobe_store_exited",
   "companion_tool_rejected",
-  "shopping_speech_retry",
-  "shopping_speech_guard_failed",
   "speech_dropped_while_busy",
 ]);
 
@@ -2328,8 +2327,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           activeActivity: talk.activeActivity,
           activityReaction: talk.activityReaction,
           conversationIntent: talk.conversationIntent,
-          shoppingContext: talk.shoppingContext,
           shoppingEvent: talk.shoppingEvent,
+          closetFacts: talk.closetFacts,
           visualSnapshot: talk.visualSnapshot,
           visionRequested: Boolean(talk.visualSnapshot),
         },
@@ -2369,8 +2368,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         activeActivity: talk.activeActivity,
         activityReaction: talk.activityReaction,
         conversationIntent: talk.conversationIntent,
-        shoppingContext: talk.shoppingContext,
         shoppingEvent: talk.shoppingEvent,
+        closetFacts: talk.closetFacts,
         callClock: talk.callClockEvent ? showroomCallClockFacts(talk.childId, talk.callClockEvent) : undefined,
         companionMemory,
       });
@@ -2506,7 +2505,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
                 commandType: command?.type ?? null,
                 instruction:
                   requireGeneratedSpeech
-                    ? "Try-on reactions require one short in-character spoken opinion grounded in the code-owned shopping verdict. Do not include stage directions."
+                    ? "Try-on reactions require one short in-character spoken line, from your own taste and the closet facts. Do not include stage directions."
                     : talk.activityReaction
                     ? `Activity reactions need audible companionship. Answer with one short in-character line the companion should say aloud about this ${getCompanionActivityDescriptor(talk.activityReaction.activityId).displayName} moment. Do not include stage directions.`
                     : "If spoken words add value, answer with the exact short words the companion should say aloud. If the visual action is enough, return an empty string. Do not include stage directions.",
@@ -2559,7 +2558,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         rawText: text,
         companionCommandCount: companionCommands.length + activityRequests.length,
         requireGeneratedSpeech,
-        shoppingContextPresent: Boolean(talk.shoppingContext),
+        closetFactsPresent: Boolean(talk.closetFacts),
       });
       if (requireGeneratedSpeech && !spokenText) {
         console.error(
@@ -2949,7 +2948,16 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           conversationIntent: talk.conversationIntent,
           callClock: talk.callClockEvent ? showroomCallClockFacts(talk.childId, talk.callClockEvent) : undefined,
           companionMemory,
+          // The streaming call used to drop these, so the store never reached her in calls (2026-12-06).
+          shoppingEvent: talk.shoppingEvent,
+          closetFacts: talk.closetFacts,
         });
+        if (talk.closetFacts) {
+          const facts = talk.closetFacts;
+          console.log(
+            ` 🎮 [closet-talk] [turn] [told] companion=${talk.companionId} screen=${facts.screen} coins=${facts.coins} wearing=${JSON.stringify(facts.wearing)} trying=${JSON.stringify(facts.tryingOn)} wish=${JSON.stringify(facts.wish?.name ?? null)} taste=${JSON.stringify(facts.taste ?? null)} items=${facts.items.length} locked=${facts.items.filter((entry) => entry.locked).length} event=${JSON.stringify(facts.event ?? null)} heard=${JSON.stringify(talk.question)}`,
+          );
+        }
         const messages = buildShowroomClaudeMessages({
           question: talk.question,
           mode: talk.mode,
@@ -3200,6 +3208,12 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         console.log(
           ` 🎮 [companion-talk-stream] completed child=${talk.childId} companion=${talk.companionId} firstToken=${latencySpans.firstTokenMs ?? "n/a"}ms firstAudio=${latencySpans.firstAudioMs ?? "n/a"}ms total=${latencySpans.requestToResponseMs}ms`,
         );
+        if (talk.closetFacts) {
+          // Read afterwards to judge her agency (did she voice a like, dislike or want of her own?); it never steers her.
+          console.log(
+            ` 🎮 [closet-talk] [turn] [said] companion=${talk.companionId} named=${JSON.stringify(closetItemsNamed(spokenText, talk.closetFacts))} emotes=${companionCommands.length} firstTokenMs=${latencySpans.firstTokenMs ?? "n/a"} firstAudioMs=${latencySpans.firstAudioMs ?? "n/a"} totalMs=${latencySpans.requestToResponseMs ?? "n/a"} said=${JSON.stringify(spokenText)}`,
+          );
+        }
         sse("done", {
           ok: true,
           text: spokenText,

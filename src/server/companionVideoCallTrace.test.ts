@@ -43,8 +43,9 @@ describe("companion video call traces", () => {
     expect(routesSource).toContain('"wardrobe_voice_requested"');
     expect(routesSource).toContain('"wardrobe_store_exited"');
     expect(routesSource).toContain('"companion_tool_rejected"');
-    expect(routesSource).toContain('"shopping_speech_retry"');
-    expect(routesSource).toContain('"shopping_speech_guard_failed"');
+    // No producer ever emitted these (the shopping speech guard was deleted 2026-11-24).
+    expect(routesSource).not.toContain('"shopping_speech_retry"');
+    expect(routesSource).not.toContain('"shopping_speech_guard_failed"');
   });
 
   it("appends sanitized trace rows under logs/sessions YYYY/MM folders", () => {

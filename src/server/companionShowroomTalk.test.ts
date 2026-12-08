@@ -17,6 +17,25 @@ import {
 } from "./companionShowroomTalk";
 import { resolveShowroomTalkRouteFailure } from "./routes";
 import * as showroomTalkContract from "./companionShowroomTalk";
+import { resolveClosetFacts } from "./companionClosetFacts";
+
+const closetFacts = {
+  screen: "store",
+  coins: 80,
+  wearing: { clothes: null, head: "Royal Crown" },
+  tryingOn: ["Royal Crown"],
+  taste: { loves: ["sparkly"], dislikes: ["brown"] },
+  wish: { name: "Star Halo", colour: "#fff2a8", tier: "rare", price: 40 },
+  items: [
+    { name: "Royal Crown", slot: "head", colour: "#ffd54a", tier: "epic", price: 20, owned: false, styleTags: ["gold", "sparkly"] },
+    { name: "Star Halo", slot: "head", colour: "#fff2a8", tier: "rare", price: 40, owned: false, styleTags: ["celestial"] },
+  ],
+};
+// A screen from before the closet facts still sends the old mood-and-verdict shoppingContext; it is ignored, never refused.
+const legacyShoppingContext = {
+  mode: "try_on", visitId: "visit-1", walletBalance: 80, companionWish: "a celestial headpiece",
+  companionMood: { id: "dreamy", label: "dreamy and cosmic" }, selectedItem: null, ownedItemIds: [], savedItemIds: [],
+};
 
 describe("companion showroom talk contract", () => {
   const voiceOptions = [
@@ -136,7 +155,7 @@ describe("companion showroom talk contract", () => {
     });
   });
 
-  it("accepts bounded shopping truth for a companion call", () => {
+  it("accepts bounded closet facts for a companion call, and ignores an old shoppingContext", () => {
     const result = resolveShowroomTalkRequest(
       {
         childId: "ila",
@@ -145,63 +164,17 @@ describe("companion showroom talk contract", () => {
         showroomTheme: "crystal",
         mode: "video_call",
         question: "Do you like this one?",
-        shoppingContext: {
-          mode: "try_on",
-          visitId: "visit-elli-1",
-          walletBalance: 80,
-          companionWish: "a celestial headpiece",
-          companionMood: { id: "dreamy", label: "dreamy and cosmic" },
-          selectedItem: {
-            id: "royal-crown",
-            name: "Royal Crown",
-            price: 20,
-            category: "accessory",
-            styleTags: ["gold", "royal", "sparkly"],
-            owned: true,
-            saved: false,
-            preferenceMatch: true,
-            opinionVerdict: "reject",
-            opinionReasons: ["too royal for this mood"],
-            companionConsentsToWear: false,
-          },
-          ownedItemIds: ["royal-crown"],
-          savedItemIds: [],
-        },
+        closetFacts,
+        shoppingContext: legacyShoppingContext,
       },
-      {
-        routeCompanionId: "elli",
-        voiceOptions,
-        fallbackVoiceId: "voice_a",
-      },
+      { routeCompanionId: "elli", voiceOptions, fallbackVoiceId: "voice_a" },
     );
 
-    expect(result).toEqual({
-      ok: true,
-      request: expect.objectContaining({
-        shoppingContext: {
-          mode: "try_on",
-          visitId: "visit-elli-1",
-          walletBalance: 80,
-          companionWish: "a celestial headpiece",
-          companionMood: { id: "dreamy", label: "dreamy and cosmic" },
-          selectedItem: {
-            id: "royal-crown",
-            name: "Royal Crown",
-            price: 20,
-            category: "accessory",
-            styleTags: ["gold", "royal", "sparkly"],
-            owned: true,
-            saved: false,
-            preferenceMatch: true,
-            opinionVerdict: "reject",
-            opinionReasons: ["too royal for this mood"],
-            companionConsentsToWear: false,
-          },
-          ownedItemIds: ["royal-crown"],
-          savedItemIds: [],
-        },
-      }),
-    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.request.closetFacts).toMatchObject({ screen: "store", coins: 80, tryingOn: ["Royal Crown"] });
+    expect(result.request.closetFacts?.items).toHaveLength(2);
+    expect("shoppingContext" in result.request).toBe(false);
   });
 
   it("accepts a bounded try-on event and grounds a generated reaction in it", () => {
@@ -282,7 +255,7 @@ describe("companion showroom talk contract", () => {
     );
   });
 
-  it("rejects shopping context with invented negative currency", () => {
+  it("rejects closet facts with invented negative currency", () => {
     const result = resolveShowroomTalkRequest(
       {
         companionId: "elli",
@@ -290,29 +263,12 @@ describe("companion showroom talk contract", () => {
         showroomTheme: "crystal",
         mode: "video_call",
         question: "What can we buy?",
-        shoppingContext: {
-          mode: "entrance",
-          visitId: "visit-invalid",
-          walletBalance: -20,
-          companionWish: "something fun",
-          companionMood: { id: "bold", label: "bold and adventurous" },
-          selectedItem: null,
-          ownedItemIds: [],
-          savedItemIds: [],
-        },
+        closetFacts: { ...closetFacts, coins: -20 },
       },
-      {
-        routeCompanionId: "elli",
-        voiceOptions,
-        fallbackVoiceId: "voice_a",
-      },
+      { routeCompanionId: "elli", voiceOptions, fallbackVoiceId: "voice_a" },
     );
 
-    expect(result).toEqual({
-      ok: false,
-      status: 400,
-      error: "invalid_shopping_context",
-    });
+    expect(result).toEqual({ ok: false, status: 400, error: "invalid_closet_facts" });
   });
 
   it("preserves active tic-tac-toe context so Claude knows the game is open", () => {
@@ -612,7 +568,7 @@ describe("companion showroom talk contract", () => {
     expect(prompt).not.toContain("interactive Sunny learning companion");
   });
 
-  it("grounds shopping dialogue in exact store state without giving spending authority", () => {
+  it("grounds store talk in the closet facts without giving spending authority", () => {
     const prompt = buildShowroomTalkSystemPrompt({
       companionId: "elli",
       companionName: "Elli",
@@ -620,42 +576,29 @@ describe("companion showroom talk contract", () => {
       personality: "Warm, expressive, and honest about her preferences.",
       mode: "video_call",
       shoppingEvent: { type: "try_on_started", itemId: "royal-crown" },
-      shoppingContext: {
-        mode: "try_on",
-        visitId: "visit-elli-prompt",
-        walletBalance: 80,
-        companionWish: "a celestial headpiece",
-        companionMood: { id: "dreamy", label: "dreamy and cosmic" },
-        selectedItem: {
-          id: "royal-crown",
-          name: "Royal Crown",
-          price: 20,
-          category: "accessory",
-          styleTags: ["gold", "sparkly"],
-          owned: false,
-          saved: false,
-          preferenceMatch: true,
-          opinionVerdict: "reject",
-          opinionReasons: ["royal is not her mood today"],
-          companionConsentsToWear: false,
-        },
-        ownedItemIds: [],
-        savedItemIds: [],
-      },
+      closetFacts: resolveClosetFacts(closetFacts)!,
     });
 
-    expect(prompt).toContain("Active shared shopping context");
-    expect(prompt).toContain("Selected item: Royal Crown");
-    expect(prompt).toContain("Wallet balance: 80 demo coins");
-    expect(prompt).toContain("Companion wish: a celestial headpiece");
+    expect(prompt).toContain("Closet and store facts");
+    expect(prompt).toContain("- Royal Crown | head | #ffd54a | epic | 20 coins | not owned | gold, sparkly");
+    expect(prompt).toContain("The child's coins (her real saved coins): 80.");
+    expect(prompt).toContain("Your wish: the Star Halo");
     expect(prompt).toContain("The child controls spending");
-    expect(prompt).toContain("wearing the selected item in the try-on view");
-    expect(prompt).toContain("The selected item is for you, the companion");
-    expect(prompt).toContain("the child decides what to buy");
-    expect(prompt).toContain("cannot be bought-and-worn or equipped");
     expect(prompt).toContain("Live store event: the child just tried on item id=royal-crown.");
     expect(prompt).toContain("This event came from the store screen, not from words the child spoke.");
-    expect(prompt).not.toContain("Code-owned companion verdict");
+  });
+
+  // Owner 2026-12-06: facts only. Hash-picked moods and verdicts, and pretend "demo coins", are gone from her prompt.
+  it("never gives her a mood, a verdict or demo coins", () => {
+    const prompt = buildShowroomTalkSystemPrompt({
+      companionId: "elli", companionName: "Elli", showroomTheme: "crystal", personality: "", mode: "video_call",
+      shoppingEvent: { type: "item_reviewed", itemId: "royal-crown" },
+      closetFacts: resolveClosetFacts(closetFacts)!,
+      shoppingContext: legacyShoppingContext,
+    } as Parameters<typeof buildShowroomTalkSystemPrompt>[0]);
+    expect(prompt.toLowerCase()).not.toContain("demo coins");
+    expect(prompt.toLowerCase()).not.toContain("mood");
+    expect(prompt.toLowerCase()).not.toContain("verdict");
   });
 
   it("keeps an active game as background when the child is just socializing", () => {
@@ -1194,7 +1137,7 @@ describe("companion showroom talk contract", () => {
       resolveShowroomSpokenText({
         rawText: "",
         companionCommandCount: 0,
-        shoppingContextPresent: true,
+        closetFactsPresent: true,
       }),
     ).toBe("");
   });
@@ -1301,8 +1244,9 @@ describe("companion showroom talk contract", () => {
       'talk.shoppingEvent?.type === "try_on_started"',
     );
     expect(routeSource).toContain(
-      "Try-on reactions require one short in-character spoken opinion",
+      "Try-on reactions require one short in-character spoken line, from your own taste and the closet facts.",
     );
+    expect(routeSource).not.toContain("code-owned shopping verdict");
     expect(routeSource).toContain("requireGeneratedSpeech");
     expect(routeSource).toContain("generated_try_on_reaction_missing");
   });
@@ -1333,45 +1277,19 @@ describe("call clock events", () => {
   });
 });
 
-// Owner 2026-11-12: "not for me today" is the companion's opinion, never a lock. The talk server refused any
-// shopping context where a rejected item could still be worn, so her voice would have broken on those items.
-describe("a companion's rejection is an opinion the child can overrule", () => {
-  const shoppingContext = {
-    mode: "try_on", visitId: "visit-elli", walletBalance: 80, companionWish: "a celestial headpiece",
-    companionMood: { id: "dreamy", label: "dreamy and cosmic" },
-    selectedItem: { id: "royal-crown", name: "Royal Crown", price: 50, category: "accessory", styleTags: ["gold", "royal"],
-      owned: false, saved: false, preferenceMatch: false, opinionVerdict: "reject", opinionReasons: ["not feeling royal today"], companionConsentsToWear: true },
-    ownedItemIds: [], savedItemIds: [],
-  };
-  it("accepts the context and tells her the child decides", () => {
-    const resolved = resolveShowroomTalkRequest(
-      { companionId: "elli", question: "Do you like it?", voiceId: "voice_a", mode: "video_call", shoppingContext },
-      { routeCompanionId: "elli", voiceOptions: [{ id: "voice_a", label: "A", language: "en", default: true }] },
-    );
-    expect(resolved.ok).toBe(true);
-    if (!resolved.ok) return;
-    const prompt = buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "aurora", personality: "warm", mode: "video_call", shoppingContext: resolved.request.shoppingContext });
-    expect(prompt).toContain("What you think of it is yours, from your own taste; the child decides what to buy.");
-    expect(prompt).not.toContain("cannot be bought-and-worn");
-  });
-});
-
 // Owner 2026-11-12: when the child buys the companion's wish, the companion recognizes it and celebrates.
+// Now a closet fact: the screen names what just happened, and her wish line names the item.
 it("tells the companion the child just made her wish come true", () => {
-  const shoppingContext = {
-    mode: "entrance", visitId: "visit-elli", walletBalance: 40, companionWish: "a celestial headpiece",
-    companionMood: { id: "dreamy", label: "dreamy and cosmic" }, selectedItem: null,
-    ownedItemIds: ["star-halo"], savedItemIds: [], wishFulfilled: { itemId: "star-halo", name: "Star Halo" },
-  };
   const resolved = resolveShowroomTalkRequest(
-    { companionId: "elli", question: "Look!", voiceId: "voice_a", mode: "video_call", shoppingContext },
+    { companionId: "elli", question: "Look!", voiceId: "voice_a", mode: "video_call",
+      closetFacts: { ...closetFacts, event: "The child just bought your wish, the Star Halo, with her coins." } },
     { routeCompanionId: "elli", voiceOptions: [{ id: "voice_a", label: "A", language: "en", default: true }] },
   );
   expect(resolved.ok).toBe(true);
   if (!resolved.ok) return;
-  expect(resolved.request.shoppingContext?.wishFulfilled).toEqual({ itemId: "star-halo", name: "Star Halo" });
-  const prompt = buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "aurora", personality: "warm", mode: "video_call", shoppingContext: resolved.request.shoppingContext });
-  expect(prompt).toContain("The child just made your wish come true: Star Halo");
+  const prompt = buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "aurora", personality: "warm", mode: "video_call", closetFacts: resolved.request.closetFacts });
+  expect(prompt).toContain("Your wish: the Star Halo");
+  expect(prompt).toContain("Just now on the screen (this is not the child's words): The child just bought your wish, the Star Halo, with her coins.");
 });
 
 describe("empty companion reply (audit: no inserted line)", () => {

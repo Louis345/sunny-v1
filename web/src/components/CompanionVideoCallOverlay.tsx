@@ -7,7 +7,7 @@ import {
   Mic,
   PhoneOff,
   Send,
-  ShoppingBag,
+  Shirt,
   Video,
   VideoOff,
   X,
@@ -416,28 +416,25 @@ export function CompanionVideoCallOverlay({
             {onGoShopping && (
               <button
                 type="button"
-                aria-label="Go Shopping"
+                aria-label="Closet"
                 onClick={onGoShopping}
                 style={{
                   minHeight: 44,
+                  minWidth: 52,
                   borderRadius: 8,
                   border: "1px solid rgba(255,255,255,0.18)",
                   background: "rgba(255,236,159,0.94)",
                   color: "#392f18",
-                  padding: "0 14px",
+                  padding: "0 12px",
                   display: "inline-flex",
                   alignItems: "center",
-                  gap: 7,
-                  fontFamily: "Lexend, system-ui, sans-serif",
-                  fontSize: 12,
-                  fontWeight: 900,
-                  whiteSpace: "nowrap",
+                  justifyContent: "center",
                   cursor: "pointer",
                   boxShadow: "0 12px 30px rgba(0,0,0,0.18)",
                 }}
               >
-                <ShoppingBag size={16} aria-hidden />
-                {CALL_SCREEN_CONTROLS.shop.label}
+                {/* Wordless (wardrobe PR 2): a shirt picture opens her closet. */}
+                <Shirt size={22} aria-hidden />
               </button>
             )}
             <button

@@ -129,3 +129,12 @@ export const CHEST_RARITY_ODDS: ReadonlyArray<{ rarity: RewardRarity; below: num
 ];
 /** Of the lucky rolls, the share that drops a catalog item while she still has items to find. */
 export const ITEM_SHARE = 0.75;
+
+/** Each companion's wardrobe row (wardrobe revamp, 2026-12-07): her wishes in order (wardrobe item ids; the store
+ * shows the first she does not own) and her taste as style tags, seeded from her persona. Facts for her model, not
+ * rules: her opinions stay her own. A companion without a row has no wish card. */
+export const COMPANION_CLOSET: Readonly<Record<string, { wishes: readonly string[]; taste: { loves: readonly string[]; dislikes: readonly string[] } }>> = {
+  elli: { wishes: ["plum-ribbon-dress", "star-halo", "rose-ribbon-dress"], taste: { loves: ["sparkly", "celestial", "purple", "magical"], dislikes: ["brown"] } },
+  matilda: { wishes: ["constellation-blazer", "sleeveless-dress", "star-halo"], taste: { loves: ["classic", "elegant", "blue"], dislikes: ["cute"] } },
+  princess: { wishes: ["royal-crown", "star-halo"], taste: { loves: ["elegant", "royal", "gold"], dislikes: ["cozy"] } },
+};

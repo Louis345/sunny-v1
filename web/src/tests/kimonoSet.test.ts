@@ -6,7 +6,7 @@ import { attachWardrobeAccessory, removeWardrobeAccessory } from "../lib/wardrob
 import { accessoryFitId } from "../lib/wardrobeAccessoryFit";
 import { resolvePreparedWardrobePresentation } from "../lib/wardrobeBodyProfiles";
 import { AWAITING_TRY_ON_ITEM_IDS, WARDROBE_STORE_CATALOG, getCompatibleWardrobeItems } from "../lib/wardrobeStore";
-import { walletShopItems } from "../lib/wardrobeWallet";
+import { closetItems } from "../components/closet/closetItems";
 
 // Kimono set (owner, 2026-12-02: both girls keep asking for a kimono). Only the safe paths of
 // docs/WARDROBE_CONTENT_PIPELINE.md: hair pieces built in code on the crown's proven fit. A new kimono garment shape
@@ -56,7 +56,7 @@ describe("the kimono set", () => {
       expect(AWAITING_TRY_ON_ITEM_IDS, id).not.toContain(id);
       expect(REWARD_CATALOG.find(row => row.wardrobeItemId === id), id).toMatchObject({ price: 500, goal: true, slot: "head" });
     }
-    const shelf = walletShopItems(WARDROBE_STORE_CATALOG, []).map(item => item.id);
+    const shelf = closetItems({ testing: false }).filter(item => item.price !== null).map(item => item.id);
     for (const id of KIMONO_ACCESSORY_IDS) expect(shelf, id).toContain(id);
   });
 

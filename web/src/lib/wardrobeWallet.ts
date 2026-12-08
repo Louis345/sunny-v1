@@ -1,4 +1,4 @@
-import { REWARD_CATALOG, type RewardItem } from "../../../src/shared/itemLedger";
+import { REWARD_CATALOG } from "../../../src/shared/itemLedger";
 import {
   WARDROBE_STORE_STORAGE_KEY,
   createInitialWardrobeStoreState,
@@ -6,7 +6,6 @@ import {
   resolveEquippedWardrobeSelection,
   type EquippedWardrobe,
   type WardrobeSelection,
-  type WardrobeStoreItem,
   type WardrobeStoreState,
 } from "./wardrobeStore";
 
@@ -19,13 +18,8 @@ export type ChartWearing = { outfitItemId?: string; accessoryItemId?: string; ch
  */
 export type ServerWallet = { coins: number; ownedRewardIds: string[]; unlockedRewardIds?: string[]; wearing?: Record<string, ChartWearing> };
 
-/** The reward catalog row for a wardrobe item; it holds the coin price and the server's item id. */
-export function rewardForWardrobeItem(wardrobeItemId: string): RewardItem | undefined {
-  return REWARD_CATALOG.find((item) => item.kind === "outfit" && item.wardrobeItemId === wardrobeItemId);
-}
-
 /**
- * The shop on her real coins (owner, 2026-11-07): the server's balance replaces any browser ledger, and
+ * The closet on her real coins (owner, 2026-11-07): the server's balance replaces any browser ledger, and
  * only what the server says she owns is in her closet, so demo purchases can never leak into her wallet.
  */
 export function withServerWallet(state: WardrobeStoreState, wallet: ServerWallet): WardrobeStoreState {
@@ -50,11 +44,6 @@ export function withServerWallet(state: WardrobeStoreState, wallet: ServerWallet
     savedItemIds: state.savedItemIds.filter((id) => !owned.includes(id)),
     equippedByCompanion,
   };
-}
-
-/** Items the wallet shop shows: anything with a coin price, plus anything she already owns. */
-export function walletShopItems(items: readonly WardrobeStoreItem[], ownedWardrobeIds: readonly string[]): WardrobeStoreItem[] {
-  return items.filter((item) => ownedWardrobeIds.includes(item.id) || rewardForWardrobeItem(item.id)?.price !== undefined);
 }
 
 /** Her per-child browser closet, as the kiosk saved it before looks moved to her chart. */

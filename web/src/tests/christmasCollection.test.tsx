@@ -1,7 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { RewardCollection } from "../components/RewardCollection";
-import { TryOnTray, type TryOnEntry } from "../components/TryOnTray";
 import { CHRISTMAS_2026, REWARD_CATALOG } from "../../../src/shared/rewardCatalog";
 
 // Christmas drop 2026, S5 (owner, 2026-11-25): the Christmas set shows as greyed-out shapes, filling in as she wins
@@ -18,16 +17,27 @@ describe("the Christmas set in her collection", () => {
   });
 });
 
-describe("the Christmas set in the try-on closet", () => {
-  const entries: TryOnEntry[] = christmas.map((item, index) => ({ item, owned: index === 0, fits: true, worn: false, chest: item.rarity }));
-  it("shows a second row of shapes: won ones wearable, the rest greyed shapes of themselves, not padlocks", () => {
-    render(<TryOnTray entries={entries} onWear={vi.fn()} onOriginal={vi.fn()} onClose={vi.fn()} companionName="Elli" />);
-    const row = screen.getByTestId("try-on-season-row");
-    expect(within(row).getByTestId(`try-on-${christmas[0]!.id}`).getAttribute("aria-label")).toBe(`Wear ${christmas[0]!.name}`);
-    const locked = within(row).getByTestId(`try-on-${christmas[1]!.id}`);
-    expect(locked.getAttribute("data-shape")).toBe("greyed");
-    expect(locked.textContent).toBe(christmas[1]!.icon);
-    expect(row.textContent).not.toMatch(/[a-z]{3,}/i);
+// Rewritten 2026-12-07 for the new closet (wardrobe PR 2): a won piece is in her closet to wear; the rest are in the
+// store as pictures of themselves marked chest-only (never sold), with no text she needs to read.
+describe("the Christmas set in the closet and store", () => {
+  it("a won piece is wearable in her closet; the rest are chest-only pictures in the store, no words", async () => {
+    const { ClosetStore } = await import("../components/closet/ClosetStore");
+    const { resolvePreparedWardrobePresentation } = await import("../lib/wardrobeBodyProfiles");
+    const { fireEvent, waitFor, cleanup } = await import("@testing-library/react");
+    const hats = christmas.filter(item => item.slot === "head");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, json: async () => (url.includes("/wallet/") ? { coins: 0, ownedRewardIds: [hats[0]!.id] } : { ok: true }) })));
+    const elli = { id: "elli", name: "Elli", modelUrl: resolvePreparedWardrobePresentation("elli")!.bodyModelUrl };
+    render(<ClosetStore companion={elli} companionPreview={<div />} wallet={{ childId: "season-child" }} onWardrobeChange={vi.fn()} onExit={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "head" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: hats[0]!.name })).toBeTruthy());
+    fireEvent.click(screen.getByTestId("store"));
+    const other = screen.getByRole("button", { name: hats[1]!.name });
+    expect(other.getAttribute("data-how")).toBe("chest_only");
+    expect(other.textContent).toContain(hats[1]!.icon);
+    expect(other.textContent).not.toMatch(/[a-z]{3,}/i);
+    cleanup();
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
   });
 });
 
