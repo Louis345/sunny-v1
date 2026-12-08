@@ -6,7 +6,7 @@ import { openChart } from "../chart/db";
 import { appendEvent } from "../chart/appendEvent";
 import { factId } from "../chart/spelling/schemas";
 import { strictBudget } from "../engine/plannerTransport";
-import { READ_PAPER_TOOL } from "./schoolPaperReader";
+import { READ_PAPER_TOOL, mergePageText, paperReaderModel } from "./schoolPaperReader";
 import { parsePaperName, resolveSunnyRoot, sortInbox, type PaperReader, type PaperReading } from "./schoolPaperSorter";
 
 // Owner 2026-12-08: a parent drops a scanned paper into "Sunny Inbox"; Sunny files it in the child's chart (original,
@@ -84,6 +84,31 @@ it("what the sorter writes besides records has a lifetime row: its chart backups
   expect(rule("SunnyData/backups")?.removable("paper-sorter-ada-2026-12-09.db", true)).toBe(true);
   expect(rule("SunnyData/backups")?.removable("other-backup-20261203", true)).toBe(false);
   expect(rule("SunnyData/paper-sorter-logs")?.removable("2026-12-09.log", true)).toBe(true);
+});
+
+// Owner 2026-12-08: cheapest setup first, verify later. Free on-device OCR gives the page text; the vision model only
+// transcribes a page OCR could not read. Every row names what read it, so a stronger model can re-read and compare.
+it("page text comes from free OCR where it read the page, and from the model only where OCR came back empty", () => {
+  const ocr = { engine: "apple-vision-ocr", pages: [{ page: 1, text: "Lesson 6.1 Problem Solving: Model Division with equal groups of counters" }, { page: 2, text: "" }] };
+  expect(mergePageText(ocr, [{ page: 1, text: "model page one" }, { page: 2, text: "handwritten page two" }], "claude-haiku-5-5")).toEqual([
+    { page: 1, text: ocr.pages[0]!.text, source: "apple-vision-ocr" },
+    { page: 2, text: "handwritten page two", source: "claude-haiku-5-5" },
+  ]);
+  expect(mergePageText(null, [{ page: 1, text: "only the model" }], "m")).toEqual([{ page: 1, text: "only the model", source: "m" }]);
+});
+
+it("the reading model is one config value, Haiku 5.5 unless set", () => {
+  expect(paperReaderModel({})).toBe("claude-haiku-5-5");
+  expect(paperReaderModel({ SUNNY_PAPER_READER_MODEL: "claude-opus-5-5" })).toBe("claude-opus-5-5");
+});
+
+it("each page row names what read it: the OCR engine or the model", async () => {
+  const s = setup();
+  drop(s.inbox, "2026-12-09 Ada math homework.pdf");
+  await sortInbox({ root: s.sunny, dataDir: s.dataDir, chartDir: s.chartDir, children: CHILDREN, homeworkIncomingDir: s.incoming,
+    reader: reader(reading({ pages: [{ page: 1, text: "Name Ada", source: "apple-vision-ocr" }, { page: 2, text: "back page", source: "fake-reader" }] })) });
+  const pages = events(s.chartDir, "ada").filter(r => r.type === "document.page_read").map(r => r.payload.modelId);
+  expect(pages).toEqual(["apple-vision-ocr", "fake-reader"]);
 });
 
 it("finds the Sunny folder in Google Drive when it is there, otherwise the Desktop, and an override wins", () => {

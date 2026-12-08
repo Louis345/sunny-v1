@@ -34,7 +34,8 @@ const SETTLE_MS = 60_000;
 export type Mark = "right" | "wrong" | "partial" | "unmarked";
 export type PaperReading = {
   readable: boolean; unreadableReason: string | null; nameOnPaper: string | null; teacher: string | null; title: string | null; paperDate: string | null;
-  pages: Array<{ page: number; text: string }>;
+  /** source: what read the page (an OCR engine or a model id); missing means the reading model. */
+  pages: Array<{ page: number; text: string; source?: string }>;
   questions: Array<{ n: string; page: number | null; prompt: string | null; response: string | null; key: string | null; skill: string | null;
     lesson: string | null; standard: string | null; teacherMark: Mark; readerMark: "right" | "wrong" | "partial" | "unclear"; points: number | null;
     help: Array<{ kind: "prompted" | "told_to_redo" | "visual" | "reminders" | "broke_into_steps" | "read_aloud" | "other"; text: string }> }>;
@@ -193,7 +194,7 @@ function plan(paper: PaperName, reading: PaperReading, hash: string, fileName: s
   const document: Record<string, unknown> = { documentId, kind: documentKind(paper.kind), subject: paper.subject, documentDate: reading.paperDate,
     author: reading.teacher, fileHash: hash, fileName, keptAt: "", pages: Math.max(1, reading.pages.length), ...(parentNote ? { parentNote } : {}) };
   const rows: PlannedRow[] = [{ type: "document.ingested", payload: document }];
-  for (const page of reading.pages) rows.push({ type: "document.page_read", payload: { documentId, fileHash: hash, page: page.page, text: page.text, modelId } });
+  for (const page of reading.pages) rows.push({ type: "document.page_read", payload: { documentId, fileHash: hash, page: page.page, text: page.text, modelId: page.source ?? modelId } });
   let testMatch: string | null = null, assignmentId: string | null = null;
   if (paper.kind === "test") {
     const testDate = reading.testDate ?? reading.paperDate ?? paper.date;

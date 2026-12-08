@@ -2,7 +2,10 @@
  * The school-paper sorter's reader (owner, 2026-12-08): one vision call per paper that writes down what is on it —
  * the name written on it, every page's full text, every question with its Go Math lesson and state standard, the
  * teacher's own marks and Sunny's separate reading, and any dates it announces. Code decides what to do with it.
- * Model: SUNNY_PAPER_READER_MODEL (default claude-opus-5-5; records must be right, so the strongest reader).
+ * Owner 2026-12-08, cheapest setup first and verify later: page text comes from macOS's free on-device OCR
+ * (scripts/paper-sorter/ocr.js, Apple Vision); the model reads names, questions, codes, marks and dates, and
+ * transcribes only pages OCR could not read. Model: SUNNY_PAPER_READER_MODEL, default claude-haiku-5-5. Every row
+ * names what read it, so a stronger model can re-read any paper later and show where they disagree.
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { execFile as execFileCallback } from "node:child_process";
@@ -11,9 +14,42 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { requestForModel, strictTool } from "../engine/plannerTransport";
+import { isWeakExtractedText } from "../engine/assignmentSourceExtraction";
 import type { PaperReader, PaperReading } from "./schoolPaperSorter";
 
 const execFile = promisify(execFileCallback);
+export const paperReaderModel = (env: NodeJS.ProcessEnv = process.env) => env.SUNNY_PAPER_READER_MODEL?.trim() || "claude-haiku-5-5";
+type OcrResult = { engine: string; pages: Array<{ page: number; text: string }> };
+const weakPage = (text: string) => isWeakExtractedText(text);
+
+/** OCR's text where it read the page; the model's transcription only where OCR came back empty or near-empty. */
+export function mergePageText(ocr: OcrResult | null, modelPages: Array<{ page: number; text: string }>, modelId: string) {
+  const byPage = new Map(modelPages.map(p => [p.page, p.text]));
+  if (!ocr?.pages.length) return modelPages.map(p => ({ page: p.page, text: p.text, source: modelId }));
+  return ocr.pages.map(p => !weakPage(p.text) || !byPage.has(p.page)
+    ? { page: p.page, text: p.text, source: ocr.engine }
+    : { page: p.page, text: byPage.get(p.page)!, source: modelId });
+}
+
+/** One OCR result for the whole paper: a PDF's pages, or one page per photo, numbered in order. A failure is logged and the model reads instead. */
+async function ocrPaper(files: string[]): Promise<OcrResult | null> {
+  const script = path.resolve(__dirname, "../../scripts/paper-sorter/ocr.js");
+  const pages: OcrResult["pages"] = [];
+  let engine = "apple-vision-ocr";
+  try {
+    for (const file of files) {
+      const { stdout } = await execFile("osascript", ["-l", "JavaScript", script, file], { maxBuffer: 1024 * 1024 * 20, timeout: 300_000 });
+      const result = JSON.parse(stdout) as OcrResult;
+      engine = result.engine;
+      for (const p of result.pages) pages.push({ page: pages.length + 1, text: p.text });
+    }
+    console.log(` 🎮 [paper-reader] [ocr] [ok] engine=${engine} pages=${pages.length} weak=${pages.filter(p => weakPage(p.text)).length}`);
+    return { engine, pages };
+  } catch (error) {
+    console.error(` 🎮 [paper-reader] [ocr] [failed] reason=${error instanceof Error ? error.message.split("\n")[0] : String(error)} fallback=model`);
+    return null;
+  }
+}
 const MAX_EDGE = 1800;
 const nullable = (type: string, description?: string) => ({ type: [type, "null"], ...(description ? { description } : {}) });
 const MARK = ["right", "wrong", "partial", "unmarked"];
@@ -32,7 +68,7 @@ export const READ_PAPER_TOOL = strictTool({
       teacher: nullable("string", "The teacher or class name printed on the paper, if any."),
       title: nullable("string", "The paper's own title, e.g. \"Lesson 6.1 Homework\" or \"Chapter 5 Test\"."),
       paperDate: nullable("string", "A date written on the paper itself, as YYYY-MM-DD, or null."),
-      pages: { type: "array", description: "Every page, in order, with its full text transcribed (printed text, the child's handwriting, and teacher marks in [brackets]).",
+      pages: { type: "array", description: "Only the pages you are asked to transcribe, each in full (printed text, the child's handwriting, and teacher marks in [brackets]).",
         items: { type: "object", additionalProperties: false, required: ["page", "text"], properties: { page: { type: "integer" }, text: { type: "string" } } } },
       questions: { type: "array", description: "Every numbered question or spelling word the child answered or was asked. Empty for newsletters and report cards.",
         items: { type: "object", additionalProperties: false,
@@ -78,7 +114,9 @@ async function imageBlock(file: string, scratch: string): Promise<Anthropic.Imag
 }
 
 export const readSchoolPaper: PaperReader = async ({ files, paper, childNames }) => {
-  const model = process.env.SUNNY_PAPER_READER_MODEL?.trim() || "claude-opus-5-5";
+  const model = paperReaderModel();
+  const ocr = await ocrPaper(files);
+  const weak = ocr ? ocr.pages.filter(p => weakPage(p.text)).map(p => p.page) : null;
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-paper-read-"));
   try {
     const content: Anthropic.MessageParam["content"] = [];
@@ -89,11 +127,13 @@ export const readSchoolPaper: PaperReader = async ({ files, paper, childNames })
     content.push({ type: "text", text: [
       `This is one school paper from a grade 3 student (${files.length} file${files.length === 1 ? "" : "s"}). The parent labelled it as ${paper.subject ?? ""} ${paper.kind}.`,
       `The students in this family are ${childNames.join(" and ")}. Report the student name written on the paper exactly as written; if none is written, say null. Do not use the parent's label to decide whose paper it is.`,
-      "Transcribe every page in full. List every question with its lesson and standard codes where the page shows them. Record teacher marks only where the teacher actually marked; give your own reading separately.",
+      ocr ? `Text read from each page by OCR (it cannot see handwriting well or teacher marks; trust the images over it):\n${ocr.pages.map(p => `--- page ${p.page} ---\n${p.text}`).join("\n")}` : "",
+      !ocr ? "Transcribe every page in full in pages." : weak!.length ? `In pages, transcribe only page${weak!.length === 1 ? "" : "s"} ${weak!.join(", ")} (OCR could not read ${weak!.length === 1 ? "it" : "them"}); leave the rest out.` : "OCR read every page: return pages as an empty list.",
+      "List every question with its lesson and standard codes where the page shows them. Record teacher marks only where the teacher actually marked; give your own reading separately.",
       "Call record_school_paper once.",
     ].join("\n") });
     const client = new Anthropic();
-    const request = requestForModel({ model, max_tokens: 32000, tools: [READ_PAPER_TOOL], tool_choice: { type: "tool", name: READ_PAPER_TOOL.name },
+    const request = requestForModel({ model, max_tokens: 16000, tools: [READ_PAPER_TOOL], tool_choice: { type: "tool", name: READ_PAPER_TOOL.name },
       messages: [{ role: "user", content }] } as Anthropic.Messages.MessageCreateParamsNonStreaming);
     const started = Date.now();
     console.log(` 🎮 [paper-reader] [request] [sent] model=${model} files=${files.length}`);
@@ -101,6 +141,7 @@ export const readSchoolPaper: PaperReader = async ({ files, paper, childNames })
     console.log(` 🎮 [paper-reader] [request] [received] model=${model} elapsed_ms=${Date.now() - started} stop=${message.stop_reason} input_tokens=${message.usage.input_tokens} output_tokens=${message.usage.output_tokens}`);
     const call = message.content.find((block): block is Anthropic.ToolUseBlock => block.type === "tool_use" && block.name === READ_PAPER_TOOL.name);
     if (!call) throw new Error(`reader_no_record:stop=${message.stop_reason}`);
-    return { ...(call.input as Omit<PaperReading, "modelId">), modelId: model };
+    const input = call.input as Omit<PaperReading, "modelId">;
+    return { ...input, pages: mergePageText(ocr, input.pages, model), modelId: model };
   } finally { fs.rmSync(scratch, { recursive: true, force: true }); }
 };

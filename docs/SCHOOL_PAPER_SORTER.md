@@ -26,7 +26,11 @@ with that name is many photos of one paper.
 1. Waits if the paper changed in the last minute (still being copied).
 2. Reads the file name. A name it cannot read goes to `Needs a look`. It never guesses the child.
 3. Same bytes already in her chart → `Needs a look` ("already filed"); nothing is written twice.
-4. Reads the paper with the vision model (`SUNNY_PAPER_READER_MODEL`, default `claude-opus-5-5`, one call per paper).
+4. Reads the paper. Page text comes from macOS's free on-device OCR (`scripts/paper-sorter/ocr.js`, Apple Vision, no
+   Xcode needed). One vision-model call per paper (`SUNNY_PAPER_READER_MODEL`, default `claude-haiku-5-5`, owner
+   2026-12-08: cheapest setup first, verify later) reads the name, questions, codes, marks and dates, and transcribes
+   only pages OCR could not read. Every row names what read it (`modelId`: `apple-vision-ocr` or the model id), so a
+   stronger model can re-read any paper later and show where they disagree.
    The name written on the paper must be the child in the file name and not her sister; no name, another name, an
    unreadable paper, or a reader failure → `Needs a look`. Newsletters carry no child's name and are accepted.
 5. Backs up her chart (`~/SunnyData/backups/paper-sorter-<child>-<time>.db`, kept 30 days).
