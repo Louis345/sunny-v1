@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HallwaySfx } from "./hallwaySfx";
 import type { SubjectDoor, SurpriseRoom } from "../../../../src/shared/subjectDoor";
-import { REWARD_CATALOG } from "../../../../src/shared/rewardCatalog";
+import { REWARD_CATALOG } from "../../../../src/shared/itemLedger";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../NodeTreasureChest";
 import { prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
 import { SubjectHallway, type HallwayArch, type HallwayCompanion } from "./SubjectHallway";

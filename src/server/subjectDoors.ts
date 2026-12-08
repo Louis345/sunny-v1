@@ -17,7 +17,8 @@ import { familyDay } from "../utils/familyCalendar";
 import { grantNodeChest } from "../engine/companionCareEngine";
 import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
 import type { NodeChest } from "../shared/companionCareTypes";
-import { GOAL_ITEM_IDS, REWARD_CATALOG } from "../shared/rewardCatalog";
+import { GOAL_ITEM_IDS } from "../shared/rewardCatalog";
+import { REWARD_CATALOG } from "../shared/itemLedger";
 
 export type { SubjectDoor, SurpriseRoom };
 export type SubjectDoorVia = "tap" | "voice";

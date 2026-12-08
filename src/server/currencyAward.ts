@@ -1,6 +1,7 @@
 import { getChildChart } from "../profiles/childChart";
 import { callSecondsOf, purchaseWithCoins, spendPaidMinute, type PaidMinuteKind } from "../engine/companionCareEngine";
-import { ARCADE_RULES, CALL_RULES, PRICE_LIST, REWARD_CATALOG } from "../shared/rewardCatalog";
+import { ARCADE_RULES, CALL_RULES } from "../shared/rewardCatalog";
+import { PRICE_LIST, REWARD_CATALOG } from "../shared/itemLedger";
 import type { CoinOffer, CompanionWearing } from "../shared/companionCareTypes";
 import {
   loadCompanionCarePlanForChart,

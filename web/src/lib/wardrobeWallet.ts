@@ -1,4 +1,4 @@
-import { REWARD_CATALOG, type RewardItem } from "../../../src/shared/rewardCatalog";
+import { REWARD_CATALOG, type RewardItem } from "../../../src/shared/itemLedger";
 import {
   WARDROBE_STORE_STORAGE_KEY,
   createInitialWardrobeStoreState,

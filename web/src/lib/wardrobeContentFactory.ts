@@ -28,7 +28,8 @@ export type WardrobeGarmentVariant = {
   id: string;
   templateId: string;
   name: string;
-  price: number;
+  /** Optional: the store reads every price from the item ledger, so a variant need not carry one. */
+  price?: number;
   styleTags: readonly string[];
   material: WardrobeMaterialVariant;
   qa: WardrobeContentQa;
@@ -74,7 +75,7 @@ export function createWardrobeVariantCatalog<const TOutfitId extends string>(inp
         templateId: template.id,
         name: variant.name,
         icon: template.icon,
-        price: variant.price,
+        price: variant.price ?? 0,
         styleTags: variant.styleTags,
         asset: {
           kind: "outfit" as const,

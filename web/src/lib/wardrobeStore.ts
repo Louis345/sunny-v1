@@ -15,7 +15,10 @@ import { CHRISTMAS_ACCESSORY_IDS, type ChristmasAccessoryId } from "./christmasA
 import type { KimonoAccessoryId } from "./kimonoAccessories";
 import { accessoryFitId } from "./wardrobeAccessoryFit";
 import { KIMONO_OUTFIT_FITS } from "./kimonoGarment";
-import { REWARD_CATALOG } from "../../../src/shared/rewardCatalog";
+import { LEDGER_ITEMS, REWARD_CATALOG, ledgerItemForWardrobe } from "../../../src/shared/itemLedger";
+
+/** A store item's coin price, read from the item ledger (the one price list); 0 means chest-only, never sold. */
+const ledgerPrice = (wardrobeItemId: string): number => ledgerItemForWardrobe(wardrobeItemId)?.price ?? 0;
 
 export type WardrobeAccessoryId = "none" | "crown" | "cat-ears" | "halo" | ChristmasAccessoryId | KimonoAccessoryId;
 export type WardrobeOutfitId =
@@ -86,7 +89,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "sleeveless-dress",
       templateId: "ribbon-dress",
       name: "Navy Ribbon Dress",
-      price: 130,
       styleTags: ["elegant", "navy", "classic", "ribbon"],
       material: { tint: "#ffffff" },
       qa: { status: "approved" },
@@ -95,7 +97,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "plum-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Plum Ribbon Dress",
-      price: 150,
       styleTags: ["elegant", "purple", "magical", "ribbon"],
       material: { tint: "#c878ff" },
       qa: { status: "approved" },
@@ -104,7 +105,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "teal-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Teal Ribbon Dress",
-      price: 130,
       styleTags: ["playful", "teal", "bright", "ribbon"],
       material: { tint: "#64ffd2" },
       qa: { status: "approved" },
@@ -113,7 +113,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "rose-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Rose Ribbon Dress",
-      price: 150,
       styleTags: ["cute", "rose", "sparkly", "ribbon"],
       material: { tint: "#ff8fb2" },
       qa: { status: "approved" },
@@ -123,7 +122,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "sky-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Sky Ribbon Dress",
-      price: 130,
       styleTags: ["classic", "blue", "bright", "ribbon"],
       material: { tint: "#7cc8ff" },
       qa: { status: "approved" },
@@ -132,7 +130,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "sunflower-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Sunflower Ribbon Dress",
-      price: 140,
       styleTags: ["bold", "gold", "royal", "ribbon"],
       material: { tint: "#ffd24a" },
       qa: { status: "approved" },
@@ -141,17 +138,15 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "sunset-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Sunset Ribbon Dress",
-      price: 140,
       styleTags: ["playful", "heroic", "bright", "ribbon"],
       material: { tint: "#ff8a4c" },
       qa: { status: "approved" },
     },
-    // Waiting for Saori's try-on (owner, 2026-11-14): shown in testing mode only until priced in the reward catalog.
+    // Waiting for a grown-up's try-on (owner, 2026-11-14): held back in the item ledger, shown in testing mode only.
     {
       id: "mint-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Mint Ribbon Dress",
-      price: 130,
       styleTags: ["calm", "green", "fresh", "ribbon"],
       material: { tint: "#7be0b5" },
       qa: { status: "approved" },
@@ -160,7 +155,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "lavender-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Lavender Ribbon Dress",
-      price: 130,
       styleTags: ["dreamy", "purple", "soft", "ribbon"],
       material: { tint: "#b9a2ff" },
       qa: { status: "approved" },
@@ -169,7 +163,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "ruby-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Ruby Ribbon Dress",
-      price: 140,
       styleTags: ["bold", "red", "royal", "ribbon"],
       material: { tint: "#e0384f" },
       qa: { status: "approved" },
@@ -178,17 +171,15 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "snow-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Snow Ribbon Dress",
-      price: 140,
       styleTags: ["elegant", "white", "classic", "ribbon"],
       material: { tint: "#f4f6ff" },
       qa: { status: "approved" },
     },
-    // Christmas drop 2026 (owner, 2026-11-25): chest-only, so no reward price; the shop price here is never charged.
+    // Christmas drop 2026 (owner, 2026-11-25): chest-only, so the ledger gives no price.
     {
       id: "holly-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Holly Red Dress",
-      price: 0,
       styleTags: ["christmas", "red", "festive", "ribbon"],
       material: { tint: "#e8323f" },
       qa: { status: "approved" },
@@ -197,7 +188,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "evergreen-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Evergreen Dress",
-      price: 0,
       styleTags: ["christmas", "green", "festive", "ribbon"],
       material: { tint: "#36b864" },
       qa: { status: "approved" },
@@ -208,7 +198,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "sakura-kimono",
       templateId: "ribbon-dress",
       name: "Sakura Kimono",
-      price: 1500,
       styleTags: ["kimono", "red", "pink", "flower", "elegant"],
       material: { tint: "#c8283c", print: "sakura" },
       qa: { status: "approved" },
@@ -218,7 +207,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "wave-kimono",
       templateId: "ribbon-dress",
       name: "Wave Kimono",
-      price: 1500,
       styleTags: ["kimono", "blue", "classic", "elegant"],
       material: { tint: "#1f2b6b", print: "wave" },
       qa: { status: "approved" },
@@ -227,12 +215,11 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
   ],
 });
 
-export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
+const STORE_ITEMS: readonly Omit<WardrobeStoreItem, "price">[] = [
   {
     id: "royal-crown",
     name: "Royal Crown",
     icon: "👑",
-    price: 50,
     styleTags: ["gold", "royal", "sparkly", "bold"],
     asset: { kind: "accessory", accessoryId: "crown" },
     compatibility: { kind: "universal" },
@@ -241,7 +228,6 @@ export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
     id: "cat-ears",
     name: "Cat Ears",
     icon: "🐱",
-    price: 40,
     styleTags: ["cute", "playful", "purple", "magical"],
     asset: { kind: "accessory", accessoryId: "cat-ears" },
     compatibility: { kind: "universal" },
@@ -250,7 +236,6 @@ export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
     id: "star-halo",
     name: "Star Halo",
     icon: "✨",
-    price: 60,
     styleTags: ["celestial", "sparkly", "gold", "magical"],
     asset: { kind: "accessory", accessoryId: "halo" },
     compatibility: { kind: "universal" },
@@ -258,8 +243,8 @@ export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
   ...RIBBON_DRESS_VARIANTS,
   // Fitted and approved on the prepared bodies; priced 2026-11-12 so the shop shows them.
   ...([
-    {id: "comet-hoodie", name: "Comet Hoodie", icon: "🧥", price: 110, styleTags: ["playful", "celestial", "bold", "cozy"]},
-    {id: "constellation-blazer", name: "Constellation Blazer", icon: "🧥", price: 120, styleTags: ["classic", "elegant", "celestial", "blue"]},
+    {id: "comet-hoodie", name: "Comet Hoodie", icon: "🧥", styleTags: ["playful", "celestial", "bold", "cozy"]},
+    {id: "constellation-blazer", name: "Constellation Blazer", icon: "🧥", styleTags: ["classic", "elegant", "celestial", "blue"]},
   ] as const).map(candidate => ({
     ...candidate,
     templateId: candidate.id,
@@ -272,7 +257,7 @@ export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
     {id: "candy-cane-hoodie", outfitId: "comet-hoodie", name: "Candy Cane Hoodie", tint: "#ff4a5a", styleTags: ["christmas", "red", "cozy", "festive"]},
     {id: "evergreen-blazer", outfitId: "constellation-blazer", name: "Evergreen Blazer", tint: "#4fd27e", styleTags: ["christmas", "green", "elegant", "festive"]},
   ] as const).map(candidate => ({
-    id: candidate.id, name: candidate.name, icon: "🧥", price: 0, styleTags: candidate.styleTags,
+    id: candidate.id, name: candidate.name, icon: "🧥", styleTags: candidate.styleTags,
     templateId: candidate.outfitId,
     asset: {kind: "outfit" as const, outfitId: candidate.outfitId, fit: "skinned_xwear" as const,
       materialVariant: {id:candidate.id,tint:candidate.tint}},
@@ -282,7 +267,7 @@ export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
   ...CHRISTMAS_ACCESSORY_IDS.map(id => {
     const reward = REWARD_CATALOG.find(row => row.wardrobeItemId === id);
     return {
-      id, name: reward?.name ?? id, icon: reward?.icon ?? "🎄", price: 0, styleTags: ["christmas", "festive"],
+      id, name: reward?.name ?? id, icon: reward?.icon ?? "🎄", styleTags: ["christmas", "festive"],
       asset: { kind: "accessory" as const, accessoryId: id },
       compatibility: { kind: "universal" as const },
     };
@@ -292,11 +277,11 @@ export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
   // Offered only on the bodies where the review photos show it fitting (docs/wardrobe/kimono-review): it floats off
   // Melty's and Towa's smaller heads (pin, mask), hides in Kefla's hair, and half-hides in Tene's buns (fan).
   ...([
-    { id: "sakura-pin", name: "Sakura Pin", icon: "🌸", price: 500, styleTags: ["kimono", "pink", "cute", "flower"],
+    { id: "sakura-pin", name: "Sakura Pin", icon: "🌸", styleTags: ["kimono", "pink", "cute", "flower"],
       fitsOn: ["sunny-standard-v1", "vroid-slim-v1", "princess-tall-v1", "yukari-long-leg-v1", "tene-long-arm-v1"] },
-    { id: "fan-clip", name: "Fan Clip", icon: "🪭", price: 500, styleTags: ["kimono", "red", "elegant", "dance"],
+    { id: "fan-clip", name: "Fan Clip", icon: "🪭", styleTags: ["kimono", "red", "elegant", "dance"],
       fitsOn: ["sunny-standard-v1", "vroid-slim-v1", "princess-tall-v1", "yukari-long-leg-v1", "melty-compact-v1", "towa-athletic-v1"] },
-    { id: "fox-mask", name: "Fox Mask", icon: "🦊", price: 500, styleTags: ["kimono", "festival", "playful", "mystery"],
+    { id: "fox-mask", name: "Fox Mask", icon: "🦊", styleTags: ["kimono", "festival", "playful", "mystery"],
       fitsOn: ["sunny-standard-v1", "vroid-slim-v1", "princess-tall-v1", "yukari-long-leg-v1", "tene-long-arm-v1"] },
   ] as const).map(({ fitsOn, ...piece }) => ({
     ...piece,
@@ -304,6 +289,9 @@ export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
     compatibility: { kind: "approved_body_profiles" as const, bodyProfileIds: fitsOn },
   })),
 ] as const;
+
+/** Every store item with its coin price read from the item ledger, so the price shown is the price charged. */
+export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = STORE_ITEMS.map(item => ({ ...item, price: ledgerPrice(item.id) }));
 
 export type CompanionStoreDesire = {
   id: string;
@@ -684,9 +672,9 @@ export function wardrobeItemEvidence(item: WardrobeStoreItem, companionModelUrl:
   return record.garments.some(g => g.outfitId === outfitId && g.visual === "passed") ? "automated" : "none";
 }
 
-/** New items waiting for a grown-up's try-on in testing mode (owner, 2026-11-14). They stay out of the kids' shop
- * (no reward price) until approved; then the id leaves this list and gets its price in the reward catalog. */
-export const AWAITING_TRY_ON_ITEM_IDS: readonly string[] = ["mint-ribbon-dress", "lavender-ribbon-dress", "ruby-ribbon-dress", "snow-ribbon-dress"];
+/** New items waiting for a grown-up's try-on in testing mode (owner, 2026-11-14): the ledger's held-back rows. They
+ * stay out of the kids' shop until approved; then their ledger status goes and they are sold. */
+export const AWAITING_TRY_ON_ITEM_IDS: readonly string[] = LEDGER_ITEMS.filter(row => row.status === "awaiting_try_on").map(row => row.wardrobeItemId!);
 
 export function getCompatibleWardrobeItems(
   catalog: readonly WardrobeStoreItem[],

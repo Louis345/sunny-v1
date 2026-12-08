@@ -16,7 +16,8 @@ import type {
 } from "../shared/companionCareTypes";
 import type { TamagotchiState } from "../shared/vrrTypes";
 import { REWARD_GAMES } from "../shared/gameRegistry.generated";
-import { ARCADE_RULES, CALL_TIME_LOOT, CHEST_RARITY_ODDS, COMPANION_STORE_ITEMS, CHEST_TABLE, ITEM_SHARE, PRICE_LIST, REWARD_CATALOG, eligibleDrops } from "../shared/rewardCatalog";
+import { ARCADE_RULES, COMPANION_STORE_ITEMS, eligibleDrops } from "../shared/rewardCatalog";
+import { CALL_TIME_LOOT, CHEST_RARITY_ODDS, CHEST_TABLE, ITEM_SHARE, PRICE_LIST, REWARD_CATALOG } from "../shared/itemLedger";
 
 type CareEffect = Partial<
   Pick<
@@ -343,8 +344,8 @@ export function grantBossDrop(
 /** Node chests (owner, 2026-11-06). Coins always; a bonus of call minutes by chance, and each chest without
  * one raises the next chance (pity). Placeholder amounts until the family economy is tuned. A reward
  * follows the learning; it never selects an educational step or touches learning evidence. */
-// The chest table lives with the reward catalog, so the roll and the odds she sees come from one place.
-const NODE_CHESTS = CHEST_TABLE;
+// The chest table lives in the item ledger, so the roll and the odds she sees come from one place.
+
 const RARITY_ORDER: readonly BossDropTier[] = ["common", "rare", "epic", "legendary"];
 /** A stop's chest kind is a floor: the rolled rarity can only raise it. */
 function higherRarity(floor: BossDropTier, rolled: BossDropTier): BossDropTier {
@@ -372,7 +373,7 @@ export function grantNodeChest(
   const rarity = input.kind === "mystery"
     ? BOSS_DROP_TIERS.find((row) => rarityRoll < row.below)!.tier
     : higherRarity(input.kind, CHEST_RARITY_ODDS.find((row) => rarityRoll < row.below)!.rarity);
-  const table = NODE_CHESTS[rarity];
+  const table = CHEST_TABLE[rarity];
   const [minCoins, maxCoins] = table.coinRange;
   const coins = Math.min(maxCoins, minCoins + Math.floor(roll() * (maxCoins - minCoins + 1)));
   const misses = plan.economy.chestsSinceBonus ?? 0;

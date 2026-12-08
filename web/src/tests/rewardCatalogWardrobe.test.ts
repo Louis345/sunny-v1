@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { REWARD_CATALOG } from "../../../src/shared/rewardCatalog";
+import { readFileSync } from "node:fs";
+import { LEDGER_ITEMS, REWARD_CATALOG, ledgerItemForWardrobe } from "../../../src/shared/itemLedger";
 import { AWAITING_TRY_ON_ITEM_IDS, WARDROBE_STORE_CATALOG, getCompatibleWardrobeItems } from "../lib/wardrobeStore";
 import { walletShopItems } from "../lib/wardrobeWallet";
 import prepared from "../lib/wardrobePrepared.generated.json";
@@ -12,25 +13,29 @@ it("every outfit she can earn is a real wardrobe store item", () => {
   for (const item of REWARD_CATALOG.filter(row => row.kind === "outfit")) expect(wardrobeIds.has(item.wardrobeItemId!), item.id).toBe(true);
 });
 
-it("an outfit costs the same in the collection as in the wardrobe store", () => {
-  const prices = new Map(WARDROBE_STORE_CATALOG.map(item => [item.id, item.price]));
-  // An outfit without a price is chest-only (the wardrobe has not priced it yet).
-  for (const item of REWARD_CATALOG.filter(row => row.kind === "outfit" && row.price !== undefined)) expect(item.price, item.id).toBe(prices.get(item.wardrobeItemId!));
+// Wardrobe PR 1 (2026-12-07): the store keeps no price of its own; every price is read from the item ledger, so
+// the price she sees is the price she is charged (BUGS.md: a second price list hid the hoodie and blazer).
+it("the store keeps no price list: every store price is the ledger's", () => {
+  for (const item of WARDROBE_STORE_CATALOG) expect(item.price, item.id).toBe(ledgerItemForWardrobe(item.id)?.price ?? 0);
+  const source = readFileSync(`${process.cwd()}/src/lib/wardrobeStore.ts`, "utf8");
+  expect(source).not.toMatch(/\bprice:\s*\d/);
 });
 
-// Owner 2026-11-12 ("the rewards are never bland"): the shop showed 7 items; the hoodie and blazer were fitted and
-// approved but had no price, so the wallet shelf hid them. Every shop item now has a price in both catalogs, and the
-// ribbon dress comes in more colours.
-it("every wardrobe item is priced in the shop and the collection, so none is hidden", () => {
-  // Only an item still waiting for its try-on may be unpriced (2026-11-14); approval prices it. A seasonal item
-  // (Christmas 2026) is chest-only on purpose: it has no price in the collection, so coins can never buy it.
-  const seasonal = REWARD_CATALOG.filter(row => row.season).map(row => row.wardrobeItemId);
-  for (const item of WARDROBE_STORE_CATALOG.filter(row => seasonal.includes(row.id))) {
-    expect(REWARD_CATALOG.find(row => row.wardrobeItemId === item.id)?.price, item.id).toBeUndefined();
-  }
-  for (const item of WARDROBE_STORE_CATALOG.filter(row => !AWAITING_TRY_ON_ITEM_IDS.includes(row.id) && !seasonal.includes(row.id))) {
-    expect(item.price, item.id).toBeGreaterThan(0);
-    expect(REWARD_CATALOG.find(row => row.kind === "outfit" && row.wardrobeItemId === item.id)?.price, item.id).toBe(item.price);
+it("items awaiting a try-on are the ledger's held-back rows", () => {
+  expect(AWAITING_TRY_ON_ITEM_IDS).toEqual(LEDGER_ITEMS.filter(row => row.status === "awaiting_try_on").map(row => row.wardrobeItemId));
+});
+
+it("every ledger outfit is a real wardrobe store item", () => {
+  const wardrobeIds = new Set(WARDROBE_STORE_CATALOG.map(item => item.id));
+  for (const item of LEDGER_ITEMS.filter(row => row.kind === "outfit")) expect(wardrobeIds.has(item.wardrobeItemId!), item.id).toBe(true);
+});
+
+// Seasonal items (Christmas 2026) are chest-only on purpose: no price, so coins can never buy them. Every other item
+// the kids can earn has a price, so none is hidden from the shelf.
+it("every non-seasonal earnable item is priced; seasonal items are chest-only", () => {
+  for (const item of REWARD_CATALOG.filter(row => row.kind === "outfit")) {
+    if (item.season) expect(item.price, item.id).toBeUndefined();
+    else expect(item.price, item.id).toBeGreaterThan(0);
   }
 });
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./NodeTreasureChest.css";
-import { REWARD_CATALOG } from "../../../src/shared/rewardCatalog";
+import { REWARD_CATALOG } from "../../../src/shared/itemLedger";
 import { playLootSfx as play } from "../utils/gameSfx";
 
 /** The chest's colour says what she earned before she opens it; a mystery chest hides it until the lid lifts. */

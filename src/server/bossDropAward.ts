@@ -3,7 +3,7 @@ import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 import { getChildChart } from "../profiles/childChart";
 import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
 import type { BossDrop, NodeChest } from "../shared/companionCareTypes";
-import { REWARD_CATALOG } from "../shared/rewardCatalog";
+import { REWARD_CATALOG } from "../shared/itemLedger";
 
 /** Beating the Boss drops loot (owner, 2026-11-05): rolled once, saved, the same card on replay.
  * Any other stop drops nothing. A failure is logged and never blocks her completion. */
