@@ -62,7 +62,8 @@ const realDate = (value: string) => { const time = Date.parse(`${value}T00:00:00
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value; };
 
 /** The parent's naming contract (`How to add papers.txt`). A name it cannot read is an error, never a guess. */
-export function parsePaperName(name: string, children: string[]): PaperName | { error: string } {
+/** `lenient` (backfill only): a subject with no kind, as some older library names have, is "other". */
+export function parsePaperName(name: string, children: string[], lenient = false): PaperName | { error: string } {
   const ext = path.extname(name).toLowerCase();
   const hasExt = PAPER_EXTENSIONS.has(ext);
   const stem = hasExt ? name.slice(0, -ext.length) : name;
@@ -76,6 +77,7 @@ export function parsePaperName(name: string, children: string[]): PaperName | { 
   let subject: PaperName["subject"] = null;
   const first = tail.split(" ")[0] ?? "";
   if ((SUBJECTS as readonly string[]).includes(first)) { subject = first as PaperName["subject"]; tail = tail.slice(first.length).trim(); }
+  if (!tail && lenient && subject) return { date, child, subject, kind: "other", label: null, ext: hasExt ? ext : null };
   if (!tail) return { error: "The file name does not say what kind of paper it is (homework, test, review, newsletter, report card or other)." };
   const found = KINDS.find(([word]) => tail === word || tail.startsWith(`${word} `));
   const kind: PaperKind = found ? found[1] : "other";
@@ -363,7 +365,7 @@ export async function sortInbox(opts: SortOptions): Promise<SortResult[]> {
       appendLine(dayFile(opts.dataDir, now), `${name} needs a look: ${reason}`);
     };
     try {
-      const paper = parsePaperName(name, opts.children);
+      const paper = parsePaperName(name, opts.children, source === "library");
       if ("error" in paper) { park(paper.error); continue; }
       const files = paperFiles(item);
       if (!files.length || (!paper.ext && !fs.statSync(item).isDirectory())) { park("Sunny can only read PDF files, photos, or a folder of photos."); continue; }

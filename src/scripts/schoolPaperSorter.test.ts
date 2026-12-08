@@ -66,6 +66,8 @@ describe("parsePaperName", () => {
     expect(parsePaperName("2026-12-09 Cleo math homework.pdf", CHILDREN)).toHaveProperty("error");
     expect(parsePaperName("2026-13-40 Ada math homework.pdf", CHILDREN)).toHaveProperty("error");
     expect(parsePaperName("2026-12-09 Ada math.pdf", CHILDREN)).toHaveProperty("error");
+    // Backfill only: some older library names have a subject and no kind.
+    expect(parsePaperName("2026-11-20 Ada writing.pdf", CHILDREN, true)).toMatchObject({ subject: "writing", kind: "other" });
   });
 });
 
