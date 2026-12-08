@@ -77,4 +77,12 @@ describe("Sunny kiosk port handoff", () => {
     expect(source.indexOf("assertHumanAcceptanceAudioEnvironment(process.env)"))
       .toBeLessThan(source.indexOf("Starting server"));
   });
+
+  it("opens a window the family can minimize, not a locked full-screen kiosk", () => {
+    // Human-caught invariant: minimizing Sunny on Saori bounced it back because
+    // Chrome --kiosk refuses to minimize on macOS. Logs showed no reopen at all.
+    const source = fs.readFileSync(path.join(process.cwd(), "src/scripts/launch-kiosk.ts"), "utf8");
+    expect(source).not.toContain('"--kiosk"');
+    expect(source).toContain('"--start-maximized"');
+  });
 });

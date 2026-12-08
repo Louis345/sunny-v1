@@ -259,7 +259,7 @@ async function main() {
     const openVisibleBrowser = async (): Promise<void> => {
       chromium = null;
       await stopStaleSunnyKiosks(BROWSER_PROFILE_DIR);
-      // Step 3: Launch Chromium in kiosk mode
+      // Step 3: Launch a full-size Sunny window the family can minimize (--kiosk refuses to on macOS).
       const browsers = process.platform === "darwin" ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"] : [
         "chromium-browser", // Pi OS
         "chromium", // Some Linux
@@ -274,7 +274,7 @@ async function main() {
           ...kioskDebugArgs(process.env),
           // The kiosk's browser cache stays bounded on any machine (BUGS.md S39): 500 MB.
           KIOSK_DISK_CACHE_ARG,
-          "--kiosk",
+          "--start-maximized",
           "--no-first-run",
           "--no-default-browser-check",
           "--disable-sync",

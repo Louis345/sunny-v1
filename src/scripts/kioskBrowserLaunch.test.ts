@@ -36,6 +36,15 @@ describe("macOS kiosk microphone responsibility", () => {
     expect(macKioskBrowserPid("100 /usr/bin/open --args " + args.join(" "), browser, args)).toBeUndefined();
     expect(() => macKioskBrowserPid(table + `\n105 ${browser} ${args.join(" ")}`, browser, args)).toThrow("ambiguous");
   });
+  it("owns the minimizable Sunny window, which no longer uses --kiosk", () => {
+    // Human-caught invariant: the family minimized Sunny on Saori and it bounced
+    // straight back, because Chrome --kiosk pins the window full-screen on macOS.
+    // The log showed one launch and no reopen, so only a person trying to
+    // minimize could see it; the lab never minimized the window.
+    const windowArgs = ["--start-maximized", "--user-data-dir=/tmp/sunny-profile", "--app=http://localhost:3001/?sunnyKioskToken=owned"];
+    const table = `201 ${browser} ${windowArgs.join(" ")}`;
+    expect(macKioskBrowserPid(table, browser, windowArgs)).toBe(201);
+  });
 });
 
 // Saori 2026-10-18: the log said "[visible-identity] [confirmed]" and then the launcher
