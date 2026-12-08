@@ -14,6 +14,7 @@ Sunny/
   Sunny Inbox/        the parent drops papers here
   Sunny Library/<Child>/<Math|Spelling|Reading and writing|School news|Report cards and conferences|Other>/
   Needs a look/       anything unclear, with a one-sentence .txt saying why
+  Checked by parent/  a paper with no name on it, moved here by a parent who confirmed whose it is
   How to add papers.txt   the naming contract the parent was given
 ```
 
@@ -33,6 +34,10 @@ with that name is many photos of one paper.
    stronger model can re-read any paper later and show where they disagree.
    The name written on the paper must be the child in the file name and not her sister; no name, another name, an
    unreadable paper, or a reader failure → `Needs a look`. Newsletters carry no child's name and are accepted.
+   A paper with no name (a blank "Name" line, an online test) is parked with a note saying to move it into
+   `Checked by parent` if it is hers; from there it is filed, and `document.ingested.childFrom` records
+   `parent_checked` (otherwise `name_on_paper`, or `file_name` for a newsletter). A paper in that folder that shows
+   her sister's name is still parked.
 5. Backs up her chart (`~/SunnyData/backups/paper-sorter-<child>-<time>.db`, kept 30 days).
 6. Keeps the original by fingerprint in `~/SunnyData/documents/<child>/<sha256>.<ext>` (a photo folder keeps each photo
    plus a small `<sha256>.json` list of them) and writes into her chart:

@@ -187,12 +187,12 @@ const daysApart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(
 type Plan = { child: string; paper: PaperName; reading: PaperReading; hash: string; documentId: string; fileName: string; note: string | null;
   testMatch: string | null; assignmentId: string | null; rows: PlannedRow[]; dateChanges: Array<{ what: string; from: string; to: string }> };
 
-function plan(paper: PaperName, reading: PaperReading, hash: string, fileName: string, events: ReturnType<typeof readEvents>, dataDir: string, parentNote: string | null): Plan {
+function plan(paper: PaperName, reading: PaperReading, hash: string, fileName: string, events: ReturnType<typeof readEvents>, dataDir: string, parentNote: string | null, childFrom: ChildFrom): Plan {
   const child = paper.child;
   const documentId = `${child}-${paper.subject ?? paper.kind.replace(/\s+/g, "-")}-${paper.kind.replace(/\s+/g, "-")}-${paper.date}-${hash.slice(0, 8)}`;
   const modelId = reading.modelId;
   const document: Record<string, unknown> = { documentId, kind: documentKind(paper.kind), subject: paper.subject, documentDate: reading.paperDate,
-    author: reading.teacher, fileHash: hash, fileName, keptAt: "", pages: Math.max(1, reading.pages.length), ...(parentNote ? { parentNote } : {}) };
+    author: reading.teacher, fileHash: hash, fileName, keptAt: "", pages: Math.max(1, reading.pages.length), childFrom, ...(parentNote ? { parentNote } : {}) };
   const rows: PlannedRow[] = [{ type: "document.ingested", payload: document }];
   for (const page of reading.pages) rows.push({ type: "document.page_read", payload: { documentId, fileHash: hash, page: page.page, text: page.text, modelId: page.source ?? modelId } });
   let testMatch: string | null = null, assignmentId: string | null = null;
@@ -264,16 +264,23 @@ function tidy(reading: PaperReading, scanDate: string): PaperReading {
     paperDate: reading.paperDate && realDate(reading.paperDate) ? reading.paperDate : null, accommodations: reading.accommodations.filter(a => a?.trim()) };
 }
 
-/** Never guess the child: a name on the paper must be hers and not her sister's. Newsletters carry no child's name. */
-function nameProblem(paper: PaperName, reading: PaperReading, children: string[]): string | null {
-  if (!reading.readable) return `Sunny could not read this paper${reading.unreadableReason ? `: ${reading.unreadableReason.replace(/\.$/, "")}` : ""}.`;
+export const CHECKED_FOLDER = "Checked by parent";
+export type ChildFrom = "name_on_paper" | "parent_checked" | "file_name";
+/** Never guess the child: a name on the paper must be hers and not her sister's. A paper with no name is filed only
+ * after a parent moves it into "Checked by parent" (owner 2026-12-08); newsletters carry no child's name. */
+function whoseIs(paper: PaperName, reading: PaperReading, children: string[], parentChecked: boolean): { problem: string } | { childFrom: ChildFrom } {
+  if (!reading.readable) return { problem: `Sunny could not read this paper${reading.unreadableReason ? `: ${reading.unreadableReason.replace(/\.$/, "")}` : ""}.` };
   const written = reading.nameOnPaper?.trim();
-  if (!written) return paper.kind === "newsletter" ? null : `There is no child's name written on this paper, so Sunny cannot be sure it is ${display(paper.child)}'s.`;
+  if (!written) {
+    if (paper.kind === "newsletter") return { childFrom: "file_name" };
+    if (parentChecked) return { childFrom: "parent_checked" };
+    return { problem: `There is no child's name on this paper; if it is ${display(paper.child)}'s, move it into the "${CHECKED_FOLDER}" folder.` };
+  }
   const words = written.toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const others = children.filter(c => c !== paper.child && words.includes(c.toLowerCase()));
   if (others.length || !words.includes(paper.child.toLowerCase()))
-    return `The name written on the paper is "${written}", but the file name says ${display(paper.child)}.`;
-  return null;
+    return { problem: `The name written on the paper is "${written}", but the file name says ${display(paper.child)}.` };
+  return { childFrom: "name_on_paper" };
 }
 
 function dayFile(dataDir: string, now: Date) { return path.join(dataDir, "daily-summary", `${now.toISOString().slice(0, 10)}.txt`); }
@@ -354,11 +361,12 @@ export async function sortInbox(opts: SortOptions): Promise<SortResult[]> {
   const source = opts.source ?? "inbox";
   const inbox = path.join(opts.root, "Sunny Inbox");
   const parked = path.join(opts.root, "Needs a look");
+  const checkedDir = path.join(opts.root, CHECKED_FOLDER);
   const library = path.join(opts.root, "Sunny Library");
   const results: SortResult[] = [];
   const items: string[] = [];
   if (source === "inbox") {
-    if (fs.existsSync(inbox)) items.push(...fs.readdirSync(inbox).filter(n => !n.startsWith(".")).sort().map(n => path.join(inbox, n)));
+    for (const dir of [inbox, checkedDir]) if (fs.existsSync(dir)) items.push(...fs.readdirSync(dir).filter(n => !n.startsWith(".")).sort().map(n => path.join(dir, n)));
   } else if (fs.existsSync(library)) {
     for (const child of fs.readdirSync(library).filter(n => !n.startsWith(".")).sort()) for (const folder of fs.readdirSync(path.join(library, child)).filter(n => !n.startsWith(".")).sort()) {
       const dir = path.join(library, child, folder);
@@ -376,6 +384,7 @@ export async function sortInbox(opts: SortOptions): Promise<SortResult[]> {
       const moved = moveInto(item, parked);
       const stem = fs.statSync(moved).isDirectory() ? path.basename(moved) : path.basename(moved, path.extname(moved));
       fs.writeFileSync(freePath(path.join(parked, `${stem}.txt`)), `${reason}\n`);
+      fs.mkdirSync(checkedDir, { recursive: true });
       appendLine(dayFile(opts.dataDir, now), `${name} needs a look: ${reason}`);
     };
     try {
@@ -395,11 +404,11 @@ export async function sortInbox(opts: SortOptions): Promise<SortResult[]> {
       let reading: PaperReading;
       try { reading = tidy(await opts.reader({ files, paper, childNames: opts.children.map(display) }), paper.date); }
       catch (error) { park(`Sunny could not read this paper this time (${error instanceof Error ? error.message : String(error)}); put it back in the Inbox to try again.`, paper.child); continue; }
-      const problem = nameProblem(paper, reading, opts.children);
-      if (problem) { park(problem, paper.child); continue; }
+      const whose = whoseIs(paper, reading, opts.children, path.dirname(item) === checkedDir);
+      if ("problem" in whose) { park(whose.problem, paper.child); continue; }
       if (paper.kind === "test" && !reading.questions.length) { park("Sunny could not read any questions on this test.", paper.child); continue; }
       const fileName = source === "inbox" ? canonicalName(paper) : name;
-      const p = plan(paper, reading, hash, fileName, events, opts.dataDir, opts.notes?.[name] ?? null);
+      const p = plan(paper, reading, hash, fileName, events, opts.dataDir, opts.notes?.[name] ?? null, whose.childFrom);
       if (opts.dryRun) {
         log("would-file", "ok", `item=${JSON.stringify(name)} child=${p.child} rows=${p.rows.length}${p.testMatch ? ` already=${p.testMatch}` : ""}`);
         results.push({ item: name, outcome: "would-file", child: p.child, documentId: p.documentId, rows: p.rows, ...(p.note ? { note: p.note } : {}) });

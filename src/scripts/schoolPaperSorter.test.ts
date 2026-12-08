@@ -190,6 +190,47 @@ it("a paper with no name, an unreadable paper, a bad file name or a reader failu
   expect(fs.readdirSync(path.join(s.sunny, "Needs a look")).filter(n => n.endsWith(".txt"))).toHaveLength(3);
 });
 
+// Owner 2026-12-08: some homework sheets carry no name (a blank "Name" line) and online tests never do. Sunny still never
+// guesses: the paper is parked, the note tells the parent where to put it, and a parent's move into "Checked by parent"
+// is the confirmation, recorded as such. A paper showing another child's name is parked even from that folder.
+it("a paper with no name is parked with a note pointing to \"Checked by parent\"; moved there, it is filed and the record says a parent confirmed the child", async () => {
+  const s = setup();
+  drop(s.inbox, "2026-12-09 Ada math homework.pdf");
+  const opts = { root: s.sunny, dataDir: s.dataDir, chartDir: s.chartDir, children: CHILDREN, homeworkIncomingDir: s.incoming, reader: reader(reading({ nameOnPaper: null })) };
+  const [parked] = await sortInbox(opts);
+  expect(parked).toMatchObject({ outcome: "needs-a-look" });
+  const note = fs.readFileSync(path.join(s.sunny, "Needs a look", "2026-12-09 Ada math homework.txt"), "utf8");
+  expect(note).toMatch(/Checked by parent/);
+  expect(note.trim().split(/(?<=\.)\s+/)).toHaveLength(1);
+  const checked = path.join(s.sunny, "Checked by parent");
+  expect(fs.existsSync(checked)).toBe(true);
+  fs.renameSync(path.join(s.sunny, "Needs a look", "2026-12-09 Ada math homework.pdf"), path.join(checked, "2026-12-09 Ada math homework.pdf"));
+  const [filed] = await sortInbox({ ...opts, now: new Date(Date.now() + 120_000) });
+  expect(filed).toMatchObject({ outcome: "filed", child: "ada" });
+  expect(events(s.chartDir, "ada")[0]!.payload).toMatchObject({ childFrom: "parent_checked" });
+  expect(fs.readdirSync(checked)).toEqual([]);
+  expect(fs.existsSync(path.join(s.sunny, "Sunny Library", "Ada", "Math", "2026-12-09 Ada math homework.pdf"))).toBe(true);
+});
+
+it("a paper in \"Checked by parent\" that shows her sister's name is still parked", async () => {
+  const s = setup();
+  fs.mkdirSync(path.join(s.sunny, "Checked by parent"), { recursive: true });
+  drop(path.join(s.sunny, "Checked by parent"), "2026-12-09 Ada math homework.pdf");
+  const [result] = await sortInbox({ root: s.sunny, dataDir: s.dataDir, chartDir: s.chartDir, children: CHILDREN, homeworkIncomingDir: s.incoming, reader: reader(reading({ nameOnPaper: "Bea" })) });
+  expect(result).toMatchObject({ outcome: "needs-a-look", reason: expect.stringContaining("Bea") });
+  expect(fs.existsSync(path.join(s.chartDir, "ada.db"))).toBe(false);
+});
+
+it("the record says where the child came from: the name on the paper, or the file name for a newsletter", async () => {
+  const s = setup();
+  drop(s.inbox, "2026-12-09 Ada math homework.pdf");
+  drop(s.inbox, "2026-12-09 Ada newsletter.pdf", "%PDF news");
+  await sortInbox({ root: s.sunny, dataDir: s.dataDir, chartDir: s.chartDir, children: CHILDREN, homeworkIncomingDir: s.incoming,
+    reader: async ({ paper }) => paper.kind === "newsletter" ? reading({ nameOnPaper: null, questions: [] }) : reading() });
+  const docs = events(s.chartDir, "ada").filter(r => r.type === "document.ingested").map(r => [r.payload.kind, r.payload.childFrom]);
+  expect(docs.sort()).toEqual([["homework", "name_on_paper"], ["newsletter", "file_name"]]);
+});
+
 it("a graded test goes through recordGradedTest with skill codes and the teacher's marks, the AI reading beside them, matched to her spelling list by content", async () => {
   const s = setup();
   const db = openChart("ada", { chartDir: s.chartDir });

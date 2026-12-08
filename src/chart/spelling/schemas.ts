@@ -38,7 +38,9 @@ export const schemas = {
     // an AI reading of the paper kept beside the teacher's mark. The paper is a document; the original stays on Saori.
     'document.ingested': z.strictObject({ documentId: text, kind: z.enum(['graded_test', 'homework', 'report_card', 'iep', 'newsletter', 'conference', 'other']),
         subject: text.nullable(), documentDate: date.nullable(), author: text.nullable(), fileHash: hash, fileName: text, keptAt: text, pages: z.number().int().min(1).max(500),
-        parentNote: text.optional() }),
+        parentNote: text.optional(),
+        // Where the child came from (school-paper sorter): her name on the paper, a parent's check, or a newsletter's file name.
+        childFrom: z.enum(['name_on_paper', 'parent_checked', 'file_name']).optional() }),
     'graded_test.recorded': z.strictObject({ testId: text, assignmentId: text.nullable(), subject: text, title: text, testDate: date, documentId: text,
         score: z.strictObject({ points: z.number().min(0), max: z.number().positive(), markedBy: z.literal('teacher') }).refine(s => s.points <= s.max, 'points <= max').nullable(),
         accommodations: z.array(text).max(50),
