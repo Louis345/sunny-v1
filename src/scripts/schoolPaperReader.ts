@@ -134,11 +134,11 @@ export const readSchoolPaper: PaperReader = async ({ files, paper, childNames })
       "Call record_school_paper once.",
     ].join("\n") });
     const client = new Anthropic();
-    const request = requestForModel({ model, max_tokens: 16000, tools: [READ_PAPER_TOOL], tool_choice: { type: "tool", name: READ_PAPER_TOOL.name },
-      messages: [{ role: "user", content }] } as Anthropic.Messages.MessageCreateParamsNonStreaming);
     const started = Date.now();
     console.log(` 🎮 [paper-reader] [request] [sent] model=${model} files=${files.length}`);
-    const message = await client.messages.stream(request, { timeout: 600_000, maxRetries: 2 }).finalMessage();
+    // The one door for model differences (src/engine/modelRequestShape.test.ts).
+    const message = await client.messages.stream(requestForModel({ model, max_tokens: 16000, tools: [READ_PAPER_TOOL], tool_choice: { type: "tool", name: READ_PAPER_TOOL.name },
+      messages: [{ role: "user", content }] } as Anthropic.Messages.MessageCreateParamsNonStreaming), { timeout: 600_000, maxRetries: 2 }).finalMessage();
     console.log(` 🎮 [paper-reader] [request] [received] model=${model} elapsed_ms=${Date.now() - started} stop=${message.stop_reason} input_tokens=${message.usage.input_tokens} output_tokens=${message.usage.output_tokens}`);
     const call = message.content.find((block): block is Anthropic.ToolUseBlock => block.type === "tool_use" && block.name === READ_PAPER_TOOL.name);
     if (!call) throw new Error(`reader_no_record:stop=${message.stop_reason}`);
