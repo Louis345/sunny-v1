@@ -2,6 +2,7 @@ import { REPORT_GROUPS, reportCardGroups, reportGroupOf, type ReportGroup } from
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { PreparationState, PreparationStop } from "./adventurePreparationMachine";
 import "./AdventurePreparationScreen.css";
+import { GrowthFlower, type GrowthFlowerProps } from "./GrowthFlower";
 
 export type PreparationItem = { face: string; spoken: string; correct?: boolean; improved?: boolean; helped?: boolean; own?: boolean; /** Her spelling of a missed word, shown with the cross (S23). */ typed?: string };
 
@@ -14,8 +15,8 @@ const resultName = (item: PreparationItem) => item.correct === undefined ? "" : 
 export type AdventurePreparationScreenProps = {
   state: PreparationState;
   items: PreparationItem[];
-  /** Her on-her-own count now and on the board before (null before: first board). */
-  progress?: { now: number; before: number | null } | null;
+  /** Her growth flower: replaces the old "✓ before → now" line (2026-12-08). Absent when there is no record yet. */
+  flower?: GrowthFlowerProps | null;
   /** Indexes of items already looked at during review (look state only). */
   reviewed: number[];
   /** Real stops from the plan; before the plan exists the map shows ghost stops. */
@@ -116,11 +117,8 @@ export function AdventurePreparationScreen(props: AdventurePreparationScreenProp
           {!showMap ? (
             <div className="ap-celebrate">
               <h1>You did it!</h1>
-              {props.progress && props.progress.before !== null && (
-                <div className="ap-progress" data-testid="ap-progress" aria-label={`On your own: ${props.progress.before} then ${props.progress.now}`}>
-                  <span aria-hidden="true">✓</span> {props.progress.before} → {props.progress.now}
-                </div>
-              )}
+              <div className="ap-grow">
+              {props.flower && <div className="ap-flower"><GrowthFlower {...props.flower} /></div>}
               <div className="ap-cards" data-testid="ap-cards">
                 {REPORT_GROUPS.map(group => ({ group, list: reportCardGroups(items)[group] })).filter(({ list }) => list.length).map(({ group, list }) => (
                 <div key={group} className="ap-group" data-group={group} data-testid={`ap-group-${group}`}>
@@ -138,6 +136,7 @@ export function AdventurePreparationScreen(props: AdventurePreparationScreenProp
                 ))}
                 </div>
                 ))}
+              </div>
               </div>
             </div>
           ) : (
