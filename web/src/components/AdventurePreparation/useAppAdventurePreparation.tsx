@@ -1,4 +1,5 @@
-import { ownProgress } from "./reportCard";
+import { reportGroupOf } from "./reportCard";
+import type { GrowthFlowerProps } from "./GrowthFlower";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChildExperiencePacket } from "../../../../src/profiles/childExperiencePacket";
 import type { GenerationStatus } from "../../hooks/useAdaptiveMathGenerationRefresh";
@@ -108,13 +109,14 @@ export function useAppAdventurePreparation(input: {
       return { face, spoken: face, correct: result?.correct, improved: result?.firstTry === false && result.correct === true, ...(result?.firstTry === true ? { own: true } : {}), ...(result?.correct === false && result.typed ? { typed: result.typed } : {}) };
     }), [scope, subject, words.join("|"), resultsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Her on-her-own count against the board before (the report card's progress line), math only for now.
-  const progress = useMemo(() => {
-    if (subject !== "math" || !input.finishedBoardId) return null;
-    const boards = Object.keys(input.packet?.mathBoardResults ?? {});
-    const before = boards[boards.indexOf(input.finishedBoardId) - 1];
-    return ownProgress(items, before ? input.packet?.mathBoardResults?.[before]?.map(row => ({ face: row.display, spoken: row.spoken, correct: row.correct, ...(row.own ? { own: true } : {}) })) : undefined);
-  }, [subject, input.finishedBoardId, resultsKey, items]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Her growth flower from the record (2026-12-08): it grows from where it stood before this board, one drop for each
+  // answer right without help this board (helped and missed send none). Any subject; absent with no record.
+  const facts = input.packet?.growthFlower;
+  const flower = useMemo<GrowthFlowerProps | null>(() => facts ? {
+    progress: facts.progress, bloom: facts.bloom, thirst: facts.thirst,
+    before: input.finishedBoardId ? facts.beforeByBoard[input.finishedBoardId] ?? facts.progress : facts.progress,
+    drops: items.filter(item => ["own", "fixed"].includes(reportGroupOf(item))).length,
+  } : null, [JSON.stringify(facts), input.finishedBoardId, items]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activityTypes = useMemo(() => new Map(
     (input.packet?.activeSessionPlan?.adventureBoard?.nodes ?? []).map(node => [node.id, node.activityId ?? node.kind] as [string, string]),
@@ -201,6 +203,7 @@ export function useAppAdventurePreparation(input: {
       elapsedLabel ? `Elapsed: ${elapsedLabel}.` : null,
       finishedBuilding ? null : "Remaining time is not known.",
       items.some(item => item.improved) ? `New since her first try: ${items.filter(item => item.improved).map(item => item.face).join(", ")}.` : null,
+      flower ? `Her growth flower is ${flower.thirst ? ["", "thirsty", "wilted"][flower.thirst] : flower.bloom ? "in full bloom" : "healthy"}${flower.before < flower.progress ? " and grew this board" : ""}.` : null,
     ].filter(Boolean).join(" "),
     ready: contextReady,
     total: contextTotal,
@@ -220,7 +223,7 @@ export function useAppAdventurePreparation(input: {
     screen: (
       <div className="h-screen w-screen">
         <AdventurePreparationScreen
-          state={state} items={items} reviewed={ctx.reviewed} stops={ctx.stops} ready={ctx.ready} progress={progress}
+          state={state} items={items} reviewed={ctx.reviewed} stops={ctx.stops} ready={ctx.ready} flower={flower}
           elapsedLabel={elapsedLabel}
           onHearItem={item => say(/[.!?]$/.test(item.spoken) ? item.spoken : `${item.spoken}.`, "preparation_word")}
           onStop={() => { exit("stop_for_now"); send({ type: "STOP" }); }}

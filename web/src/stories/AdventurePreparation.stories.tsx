@@ -125,7 +125,7 @@ export const S13MathLookingAtWhatYouDid: Story = { render: () => <Frame size="ki
 export const S14MathBuildingNextBoard: Story = { render: () => <Frame size="kiosk"><AdventurePreparationScreen {...screenFor("build", { items: mathItems, stops: mathStops, ready: 1 })} /></Frame> };
 export const S15MathPhoneLooking: Story = { render: () => <Frame size="phone"><AdventurePreparationScreen {...screenFor("look", { items: mathItems, reviewed: [0, 1, 2, 3, 4, 5] })} /></Frame> };
 
-// Ila's real board 5 (2026-11-15) as a report card: on her own, fixed it, with help, still growing; progress on top.
+// A real board (2026-11-15) as a report card: on her own, fixed it, with help, still growing; growth flower beside it.
 const ilaBoard5: PreparationItem[] = [
   { face: "60", spoken: "Round 64 to the nearest ten.", correct: true, own: true },
   { face: "70", spoken: "Round 67 to the nearest ten.", correct: true, own: true },
@@ -137,5 +137,11 @@ const ilaBoard5: PreparationItem[] = [
   { face: "50", spoken: "A number problem.", correct: true, helped: true },
   { face: "45", spoken: "A pattern problem.", correct: false },
 ];
-export const S11ReportCardIlaBoard5 = kiosk("look", { items: ilaBoard5, reviewed: [], progress: { before: 3, now: 4 } });
+export const S11ReportCardIlaBoard5 = kiosk("look", { items: ilaBoard5, reviewed: [], flower: { progress: 0.62, before: 0.45, drops: 6, thirst: 0, bloom: false } });
+// The growth flower's states (2026-12-08 growth-flower ticket): seed, growing, thirsty, wilted, full bloom.
+const flowerCard = (flower: NonNullable<AdventurePreparationScreenProps["flower"]>) => kiosk("look", { items: ilaBoard5, reviewed: [], flower });
+export const S16FlowerFirstBoard = flowerCard({ progress: 0.3, before: 0, drops: 6, thirst: 0, bloom: false });
+export const S17FlowerThirsty = flowerCard({ progress: 0.7, before: 0.7, drops: 0, thirst: 1, bloom: false });
+export const S18FlowerWilted = flowerCard({ progress: 1, before: 1, drops: 0, thirst: 2, bloom: true });
+export const S19FlowerFullBloom = flowerCard({ progress: 1, before: 0.9, drops: 6, thirst: 0, bloom: true });
 export const S12ReportCardTray = kiosk("build", { items: ilaBoard5 });
