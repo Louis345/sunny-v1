@@ -16,7 +16,7 @@ import {
   runMathProviderStage,
 } from "./adaptiveMathDiscovery";
 import {
-  buildMathCreativeChildContext, createDirectArtwork, generateAdaptiveProgressionActivityHtml,
+  buildMathCreativeChildContext, createDirectArtwork, adaptiveProgressionModel, generateAdaptiveProgressionActivityHtml,
 } from "./directMathExperience";
 import { engagementTheoryEvidenceContext } from "./engagementTheory";
 import {
@@ -340,7 +340,7 @@ export async function generateCanonicalProgressionArtifact(
     : node;
   const generationPrompt = node.generationPrompt.text;
   const generate = input.generateHtml ?? ((creatorInput) => productionGenerate(creatorInput, rootDir));
-  const creatorModel = process.env.SUNNY_GENERATION_MODEL ?? process.env.SUNNY_INGEST_MODEL ?? "claude-sonnet-5";
+  const creatorModel = adaptiveProgressionModel(node);
   const validate = input.validate ?? productionValidate;
   let prompt = generationPrompt;
   let html = "";
@@ -378,7 +378,7 @@ export async function generateCanonicalProgressionArtifact(
 The previous implementation did not produce a complete runnable document:
 ${reason}
 
-Produce a tighter complete implementation. Preserve the Planner's academic target, evidence limit, unseen-item requirement, node identity, and runtime contract. Return complete self-contained HTML under 24,000 characters.`;
+Produce a complete implementation. Preserve the Planner's academic target, evidence limit, unseen-item requirement, node identity, and runtime contract. Return the complete HTML document.`;
       }
       continue;
     }
@@ -404,7 +404,7 @@ ${failures.join("\n")}
 Existing implementation to correct:
 ${html}
 
-Correct only the implementation while preserving the Planner's academic target, evidence limit, unseen-item requirement, node identity, and runtime contract. Return complete self-contained HTML under 24,000 characters.`;
+Correct only the implementation while preserving the Planner's academic target, evidence limit, unseen-item requirement, node identity, and runtime contract. Return the complete HTML document.`;
       }
       continue;
     }
@@ -822,7 +822,7 @@ async function buildSuccessorBoard(
         // The owner's library game is served, not built (owner, 2026-11-11).
         next = pending.libraryGame ? bindLibraryGame(cycle, pending, opts)
           : pending.implementationType === "generated-game" && !pending.reusedFrom
-          ? await prepareGeneratedSpellingGame({ cycle, node: pending, client: input.spellingGameClient ?? prebuiltGameClient(input.childId, input.homeworkId, pending.nodeId, opts), draftDir: qualityDiagnosticsDir(opts.rootDir ?? process.cwd(), cycle, pending) }, opts)
+          ? await prepareGeneratedSpellingGame({ cycle, node: pending, client: input.spellingGameClient ?? (await import("../scripts/questBossDemo")).freeDemoGameClientFor(input.childId, input.homeworkId) ?? prebuiltGameClient(input.childId, input.homeworkId, pending.nodeId, opts), draftDir: qualityDiagnosticsDir(opts.rootDir ?? process.cwd(), cycle, pending) }, opts)
           // A reward break is a built-in Mystery in any subject: bound with no build and no provider (Law 16).
           : cycle.domain === "spelling" || pending.implementationType === "mystery"
           ? launchBuiltInActivity(input.childId, input.homeworkId, cycle, pending, opts)

@@ -105,6 +105,11 @@ export const schemas = {
     // child, subject and week supersedes an earlier one. Context for the value report, never learning evidence.
     'teaching.source': z.strictObject({ childId: text, subject: text, isoWeek: z.string().regex(/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/),
         who: z.enum(['sunny', 'parent', 'both', 'school_only']), note: text.nullable(), recordedAt: instant }),
+    // Her game library (owner, 2026-12-07): each game built, placed on a stop, judged by the Planner, or retired.
+    'game.created': z.strictObject({ homeworkId: text, nodeId: text, artifactId: text, title: text, role: text, subject: text, builderModel: text }),
+    'game.placed': z.strictObject({ homeworkId: text, nodeId: text, title: text, role: text, action: z.enum(['new', 'reuse', 'repair', 'enhance']), from: text.nullable() }),
+    'game.judged': z.strictObject({ homeworkId: text, nodeId: text, verdict: z.enum(['new', 'reuse', 'repair', 'enhance', 'retire', 'watch']), why: text, change: text.nullable() }),
+    'game.retired': z.strictObject({ homeworkId: text, nodeId: text, why: text }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -127,6 +132,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'document.ingested': ['parent'], 'graded_test.recorded': ['parent'], 'teacher.note': ['parent'], 'paper.read': ['system'],
     'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
     'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
+    'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -209,6 +215,10 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'math.answer_observed':
             key = p; // the whole answer as it stood: re-mirroring is a duplicate, a change is a new row
             break;
+        case 'game.created': key = [p.homeworkId, p.nodeId, p.artifactId]; break;
+        case 'game.placed': key = [p.homeworkId, p.nodeId]; break;
+        case 'game.judged': key = [p.homeworkId, p.nodeId, p.verdict, p.why, p.change]; break;
+        case 'game.retired': key = [p.homeworkId, p.nodeId, p.why]; break;
     }
     return eventId(type, key);
 }

@@ -1,3 +1,4 @@
+import type { SavedGameVerdict } from "./gameTrackRecord";
 import { dailyGoalRecord, logDailyGoal, logRepsCounted, type DailyGoal, type DailyGoalOrder } from "./dailyGoals";
 import {journeyChoiceAvailable,unfinishedActivityClosesChoices} from '../shared/adventureBoardDefinition';
 import { schoolForecastPredictions, type SchoolForecast } from "./schoolForecast";
@@ -10,6 +11,7 @@ import type { BoardCanvasProof } from './adventureBoardCanvas';
 import { renderBoardDefinition, journeyFrontier, journeyStopsLeft, type AdventureBoardDefinition } from '../shared/adventureBoardDefinition';
 import fs from "fs";
 import { mirrorMathAnswers } from "../chart/mathAnswers";
+import { mirrorGameLibrary } from "../chart/gameLibrary";
 import path from "path";
 import { createHash } from "crypto";
 import type {
@@ -402,7 +404,7 @@ export type LearningCycleDecision = {
   /** The Planner's calls, item by item: right on her own next time? Code checks them (2026-11-10). */
   expectations?: PlannerExpectation[];
   /** The Planner's keep / fix / retire notes on games she played (2026-11-10). */
-  gameNotes?: Array<{ nodeId: string; verdict: "keep" | "fix" | "retire" | "repair" | "rebuild" | "demote" | "not_enough_yet"; why: string; change?: string; playLine?: string; learningLine?: string }>;
+  gameNotes?: Array<{ nodeId: string; verdict: SavedGameVerdict; why: string; change?: string; playLine?: string; learningLine?: string }>;
   /** Per concept, the Planner's chance she gets it right alone on paper (2026-11-16); scored in readyOnPaper.ts. */
   readyOnPaper?: PaperReadinessCall[];
   /** Which model made this decision and sha256 hashes of what it was asked (contract 70). Older decisions have none. */
@@ -1481,10 +1483,14 @@ function prepareSuccessorBoard(
     // Decisions saved before the Planner named built-ins re-run the activity whose ID they repeated.
     // A game and mode from the menu is set up fresh for this step's words, the way the Teaching board sets it up.
     // A library game is served as it is: no menu setup and no built-in re-run behind it (owner, 2026-11-11).
-    // Where a library game may stand is one rule (libraryGameForStep): a Quest or Boss game on its encounter, Elli's
-    // Classroom (owner, 2026-11-27) on an ordinary step.
-    const libraryGame = libraryGameForStep(prescription.libraryGame, role);
-    const fresh = libraryGame ? undefined : spelling?.activity;
+    // Where a library game may stand is one rule (libraryGameForStep): an ordinary step, never a Quest or Boss.
+    const libraryGame = libraryGameForStep(prescription.libraryGame, role, next.childId);
+    // Owner 2026-12-07: a Quest or Boss is always a new game built for her, even when an older saved decision replays a
+    // library game, a menu game or a re-run there.
+    const encounterStop = role === "quest" || role === "boss";
+    if (encounterStop && (prescription.libraryGame || prescription.buildFrom || (spelling?.activity && spelling.activity.type !== "generated-game")))
+      console.log(` 🎮 [learning-board] [encounter] [always-new] node=${nodeId} role=${role} replaced=${prescription.libraryGame ?? prescription.buildFrom ?? spelling?.activity?.type}`);
+    const fresh = libraryGame || (encounterStop && spelling?.activity?.type !== "generated-game") ? undefined : spelling?.activity;
     let freshSetup: Record<string, unknown> | undefined, freshReady = Boolean(fresh);
     if (fresh) {
       try {
@@ -1497,7 +1503,7 @@ function prepareSuccessorBoard(
         console.warn(` 🎮 [learning-board] [successor-fresh] [not-ready] node=${nodeId} activity=${fresh.id} reason=${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    const candidate = next.domain === "spelling" && !fresh && !libraryGame ? findReusableBuiltIn(next, spelling?.builtInActivityId ?? prescription.nodeId, spelling?.measurementRole) : undefined;
+    const candidate = next.domain === "spelling" && !fresh && !libraryGame && !encounterStop ? findReusableBuiltIn(next, spelling?.builtInActivityId ?? prescription.nodeId, spelling?.measurementRole) : undefined;
     const reusedSetup = candidate?.evidenceContract.nativeConfig ? repointReusedSetup(candidate, nodeId, spellingItems ?? []) : undefined;
     const source = candidate && (candidate.evidenceContract.nativeConfig ? reusedSetup : sameWordSet(candidate, spellingItems ?? [])) ? candidate : undefined;
     if (candidate && !source) console.warn(` 🎮 [learning-board] [successor-reuse] [not-reusable] node=${nodeId} from=${candidate.nodeId} reason=setup_cannot_be_repointed`);
@@ -1518,14 +1524,14 @@ function prepareSuccessorBoard(
         // No implementationType: the stop launches as its role (Quest/Boss, or an ordinary step for the Classroom), served from where bindGeneratedHtml writes it.
         : libraryGame ? { libraryGame }
         : source ? { implementationType: source.implementationType, reusedFrom: source.nodeId } : fresh && freshReady ? { implementationType: fresh.type as LearningCycleNodeContract["implementationType"] }
-        : builtForHer ? { implementationType: "generated-game" as LearningCycleNodeContract["implementationType"] } : {}),
+        : builtForHer || (encounterStop && spellingItems?.length) ? { implementationType: "generated-game" as LearningCycleNodeContract["implementationType"] } : {}),
       theme: prescription.theme,
       ...(design ? { design } : {}),
       openingScreen: { title: prescription.title, purpose: prescription.openingPurpose },
       ...(prescription.creatureEncounter ? { creatureEncounter: { reason: prescription.creatureEncounter.reason, itemIds: (spellingItems ?? []).map(item => item.id) } } : {}),
       ...(prescription.focus ? { focus: prescription.focus } : {}),
-      ...(prescription.buildFrom ? { buildFrom: prescription.buildFrom } : {}),
-      ...(prescription.buildFrom && prescription.repairChange ? { repairChange: prescription.repairChange } : {}),
+      ...(prescription.buildFrom && !encounterStop ? { buildFrom: prescription.buildFrom } : {}),
+      ...(prescription.buildFrom && prescription.repairChange && !encounterStop ? { repairChange: prescription.repairChange } : {}),
       generationPrompt: prompt,
       ...(role === "mystery" ? {} : { prediction: {
         claim: `This ${role === "baseline" ? "support instrument" : role} follows the Planner decision: ${input.reason}`,
@@ -2260,6 +2266,7 @@ export function transitionLearningCycle(
   appendDecisionTrace(next, decision, opts);
   bondLocksAtLockTime(current, next);
   mirrorMathAnswers(current, next); // contract 71: every math answer also in her chart; never throws
+  mirrorGameLibrary(current, next); // her games built, placed, judged and retired, also in her chart; never throws
   return next;
 }
 

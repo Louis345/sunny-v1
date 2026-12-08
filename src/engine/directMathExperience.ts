@@ -2744,7 +2744,6 @@ Never display the answer to a question before the child has committed to a respo
 ${spelling ? "Use the frozen spelling item identities even when a word was practiced earlier; make the activity presentation appropriate to the Planner's responsibility. Repetition remains previously exposed practice, not unseen evidence." : "Author fresh content appropriate to this assignment and node responsibility. Do not reuse any exposed item identity or exact prompt listed in the cycle. Quest must test unseen transfer. Boss must test unseen synthesis. A generated support node remains teaching/practice evidence. Do not claim mastery."}
 The first visible H1 must be exactly ${JSON.stringify(input.node.openingScreen.title)}. A short exciting subtitle may establish the AI-authored world.
 Visibly use the assigned artwork URL as part of the world: ${input.node.artwork.localPath ?? "none"}.
-Keep the complete HTML under 24,000 characters. Prefer concise CSS and JavaScript.
 Every DOM element queried by JavaScript must exist before the query runs; place behavior after its markup or initialize it on DOMContentLoaded.
 
 Runtime contract appendix:
@@ -2788,6 +2787,12 @@ ${JSON.stringify(creatorChildContextWithoutIdentity(input.childContext), null, 2
   return prompt;
 }
 
+/** Owner 2026-12-07: Opus 5.5 builds every Quest and Boss (SUNNY_QUEST_BOSS_MODEL to swap); Sonnet 5.5 the rest. */
+export function adaptiveProgressionModel(node: { role: string }): string {
+  if (node.role === "quest" || node.role === "boss") return process.env.SUNNY_QUEST_BOSS_MODEL?.trim() || "claude-opus-5-5";
+  return process.env.SUNNY_GENERATION_MODEL ?? process.env.SUNNY_INGEST_MODEL ?? "claude-sonnet-5-5";
+}
+
 export async function generateAdaptiveProgressionActivityHtml(input: {
   cycle: LearningCycleRecordV2;
   node: LearningCycleNodeContract;
@@ -2797,7 +2802,7 @@ export async function generateAdaptiveProgressionActivityHtml(input: {
 }): Promise<string> {
   const client = input.client ?? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
   const request = {
-    model: input.model ?? process.env.SUNNY_GENERATION_MODEL ?? process.env.SUNNY_INGEST_MODEL ?? "claude-sonnet-5",
+    model: input.model ?? adaptiveProgressionModel(input.node),
     max_tokens: Number(process.env.SUNNY_GENERATION_MAX_TOKENS ?? 48000),
     thinking: { type: "adaptive" },
     output_config: { effort: "high" },

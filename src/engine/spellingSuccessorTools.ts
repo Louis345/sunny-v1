@@ -20,7 +20,7 @@ import { READ_BACK_GRADES, settleReadBack, type ReadBackInput } from "./plannerR
 import { queryRecordTool } from "./recordQuery";
 import { claimHowSheLearnsTool, pastWeeksTool, type PastWeeksArchive } from "./pastWeeks";
 import { conceptKey, type PaperReadinessCall } from "./readyOnPaper";
-import type { GameNote, ShelfGame } from "./gameTrackRecord";
+import { GAME_VERDICTS, type GameNote, type ShelfGame } from "./gameTrackRecord";
 
 /** The next-board Planner's small locked tools, one toolkit for every subject. The Planner makes the theory
  * decision and orders each step: a re-run of a tested built-in she played (its own words or fewer), or any
@@ -208,11 +208,11 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
   };
   const problemOf = (state: SuccessorState, id: string) => problems?.get(id) ?? state.written?.[id];
   const missing = problems ? "problems" : "words";
-  // The 3D library games (always offered since 2026-11-25): a Quest or Boss game only on an encounter this question can
-  // authorize; Elli's Classroom (owner, 2026-11-27) on an ordinary step, never one that checks her on her own.
-  const library = (facts.libraryGames?.games ?? []).filter(game => game.role === "teach" || (encounters as readonly string[]).includes(game.role));
+  // Her hand-built 3D library games go on an ordinary step; a Quest or Boss is always a new game (owner, 2026-12-07).
+  // Elli's Classroom (owner, 2026-11-27) on an ordinary step, never one that checks her on her own.
+  const library = facts.libraryGames?.games ?? [];
   const libraryField = library.length ? { library_game: enumOf(["none", ...library.map(game => game.id)], "none").optional()
-    .describe(`A hand-built game Sunny serves with this step's ${problems ? "problems" : "words"} instead of building one: ${library.map(game => `${game.id} = ${game.title} (${game.role === "teach" ? "teach: an ordinary step without check_first" : `${game.role}: only on the step with encounter ${game.role}`})`).join("; ")}. none or leave out otherwise.`) } : {};
+    .describe(`A hand-built game Sunny serves with this step's ${problems ? "problems" : "words"} instead of building one, on an ordinary step only (never the Quest or Boss): ${library.map(game => `${game.id} = ${game.title}${game.role === "teach" ? " (teach: without check_first)" : ""}`).join("; ")}. none or leave out otherwise.`) } : {};
   /** The library game the Planner put on this step, checked against its encounter (one rule: libraryGameForStep). */
   const libraryOf = (input: { library_game?: string; check_first?: boolean }, encounter: Encounter | undefined): { ok: true; value: { libraryGame?: string } } | { ok: false; error: string } => {
     const id = typeof input.library_game === "string" && input.library_game !== "none" ? input.library_game : "";
@@ -220,7 +220,7 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
     const game = library.find(row => row.id === id);
     if (!game) return { ok: false, error: `${id} is not an offered library game` };
     if (game.role === "teach" && (encounter || input.check_first)) return { ok: false, error: `${game.title} teaches: put it on an ordinary step without an encounter and without check_first, never on one that checks her on her own` };
-    if (game.role !== "teach" && encounter !== game.role) return { ok: false, error: `${game.title} is the ${game.role} game: put it only on the step with encounter ${game.role}` };
+    if (encounter) return { ok: false, error: `a ${encounter} is always a new game made for her, so it stays a surprise and an honest check: leave out library_game and use generated-game. ${game.title} can go on an ordinary step` };
     return { ok: true, value: { libraryGame: id } };
   };
   const tools: PlannerTool<SuccessorState>[] = [
@@ -344,6 +344,8 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
         if (encounter) {
           if (!state.decision || encounterFor(state.decision.progressionAction) !== encounter) return { ok: false, error: `a ${encounter} step needs progression_action generate_${encounter}: decide first` };
           if (state.steps.some(row => row.encounter)) return { ok: false, error: "the board already has its one encounter step" };
+          // Owner 2026-12-07: a Quest or Boss is always a new game built for her.
+          if (game.setup.type !== "generated-game") return { ok: false, error: `a ${encounter} is always a new game built for her: use generated-game` };
           // A math Quest or Boss checks unseen problems on her own: one she has answered already is no longer unseen.
           const seen = input.problems.filter(id => answered.has(id));
           if (!input.check_first || seen.length) return { ok: false, error: `the ${encounter} checks problems she has not seen, on her own: set check_first${seen.length ? ` and leave out ${seen.join(", ")}, which she has answered already` : ""}` };
@@ -390,9 +392,8 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
         if (encounter) {
           if (!state.decision || encounterFor(state.decision.progressionAction) !== encounter) return { ok: false, error: `a ${encounter} step needs progression_action generate_${encounter}: decide first` };
           if (state.steps.some(row => row.encounter)) return { ok: false, error: "the board already has its one encounter step" };
-          // Her words are hidden and typed without help: a hidden-word check, her own generated game, or the owner's library game.
-          const id = input.built_in, checkable = libraryGame.value.libraryGame || fresh.get(id)?.checkpoint || builtIns.get(id)?.checkpoint || fresh.get(id)?.setup.type === "generated-game";
-          if (!checkable) return { ok: false, error: `${id} cannot be the ${encounter}: use a hidden-word check or generated-game, where her words are hidden and typed` };
+          // Owner 2026-12-07: a Quest or Boss is always a new game built for her (her words hidden and typed, on her own).
+          if (fresh.get(input.built_in)?.setup.type !== "generated-game") return { ok: false, error: `a ${encounter} is always a new game built for her: use generated-game` };
         }
         const game = fresh.get(input.built_in);
         if (game) {
@@ -472,15 +473,15 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
     ...journeyOrderTools<SuccessorState>({ exists: (state, id) => state.steps.some(row => row.id === id), idName: "step_id", onChange: state => { state.result = undefined; } }),
     ...(facts.gameVerdicts && played.length ? [tool({ name: "note_game", description: "Your verdict on one game she played on this homework, saved on its own (one call per game; a later call for the same game replaces it). Optional: a game with no note is fine.",
       schema: z.object({ game: pickFrom(played.map(row => row.nodeId), "none", "the games Sunny built for her that she played", "A game she played: its nodeId from that list in the question."),
-        verdict: z.enum(["keep", "repair", "rebuild", "demote", "retire", "not_enough_yet"]).describe("keep (bring it back as it is, with new content), repair (the same game with one change: say it in change), rebuild (a new game from what this one taught you), demote (lower on her shelf), retire (do not use it for her again), not_enough_yet (too little to tell)."),
+        verdict: z.enum(GAME_VERDICTS).describe("new (build her a new game instead), reuse (bring it back on a practice step with new content behind it), repair (the same game with one named problem fixed: say it in change), enhance (the same game with one named improvement, such as a harder level or a new boss phase: say it in change), retire (take it off her shelf), watch (too little to tell yet)."),
         why: text("Why, from how she played it: her first tries on her own, with help or unknown, her time to a first answer, what she said."),
-        change: z.string().optional().describe("repair only: the one change to make, in a sentence. Order it on a step with build_from and change."),
+        change: z.string().optional().describe("repair or enhance only: the one change to make, in a sentence. Order it on a step with build_from and change."),
         play_line: z.string().optional().describe("Optional bet on how she will play it next time (for example: she types before opening help on 3 of 5). Interaction only, never learning."),
         learning_line: z.string().optional().describe("Optional bet on what she will do later on her own, on problems she has not seen (for example: 4 of 5 new rounding problems alone). Her later first tries on her own score it.") }).strict(),
       run: (state, input) => {
         const change = input.change?.trim() ?? "";
-        if (input.verdict === "repair" && !change) return { ok: false, error: "a repair names its one change: add change" };
-        const note: GameNote = { nodeId: input.game, verdict: input.verdict, why: input.why.trim(), ...(input.verdict === "repair" ? { change } : {}),
+        if ((input.verdict === "repair" || input.verdict === "enhance") && !change) return { ok: false, error: `${input.verdict === "repair" ? "a repair" : "an enhance"} names its one change: add change` };
+        const note: GameNote = { nodeId: input.game, verdict: input.verdict, why: input.why.trim(), ...(input.verdict === "repair" || input.verdict === "enhance" ? { change } : {}),
           ...(input.play_line?.trim() ? { playLine: input.play_line.trim() } : {}), ...(input.learning_line?.trim() ? { learningLine: input.learning_line.trim() } : {}) };
         state.gameNotes = { ...(state.gameNotes ?? {}), [input.game]: note };
         state.result = undefined;

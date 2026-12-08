@@ -62,7 +62,7 @@ export function validateRelations(db: ChartDatabase, e: EventInput): void {
         return;
     if (e.type === 'child.fact_learned') return;
     // Interaction and usage facts (contract 70) stand alone: no assignment, no citations.
-    if (e.type === 'session.started' || e.type === 'session.ended' || e.type === 'ai_usage.recorded' || e.type === 'voice_usage.recorded' || e.type === 'planner.decision_recorded' || e.type === 'reward.recorded' || e.type === 'math.answer_observed' || e.type === 'teaching.source') return;
+    if (e.type === 'session.started' || e.type === 'session.ended' || e.type === 'ai_usage.recorded' || e.type === 'voice_usage.recorded' || e.type === 'planner.decision_recorded' || e.type === 'reward.recorded' || e.type === 'math.answer_observed' || e.type === 'teaching.source' || e.type.startsWith('game.')) return;
     // Graded tests of any subject (2026-12-02): each row cites where it came from; a reading names a real item and
     // carries the teacher's own mark, so a disagreement is between two recorded sources.
     if (e.type === 'document.ingested') return;

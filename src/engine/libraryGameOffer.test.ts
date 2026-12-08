@@ -15,8 +15,10 @@ it("offers the hand-built 3D games for this subject on any day, with no note", (
   expect(spelling.games.map(game => game.id).sort()).toEqual(["fable-ila", "opus-ila"]);
 });
 
-it("names the games but no way to place one when this stage offers no Quest or Boss", () => {
+// Owner 2026-12-07: library games go on an ordinary practice step, so a board with no Quest or Boss can use them too.
+it("offers the games for a practice step even when this stage offers no Quest or Boss", () => {
   const offer = libraryGameOffer({ subject: "math", encounterOffered: false });
   expect(offer.games).toHaveLength(2);
-  expect(offer.line).toBe("");
+  expect(offer.line).toMatch(/practice step/);
+  expect(offer.line).toMatch(/A Quest or Boss is always a new game/);
 });
