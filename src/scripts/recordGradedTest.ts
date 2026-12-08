@@ -17,7 +17,7 @@ import { appendEvent } from "../chart/appendEvent";
 import { factId } from "../chart/spelling/schemas";
 import type { EventInput } from "../chart/eventTypes";
 
-type Transcription = {
+export type Transcription = {
   document: { documentId: string; kind: string; subject: string | null; documentDate: string | null; author: string | null; pages: number };
   test: Record<string, unknown> & { testId: string; testDate: string; items: Array<{ n: string; teacherMark: string }> };
   notes?: Array<{ noteId: string; item: string | null; text: string; kind: string; skill: string | null }>;
@@ -25,7 +25,7 @@ type Transcription = {
 };
 export type RecordGradedTestOptions = { chartDir?: string; archiveDir?: string };
 
-export function recordGradedTest(input: { childId: string; transcription: Transcription; originalFile: string }, opts: RecordGradedTestOptions = {}) {
+export function recordGradedTest(input: { childId: string; transcription: Transcription; originalFile: string; fileName?: string }, opts: RecordGradedTestOptions = {}) {
   const { childId, transcription: t } = input;
   const bytes = fs.readFileSync(input.originalFile);
   const fileHash = crypto.createHash("sha256").update(bytes).digest("hex");
@@ -39,7 +39,7 @@ export function recordGradedTest(input: { childId: string; transcription: Transc
     ({ event_id: factId(type as never, payload), child_id: childId, type, occurred_at, actor, cites, payload });
   const db = openChart(childId, opts.chartDir ? { chartDir: opts.chartDir } : {});
   try {
-    const document = appendEvent(db, row("document.ingested", "parent", { ...t.document, fileHash, fileName: path.basename(input.originalFile), keptAt }, []));
+    const document = appendEvent(db, row("document.ingested", "parent", { ...t.document, fileHash, fileName: input.fileName ?? path.basename(input.originalFile), keptAt }, []));
     const test = appendEvent(db, row("graded_test.recorded", "parent", { ...t.test, documentId: t.document.documentId }, [document.event_id]));
     const notes = (t.notes ?? []).map(note => appendEvent(db, row("teacher.note", "parent",
       { noteId: note.noteId, documentId: t.document.documentId, testId: t.test.testId, item: note.item, text: note.text, kind: note.kind, skill: note.skill },

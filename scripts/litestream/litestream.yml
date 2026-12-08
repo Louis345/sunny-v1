@@ -1,0 +1,18 @@
+# Live copy of each child's chart (Litestream, https://litestream.io). NOT installed: it needs the owner's own
+# storage bucket. See docs/SCHOOL_PAPER_SORTER.md, "Live copy of the charts". Replace OWNER_BUCKET and OWNER_ENDPOINT;
+# CHILD_ONE/CHILD_TWO with each child's id (one entry per chart in SunnyData); keys come from the environment (LITESTREAM_ACCESS_KEY_ID / LITESTREAM_SECRET_ACCESS_KEY), never from this file.
+dbs:
+  - path: ${HOME}/SunnyData/CHILD_ONE.db
+    replicas:
+      - type: s3
+        bucket: OWNER_BUCKET
+        path: sunny/CHILD_ONE
+        endpoint: OWNER_ENDPOINT
+        retention: 720h
+  - path: ${HOME}/SunnyData/CHILD_TWO.db
+    replicas:
+      - type: s3
+        bucket: OWNER_BUCKET
+        path: sunny/CHILD_TWO
+        endpoint: OWNER_ENDPOINT
+        retention: 720h

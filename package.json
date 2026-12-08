@@ -52,6 +52,7 @@
     "sunny:child:forget": "npx tsx src/scripts/forgetChildFact.ts",
     "sunny:ingest:scan": "npx tsx src/scripts/ingestScanResult.ts --child=ila",
     "sunny:ingest:tutoring": "npx tsx src/scripts/ingestTutoring.ts",
+    "sunny:papers:sort": "npx tsx src/scripts/schoolPaperSorter.ts",
     "sunny:run": "npx tsx src/scripts/sunnyRun.ts",
     "sunny:certify": "npx tsx src/scripts/sunnyCertification.ts",
     "sunny:compare:self-testing-board": "npx tsx src/scripts/selfTestingBoardComparison.ts",
