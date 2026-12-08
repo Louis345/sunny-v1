@@ -1,4 +1,4 @@
-import { childCycles, shelfFrom, verdictTrackRecord, type GameVerdict } from "./gameTrackRecord";
+import { childCycles, normalizeGameVerdict, shelfFrom, verdictTrackRecord, type SavedGameVerdict } from "./gameTrackRecord";
 import { compressRequestCopies, plannerDecisionProvenance, recordPlannerDecisionProvenance } from "./plannerProvenance";
 import { ANSWER_SHOWN, answerShown, logAnswerShown } from "./answerInWording";
 import type { DailyGoalOrder } from "./dailyGoals";
@@ -173,7 +173,7 @@ export type CanonicalProgressionDecision = {
   /** The Planner's school-test forecast at this decision, with its model (owner, 2026-11-13). */
   schoolForecast?: SchoolForecast;
   readyOnPaper?: PaperReadinessCall[];
-  gameNotes?: Array<{ nodeId: string; verdict: "keep" | "fix" | "retire" | "repair" | "rebuild" | "demote" | "not_enough_yet"; why: string; change?: string; playLine?: string; learningLine?: string }>;
+  gameNotes?: Array<{ nodeId: string; verdict: SavedGameVerdict; why: string; change?: string; playLine?: string; learningLine?: string }>;
   /** Today's goal for this subject, when the Planner set one with this board (subject doors, 2026-12-01). */
   dailyGoal?: DailyGoalOrder;
   /** The one complete successor board program. Absent only for await_calibration. */
@@ -772,8 +772,8 @@ export function parseCanonicalProgressionDecision(value: unknown): CanonicalProg
     ...(parseSelfReview(row.selfReview) ? { selfReview: parseSelfReview(row.selfReview) } : {}),
     ...(row.readBack && typeof row.readBack === "object" && READ_BACK_GRADES.includes((row.readBack as PlannerReadBack).grade) ? { readBack: structuredClone(row.readBack as PlannerReadBack) } : {}),
     ...(parseExperiment(row.experiment) ? { experiment: parseExperiment(row.experiment) } : {}),
-    ...(Array.isArray(row.gameNotes) ? { gameNotes: (row.gameNotes as Array<Record<string, unknown>>).filter(note => typeof note?.nodeId === "string" && GAME_VERDICTS.includes(String(note.verdict) as GameVerdict) && typeof note.why === "string")
-      .map(note => ({ nodeId: String(note.nodeId), verdict: note.verdict as GameVerdict, why: String(note.why).trim(),
+    ...(Array.isArray(row.gameNotes) ? { gameNotes: (row.gameNotes as Array<Record<string, unknown>>).filter(note => typeof note?.nodeId === "string" && normalizeGameVerdict(note.verdict) !== undefined && typeof note.why === "string")
+      .map(note => ({ nodeId: String(note.nodeId), verdict: note.verdict as SavedGameVerdict, why: String(note.why).trim(),
         ...(["change", "playLine", "learningLine"] as const).reduce((out, key) => typeof note[key] === "string" && String(note[key]).trim() ? { ...out, [key]: String(note[key]).trim() } : out, {}) })) } : {}),
     ...(row.schoolForecast && typeof row.schoolForecast === "object" ? { schoolForecast: row.schoolForecast as SchoolForecast } : {}),
     ...(Array.isArray(row.readyOnPaper) ? { readyOnPaper: (row.readyOnPaper as PaperReadinessCall[]).filter(call => typeof call?.concept === "string" && typeof call.chance === "number") } : {}),
@@ -1572,10 +1572,8 @@ function shelfFacts(cycle:LearningCycleRecordV2,opts:LearningCycleRepositoryOpti
 /** Contract 64: what the tutor can do with the games she played and her shelf. Facts and tools, never a rule. */
 function gameLoopLine(facts:Pick<SuccessorFacts,"gameVerdicts"|"playedGames"|"shelf"|"verdictRecord">):string{
   if(!facts.gameVerdicts)return "";
-  return `${facts.playedGames?.length?"In that list, firstTries counts each problem's first try: on her own, with help, or unknown (unknown never counts as on her own), and answerForm says what the game made her produce. note_game saves your verdict on one game she played (keep, repair, rebuild, demote, retire or not_enough_yet, with an optional bet on how she will play it and on what she will do later on her own); each note is saved on its own and none is required. A repair is ordered on a step: build_from that game plus change, the one thing to change.\n":""}${facts.shelf?.length?`Her shelf: ${facts.shelf.length} games Sunny built for her on earlier homework in this subject. read_shelf lists them with her first tries and your latest verdicts, or adds them up by what each made her produce; any of them can go in build_from.\n`:""}${facts.verdictRecord?.length?"read_shelf view verdicts shows what came after each kind of verdict you gave her games: her first tries on her own on those problems before and after.\n":""}`;
+  return `${facts.playedGames?.length?"In that list, firstTries counts each problem's first try: on her own, with help, or unknown (unknown never counts as on her own), and answerForm says what the game made her produce. note_game saves your verdict on one game she played (new, reuse, repair, enhance, retire or watch, with an optional bet on how she will play it and on what she will do later on her own); each note is saved on its own and none is required. A repair is ordered on a step: build_from that game plus change, the one thing to change.\n":""}${facts.shelf?.length?`Her shelf: ${facts.shelf.length} games Sunny built for her on earlier homework in this subject. read_shelf lists them with her first tries and your latest verdicts, or adds them up by what each made her produce; any of them can go in build_from.\n`:""}${facts.verdictRecord?.length?"read_shelf view verdicts shows what came after each kind of verdict you gave her games: her first tries on her own on those problems before and after.\n":""}`;
 }
-/** Every verdict a saved game note may carry (contract 64); "fix" stays readable for notes saved before. */
-const GAME_VERDICTS: readonly GameVerdict[] = ["keep", "fix", "retire", "repair", "rebuild", "demote", "not_enough_yet"];
 
 export function playedGamesOf(cycle:LearningCycleRecordV2,opts:LearningCycleRepositoryOptions={}):Array<{nodeId:string;title:string;answers:number;right:number;minutesToFirstAnswer?:number|null;tutorNote?:string;comesBack:string}>{
   const built=new Map(cycle.nodes.filter(node=>node.implementationType==="generated-game"&&node.artifactBinding?.localArtifactPath).map(node=>[node.nodeId,node]));

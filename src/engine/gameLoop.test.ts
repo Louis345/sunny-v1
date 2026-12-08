@@ -52,18 +52,21 @@ describe("the Planner's verdict on each game is its own small write", () => {
     expect(Object.keys((old.tools.find(row => row.name === "decide")!.schema as any).shape)).toContain("game_notes");
   });
 
-  it("saves keep, repair, rebuild, demote, retire or not enough yet with a two-line bet; a repair names its change; a second note replaces the first", () => {
+  // Owner 2026-12-07: one list for every game: new, reuse, repair, enhance, retire, watch.
+  it("saves new, reuse, repair, enhance, retire or watch with a two-line bet; a repair or enhance names its change; a second note replaces the first", () => {
     const k = kit(), note = toolOf(k, "note_game"), state = k.initialState();
     const ok = (input: Record<string, unknown>) => note.run(state, note.schema.parse(input));
     expect(ok({ game: "g1", verdict: "repair", why: "Help came before every try." }).ok).toBe(false);
     expect(ok({ game: "g1", verdict: "repair", why: "Help came before every try.", change: "Help appears only after her first answer.",
       play_line: "She types before opening help on 3 of 5.", learning_line: "Sunday, alone, 4 of 5 new rounding problems." }).ok).toBe(true);
-    expect(ok({ game: "g2", verdict: "not_enough_yet", why: "One play." }).ok).toBe(true);
-    expect(ok({ game: "g2", verdict: "keep", why: "4 of 4 on her own." }).ok).toBe(true);
-    for (const verdict of ["rebuild", "demote", "retire"]) expect(note.schema.safeParse({ game: "g1", verdict, why: "x" }).success).toBe(true);
+    expect(ok({ game: "g2", verdict: "watch", why: "One play." }).ok).toBe(true);
+    expect(ok({ game: "g2", verdict: "reuse", why: "4 of 4 on her own." }).ok).toBe(true);
+    expect(ok({ game: "g1", verdict: "enhance", why: "She is coasting." }).ok).toBe(false);
+    for (const verdict of ["new", "retire"]) expect(note.schema.safeParse({ game: "g1", verdict, why: "x" }).success).toBe(true);
+    for (const verdict of ["keep", "rebuild", "demote", "not_enough_yet"]) expect(note.schema.safeParse({ game: "g1", verdict, why: "x" }).success).toBe(false);
     expect(state.gameNotes).toEqual({
       g1: { nodeId: "g1", verdict: "repair", why: "Help came before every try.", change: "Help appears only after her first answer.", playLine: "She types before opening help on 3 of 5.", learningLine: "Sunday, alone, 4 of 5 new rounding problems." },
-      g2: { nodeId: "g2", verdict: "keep", why: "4 of 4 on her own." } });
+      g2: { nodeId: "g2", verdict: "reuse", why: "4 of 4 on her own." } });
   });
 
   it("carries the notes into the finished decision, and a board with no notes still finishes", () => {
@@ -150,10 +153,11 @@ describe("the shelf and the track record are views code computes over her own cy
     cycle("hw-twin", [node("t1")], [obs("t1", "a", "2026-11-27T10:00:00Z", "unassisted", true)], [], "lab-reina"),
     cycle("hw-spell", [node("s1")], [obs("s1", "a", "2026-11-27T10:00:00Z", "unassisted", true)], [], "lab-ila", "spelling"),
   ];
-  it("lists her games from earlier homework in this subject, never Quest or Boss, never her twin's", () => {
+  // Owner 2026-12-07: her finished Quest and Boss games join her shelf (for practice stops only).
+  it("lists her games from earlier homework in this subject, Quest and Boss included, never her twin's", () => {
     const shelf = shelfFrom(two(), { childId: "lab-ila", homeworkId: "hw-now", domain: "math" });
-    expect(shelf.map(row => row.ref)).toEqual(["hw-old/g9"]);
-    expect(shelf[0]).toMatchObject({ title: "Lantern Count", answerForm: "types a number", latestVerdict: "keep: she typed first", firstTries: { alone: 1, aloneRight: 1 } });
+    expect(shelf.map(row => row.ref).sort()).toEqual(["hw-old/g9", "hw-old/q1"]);
+    expect(shelf.find(row => row.ref === "hw-old/g9")).toMatchObject({ title: "Lantern Count", answerForm: "types a number", latestVerdict: "reuse: she typed first", firstTries: { alone: 1, aloneRight: 1 } });
   });
   it("tallies what came after each kind of verdict: her later first tries on her own on the same items", () => {
     const c = cycle("hw-1", [node("g1"), node("g2")], [

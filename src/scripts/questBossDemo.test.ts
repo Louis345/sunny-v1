@@ -50,6 +50,9 @@ it('seeds the demo child a Quest board and plays it through Boss for free',async
  const stateOf=(cycle:any,nodeId:string)=>(projectLearningCycle(cycle) as any).adventureBoard.nodes.find((row:any)=>row.activityNodeId===nodeId)?.state;
  // Law 17 (owner 2026-12-01): hidden until her path reaches it, never a padlock.
  expect(stateOf(seeded,encounter(seeded,'quest').nodeId)).toBe('hidden');
+ // Owner 2026-12-07: the demo's Quest is a new game, built free by a recorded game: never labelled as a model's build.
+ expect(encounter(seeded,'quest').implementationType).toBe('generated-game');
+ expect(encounter(seeded,'quest').artifactBinding?.creativeProvenance?.builderModel).toBe('recorded');
  // Owner 2026-11-18, "I have never seen the ceremony": the kiosk board merged a presented "activity" over the
  // canonical "quest", and the ceremony plays only for kind quest/boss. The board the kiosk shows must keep the kind.
  const chart=getChildChart(DEMO_CHILD_ID,{rootDir});

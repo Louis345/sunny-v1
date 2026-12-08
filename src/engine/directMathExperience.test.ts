@@ -849,7 +849,8 @@ describe("direct math experience", () => {
     expect(prompt).toContain("voluntarily replay");
     expect(prompt).toContain("mathematics must be the power");
     expect(prompt.indexOf("voluntarily replay")).toBeLessThan(prompt.indexOf("Runtime contract appendix"));
-    expect(prompt).toContain("under 24,000 characters");
+    // Owner 2026-12-07: no size cap; the games the children loved were 50,000 to 95,000 characters.
+    expect(prompt).not.toContain("under 24,000 characters");
     for (const reference of ["Skyglider", "Crane", "Vault", "Moonlit Cargo", "Tidepool", "Rope-and-Peg"]) {
       expect(prompt).not.toContain(reference);
     }

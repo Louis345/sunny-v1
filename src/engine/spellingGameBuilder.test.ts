@@ -285,7 +285,7 @@ it("gives the Planner and the builder each played game's track record and the Pl
   fs.mkdirSync(path.join(f.rootDir, "src/context", f.childId, "homework/scorecards"), { recursive: true });
   fs.writeFileSync(path.join(f.rootDir, "src/context", f.childId, "homework/scorecards/school-words.ndjson"),
     `${JSON.stringify({ sessionId: "s1", startedAt: "2026-11-10T00:22:00Z", homeworkId: "school-words", answers: {}, games: [{ title: "Spelling Voice Gate", answers: 11, right: 5, finished: true, minutesToFirstAnswer: 14.9 }], helpRequests: 4, bugsReported: 1, predictions: { checked: 0, inRange: 0 } })}\n`);
-  (f.decision as Record<string, unknown>).gameNotes = [{ game: "practice", verdict: "keep", why: "She loved the doors once she understood them." }];
+  (f.decision as Record<string, unknown>).gameNotes = [{ game: "practice", verdict: "reuse", why: "She loved the doors once she understood them." }];
   await plannedBoard(f);
   const prompt = plannerRequests.at(-1).messages[0].content[0].text as string;
   expect(prompt).toContain('"minutesToFirstAnswer":14.9');
