@@ -11,8 +11,16 @@ import preparedBodies from './wardrobePrepared.generated.json';
 import fittedGarments from './wardrobeFitted.generated.json';
 import { getXwearOutfitDefinition, isXwearOutfitApprovedForAvatar } from "./xwearDress";
 import assetVersions from './wardrobeAssetVersions.generated.json';
+import { CHRISTMAS_ACCESSORY_IDS, type ChristmasAccessoryId } from "./christmasAccessories";
+import type { KimonoAccessoryId } from "./kimonoAccessories";
+import { accessoryFitId } from "./wardrobeAccessoryFit";
+import { KIMONO_OUTFIT_FITS } from "./kimonoGarment";
+import { LEDGER_ITEMS, REWARD_CATALOG, ledgerItemForWardrobe } from "../../../src/shared/itemLedger";
 
-export type WardrobeAccessoryId = "none" | "crown" | "cat-ears" | "halo";
+/** A store item's coin price, read from the item ledger (the one price list); 0 means chest-only, never sold. */
+const ledgerPrice = (wardrobeItemId: string): number => ledgerItemForWardrobe(wardrobeItemId)?.price ?? 0;
+
+export type WardrobeAccessoryId = "none" | "crown" | "cat-ears" | "halo" | ChristmasAccessoryId | KimonoAccessoryId;
 export type WardrobeOutfitId =
   | "none"
   | "sleeveless-dress"
@@ -25,6 +33,7 @@ export type WardrobeSelection = {
   outfitMaterialVariant?: {
     id: string;
     tint: string;
+    print?: "sakura" | "wave";
   };
 };
 
@@ -40,6 +49,7 @@ type WardrobeAsset =
       materialVariant: {
         id: string;
         tint: string;
+        print?: "sakura" | "wave";
       };
     };
 
@@ -79,7 +89,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "sleeveless-dress",
       templateId: "ribbon-dress",
       name: "Navy Ribbon Dress",
-      price: 130,
       styleTags: ["elegant", "navy", "classic", "ribbon"],
       material: { tint: "#ffffff" },
       qa: { status: "approved" },
@@ -88,7 +97,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "plum-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Plum Ribbon Dress",
-      price: 150,
       styleTags: ["elegant", "purple", "magical", "ribbon"],
       material: { tint: "#c878ff" },
       qa: { status: "approved" },
@@ -97,7 +105,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "teal-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Teal Ribbon Dress",
-      price: 130,
       styleTags: ["playful", "teal", "bright", "ribbon"],
       material: { tint: "#64ffd2" },
       qa: { status: "approved" },
@@ -106,7 +113,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "rose-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Rose Ribbon Dress",
-      price: 150,
       styleTags: ["cute", "rose", "sparkly", "ribbon"],
       material: { tint: "#ff8fb2" },
       qa: { status: "approved" },
@@ -116,7 +122,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "sky-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Sky Ribbon Dress",
-      price: 130,
       styleTags: ["classic", "blue", "bright", "ribbon"],
       material: { tint: "#7cc8ff" },
       qa: { status: "approved" },
@@ -125,7 +130,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "sunflower-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Sunflower Ribbon Dress",
-      price: 140,
       styleTags: ["bold", "gold", "royal", "ribbon"],
       material: { tint: "#ffd24a" },
       qa: { status: "approved" },
@@ -134,17 +138,15 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "sunset-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Sunset Ribbon Dress",
-      price: 140,
       styleTags: ["playful", "heroic", "bright", "ribbon"],
       material: { tint: "#ff8a4c" },
       qa: { status: "approved" },
     },
-    // Waiting for Saori's try-on (owner, 2026-11-14): shown in testing mode only until priced in the reward catalog.
+    // Waiting for a grown-up's try-on (owner, 2026-11-14): held back in the item ledger, shown in testing mode only.
     {
       id: "mint-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Mint Ribbon Dress",
-      price: 130,
       styleTags: ["calm", "green", "fresh", "ribbon"],
       material: { tint: "#7be0b5" },
       qa: { status: "approved" },
@@ -153,7 +155,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "lavender-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Lavender Ribbon Dress",
-      price: 130,
       styleTags: ["dreamy", "purple", "soft", "ribbon"],
       material: { tint: "#b9a2ff" },
       qa: { status: "approved" },
@@ -162,7 +163,6 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "ruby-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Ruby Ribbon Dress",
-      price: 140,
       styleTags: ["bold", "red", "royal", "ribbon"],
       material: { tint: "#e0384f" },
       qa: { status: "approved" },
@@ -171,20 +171,55 @@ const RIBBON_DRESS_VARIANTS = createWardrobeVariantCatalog({
       id: "snow-ribbon-dress",
       templateId: "ribbon-dress",
       name: "Snow Ribbon Dress",
-      price: 140,
       styleTags: ["elegant", "white", "classic", "ribbon"],
       material: { tint: "#f4f6ff" },
       qa: { status: "approved" },
     },
+    // Christmas drop 2026 (owner, 2026-11-25): chest-only, so the ledger gives no price.
+    {
+      id: "holly-ribbon-dress",
+      templateId: "ribbon-dress",
+      name: "Holly Red Dress",
+      styleTags: ["christmas", "red", "festive", "ribbon"],
+      material: { tint: "#e8323f" },
+      qa: { status: "approved" },
+    },
+    {
+      id: "evergreen-ribbon-dress",
+      templateId: "ribbon-dress",
+      name: "Evergreen Dress",
+      styleTags: ["christmas", "green", "festive", "ribbon"],
+      material: { tint: "#36b864" },
+      qa: { status: "approved" },
+    },
+    // Kimono outfit (owner, 2026-12-02): the ribbon dress printed in code, with an obi tied around its measured waist
+    // (kimonoGarment.ts). Owner approved both 2026-12-02 as goal items: unlocked by the surprise room, then 1,500 coins.
+    {
+      id: "sakura-kimono",
+      templateId: "ribbon-dress",
+      name: "Sakura Kimono",
+      styleTags: ["kimono", "red", "pink", "flower", "elegant"],
+      material: { tint: "#c8283c", print: "sakura" },
+      qa: { status: "approved" },
+      fitsOn: KIMONO_OUTFIT_FITS.fitsOn,
+    },
+    {
+      id: "wave-kimono",
+      templateId: "ribbon-dress",
+      name: "Wave Kimono",
+      styleTags: ["kimono", "blue", "classic", "elegant"],
+      material: { tint: "#1f2b6b", print: "wave" },
+      qa: { status: "approved" },
+      fitsOn: KIMONO_OUTFIT_FITS.fitsOn,
+    },
   ],
 });
 
-export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
+const STORE_ITEMS: readonly Omit<WardrobeStoreItem, "price">[] = [
   {
     id: "royal-crown",
     name: "Royal Crown",
     icon: "👑",
-    price: 50,
     styleTags: ["gold", "royal", "sparkly", "bold"],
     asset: { kind: "accessory", accessoryId: "crown" },
     compatibility: { kind: "universal" },
@@ -193,7 +228,6 @@ export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
     id: "cat-ears",
     name: "Cat Ears",
     icon: "🐱",
-    price: 40,
     styleTags: ["cute", "playful", "purple", "magical"],
     asset: { kind: "accessory", accessoryId: "cat-ears" },
     compatibility: { kind: "universal" },
@@ -202,7 +236,6 @@ export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
     id: "star-halo",
     name: "Star Halo",
     icon: "✨",
-    price: 60,
     styleTags: ["celestial", "sparkly", "gold", "magical"],
     asset: { kind: "accessory", accessoryId: "halo" },
     compatibility: { kind: "universal" },
@@ -210,8 +243,8 @@ export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
   ...RIBBON_DRESS_VARIANTS,
   // Fitted and approved on the prepared bodies; priced 2026-11-12 so the shop shows them.
   ...([
-    {id: "comet-hoodie", name: "Comet Hoodie", icon: "🧥", price: 110, styleTags: ["playful", "celestial", "bold", "cozy"]},
-    {id: "constellation-blazer", name: "Constellation Blazer", icon: "🧥", price: 120, styleTags: ["classic", "elegant", "celestial", "blue"]},
+    {id: "comet-hoodie", name: "Comet Hoodie", icon: "🧥", styleTags: ["playful", "celestial", "bold", "cozy"]},
+    {id: "constellation-blazer", name: "Constellation Blazer", icon: "🧥", styleTags: ["classic", "elegant", "celestial", "blue"]},
   ] as const).map(candidate => ({
     ...candidate,
     templateId: candidate.id,
@@ -219,290 +252,46 @@ export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = [
       materialVariant: {id:candidate.id,tint:"#ffffff"}},
     compatibility: {kind: "approved_body_profiles" as const,bodyProfileIds:preparedBodies.map(body => body.bodyProfileId)},
   })),
-] as const;
-
-export type CompanionStoreDesire = {
-  id: string;
-  label: string;
-  styleTags: readonly string[];
-  matchingItemIds: readonly string[];
-};
-
-type CompanionStoreProfile = {
-  favoriteStyleTags: readonly string[];
-  desires: readonly CompanionStoreDesire[];
-};
-
-const COMPANION_STORE_PROFILES: Readonly<Record<string, CompanionStoreProfile>> = {
-  elli: {
-    favoriteStyleTags: ["celestial", "sparkly", "magical", "purple"],
-    desires: [
-      {
-        id: "elli-celestial-headpiece",
-        label: "a celestial headpiece",
-        styleTags: ["celestial", "sparkly"],
-        matchingItemIds: ["star-halo"],
-      },
-      {
-        id: "elli-elegant-outfit",
-        label: "an elegant new outfit",
-        styleTags: ["elegant", "dress"],
-        matchingItemIds: ["sleeveless-dress"],
-      },
-    ],
-  },
-  matilda: {
-    favoriteStyleTags: ["classic", "elegant", "blue", "magical"],
-    desires: [
-      {
-        id: "matilda-elegant-outfit",
-        label: "a clever, classic outfit",
-        styleTags: ["classic", "elegant"],
-        matchingItemIds: ["sleeveless-dress"],
-      },
-      {
-        id: "matilda-magical-accessory",
-        label: "one magical finishing touch",
-        styleTags: ["magical"],
-        matchingItemIds: ["star-halo", "cat-ears"],
-      },
-    ],
-  },
-  kefla: {
-    favoriteStyleTags: ["bold", "gold", "heroic"],
-    desires: [
-      {
-        id: "kefla-bold-crown",
-        label: "something bold and gold",
-        styleTags: ["bold", "gold"],
-        matchingItemIds: ["royal-crown"],
-      },
-    ],
-  },
-  melty: {
-    favoriteStyleTags: ["cute", "playful", "sparkly"],
-    desires: [
-      {
-        id: "melty-playful-ears",
-        label: "a playful new accessory",
-        styleTags: ["cute", "playful"],
-        matchingItemIds: ["cat-ears"],
-      },
-    ],
-  },
-  princess: {
-    favoriteStyleTags: ["royal", "gold", "elegant"],
-    desires: [
-      {
-        id: "princess-royal-crown",
-        label: "a royal golden crown",
-        styleTags: ["royal", "gold"],
-        matchingItemIds: ["royal-crown"],
-      },
-    ],
-  },
-  tene: {
-    favoriteStyleTags: ["celestial", "bold", "purple"],
-    desires: [
-      {
-        id: "tene-celestial-halo",
-        label: "a bright cosmic accessory",
-        styleTags: ["celestial", "bold"],
-        matchingItemIds: ["star-halo"],
-      },
-    ],
-  },
-  towa: {
-    favoriteStyleTags: ["playful", "magical", "purple"],
-    desires: [
-      {
-        id: "towa-magical-ears",
-        label: "something quietly magical",
-        styleTags: ["magical", "purple"],
-        matchingItemIds: ["cat-ears"],
-      },
-    ],
-  },
-  yukari: {
-    favoriteStyleTags: ["cute", "purple", "magical"],
-    desires: [
-      {
-        id: "yukari-cat-ears",
-        label: "cat ears with extra personality",
-        styleTags: ["cute", "purple"],
-        matchingItemIds: ["cat-ears"],
-      },
-    ],
-  },
-};
-
-const DEFAULT_STORE_PROFILE: CompanionStoreProfile = {
-  favoriteStyleTags: ["magical"],
-  desires: [
-    {
-      id: "default-magical-accessory",
-      label: "a magical accessory",
-      styleTags: ["magical"],
-      matchingItemIds: ["star-halo", "cat-ears"],
-    },
-  ],
-};
-
-export type WardrobeOpinionVerdict = "love" | "like" | "unsure" | "reject";
-
-export type CompanionShoppingMood = {
-  id: string;
-  label: string;
-  favoredStyleTags: readonly string[];
-  avoidedStyleTags: readonly string[];
-};
-
-export type CompanionItemOpinion = {
-  verdict: WardrobeOpinionVerdict;
-  reasons: string[];
-  companionConsentsToWear: boolean;
-};
-
-export type CompanionShoppingVisit = {
-  id: string;
-  companionId: string;
-  mood: CompanionShoppingMood;
-  itemOpinions: Record<string, CompanionItemOpinion>;
-};
-
-const COMPANION_SHOPPING_MOODS: readonly CompanionShoppingMood[] = [
-  {
-    id: "dreamy",
-    label: "dreamy and cosmic",
-    favoredStyleTags: ["celestial", "magical", "sparkly", "purple"],
-    avoidedStyleTags: ["classic", "royal"],
-  },
-  {
-    id: "adventurous",
-    label: "bold and adventurous",
-    favoredStyleTags: ["bold", "heroic", "playful", "gold"],
-    avoidedStyleTags: ["classic", "elegant"],
-  },
-  {
-    id: "polished",
-    label: "polished and elegant",
-    favoredStyleTags: ["elegant", "classic", "royal", "blue"],
-    avoidedStyleTags: ["playful", "heroic"],
-  },
-  {
-    id: "whimsical",
-    label: "cute and whimsical",
-    favoredStyleTags: ["cute", "playful", "magical", "sparkly"],
-    avoidedStyleTags: ["bold", "classic"],
-  },
-] as const;
-
-function stableWardrobeHash(value: string): number {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
-function matchingTags(
-  item: WardrobeStoreItem,
-  candidates: readonly string[],
-): string[] {
-  const candidateSet = new Set(candidates);
-  return item.styleTags.filter((tag) => candidateSet.has(tag));
-}
-
-/**
- * Creates code-owned companion opinions for one store visit. The seed makes
- * the mood and verdicts stable during that visit while allowing a later visit
- * to feel different. The lowest-ranked 40% get a "not for me today" opinion, which she says but which never
- * blocks the child (owner, 2026-11-12: locked items looked broken to the kids).
- */
-export function createCompanionShoppingVisit(input: {
-  companionId: string;
-  items: readonly WardrobeStoreItem[];
-  state: WardrobeStoreState;
-  visitSeed: string;
-}): CompanionShoppingVisit {
-  const profile = COMPANION_STORE_PROFILES[input.companionId] ?? DEFAULT_STORE_PROFILE;
-  const mood =
-    COMPANION_SHOPPING_MOODS[
-      stableWardrobeHash(`${input.companionId}:${input.visitSeed}`) %
-        COMPANION_SHOPPING_MOODS.length
-    ];
-  const desire = resolveCompanionStoreDesire(input.companionId, input.state);
-  const ranked = input.items
-    .map((item) => {
-      const favoriteMatches = matchingTags(item, profile.favoriteStyleTags);
-      const moodMatches = matchingTags(item, mood.favoredStyleTags);
-      const moodConflicts = matchingTags(item, mood.avoidedStyleTags);
-      const desireMatch = desire.matchingItemIds.includes(item.id);
-      const score =
-        (desireMatch ? 4 : 0) +
-        favoriteMatches.length * 2 +
-        moodMatches.length * 3 -
-        moodConflicts.length * 4 +
-        (input.state.ownedItemIds.includes(item.id) ? 0.75 : 0) +
-        (input.state.savedItemIds.includes(item.id) ? 0.5 : 0) +
-        (stableWardrobeHash(`${input.visitSeed}:${item.id}`) % 100) / 100;
-      return {
-        item,
-        score,
-        desireMatch,
-        favoriteMatches,
-        moodMatches,
-        moodConflicts,
-      };
-    })
-    .sort((left, right) => left.score - right.score || left.item.id.localeCompare(right.item.id));
-  const rejectionCount =
-    ranked.length <= 1
-      ? 0
-      : Math.min(ranked.length - 1, Math.max(1, Math.round(ranked.length * 0.4)));
-  const rejectedItemIds = new Set(
-    ranked.slice(0, rejectionCount).map(({ item }) => item.id),
-  );
-  const highestAcceptedScore = ranked
-    .filter(({ item }) => !rejectedItemIds.has(item.id))
-    .reduce((highest, { score }) => Math.max(highest, score), Number.NEGATIVE_INFINITY);
-  const itemOpinions: Record<string, CompanionItemOpinion> = {};
-
-  for (const entry of ranked) {
-    const rejected = rejectedItemIds.has(entry.item.id);
-    const verdict: WardrobeOpinionVerdict = rejected
-      ? "reject"
-      : entry.score === highestAcceptedScore
-        ? "love"
-        : entry.score >= 3
-          ? "like"
-          : "unsure";
-    const reasons = rejected
-      ? entry.moodConflicts.length > 0
-        ? [`not feeling ${entry.moodConflicts[0]} today`]
-        : [`wants something more ${mood.favoredStyleTags[0]} today`]
-      : entry.desireMatch
-        ? ["matches the current wish"]
-        : entry.moodMatches.length > 0
-          ? [`in a ${entry.moodMatches[0]} mood`]
-          : entry.favoriteMatches.length > 0
-            ? [`always likes ${entry.favoriteMatches[0]}`]
-            : ["curious about a different style"];
-    itemOpinions[entry.item.id] = {
-      verdict,
-      reasons,
-      companionConsentsToWear: true,
+  // Christmas colours of the fitted hoodie and blazer (owner, 2026-11-25), dyed the way the ribbon dresses are.
+  ...([
+    {id: "candy-cane-hoodie", outfitId: "comet-hoodie", name: "Candy Cane Hoodie", tint: "#ff4a5a", styleTags: ["christmas", "red", "cozy", "festive"]},
+    {id: "evergreen-blazer", outfitId: "constellation-blazer", name: "Evergreen Blazer", tint: "#4fd27e", styleTags: ["christmas", "green", "elegant", "festive"]},
+  ] as const).map(candidate => ({
+    id: candidate.id, name: candidate.name, icon: "🧥", styleTags: candidate.styleTags,
+    templateId: candidate.outfitId,
+    asset: {kind: "outfit" as const, outfitId: candidate.outfitId, fit: "skinned_xwear" as const,
+      materialVariant: {id:candidate.id,tint:candidate.tint}},
+    compatibility: {kind: "approved_body_profiles" as const,bodyProfileIds:preparedBodies.map(body => body.bodyProfileId)},
+  })),
+  // Christmas headwear (owner, 2026-11-25), built in code like the crown and worn with the crown's fit.
+  ...CHRISTMAS_ACCESSORY_IDS.map(id => {
+    const reward = REWARD_CATALOG.find(row => row.wardrobeItemId === id);
+    return {
+      id, name: reward?.name ?? id, icon: reward?.icon ?? "🎄", styleTags: ["christmas", "festive"],
+      asset: { kind: "accessory" as const, accessoryId: id },
+      compatibility: { kind: "universal" as const },
     };
-  }
+  }),
+  // Kimono set (owner, 2026-12-02), built in code and worn with the crown's fit. Owner approved them the same day as
+  // goal items: won by the surprise room after the kimonos, then 500 coins each; never in chests.
+  // Offered only on the bodies where the review photos show it fitting (docs/wardrobe/kimono-review): it floats off
+  // Melty's and Towa's smaller heads (pin, mask), hides in Kefla's hair, and half-hides in Tene's buns (fan).
+  ...([
+    { id: "sakura-pin", name: "Sakura Pin", icon: "🌸", styleTags: ["kimono", "pink", "cute", "flower"],
+      fitsOn: ["sunny-standard-v1", "vroid-slim-v1", "princess-tall-v1", "yukari-long-leg-v1", "tene-long-arm-v1"] },
+    { id: "fan-clip", name: "Fan Clip", icon: "🪭", styleTags: ["kimono", "red", "elegant", "dance"],
+      fitsOn: ["sunny-standard-v1", "vroid-slim-v1", "princess-tall-v1", "yukari-long-leg-v1", "melty-compact-v1", "towa-athletic-v1"] },
+    { id: "fox-mask", name: "Fox Mask", icon: "🦊", styleTags: ["kimono", "festival", "playful", "mystery"],
+      fitsOn: ["sunny-standard-v1", "vroid-slim-v1", "princess-tall-v1", "yukari-long-leg-v1", "tene-long-arm-v1"] },
+  ] as const).map(({ fitsOn, ...piece }) => ({
+    ...piece,
+    asset: { kind: "accessory" as const, accessoryId: piece.id },
+    compatibility: { kind: "approved_body_profiles" as const, bodyProfileIds: fitsOn },
+  })),
+] as const;
 
-  return {
-    id: `wardrobe-visit-${stableWardrobeHash(`${input.companionId}:${input.visitSeed}`).toString(36)}`,
-    companionId: input.companionId,
-    mood,
-    itemOpinions,
-  };
-}
+/** Every store item with its coin price read from the item ledger, so the price shown is the price charged. */
+export const WARDROBE_STORE_CATALOG: readonly WardrobeStoreItem[] = STORE_ITEMS.map(item => ({ ...item, price: ledgerPrice(item.id) }));
 
 export type WardrobeLedgerEntry = {
   id: string;
@@ -581,6 +370,12 @@ export function isWardrobeStoreItemCompatible(
 
 /** What vouches for one item on this companion: a human-reviewed fit, an automated pass, or nothing yet. */
 export function wardrobeItemEvidence(item: WardrobeStoreItem, companionModelUrl: string, companionId: string, records: readonly WardrobeEngineeringReview[] = engineeringReviews): WardrobePairEvidence {
+  // A piece built on another's fit (the Christmas headwear wears the crown's) is vouched for wherever that fit is.
+  if (item.asset.kind === "accessory" && accessoryFitId(item.asset.accessoryId) !== item.asset.accessoryId) {
+    const fitId = accessoryFitId(item.asset.accessoryId);
+    const base = WARDROBE_STORE_CATALOG.find(row => row.asset.kind === "accessory" && row.asset.accessoryId === fitId);
+    return base ? wardrobeItemEvidence(base, companionModelUrl, companionId, records) : "none";
+  }
   const templateId = item.templateId ?? (item.asset.kind === "accessory" ? item.id : null);
   if (!templateId) return "none";
   if (resolveWardrobeTemplateCertification(companionId, templateId, companionModelUrl).status === "approved") return "human";
@@ -594,9 +389,9 @@ export function wardrobeItemEvidence(item: WardrobeStoreItem, companionModelUrl:
   return record.garments.some(g => g.outfitId === outfitId && g.visual === "passed") ? "automated" : "none";
 }
 
-/** New items waiting for a grown-up's try-on in testing mode (owner, 2026-11-14). They stay out of the kids' shop
- * (no reward price) until approved; then the id leaves this list and gets its price in the reward catalog. */
-export const AWAITING_TRY_ON_ITEM_IDS: readonly string[] = ["mint-ribbon-dress", "lavender-ribbon-dress", "ruby-ribbon-dress", "snow-ribbon-dress"];
+/** New items waiting for a grown-up's try-on in testing mode (owner, 2026-11-14): the ledger's held-back rows. They
+ * stay out of the kids' shop until approved; then their ledger status goes and they are sold. */
+export const AWAITING_TRY_ON_ITEM_IDS: readonly string[] = LEDGER_ITEMS.filter(row => row.status === "awaiting_try_on").map(row => row.wardrobeItemId!);
 
 export function getCompatibleWardrobeItems(
   catalog: readonly WardrobeStoreItem[],
@@ -606,10 +401,6 @@ export function getCompatibleWardrobeItems(
   return catalog.filter((item) =>
     isWardrobeStoreItemCompatible(item, companionModelUrl, companionId),
   );
-}
-
-export function getWardrobeBalance(state: WardrobeStoreState) {
-  return state.ledger.reduce((total, entry) => total + entry.amount, 0);
 }
 
 function getWardrobeStoreItem(itemId: string) {
@@ -637,7 +428,7 @@ export function wardrobePairEvidence(requestedCompanionId:string,outfitItemId:st
  const outfitId=outfitAsset.outfitId;
  const record=records.find(r=>r.companionId===wardrobeBodyOwnerId(requestedCompanionId));
  const garment=record?.garments.find(g=>g.outfitId===outfitId);
- const pairCheck=`${outfitId}:${accessoryAsset.accessoryId}`;
+ const pairCheck=`${outfitId}:${accessoryFitId(accessoryAsset.accessoryId)}`;
  if(record?.automated==='passed'&&garment?.visual==='passed'&&record.supplemental?.some(e=>e.check===pairCheck&&e.path.trim()))return 'automated';
  if(modelUrl&&isWardrobePairApproved(requestedCompanionId,outfitItemId,accessoryItemId,getWardrobePairVersion(requestedCompanionId,modelUrl,outfitItemId,accessoryItemId)))return 'human';
  return 'none';
@@ -649,89 +440,6 @@ function flagUnverifiedPair(companionId:string,modelUrl:string,equipped:Equipped
  if(!equipped.outfitItemId||!equipped.accessoryItemId)return;
  if(wardrobePairEvidence(companionId,equipped.outfitItemId,equipped.accessoryItemId,modelUrl)!=='none')return;
  console.warn(` 🎮 [wardrobe-store] [pair] [unverified] companion=${companionId} outfit=${equipped.outfitItemId} accessory=${equipped.accessoryItemId}`);
-}
-
-export type WardrobePurchaseStatus =
-  | "purchased"
-  | "duplicate"
-  | "already_owned"
-  | "item_not_found"
-  | "incompatible"
-  | "insufficient_funds";
-
-export function purchaseWardrobeItem(
-  state: WardrobeStoreState,
-  input: {
-    itemId: string;
-    companionId: string;
-    companionModelUrl: string;
-    transactionId: string;
-    occurredAt: string;
-  },
-): { state: WardrobeStoreState; status: WardrobePurchaseStatus } {
-  if (state.ledger.some((entry) => entry.id === input.transactionId)) {
-    return { state, status: "duplicate" };
-  }
-  const item = getWardrobeStoreItem(input.itemId);
-  if (!item) return { state, status: "item_not_found" };
-  if (!isWardrobeStoreItemCompatible(item, input.companionModelUrl, input.companionId)) {
-    return { state, status: "incompatible" };
-  }
-  if (state.ownedItemIds.includes(item.id)) {
-    return { state, status: "already_owned" };
-  }
-  if (getWardrobeBalance(state) < item.price) {
-    return { state, status: "insufficient_funds" };
-  }
-  return {
-    status: "purchased",
-    state: {
-      ...state,
-      ledger: [
-        ...state.ledger,
-        {
-          id: input.transactionId,
-          type: "purchase",
-          amount: -item.price,
-          itemId: item.id,
-          companionId: input.companionId,
-          occurredAt: input.occurredAt,
-        },
-      ],
-      ownedItemIds: [...state.ownedItemIds, item.id],
-      savedItemIds: state.savedItemIds.filter((itemId) => itemId !== item.id),
-    },
-  };
-}
-
-export type WardrobeSaveStatus =
-  | "saved"
-  | "already_saved"
-  | "already_owned"
-  | "item_not_found"
-  | "incompatible";
-
-export function saveWardrobeItemForLater(
-  state: WardrobeStoreState,
-  itemId: string,
-  companionModelUrl: string,
-  companionId: string,
-): { state: WardrobeStoreState; status: WardrobeSaveStatus } {
-  const item = getWardrobeStoreItem(itemId);
-  if (!item) return { state, status: "item_not_found" };
-  if (!isWardrobeStoreItemCompatible(item, companionModelUrl, companionId)) {
-    return { state, status: "incompatible" };
-  }
-  if (state.ownedItemIds.includes(itemId)) {
-    return { state, status: "already_owned" };
-  }
-  if (state.savedItemIds.includes(itemId)) {
-    return { state, status: "already_saved" };
-  }
-  return {
-    status: "saved",
-    state: { ...state, savedItemIds: [...state.savedItemIds, itemId] },
-  };
 }
 
 export type WardrobeEquipStatus =
@@ -775,15 +483,6 @@ export function equipWardrobeItem(
   };
 }
 
-export function clearEquippedWardrobe(
-  state: WardrobeStoreState,
-  companionId: string,
-): WardrobeStoreState {
-  const equippedByCompanion = { ...state.equippedByCompanion };
-  delete equippedByCompanion[companionId];
-  return { ...state, equippedByCompanion };
-}
-
 function selectionFromItem(
   selection: WardrobeSelection,
   item: WardrobeStoreItem | undefined,
@@ -796,15 +495,6 @@ function selectionFromItem(
         outfitId: item.asset.outfitId,
         outfitMaterialVariant: item.asset.materialVariant,
       };
-}
-
-export function resolveWardrobeItemSelection(
-  item: WardrobeStoreItem,
-): WardrobeSelection {
-  return selectionFromItem(
-    { accessoryId: "none", outfitId: "none" },
-    item,
-  );
 }
 
 export function resolveEquippedWardrobeSelection(
@@ -850,43 +540,6 @@ export function isWardrobeOutfitCompatible(
   );
 }
 
-export function resolveCompanionStoreDesire(
-  companionId: string,
-  state: WardrobeStoreState,
-): CompanionStoreDesire {
-  const profile = COMPANION_STORE_PROFILES[companionId] ?? DEFAULT_STORE_PROFILE;
-  const active = profile.desires.find((desire) =>
-    desire.matchingItemIds.every(
-      (itemId) => !state.ownedItemIds.includes(itemId),
-    ),
-  );
-  // Once her listed wishes are owned, she wishes for unowned items in her favourite styles (owner, 2026-11-12:
-  // the wish is the goal the child works toward, so it never runs out while the shop has something left).
-  return (
-    active ?? {
-      id: `${companionId}-explore-new-style`,
-      label: "something that feels new",
-      styleTags: profile.favoriteStyleTags,
-      matchingItemIds: WARDROBE_STORE_CATALOG.filter((item) =>
-        !state.ownedItemIds.includes(item.id) && item.styleTags.some((tag) => profile.favoriteStyleTags.includes(tag)),
-      ).map((item) => item.id),
-    }
-  );
-}
-
-export function recordWardrobeInteraction(
-  state: WardrobeStoreState,
-  event: WardrobePreferenceEvent,
-): WardrobeStoreState {
-  if (state.preferenceEvents.some((candidate) => candidate.id === event.id)) {
-    return state;
-  }
-  return {
-    ...state,
-    preferenceEvents: [...state.preferenceEvents, event],
-  };
-}
-
 export function parseWardrobeStoreState(value: unknown): WardrobeStoreState | null {
   if (!value || typeof value !== "object") return null;
   const candidate = value as Partial<WardrobeStoreState>;
@@ -905,8 +558,4 @@ export function parseWardrobeStoreState(value: unknown): WardrobeStoreState | nu
     equippedByCompanion: candidate.equippedByCompanion ?? {},
     preferenceEvents: candidate.preferenceEvents ?? [],
   };
-}
-
-export function isWardrobeStoreState(value: unknown): value is WardrobeStoreState {
-  return parseWardrobeStoreState(value) !== null;
 }

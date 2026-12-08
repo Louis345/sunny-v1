@@ -4,7 +4,7 @@
 Owner: "Why does the World of Warcraft model work? I know what I'm playing for. I want that shiny sword. I need to kill boars." Today coins feel worthless to the child with the most of them (1,551 coins on 12/2; the dearest item costs 150), and rewards arrive as surprises she couldn't aim for. The goal: she always sees what she's working toward, earns the right to buy it through her own work, and then has to save for it.
 
 ## What exists (keep it)
-- The collection and the closet already show everything she can earn: owned in colour, the rest greyed out (owner 11/07; `RewardCollection.tsx`, `TryOnTray.tsx`). The Christmas set shows as grey shapes until won.
+- The collection and the closet already show everything she can earn: owned in colour, the rest greyed out (owner 11/07; `RewardCollection.tsx`). Since wardrobe PR 2 (2026-12-07) the closet holds only what she owns and the store shows the rest with how to get it (`web/src/components/closet/`). The Christmas set shows as grey shapes until won.
 - Coins from finished stops (about 70 a day for one child, 45 for the other, 11/27–12/2), stop chests, and the once-a-day surprise room when every goal arch is full (`openSurpriseRoom`).
 
 ## The model
@@ -17,7 +17,7 @@ Owner: "Why does the World of Warcraft model work? I know what I'm playing for. 
 
 ## First use: the kimonos
 - Sakura Kimono and Wave Kimono (code-built, branch `wardrobe/kimono-set`, fit all 8 dressable companions), after Saori's try-on.
-- Visible as dark shapes in the closet. Unlock: her first day with every goal arch full (the surprise room reveals and unlocks one). Price: 1,500 coins each.
+- Visible in the store with a lock and their price (wardrobe PR 2). Unlock: her first day with every goal arch full (the surprise room reveals and unlocks one). Price: 1,500 coins each.
 
 ## Later on the same model
 - Swapping companions: a new companion shown as a dark shape, unlocked by a milestone, then bought.

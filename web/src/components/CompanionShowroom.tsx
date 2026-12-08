@@ -11,7 +11,7 @@ import {
   type PointerEvent as PointEvt,
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Mic, Send, ShoppingBag, Video, X } from "lucide-react";
+import { Mic, Send, Shirt, Video, X } from "lucide-react";
 import * as THREE from "three";
 import { VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { WebGPURenderer } from "three/webgpu";
@@ -79,12 +79,7 @@ import { callCompanionLook, createSelfLookGuard, noteTryOn, portraitSnapshot, ty
 import { fittedCallLook, loadCallStartLook } from "../lib/callStartLook";
 import { callCompanionIndex, callPortraitLook } from "../utils/callCompanion";
 import { createCallOpeningCache, writeCallMoment, type WrittenCallLine } from "../utils/callMoment";
-import {
-  WardrobeStoreLab,
-  type WardrobeShoppingContext,
-  type WardrobeShoppingEvent,
-  type WardrobeStoreDebugEvent,
-} from "./WardrobeStoreLab";
+import { ClosetStore, type ClosetEvent, type ClosetFacts } from "./closet/ClosetStore";
 import { WardrobeCompatibilityLab } from "./WardrobeCompatibilityLab";
 import { CallClock, type CallClockMoment } from "./CallClock";
 import { companionSpeaksAtClockMoment } from "./callClockMoments";
@@ -575,26 +570,8 @@ type ShowroomVideoSnapshotPayload = {
   width: number;
   height: number;
 };
-type ShowroomShoppingEvent = WardrobeShoppingEvent;
-
-export function getWardrobeShoppingReactionKey(
-  context: WardrobeShoppingContext,
-  event: ShowroomShoppingEvent,
-): string {
-  return `${context.visitId}:${context.mode}:${event.type}:${event.itemId}`;
-}
-
-export function isWardrobeShoppingReactionCurrent(
-  expectedKey: string,
-  currentContext: WardrobeShoppingContext | null,
-  event: ShowroomShoppingEvent | undefined,
-): boolean {
-  if (!currentContext?.selectedItem || !event) return false;
-  return expectedKey === getWardrobeShoppingReactionKey(currentContext, {
-    ...event,
-    itemId: currentContext.selectedItem.id,
-  });
-}
+/** A store moment her prompt names (facts only): today a try-on from the closet. */
+type ShowroomShoppingEvent = { type: "item_reviewed" | "try_on_started"; itemId: string };
 
 type ShowroomSpeechRecognition = {
   lang: string;
@@ -1485,7 +1462,7 @@ export function createShowroomTalkPayload(args: {
   turnId?: string;
   visualSnapshot?: ShowroomVideoSnapshotPayload;
   lastVisualSummary?: string;
-  shoppingContext?: WardrobeShoppingContext;
+  closetFacts?: ClosetFacts;
   shoppingEvent?: ShowroomShoppingEvent;
   callClockEvent?: CallClockMoment;
 }): {
@@ -1505,7 +1482,7 @@ export function createShowroomTalkPayload(args: {
   turnId?: string;
   visualSnapshot?: ShowroomVideoSnapshotPayload;
   lastVisualSummary?: string;
-  shoppingContext?: WardrobeShoppingContext;
+  closetFacts?: ClosetFacts;
   shoppingEvent?: ShowroomShoppingEvent;
   callClockEvent?: CallClockMoment;
 } {
@@ -3507,9 +3484,6 @@ export function CompanionShowroom({
   const wardrobeLabEnabled =
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("wardrobeLab") === "true";
-  const wardrobeDebugEnabled =
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("wardrobeDebug") === "true";
   const wardrobeCompatibilityLabEnabled =
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("wardrobeCompatibilityLab") === "true";
@@ -3556,10 +3530,6 @@ export function CompanionShowroom({
   const [showroomVideoChatOpen, setShowroomVideoChatOpen] = useState(false);
   const [wardrobeStoreReturnTarget, setWardrobeStoreReturnTarget] =
     useState<"showroom" | "call" | null>(null);
-  const [wardrobeShoppingContext, setWardrobeShoppingContext] =
-    useState<WardrobeShoppingContext | null>(null);
-  const [companionHeadAnchor, setCompanionHeadAnchor] =
-    useState<{ x: number; y: number } | null>(null);
   const wardrobeStoreOpen = wardrobeStoreReturnTarget !== null;
   const [showroomVideoChatCameraState, setShowroomVideoChatCameraState] =
     useState<ShowroomVideoChatCameraState>("off");
@@ -3701,13 +3671,14 @@ export function CompanionShowroom({
   const selfLookGuardRef = useRef(createSelfLookGuard());
   const pendingSelfLookRef = useRef<{ question: string; requestedAt: number } | null>(null);
   const callLookRef = useRef<{ outfitId: string; accessoryId: string; materialVariant: XwearMaterialVariant | null }>({ outfitId: "none", accessoryId: "none", materialVariant: null });
-  const submitTalkRef = useRef<((question: string, options: { source: ShowroomTalkMode; selfLookSnapshot: PortraitSnapshot }) => Promise<void>) | null>(null);
+  const submitTalkRef = useRef<((question: string, options: { source: ShowroomTalkMode; selfLookSnapshot?: PortraitSnapshot; closetEvent?: ClosetEvent }) => Promise<void>) | null>(null);
   const registerSelfCapture = useCallback((capture: () => PortraitSnapshot | null) => {
     selfCapturesRef.current = [...selfCapturesRef.current, capture];
     return () => { selfCapturesRef.current = selfCapturesRef.current.filter((item) => item !== capture); };
   }, []);
   const videoChatContinuousListenRef = useRef(false);
-  const wardrobeShoppingContextRef = useRef<WardrobeShoppingContext | null>(null);
+  /** The closet screen's facts, attached to every call turn while the closet is open (wardrobe PR 2). */
+  const closetFactsRef = useRef<ClosetFacts | null>(null);
   const videoChatNoSpeechRetryCountRef = useRef(0);
   const videoChatHandsFreeRearmRef = useRef<((reason: string, delayMs?: number) => void) | null>(
     null,
@@ -3968,18 +3939,6 @@ export function CompanionShowroom({
         fallbackCopy();
       });
   }, [showroomVideoTraceLink]);
-  const handleWardrobeDebugEvent = useCallback(
-    (event: WardrobeStoreDebugEvent) => {
-      emitShowroomVideoCallTrace({
-        eventName: event.type,
-        payload: { shoppingContext: event.context },
-      });
-      console.log(
-        ` 🎮 [wardrobe-store-debug] ${event.type} recorded mode=${event.context.mode} item=${event.context.selectedItem?.id ?? "none"}`,
-      );
-    },
-    [emitShowroomVideoCallTrace],
-  );
   const slots = useMemo(
     () => createPersistentSlotEntries(entries, currentIndex),
     [entries, currentIndex],
@@ -4930,7 +4889,8 @@ export function CompanionShowroom({
         forceVisualSnapshot?: boolean;
         visualReason?: string;
         turnId?: string;
-        shoppingContextOverride?: WardrobeShoppingContext;
+        /** A closet moment (wardrobe PR 2): her facts carry the event; the child said nothing. */
+        closetEvent?: ClosetEvent;
         /** BUGS.md S34: her own picture, sent after she asked to look at herself. */
         selfLookSnapshot?: PortraitSnapshot;
         callClockEvent?: CallClockMoment;
@@ -4967,7 +4927,7 @@ export function CompanionShowroom({
       if (traceTurnId) {
         currentVideoCallTurnIdRef.current = traceTurnId;
       }
-      if (talkMode === "video_call" && !options?.callClockEvent) noteCallLine("child", question);
+      if (talkMode === "video_call" && !options?.callClockEvent && !options?.closetEvent) noteCallLine("child", question);
       const talkStartMs = performance.now();
       console.log(
         ` 🎮 [showroom-talk] request_start companion=${current.id} mode=${talkMode} chars=${question.length}`,
@@ -5039,7 +4999,7 @@ export function CompanionShowroom({
       setShowroomTalkError(null);
       setShowroomTalkResponse("");
       // A call clock moment is the app speaking, not the child; never echo it into her text box.
-      if (!options?.callClockEvent) setShowroomTalkQuestion(question);
+      if (!options?.callClockEvent && !options?.closetEvent) setShowroomTalkQuestion(question);
       setShowroomTalkPhase("thinking");
       setCurrentCompanionCamera("mid-shot", 420);
       applyShowroomThinkingBodyLanguage({
@@ -5072,10 +5032,10 @@ export function CompanionShowroom({
           }),
           ...(talkMode === "video_call" && options?.callClockEvent && { callClockEvent: options.callClockEvent }),
           ...(talkMode === "video_call" &&
-            (options?.shoppingContextOverride ?? wardrobeShoppingContext) && {
-              shoppingContext:
-                options?.shoppingContextOverride ?? wardrobeShoppingContext ?? undefined,
+            (options?.closetEvent?.facts ?? closetFactsRef.current) && {
+              closetFacts: options?.closetEvent?.facts ?? closetFactsRef.current ?? undefined,
             }),
+          ...(talkMode === "video_call" && options?.closetEvent?.shoppingEvent && { shoppingEvent: options.closetEvent.shoppingEvent }),
           ...(talkMode === "video_call" &&
             Object.keys(activeVideoCallContext.rewardContext).length > 0 && {
               rewardContext: activeVideoCallContext.rewardContext,
@@ -5565,7 +5525,6 @@ export function CompanionShowroom({
       showroomVideoChatOpen,
       showroomVideoCallTraceId,
       showroomVideoLastVisualSummary,
-      wardrobeShoppingContext,
       startMusic,
       stopSpeech,
       talkChildId,
@@ -6313,8 +6272,7 @@ export function CompanionShowroom({
     recentTryOnsRef.current = [];
     selfLookGuardRef.current.reset();
     pendingSelfLookRef.current = null;
-    setWardrobeShoppingContext(null);
-    wardrobeShoppingContextRef.current = null;
+    closetFactsRef.current = null;
     setShowroomVideoCallPhase("idle");
     setShowroomVideoChatError(null);
     setShowroomVideoLastVisualSummary("");
@@ -6536,8 +6494,7 @@ export function CompanionShowroom({
   const closeWardrobeStore = useCallback(() => {
     const shouldEndShoppingCall = wardrobeStoreReturnTarget === "showroom";
     setWardrobeStoreReturnTarget(null);
-    setWardrobeShoppingContext(null);
-    wardrobeShoppingContextRef.current = null;
+    closetFactsRef.current = null;
     if (shouldEndShoppingCall) {
       closeShowroomVideoChat("wardrobe_store_closed");
     } else {
@@ -6553,14 +6510,14 @@ export function CompanionShowroom({
     wardrobeStoreReturnTarget,
   ]);
 
-  const handleWardrobeShoppingContextChange = useCallback(
-    (context: WardrobeShoppingContext) => {
-      wardrobeShoppingContextRef.current = context;
-      if (context.mode === "try_on" && context.selectedItem) recentTryOnsRef.current = noteTryOn(recentTryOnsRef.current, context.selectedItem.name);
-      setWardrobeShoppingContext(context);
-    },
-    [],
-  );
+  const handleClosetFacts = useCallback((facts: ClosetFacts) => { closetFactsRef.current = facts; }, []);
+  /** A closet moment: one call turn in her voice when the call has the floor (the talk gate drops it otherwise). */
+  const handleClosetEvent = useCallback((event: ClosetEvent) => {
+    closetFactsRef.current = event.facts;
+    const tried = event.shoppingEvent ? event.facts.tryingOn.at(-1) : undefined;
+    if (tried) recentTryOnsRef.current = noteTryOn(recentTryOnsRef.current, tried);
+    void submitTalkRef.current?.("(something just happened on the screen)", { source: "video_call", closetEvent: event });
+  }, []);
 
   const selectShowroomCompanionIndex = useCallback(
     (nextIndex: number) => {
@@ -7063,12 +7020,13 @@ export function CompanionShowroom({
     </button>
   );
   // Owner, 12/2: she reaches this stage only after earning a call, so the stage offers the choice to talk or to dress
-  // her companion. Same gate as the call screen's shop (an earned call wallet), plus the ?wardrobeLab test flag.
-  const renderWardrobeStoreButton = () =>
+  // her companion. Same gate as the call screen's closet (an earned call wallet), plus the ?wardrobeLab test flag.
+  // Wordless (wardrobe PR 2): a shirt picture is the closet door.
+  const renderClosetDoorButton = () =>
     wardrobeShopEnabled ? (
       <button
         type="button"
-        aria-label="Go Shopping"
+        aria-label="Closet"
         onClick={openWardrobeStoreFromShowroom}
         disabled={initialStageLoading}
         style={{
@@ -7078,24 +7036,12 @@ export function CompanionShowroom({
           color: "#392f18",
           cursor: initialStageLoading ? "wait" : "pointer",
           opacity: initialStageLoading ? 0.62 : 1,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
         }}
       >
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 7,
-            fontSize: 16,
-            fontWeight: 900,
-            lineHeight: 1,
-          }}
-        >
-          <ShoppingBag size={17} aria-hidden />
-          Go Shopping
-        </span>
-        <span style={{ fontSize: 12, fontWeight: 800, lineHeight: 1 }}>
-          Visit the boutique
-        </span>
+        <Shirt size={30} aria-hidden />
       </button>
     ) : null;
 
@@ -7695,21 +7641,21 @@ export function CompanionShowroom({
         ▶
       </button>
       </>)}
-      {/* The boutique renders with either picker (inside the classic stage it never opened on the neon one). */}
+      {/* The closet and store render with either picker (wardrobe PR 2: the sandbox design, her body and voice the call's). */}
         {wardrobeShopEnabled &&
           wardrobeStoreOpen &&
           !spotlightOpen &&
           current &&
           wardrobeStoreEntry && (
-          <WardrobeStoreLab
+          <ClosetStore
             companion={{
               id: current.id,
               name: current.name,
               modelUrl: currentWardrobeModelUrl,
             }}
-            companionPreview={(view) => (
+            companionPreview={(
               <CompanionSlot
-                key={`wardrobe-store-${view}-${current.id}`}
+                key={`closet-store-${current.id}`}
                 entry={wardrobeStoreEntry}
                 wardrobeQaMode={dressingLook.qaMode}
                 slot="current"
@@ -7724,38 +7670,19 @@ export function CompanionShowroom({
                 onMotorReady={handleVideoChatMotorReady}
                 onCaptureReady={registerSelfCapture}
                 onLoadSettled={handleWardrobePreviewLoadSettled}
-                onHeadScreenAnchorChange={setCompanionHeadAnchor}
               />
             )}
-            companionHeadAnchor={companionHeadAnchor}
-            call={{
-              talkPhase: showroomTalkPhase,
-              responseText: showroomTalkResponse,
-              error: showroomTalkError || showroomVideoChatError,
-              onAskVoice: startShowroomVideoCallListening,
+            talk={{ phase: showroomTalkPhase, onAskVoice: startShowroomVideoCallListening }}
+            snapshot={() => {
+              const shot = selfCapturesRef.current.at(-1)?.();
+              return shot ? `data:${shot.mimeType};base64,${shot.base64}` : null;
             }}
             onWardrobeChange={handleWardrobeStoreChange}
-            onShoppingContextChange={handleWardrobeShoppingContextChange}
+            onClosetFacts={handleClosetFacts}
+            onClosetEvent={handleClosetEvent}
             wallet={earnedCallWallet}
             testingCloset={wardrobeLabEnabled && !earnedCallWallet}
-            onDebugEvent={
-              wardrobeDebugEnabled ? handleWardrobeDebugEvent : undefined
-            }
-            debugTraceLink={
-              wardrobeDebugEnabled ? showroomVideoTraceLink : null
-            }
-            debugTraceCopyStatus={
-              wardrobeDebugEnabled ? showroomVideoTraceCopyStatus : null
-            }
-            onCopyDebugTraceLink={
-              wardrobeDebugEnabled ? copyShowroomVideoTraceLink : undefined
-            }
             onExit={closeWardrobeStore}
-            exitLabel={
-              wardrobeStoreReturnTarget === "call"
-                ? "Back to the call"
-                : "Back to the showroom"
-            }
           />
         )}
 
@@ -7803,7 +7730,7 @@ export function CompanionShowroom({
               }}
             >
               {pickerMode === "classic" && renderCallAction()}
-              {renderWardrobeStoreButton()}
+              {renderClosetDoorButton()}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 14, minHeight: 26 }}>
               <button

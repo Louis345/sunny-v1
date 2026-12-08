@@ -135,7 +135,7 @@ describe("dressing room from the stage", () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const source = readFileSync(resolve(__dirname, "../components/CompanionShowroom.tsx"), "utf8");
-    const button = source.slice(source.indexOf("const renderWardrobeStoreButton"), source.indexOf("const renderWardrobeStoreButton") + 120);
+    const button = source.slice(source.indexOf("const renderClosetDoorButton"), source.indexOf("const renderClosetDoorButton") + 120);
     expect(button).toContain("wardrobeShopEnabled ?");
     const opener = source.slice(source.indexOf("const openWardrobeStoreFromShowroom"), source.indexOf("const closeWardrobeStore"));
     expect(opener).toContain("if (!wardrobeShopEnabled || !current) return;");
@@ -152,15 +152,16 @@ describe("dressing room from the stage", () => {
     expect(clock).toContain('wardrobeStoreReturnTarget !== "showroom"');
   });
 
-  it("the boutique renders with either picker (it was inside the classic-only stage, so neon could never open it)", async () => {
+  it("the closet renders with either picker (the old store was inside the classic-only stage, so neon could never open it)", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const source = readFileSync(resolve(__dirname, "../components/CompanionShowroom.tsx"), "utf8");
     const classicStart = source.indexOf('{pickerMode === "classic" && (<>');
     const classicEnd = source.indexOf("</>)}", classicStart);
-    const boutique = source.indexOf("<WardrobeStoreLab");
+    const closet = source.indexOf("<ClosetStore");
     expect(classicStart).toBeGreaterThan(0);
-    expect(boutique < classicStart || boutique > classicEnd).toBe(true);
+    expect(closet).toBeGreaterThan(0);
+    expect(closet < classicStart || closet > classicEnd).toBe(true);
   });
 });
 

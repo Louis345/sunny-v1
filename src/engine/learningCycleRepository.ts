@@ -2,6 +2,8 @@ import type { SavedGameVerdict } from "./gameTrackRecord";
 import { dailyGoalRecord, logDailyGoal, logRepsCounted, type DailyGoal, type DailyGoalOrder } from "./dailyGoals";
 import {journeyChoiceAvailable,unfinishedActivityClosesChoices} from '../shared/adventureBoardDefinition';
 import { schoolForecastPredictions, type SchoolForecast } from "./schoolForecast";
+// Each new lock goes into her chart the moment the cycle records it (2026-12-02 chart-clock audit).
+import { bondLocksAtLockTime } from "./predictionBond";
 import { baselineChance, READY_CHANCE, type PaperReadinessCall } from "./readyOnPaper";
 import { isLibraryPicture } from "./pictureLibrary";
 import { letterRushConfig, spellingExplainerConfig, spellingNativeConfig } from "./spellingNativeSetup";
@@ -1086,6 +1088,7 @@ export function createLearningCycle(
   normalizeAgencyNodeStates(cycle);
   assertCycle(cycle);
   atomicWrite(file, cycle);
+  bondLocksAtLockTime(null, cycle);
   return cycle;
 }
 
@@ -2261,6 +2264,7 @@ export function transitionLearningCycle(
   assertPublishedBoardsImmutable(current, next);
   atomicWrite(cyclePath(next.childId, next.homeworkId, opts), next);
   appendDecisionTrace(next, decision, opts);
+  bondLocksAtLockTime(current, next);
   mirrorMathAnswers(current, next); // contract 71: every math answer also in her chart; never throws
   mirrorGameLibrary(current, next); // her games built, placed, judged and retired, also in her chart; never throws
   return next;

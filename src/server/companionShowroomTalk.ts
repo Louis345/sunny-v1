@@ -1,3 +1,4 @@
+import { closetFactLines, resolveClosetFacts, type ShowroomClosetFacts } from "./companionClosetFacts";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { readCompanionBaseSection } from "../companions/loader";
@@ -55,9 +56,6 @@ const MAX_VISUAL_SNAPSHOT_DIMENSION = 1024;
 const MAX_REWARD_CONTEXT_FIELD_LENGTH = 160;
 const MAX_ACTIVITY_REASON_LENGTH = 180;
 const MAX_SHOPPING_TEXT_LENGTH = 160;
-const MAX_SHOPPING_ITEM_IDS = 100;
-const MAX_SHOPPING_STYLE_TAGS = 12;
-const MAX_SHOPPING_BALANCE = 1_000_000;
 const SHOWROOM_ACTIVITY_STATUSES = new Set(["active", "completed"]);
 const SHOWROOM_ACTIVITY_TURNS = new Set(["child", "companion", "none"]);
 const SHOWROOM_ACTIVITY_RESULTS = new Set(["child_win", "companion_win", "draw"]);
@@ -152,30 +150,6 @@ export type ShowroomVisualSnapshot = {
   width: number;
   height: number;
 };
-export type ShowroomShoppingContext = {
-  mode: "entrance" | "review" | "try_on";
-  visitId: string;
-  walletBalance: number;
-  companionWish: string;
-  companionMood: { id: string; label: string };
-  selectedItem: {
-    id: string;
-    name: string;
-    price: number;
-    category: "accessory" | "outfit";
-    styleTags: string[];
-    owned: boolean;
-    saved: boolean;
-    preferenceMatch: boolean;
-    opinionVerdict: "love" | "like" | "unsure" | "reject";
-    opinionReasons: string[];
-    companionConsentsToWear: boolean;
-  } | null;
-  ownedItemIds: string[];
-  savedItemIds: string[];
-  /** She just bought the companion's wish (owner, 2026-11-12). */
-  wishFulfilled?: { itemId: string; name: string };
-};
 /** Call clock moments (owner, 2026-11-07). The screen names the moment; the server supplies the facts. */
 export type ShowroomCallClockEvent = "minute_left" | "time_up" | "minutes_bought";
 const CALL_CLOCK_EVENTS: readonly ShowroomCallClockEvent[] = ["minute_left", "time_up", "minutes_bought"];
@@ -203,8 +177,9 @@ export type ResolvedShowroomTalkRequest = {
   turnId?: string;
   visualSnapshot?: ShowroomVisualSnapshot;
   lastVisualSummary?: string;
-  shoppingContext?: ShowroomShoppingContext;
   shoppingEvent?: ShowroomShoppingEvent;
+  /** The closet/store screen's facts (owner 2026-12-06: facts only, her opinions are her own). */
+  closetFacts?: ShowroomClosetFacts;
   callClockEvent?: ShowroomCallClockEvent;
   companionLook?: ShowroomCompanionLook;
 };
@@ -511,121 +486,6 @@ function resolveShoppingText(value: unknown): string | null {
   return trimmed;
 }
 
-function resolveShoppingTextList(value: unknown, maxItems: number): string[] | null {
-  if (!Array.isArray(value) || value.length > maxItems) return null;
-  const resolved = value.map(resolveShoppingText);
-  return resolved.some((item) => item === null) ? null : (resolved as string[]);
-}
-
-function resolveShoppingContext(
-  value: unknown,
-): ShowroomShoppingContext | undefined | null {
-  if (value == null) return undefined;
-  if (typeof value !== "object" || Array.isArray(value)) return null;
-  const raw = value as Record<string, unknown>;
-  if (
-    raw.mode !== "entrance" &&
-    raw.mode !== "review" &&
-    raw.mode !== "try_on"
-  ) return null;
-  if (
-    typeof raw.walletBalance !== "number" ||
-    !Number.isInteger(raw.walletBalance) ||
-    raw.walletBalance < 0 ||
-    raw.walletBalance > MAX_SHOPPING_BALANCE
-  ) {
-    return null;
-  }
-  const companionWish = resolveShoppingText(raw.companionWish);
-  const visitId = resolveShoppingText(raw.visitId);
-  if (
-    !raw.companionMood ||
-    typeof raw.companionMood !== "object" ||
-    Array.isArray(raw.companionMood)
-  ) return null;
-  const rawMood = raw.companionMood as Record<string, unknown>;
-  const moodId = resolveShoppingText(rawMood.id);
-  const moodLabel = resolveShoppingText(rawMood.label);
-  const ownedItemIds = resolveShoppingTextList(raw.ownedItemIds, MAX_SHOPPING_ITEM_IDS);
-  const savedItemIds = resolveShoppingTextList(raw.savedItemIds, MAX_SHOPPING_ITEM_IDS);
-  if (!visitId || !companionWish || !moodId || !moodLabel || !ownedItemIds || !savedItemIds) {
-    return null;
-  }
-
-  let selectedItem: ShowroomShoppingContext["selectedItem"] = null;
-  if (raw.selectedItem != null) {
-    if (typeof raw.selectedItem !== "object" || Array.isArray(raw.selectedItem)) {
-      return null;
-    }
-    const selected = raw.selectedItem as Record<string, unknown>;
-    const id = resolveShoppingText(selected.id);
-    const name = resolveShoppingText(selected.name);
-    const styleTags = resolveShoppingTextList(
-      selected.styleTags,
-      MAX_SHOPPING_STYLE_TAGS,
-    );
-    const opinionReasons = resolveShoppingTextList(
-      selected.opinionReasons,
-      MAX_SHOPPING_STYLE_TAGS,
-    );
-    const opinionVerdict = selected.opinionVerdict;
-    const validOpinionVerdict =
-      opinionVerdict === "love" ||
-      opinionVerdict === "like" ||
-      opinionVerdict === "unsure" ||
-      opinionVerdict === "reject";
-    if (
-      !id ||
-      !name ||
-      !styleTags ||
-      !opinionReasons ||
-      !validOpinionVerdict ||
-      (selected.category !== "accessory" && selected.category !== "outfit") ||
-      typeof selected.price !== "number" ||
-      !Number.isInteger(selected.price) ||
-      selected.price < 0 ||
-      selected.price > MAX_SHOPPING_BALANCE ||
-      typeof selected.owned !== "boolean" ||
-      typeof selected.saved !== "boolean" ||
-      typeof selected.preferenceMatch !== "boolean" ||
-      typeof selected.companionConsentsToWear !== "boolean"
-    ) {
-      return null;
-    }
-    selectedItem = {
-      id,
-      name,
-      price: selected.price,
-      category: selected.category,
-      styleTags,
-      owned: selected.owned,
-      saved: selected.saved,
-      preferenceMatch: selected.preferenceMatch,
-      opinionVerdict,
-      opinionReasons,
-      companionConsentsToWear: selected.companionConsentsToWear,
-    };
-  }
-
-  if (raw.mode === "entrance" && selectedItem !== null) return null;
-  if (raw.mode !== "entrance" && selectedItem === null) return null;
-  const wishRaw = raw.wishFulfilled as Record<string, unknown> | undefined;
-  const wishItemId = wishRaw ? resolveShoppingText(wishRaw.itemId) : null;
-  const wishName = wishRaw ? resolveShoppingText(wishRaw.name) : null;
-
-  return {
-    ...(wishItemId && wishName ? { wishFulfilled: { itemId: wishItemId, name: wishName } } : {}),
-    mode: raw.mode,
-    visitId,
-    walletBalance: raw.walletBalance,
-    companionWish,
-    companionMood: { id: moodId, label: moodLabel },
-    selectedItem,
-    ownedItemIds,
-    savedItemIds,
-  };
-}
-
 function resolveShoppingEvent(
   value: unknown,
 ): ShowroomShoppingEvent | undefined | null {
@@ -894,13 +754,14 @@ export function resolveShowroomTalkRequest(
     return { ok: false, status: 400, error: "invalid_activity_reaction" };
   }
   const conversationIntent = resolveShowroomConversationIntent(raw.conversationIntent);
-  const shoppingContext = resolveShoppingContext(raw.shoppingContext);
-  if (shoppingContext === null) {
-    return { ok: false, status: 400, error: "invalid_shopping_context" };
-  }
+  // An old screen may still send the hash-picked shoppingContext (mood, verdict, demo coins): ignored, never refused.
   const shoppingEvent = resolveShoppingEvent(raw.shoppingEvent);
   if (shoppingEvent === null) {
     return { ok: false, status: 400, error: "invalid_shopping_event" };
+  }
+  const closetFacts = resolveClosetFacts(raw.closetFacts);
+  if (closetFacts === null) {
+    return { ok: false, status: 400, error: "invalid_closet_facts" };
   }
   const callClockEvent = raw.callClockEvent == null ? undefined
     : CALL_CLOCK_EVENTS.find((event) => event === raw.callClockEvent) ?? null;
@@ -925,8 +786,8 @@ export function resolveShowroomTalkRequest(
       ...(mode === "video_call" && activeActivity && { activeActivity }),
       ...(mode === "video_call" && activityReaction && { activityReaction }),
       ...(mode === "video_call" && conversationIntent && { conversationIntent }),
-      ...(mode === "video_call" && shoppingContext && { shoppingContext }),
       ...(mode === "video_call" && shoppingEvent && { shoppingEvent }),
+      ...(mode === "video_call" && closetFacts && { closetFacts }),
       ...(mode === "video_call" && callClockEvent && { callClockEvent }),
       ...(mode === "video_call" && callTraceId && { callTraceId }),
       ...(mode === "video_call" && turnId && { turnId }),
@@ -981,8 +842,8 @@ export function buildShowroomTalkSystemPrompt(input: {
   activityReaction?: ShowroomActivityReactionContext;
   conversationIntent?: ShowroomConversationIntent;
   companionMemory?: string;
-  shoppingContext?: ShowroomShoppingContext;
   shoppingEvent?: ShowroomShoppingEvent;
+  closetFacts?: ShowroomClosetFacts;
   callClock?: ShowroomCallClockFacts;
 }): string {
   const callSource = input.callSource ?? "showroom";
@@ -1055,41 +916,7 @@ export function buildShowroomTalkSystemPrompt(input: {
   if (isVideoCall) {
     lines.push("The controls listed in What is on her screen right now are the only ones that exist.");
   }
-  if (input.shoppingContext) {
-    const shopping = input.shoppingContext;
-    lines.push(
-      "Active shared shopping context (code-provided store truth):",
-      `Shopping mode: ${shopping.mode}.`,
-      `Shopping visit mood: ${shopping.companionMood.label} (id=${shopping.companionMood.id}).`,
-      `Wallet balance: ${shopping.walletBalance} demo coins.`,
-      `Companion wish: ${shopping.companionWish}.`,
-      "The child controls spending. You may express a preference, but you cannot buy, promise a purchase, pressure the child, or treat your wish as spending authority.",
-    );
-    if (shopping.wishFulfilled) {
-      lines.push(`The child just made your wish come true: ${shopping.wishFulfilled.name}, bought with coins she earned.`);
-    }
-    if (shopping.selectedItem) {
-      const item = shopping.selectedItem;
-      lines.push(
-        `Selected item: ${item.name} (id=${item.id}, category=${item.category}, price=${item.price} demo coins).`,
-        `Selected item state: owned=${item.owned}, saved=${item.saved}.`,
-        `Selected item style: ${item.styleTags.join(", ") || "none listed"}.`,
-        "The selected item is for you, the companion, to wear; the child is not wearing it. What you think of it is yours, from your own taste; the child decides what to buy.",
-      );
-      if (!item.companionConsentsToWear) {
-        lines.push("This item cannot be bought-and-worn or equipped during this visit; the child may save it or keep looking.");
-      }
-      if (shopping.mode === "try_on") {
-        lines.push("You are wearing the selected item in the try-on view now.");
-      }
-    } else {
-      lines.push("No store item is currently selected.");
-    }
-    lines.push(
-      `Owned item ids: ${shopping.ownedItemIds.join(", ") || "none"}.`,
-      `Saved item ids: ${shopping.savedItemIds.join(", ") || "none"}.`,
-    );
-  }
+  if (input.closetFacts) lines.push(...closetFactLines(input.closetFacts));
   if (input.shoppingEvent?.type === "item_reviewed") {
     lines.push(
       `Live store event: the child selected item id=${input.shoppingEvent.itemId} for review.`,
@@ -1274,12 +1101,12 @@ export function resolveShowroomSpokenText(input: {
   rawText: string;
   companionCommandCount: number;
   requireGeneratedSpeech?: boolean;
-  shoppingContextPresent?: boolean;
+  closetFactsPresent?: boolean;
 }): string {
   // Owner rule (audit 2026-11-22): an empty model reply means she stays silent; never insert a line for her.
   const trimmed = input.rawText.trim();
   if (!trimmed && input.companionCommandCount === 0) {
-    console.log(` 🎮 [showroom-talk] [empty-reply] [silent] required=${Boolean(input.requireGeneratedSpeech)} shopping=${Boolean(input.shoppingContextPresent)}`);
+    console.log(` 🎮 [showroom-talk] [empty-reply] [silent] required=${Boolean(input.requireGeneratedSpeech)} closet=${Boolean(input.closetFactsPresent)}`);
   }
   return trimmed;
 }

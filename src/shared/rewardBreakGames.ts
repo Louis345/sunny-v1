@@ -1,4 +1,4 @@
-import { REWARD_CATALOG } from "./rewardCatalog";
+import { REWARD_CATALOG } from "./itemLedger";
 
 export type RewardBreakGame = { gameId: string; name: string; icon: string; file: string };
 

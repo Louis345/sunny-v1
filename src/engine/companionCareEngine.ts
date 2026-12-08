@@ -16,7 +16,8 @@ import type {
 } from "../shared/companionCareTypes";
 import type { TamagotchiState } from "../shared/vrrTypes";
 import { REWARD_GAMES } from "../shared/gameRegistry.generated";
-import { ARCADE_RULES, CALL_TIME_LOOT, CHEST_RARITY_ODDS, COMPANION_STORE_ITEMS, CHEST_TABLE, ITEM_SHARE, PRICE_LIST, REWARD_CATALOG, eligibleDrops } from "../shared/rewardCatalog";
+import { ARCADE_RULES, COMPANION_STORE_ITEMS, eligibleDrops } from "../shared/rewardCatalog";
+import { CALL_TIME_LOOT, CHEST_RARITY_ODDS, CHEST_TABLE, ITEM_SHARE, PRICE_LIST, REWARD_CATALOG } from "../shared/itemLedger";
 
 type CareEffect = Partial<
   Pick<
@@ -343,8 +344,8 @@ export function grantBossDrop(
 /** Node chests (owner, 2026-11-06). Coins always; a bonus of call minutes by chance, and each chest without
  * one raises the next chance (pity). Placeholder amounts until the family economy is tuned. A reward
  * follows the learning; it never selects an educational step or touches learning evidence. */
-// The chest table lives with the reward catalog, so the roll and the odds she sees come from one place.
-const NODE_CHESTS = CHEST_TABLE;
+// The chest table lives in the item ledger, so the roll and the odds she sees come from one place.
+
 const RARITY_ORDER: readonly BossDropTier[] = ["common", "rare", "epic", "legendary"];
 /** A stop's chest kind is a floor: the rolled rarity can only raise it. */
 function higherRarity(floor: BossDropTier, rolled: BossDropTier): BossDropTier {
@@ -372,7 +373,7 @@ export function grantNodeChest(
   const rarity = input.kind === "mystery"
     ? BOSS_DROP_TIERS.find((row) => rarityRoll < row.below)!.tier
     : higherRarity(input.kind, CHEST_RARITY_ODDS.find((row) => rarityRoll < row.below)!.rarity);
-  const table = NODE_CHESTS[rarity];
+  const table = CHEST_TABLE[rarity];
   const [minCoins, maxCoins] = table.coinRange;
   const coins = Math.min(maxCoins, minCoins + Math.floor(roll() * (maxCoins - minCoins + 1)));
   const misses = plan.economy.chestsSinceBonus ?? 0;
@@ -380,7 +381,7 @@ export function grantNodeChest(
   const lucky = roll() < bonusChance;
   // A bonus is a collection item she does not own yet (no rarer than the chest); pity counts chests without one.
   const owned = plan.inventory.rewards ?? [];
-  const pool = lucky ? eligibleDrops(rarity, owned) : [];
+  const pool = lucky ? eligibleDrops(rarity, owned, input.nowIso) : [];
   const item = pool.length && roll() < ITEM_SHARE ? pool[Math.min(pool.length - 1, Math.floor(roll() * pool.length))] : undefined;
   const bonus: NodeChest["bonus"] = item ? { kind: "item", itemId: item.id } : undefined;
   // Call time is small rolled loot on every chest (owner, 2026-11-10), rolled last from its one table.
@@ -411,7 +412,7 @@ export function grantNodeChest(
  * she is short, never goes below zero, and a repeated receipt id pays once. A reward never touches evidence. */
 export type CoinPurchaseResult =
   | { ok: true; plan: CompanionCarePlan; price: number; duplicate: boolean }
-  | { ok: false; reason: "not_enough_coins" | "not_owned" | "already_owned" | "unknown_offer"; price?: number; balance?: number };
+  | { ok: false; reason: "not_enough_coins" | "not_owned" | "already_owned" | "unknown_offer" | "locked"; price?: number; balance?: number };
 
 export function purchaseWithCoins(
   plan: CompanionCarePlan,
@@ -434,6 +435,8 @@ export function purchaseWithCoins(
   } else {
     if (item?.kind !== "outfit" || item.price === undefined) return { ok: false, reason: "unknown_offer" };
     if (owned.includes(item.id)) return { ok: false, reason: "already_owned" };
+    // A goal item is bought only after she unlocks it by her own work (reward-goals model, 2026-12-02).
+    if (item.goal && !(plan.economy.unlockedItemIds ?? []).includes(item.id)) return { ok: false, reason: "locked", price: item.price };
     price = item.price;
   }
   const balance = Math.max(0, Math.floor(plan.economy.coins));

@@ -65,5 +65,5 @@ Ila: "Elli is annoying… she keeps saying the same over and over." After her se
 
 ## Also new on screen
 
-- Try-on rack: clothes she doesn't own are dark, with a 🔒 and their price. Hers are lit with ✓. Picking a locked one shows "You need N more coins. Finish a board to earn more."
+- Closet and store (wardrobe PR 2, 2026-12-07): the closet holds only what she owns; the store door leads to everything else, each with its coin price, a lock and price for a goal item, or a chest mark for a chest-only piece. A short or locked buy shakes; no words on screen.
 - Her companion may raise a ✋ on its portrait when she's quiet. A tap brings it in.

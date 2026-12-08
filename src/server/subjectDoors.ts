@@ -17,6 +17,8 @@ import { familyDay } from "../utils/familyCalendar";
 import { grantNodeChest } from "../engine/companionCareEngine";
 import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
 import type { NodeChest } from "../shared/companionCareTypes";
+import { GOAL_ITEM_IDS } from "../shared/rewardCatalog";
+import { REWARD_CATALOG } from "../shared/itemLedger";
 
 export type { SubjectDoor, SurpriseRoom };
 export type SubjectDoorVia = "tap" | "voice";
@@ -83,7 +85,9 @@ export function surpriseRoomFromChart(chart: SurpriseChart, doors = subjectDoors
   return { day, ready, opened };
 }
 
-export type SurpriseRoomResult = { ok: true; granted: boolean; chest: NodeChest; balance: number } | { ok: false; reason: "no_goals" | "goals_not_full" };
+export type SurpriseRoomResult =
+  | { ok: true; granted: boolean; chest: NodeChest; balance: number; unlocked?: { itemId: string; name: string } }
+  | { ok: false; reason: "no_goals" | "goals_not_full" };
 
 /**
  * The grand door opens (owner, 2026-12-01): once a family day, when every subject with a goal today is full. She gets a
@@ -100,13 +104,20 @@ export function openSurpriseRoom(childId: string, opts: { rootDir?: string; roll
     return { ok: false, reason };
   }
   const opened = grantNodeChest(chart.companionCare.plan, { ...surpriseKey(room.day), kind: "epic", nowIso: new Date().toISOString(), roll: opts.roll });
+  // Reward goals (owner, 2026-12-02): today's open also unlocks her next locked goal item, in catalog order. The chest
+  // receipt keeps it once a day; once every goal item is unlocked she gets the chest alone.
+  const already = opened.plan.economy.unlockedItemIds ?? [];
+  const nextGoal = opened.granted ? GOAL_ITEM_IDS.find((id) => !already.includes(id)) : undefined;
+  const plan = nextGoal ? { ...opened.plan, economy: { ...opened.plan.economy, unlockedItemIds: [...already, nextGoal] } } : opened.plan;
   if (opened.granted) {
-    saveCompanionCarePlan(chart, opened.plan);
-    mirrorCompanionCareToLearningProfile(chart, opened.plan);
+    saveCompanionCarePlan(chart, plan);
+    mirrorCompanionCareToLearningProfile(chart, plan);
   }
+  const unlocked = nextGoal ? { itemId: nextGoal, name: REWARD_CATALOG.find((item) => item.id === nextGoal)?.name ?? nextGoal } : undefined;
+  if (unlocked) console.log(` 🎮 [subject-door] [surprise] [unlocked] child=${chart.childId} item=${unlocked.itemId} day=${room.day}`);
   const chest = opened.chest;
   console.log(` 🎮 [subject-door] [surprise] [${opened.granted ? "opened" : "already-opened"}] child=${chart.childId} day=${room.day} goals=${goals} rarity=${chest.rarity} coins=${chest.coins} callSeconds=${chest.callSeconds ?? 0} bonus=${chest.bonus ? (chest.bonus.kind === "item" ? chest.bonus.itemId : `${chest.bonus.minutes}min`) : "none"}`);
-  return { ok: true, granted: opened.granted, chest, balance: opened.plan.economy.coins };
+  return { ok: true, granted: opened.granted, chest, balance: plan.economy.coins, ...(unlocked ? { unlocked } : {}) };
 }
 
 /** Opens one of her doors: moves her selected subject when its board is playable, or says why not. */
