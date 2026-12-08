@@ -165,7 +165,9 @@
 .ap-group[data-group="fixed"] .ap-card { background: #faeeda; }
 .ap-group[data-group="helped"] .ap-card { background: #e6f1fb; }
 .ap-group[data-group="growing"] .ap-card { background: #eeedfe; }
-.ap-progress { font-size: 4.6cqmin; font-weight: 800; color: #c0dd97; margin: -1cqmin 0 1.6cqmin; }
+.ap-grow { display: flex; align-items: flex-end; justify-content: center; gap: 4cqmin; width: 100%; }
+.ap-flower { flex: 0 0 auto; width: min(52cqmin, 32cqw); margin-bottom: -3cqmin; }
+.ap-grow .ap-cards { flex: 1 1 0; max-width: 70%; }
 .ap-tray .ap-card[data-group="fixed"] { background: #faeeda; }
 .ap-tray .ap-card[data-group="helped"] { background: #e6f1fb; }
 .ap-tray .ap-card[data-group="growing"] { background: #eeedfe; }

@@ -1,0 +1,11 @@
+.gf-root { width: 100%; height: auto; display: block; overflow: visible; }
+.gf-drop { opacity: 0; animation: gf-fall 0.8s ease-in forwards; }
+.gf-sway { transform-origin: 100px 215px; animation: gf-sway 2.5s ease-in-out infinite; }
+.gf-spark { animation: gf-twinkle 1.2s ease-in-out infinite; }
+@keyframes gf-fall { 0% { opacity: 1; transform: translateY(0); } 90% { opacity: 1; } 100% { opacity: 0; transform: translateY(205px); } }
+@keyframes gf-sway { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
+@keyframes gf-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) {
+  .gf-drop, .gf-sway, .gf-spark { animation: none; }
+  .gf-drop { opacity: 0; }
+}
