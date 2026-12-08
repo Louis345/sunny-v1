@@ -125,10 +125,11 @@ export const readSchoolPaper: PaperReader = async ({ files, paper, childNames })
       else content.push(await imageBlock(file, scratch));
     }
     content.push({ type: "text", text: [
-      `This is one school paper from a grade 3 student (${files.length} file${files.length === 1 ? "" : "s"}). The parent labelled it as ${paper.subject ?? ""} ${paper.kind}.`,
+      `This is one school paper from a grade 3 student (${files.length} file${files.length === 1 ? "" : "s"}). The parent labelled it as ${paper.subject ?? ""} ${paper.kind} and scanned it on ${paper.date}; dates written without a year belong to the school year around that day.`,
       `The students in this family are ${childNames.join(" and ")}. Report the student name written on the paper exactly as written; if none is written, say null. Do not use the parent's label to decide whose paper it is.`,
       ocr ? `Text read from each page by OCR (it cannot see handwriting well or teacher marks; trust the images over it):\n${ocr.pages.map(p => `--- page ${p.page} ---\n${p.text}`).join("\n")}` : "",
       !ocr ? "Transcribe every page in full in pages." : weak!.length ? `In pages, transcribe only page${weak!.length === 1 ? "" : "s"} ${weak!.join(", ")} (OCR could not read ${weak!.length === 1 ? "it" : "them"}); leave the rest out.` : "OCR read every page: return pages as an empty list.",
+      "For a spelling list or spelling practice sheet, list each spelling word once as its own question (prompt = the word).",
       "List every question with its lesson and standard codes where the page shows them. Record teacher marks only where the teacher actually marked; give your own reading separately.",
       "Call record_school_paper once.",
     ].join("\n") });

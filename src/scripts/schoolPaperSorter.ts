@@ -180,7 +180,7 @@ function knownTests(dataDir: string, events: ReturnType<typeof readEvents>, chil
   }
   return known;
 }
-const chapterOf = (title: string | null) => title?.match(/\b(?:chapter|ch\.?|unit)\s*(\d+)/i)?.[1] ?? null;
+const chapterOf = (title: string | null) => title?.match(/\b(?:chapter|ch\.?|unit)(?:\s+(?:test|quiz))?\s*(\d+)/i)?.[1] ?? null;
 const testWord = (title: string | null) => /quiz/i.test(title ?? "") ? "quiz" : "test";
 const daysApart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
 
@@ -238,14 +238,27 @@ function plan(paper: PaperName, reading: PaperReading, hash: string, fileName: s
 }
 
 /** Defensive clean-up of what the reader wrote: codes that are not codes become null, repeated question numbers keep the first. */
-function tidy(reading: PaperReading): PaperReading {
+function tidy(reading: PaperReading, scanDate: string): PaperReading {
   const seen = new Set<string>();
   const questions = reading.questions.filter(q => q.n?.trim() && !seen.has(q.n) && seen.add(q.n)).map(q => ({ ...q, n: q.n.trim(),
     lesson: q.lesson && /^\d{1,2}\.\d{1,2}$/.test(q.lesson.trim()) ? q.lesson.trim() : null, standard: q.standard?.trim() || null, skill: q.skill?.trim() || null,
     page: Number.isInteger(q.page) && (q.page as number) >= 1 ? q.page : null, points: typeof q.points === "number" && q.points >= 0 ? q.points : null,
     help: (q.help ?? []).filter(h => h.text?.trim()) }));
   const pages = reading.pages.filter(p => Number.isInteger(p.page) && p.page >= 1 && p.page <= 500);
-  const dates = reading.dates.filter(d => realDate(d.date) && d.what?.trim()).map(d => ({ ...d, what: d.what.trim(), subject: d.subject?.trim() || null }));
+  // A school paper announces dates within its school year, and papers rarely write the year: code sets it to the same
+  // month and day nearest the scan day (the reader guessed past years). A date that cannot be placed is left out.
+  const seenDates = new Set<string>();
+  const dates = reading.dates.flatMap(d => {
+    const year = Number(scanDate.slice(0, 4));
+    const placed = realDate(d.date) && d.what?.trim() ? [year - 1, year, year + 1].map(y => `${y}${d.date.slice(4)}`).filter(realDate)
+      .sort((a, b) => daysApart(a, scanDate) - daysApart(b, scanDate))[0] : undefined;
+    if (!placed || daysApart(placed, scanDate) > 200) { log("date-dropped", "logged", `scan=${scanDate} date=${d.date} what=${JSON.stringify(d.what)}`); return []; }
+    if (placed !== d.date) log("date-year-set", "logged", `scan=${scanDate} from=${d.date} to=${placed} what=${JSON.stringify(d.what)}`);
+    const what = d.what.trim(), key = `${placed}|${what.toLowerCase()}`;
+    if (seenDates.has(key)) return [];
+    seenDates.add(key);
+    return [{ date: placed, what, subject: d.subject?.trim() || null }];
+  });
   const score = reading.score && reading.score.max > 0 && reading.score.points >= 0 && reading.score.points <= reading.score.max ? reading.score : null;
   return { ...reading, questions, pages, dates, score, testDate: reading.testDate && realDate(reading.testDate) ? reading.testDate : null,
     paperDate: reading.paperDate && realDate(reading.paperDate) ? reading.paperDate : null, accommodations: reading.accommodations.filter(a => a?.trim()) };
@@ -380,7 +393,7 @@ export async function sortInbox(opts: SortOptions): Promise<SortResult[]> {
         continue;
       }
       let reading: PaperReading;
-      try { reading = tidy(await opts.reader({ files, paper, childNames: opts.children.map(display) })); }
+      try { reading = tidy(await opts.reader({ files, paper, childNames: opts.children.map(display) }), paper.date); }
       catch (error) { park(`Sunny could not read this paper this time (${error instanceof Error ? error.message : String(error)}); put it back in the Inbox to try again.`, paper.child); continue; }
       const problem = nameProblem(paper, reading, opts.children);
       if (problem) { park(problem, paper.child); continue; }

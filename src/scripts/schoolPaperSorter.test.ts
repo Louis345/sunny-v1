@@ -246,6 +246,32 @@ it("a spelling test whose list already has its school result is recognised by it
   expect(events(s.chartDir, "ada").filter(r => r.type === "graded_test.recorded")).toHaveLength(0);
 });
 
+// 2026-12-08 sample run: a test recorded before the sorter (older upload file titled "Unit Test 3", dated two weeks
+// earlier) was not recognised because "Unit Test 3" has a word between "Unit" and its number.
+it("an older upload titled \"Unit Test 3\" is recognised as the same test as a paper titled \"Unit Test 3\"", async () => {
+  const s = setup();
+  fs.mkdirSync(path.join(s.dataDir, "graded-uploads"), { recursive: true });
+  fs.writeFileSync(path.join(s.dataDir, "graded-uploads", "ada-spelling-unit3-test.json"), JSON.stringify({ title: "Ada Unit Test 3 spelling (graded)", testDate: "2026-11-06" }));
+  drop(s.inbox, "2026-11-20 Ada spelling test.pdf");
+  const [result] = await sortInbox({ root: s.sunny, dataDir: s.dataDir, chartDir: s.chartDir, children: CHILDREN, homeworkIncomingDir: s.incoming,
+    reader: reader(reading({ title: "Unit Test 3", testDate: null, questions: [{ ...reading().questions[0]!, lesson: null, teacherMark: "right" }] })) });
+  expect(result).toMatchObject({ outcome: "filed", note: expect.stringContaining("ada-spelling-unit3-test.json") });
+  expect(events(s.chartDir, "ada").filter(r => r.type === "graded_test.recorded")).toHaveLength(0);
+});
+
+// 2026-12-08 sample run: the reader wrote a newsletter's "12/4" as 2024-12-04, then 2025-12-04 even when told the scan
+// date. Code owns the year: the same month and day nearest the scan day, logged. A date that cannot be placed is left out.
+it("a misread year is set by code to the one nearest the scan date, and logged", async () => {
+  const s = setup();
+  drop(s.inbox, "2026-12-01 Bea newsletter.pdf");
+  await sortInbox({ root: s.sunny, dataDir: s.dataDir, chartDir: s.chartDir, children: CHILDREN, homeworkIncomingDir: s.incoming,
+    reader: reader(reading({ nameOnPaper: null, questions: [], dates: [{ date: "2024-12-04", what: "Unit 5 math test", subject: "math" }, { date: "2026-12-04", what: "Unit 5 math test", subject: "math" }, { date: "2026-13-01", what: "bad", subject: null }] })) });
+  expect(events(s.chartDir, "bea").filter(r => r.type === "school.date_noted").map(r => r.payload.date)).toEqual(["2026-12-04"]);
+  const logged = vi.mocked(console.log).mock.calls.flat().join("\n");
+  expect(logged).toMatch(/date-year-set.*from=2024-12-04 to=2026-12-04/);
+  expect(logged).toMatch(/date-dropped.*2026-13-01/);
+});
+
 it("a newsletter keeps its text and notes test dates as facts; a changed date is logged, never silently overwritten", async () => {
   const s = setup();
   const opts = { root: s.sunny, dataDir: s.dataDir, chartDir: s.chartDir, children: CHILDREN, homeworkIncomingDir: s.incoming };
