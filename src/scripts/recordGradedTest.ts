@@ -71,27 +71,30 @@ export function recordGradedTest(input: { childId: string; transcription: Transc
  * recorder never wrote, so ~130 math calls went unscored. A linked paper is filed into each week's cycle as graded work.
  * An item carries its concept only when the Planner named that concept in this cycle, a person confirmed the match, and
  * she did it on her own; otherwise it is recorded without one and scores no call. Spelling weeks keep their own bond.
+ * A week's cycle takes a paper once, so concepts are confirmed before the paper is filed; a re-run says it was skipped.
  */
 function fileIntoCycle(childId: string, homeworkId: string, t: Transcription, fileHash: string, keptAt: string, opts: RecordGradedTestOptions): void {
   const tag = `child=${childId} test=${t.test.testId} homework=${homeworkId}`;
   const cycle = getLearningCycle(childId, homeworkId, { rootDir: opts.rootDir });
-  if (!cycle || frozenSpellingWordMapping(cycle)) { console.warn(` 🎮 [graded-test] [cycle] [skipped] ${tag} reason=${cycle ? "spelling_uses_chart_bond" : "cycle_missing"}`); return; }
+  const skip = !cycle ? "cycle_missing" : frozenSpellingWordMapping(cycle) ? "spelling_uses_chart_bond"
+    : cycle.evidenceSources.some(source => source.fileFingerprint === fileHash) ? "already_filed" : null;
+  if (!cycle || skip) { console.warn(` 🎮 [graded-test] [cycle] [skipped] ${tag} reason=${skip}`); return; }
   const named = new Set(cycle.decisionHistory.flatMap(row => (row as { readyOnPaper?: PaperReadinessCall[] }).readyOnPaper ?? []).map(call => conceptKey(call.concept)));
-  const conceptOf = (item: Item) => item.concept?.trim() && item.conceptConfirmedBy?.trim() && item.ownWork !== false && !item.help?.length && named.has(conceptKey(item.concept)) ? item.concept.trim() : null;
+  const conceptOf = (item: Item) => item.concept?.trim() && item.conceptConfirmedBy?.trim() && item.ownWork === true && !item.help?.length && named.has(conceptKey(item.concept)) ? item.concept.trim() : null;
   const items = t.test.items.map(item => {
     const concept = conceptOf(item);
     return { itemId: `${t.test.testId}:${item.n}`, prompt: item.prompt?.trim() || `${t.test.testId} #${item.n}`,
       ...(item.response ? { childResponse: item.response } : {}), ...(item.teacherMark === "unmarked" ? {} : { correct: item.teacherMark === "right" }),
       extractionConfidence: 1,
-      constructLinks: [{ constructId: `skill:${conceptKey(item.skill?.trim() || item.n)}`, role: "primary" as const, confidence: 1 },
+      constructLinks: [{ constructId: item.skill?.trim() ? `skill:${conceptKey(item.skill)}` : `${t.test.testId}:${item.n}`, role: "primary" as const, confidence: 1 },
         ...(concept ? [{ constructId: paperConceptId(concept), role: "secondary" as const, confidence: 1 }] : [])] };
   });
-  const right = t.test.items.filter(item => item.teacherMark === "right").length;
+  // Only the teacher's printed score judges the whole-test forecasts; without one there is no score (review 2026-12-09).
   recordConfirmedReturnedWork({ childId, homeworkId,
     source: { sourceId: `graded-test:${fileHash.slice(0, 20)}:${homeworkId}`, type: "graded_work", fileFingerprint: fileHash, sourceFile: keptAt, provenance: "caregiver",
       capturedAt: (opts.now ?? new Date()).toISOString(), testDate: t.test.testDate,
       assignmentLink: { homeworkId, method: "explicit_selection", confidence: 1, confirmedBy: "caregiver" }, status: "confirmed" },
-    score: t.test.score ? { earned: t.test.score.points, possible: t.test.score.max } : { earned: right, possible: t.test.items.length },
+    ...(t.test.score ? { score: { earned: t.test.score.points, possible: t.test.score.max } } : {}),
     items }, { rootDir: opts.rootDir, now: opts.now });
   const linked = items.filter(item => item.constructLinks.length > 1).length;
   console.log(` 🎮 [graded-test] [cycle] [filed] ${tag} items=${items.length} concepts_linked=${linked} concepts_pending=${items.length - linked}`);

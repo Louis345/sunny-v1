@@ -85,6 +85,30 @@ it("files a linked graded math paper into its homework cycle so the Planner's co
   expect(scored.find(row => row.concept === "Rules for 0 and 1")!.paper).toBeUndefined();
 });
 
+// Review 2026-12-09: a paper already filed in a week's cycle is not filed again, so a re-run (for example after a
+// parent confirms more concepts) changes nothing there; it must say so instead of logging "filed". And a paper
+// with no printed score must not judge the Planner's whole-test forecasts with a percentage code made up.
+it("says a paper is already filed instead of claiming it filed again, and invents no score", () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-record-graded-rerun-")); roots.push(root);
+  const homeworkId = "hw-math-rerun";
+  createLearningCycle(mathCycle(homeworkId), { rootDir: root });
+  const original = path.join(root, "quiz.pdf"); fs.writeFileSync(original, "%PDF synthetic quiz without a score");
+  const transcription = {
+    document: { documentId: "doc-q", kind: "graded_test", subject: "math", documentDate: "2026-12-04", author: "teacher", pages: 1 },
+    test: { testId: "q-test", assignmentId: null, homeworkIds: [homeworkId], subject: "math", title: "Quiz", testDate: "2026-12-04",
+      score: null, accommodations: [],
+      items: [{ n: "1", skill: "s", prompt: "p1", points: 1, response: "r", key: "k", teacherMark: "right", help: [], ownWork: true },
+        { n: "2", skill: null, prompt: "p2", points: 1, response: "r", key: "k", teacherMark: "unmarked", help: [], ownWork: true }] },
+  };
+  const opts = { chartDir: path.join(root, "charts"), archiveDir: path.join(root, "documents"), rootDir: root };
+  recordGradedTest({ childId: "lab-child", transcription, originalFile: original }, opts);
+  expect(getLearningCycle("lab-child", homeworkId, { rootDir: root })!.calibrations?.at(-1)?.score).toBeNull();
+  recordGradedTest({ childId: "lab-child", transcription, originalFile: original }, opts);
+  expect(warn.mock.calls.some(call => String(call[0]).includes("[cycle] [skipped]") && String(call[0]).includes("reason=already_filed"))).toBe(true);
+});
+
 function mathCycle(homeworkId: string) {
   return {
     childId: "lab-child", homeworkId, domain: "math",

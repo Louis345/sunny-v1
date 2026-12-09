@@ -1,5 +1,6 @@
 import type { LearningCycleRecordV2, LearningObservation } from "./learningCycleRepository";
 import { isFirstTryOnHerOwn } from "./sessionTimeline";
+import { familyDay } from "../utils/familyCalendar";
 
 /**
  * "Can she do it alone on paper?" (owner 2026-11-16). At each decision the Planner may give, per concept, the chance
@@ -34,8 +35,9 @@ const doneAlone = (row: LearningObservation): "school_test" | "home_check" | nul
   : row.provenance === "delayed_reassessment" && row.assistance?.status === "unassisted" ? "home_check" : null;
 
 type Decision = LearningCycleRecordV2["decisionHistory"][number] & { readyOnPaper?: PaperReadinessCall[] };
-/** When paper can check a call: a school test only judges calls made before its day (2026-12-09), a home check those before it. */
-const checksFrom = (row: LearningObservation) => Date.parse(doneAlone(row) === "school_test" ? `${row.observedAt.slice(0, 10)}T00:00:00.000Z` : row.observedAt);
+/** Can this paper check a call? A school test judges calls made before its day on the family's calendar (2026-12-09), a home check those before it. */
+const checks = (row: LearningObservation, decidedAt: string) => doneAlone(row) === "school_test"
+  ? familyDay(decidedAt) < row.observedAt.slice(0, 10) : Date.parse(row.observedAt) > Date.parse(decidedAt);
 
 export function scoreReadyCalls(cycle: LearningCycleRecordV2): ScoredReadyCall[] {
   const paper = (cycle.observations ?? []).filter(row => typeof row.result?.correct === "boolean" && doneAlone(row))
@@ -43,7 +45,7 @@ export function scoreReadyCalls(cycle: LearningCycleRecordV2): ScoredReadyCall[]
   return ((cycle.decisionHistory ?? []) as Decision[]).filter(row => row.eventType === "theory_decided" && row.readyOnPaper?.length).flatMap(decision =>
     decision.readyOnPaper!.map(call => {
       const key = conceptKey(call.concept);
-      const after = paper.filter(row => checksFrom(row) > Date.parse(decision.createdAt)
+      const after = paper.filter(row => checks(row, decision.createdAt)
         && row.constructLinks?.some(link => link.constructId.startsWith("concept:") && conceptKey(link.constructId.slice("concept:".length)) === key));
       const first = after[0];
       const rows = first ? after.filter(row => row.sourceId === first.sourceId) : [];
