@@ -37,7 +37,7 @@ export async function speakWithElevenLabs(childId: string, text: string, env: Pa
   const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
     method: "POST",
     headers: { "xi-api-key": key, "Content-Type": "application/json" },
-    body: JSON.stringify({ text, model_id: env.SUNNY_BONUS_VOICE_MODEL ?? "eleven_multilingual_v2" }),
+    body: JSON.stringify({ text, model_id: env.SUNNY_BONUS_VOICE_ENGINE ?? "eleven_multilingual_v2" }),
     signal: AbortSignal.timeout(20000),
   });
   if (!response.ok) throw new Error(`bonus_voice_failed ${response.status}: ${(await response.text()).slice(0, 200)}`);
