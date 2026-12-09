@@ -153,6 +153,17 @@ describe("are the numbers honest, and does the Planner beat arithmetic?", () => 
     } finally { if (zone === undefined) delete process.env.SUNNY_FAMILY_TIME_ZONE; else process.env.SUNNY_FAMILY_TIME_ZONE = zone; }
   });
 
+  // Review round 2: a paper recorded without a test date is dated by upload time; at 8pm Eastern that is already the
+  // next UTC day, which let a call from earlier that same family day count as "before the test".
+  it("dates a school paper by the family's day too, so an evening upload cannot let a same-day call count", () => {
+    const zone = process.env.SUNNY_FAMILY_TIME_ZONE;
+    process.env.SUNNY_FAMILY_TIME_ZONE = "America/New_York";
+    try {
+      const c = cycle([decision("d-same-day", "2026-12-04T13:00:00Z", [{ concept: "Rounding", chance: 0.7 }])], [paper("s1", "2026-12-05T01:00:00Z", "rounding", true, "school")]);
+      expect(scoreReadyCalls(c)[0].paper).toBeUndefined();
+    } finally { if (zone === undefined) delete process.env.SUNNY_FAMILY_TIME_ZONE; else process.env.SUNNY_FAMILY_TIME_ZONE = zone; }
+  });
+
   // Review 2026-12-09: she practises in the evening, so the Planner's last call before a test is often after 7pm
   // Eastern, which is already the test day in UTC. "Before the test day" is the family's calendar day.
   it("a school test scores a call made the evening before, by the family's clock", () => {

@@ -37,7 +37,7 @@ const doneAlone = (row: LearningObservation): "school_test" | "home_check" | nul
 type Decision = LearningCycleRecordV2["decisionHistory"][number] & { readyOnPaper?: PaperReadinessCall[] };
 /** Can this paper check a call? A school test judges calls made before its day on the family's calendar (2026-12-09), a home check those before it. */
 const checks = (row: LearningObservation, decidedAt: string) => doneAlone(row) === "school_test"
-  ? familyDay(decidedAt) < row.observedAt.slice(0, 10) : Date.parse(row.observedAt) > Date.parse(decidedAt);
+  ? familyDay(decidedAt) < familyDay(row.observedAt) : Date.parse(row.observedAt) > Date.parse(decidedAt);
 
 export function scoreReadyCalls(cycle: LearningCycleRecordV2): ScoredReadyCall[] {
   const paper = (cycle.observations ?? []).filter(row => typeof row.result?.correct === "boolean" && doneAlone(row))
