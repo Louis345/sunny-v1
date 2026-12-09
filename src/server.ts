@@ -12,6 +12,7 @@ import path from "path";
 import { createServer } from "http";
 import { WebSocketServer } from "ws";
 import { setupRoutes } from "./server/routes";
+import { registerBonusRoutes } from "./bonus/bonusRoutes";
 import { handleWsConnection } from "./server/ws-handler";
 import { openKioskCharts } from "./chart/kioskLifecycle";
 import { endActiveVoiceSessions } from "./server/voice-session-registry";
@@ -43,6 +44,8 @@ app.use(usageContextMiddleware);
 
 app.get("/api/chart/status", (_req, res) => res.json({...charts.status(), learningEventsConnected: charts.status().connection === "open"}));
 setupRoutes(app);
+// The bonus experiment (docs/tickets/bonus-node-ticket.md): one hook; off unless SUNNY_BONUS_NODE lists the child.
+registerBonusRoutes(app);
 
 // Without the built SPA, `web/public` has no index.html — send `/` straight to the world PoC.
 if (!serveStatic) {

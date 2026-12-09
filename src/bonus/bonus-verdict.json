@@ -1,0 +1,9 @@
+{
+  "keepMinTaughtDay30": 8,
+  "keepMinGainOverControl": 3,
+  "keepMinFinishRate": 0.6666666666666666,
+  "keepMaxCostPerBonusUsd": 3,
+  "killFinishRateBelow": 0.5,
+  "killCostPerBonusUsdAbove": 6,
+  "noTestDay0AtLeast": 8
+}

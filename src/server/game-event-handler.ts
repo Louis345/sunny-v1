@@ -27,6 +27,7 @@ import { schemas } from '../chart/spelling/schemas';
 import { recordFact } from '../chart/spelling/record';
 import { commitOriginalSpellingAttempt } from "./originalSpellingCommit";
 import { typedSpellingForChart } from "./spellingKeyboardInput";
+import { handleBonusGameEvent } from "../bonus/bonusCompanion";
 import {
   recordCompanionVideoCallTraceEvent,
   type CompanionVideoCallTraceEventName,
@@ -313,6 +314,9 @@ export function handleGameEventForSession(
   }
 
   const type = event.type as string;
+
+  // The bonus experiment's one companion hook (docs/tickets/bonus-node-ticket.md).
+  if (type === "bonus_event") { handleBonusGameEvent(s, event); return; }
 
   // The kiosk played a Quest or Boss unlock ceremony: proof in the server log (BUGS.md S21; owner never saw one).
   if (type === "unlock_ceremony") {

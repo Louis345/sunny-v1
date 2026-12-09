@@ -1,0 +1,258 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { cleanAnswer, curtainData, shouldOpenCurtains, starAction, type BonusView } from "./bonusFlow";
+
+/**
+ * The bonus experiment on top of her board (docs/tickets/bonus-node-ticket.md), in the owner's order (2026-12-09):
+ * after her first stop, a beam drops a bonus star onto the board; tapping it opens the curtains on the prize
+ * and the bars she has lit; then the work (blind check or the tutor's lesson); then the curtains again with one
+ * more bar lit. It never edits the board; it only talks to /api/bonus. Off unless the server enables it.
+ */
+type Stage = "hidden" | "star" | "curtain" | "check" | "waiting" | "lesson";
+export type CompanionMoment = { moment: "star" | "reveal" | "bar" | "unlock"; prize: string; filled: number; total: number };
+
+const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [${action}] ${result}`);
+const POLL_MS = 4000;
+const MAX_POLLS = 150; // ten minutes of waiting for the tutor, then stop asking (Law 2)
+
+type RevealApi = { play: (data: unknown) => Promise<void>; destroy: () => void };
+async function playCurtain(data: unknown): Promise<void> {
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;inset:0;z-index:400;";
+  document.body.appendChild(host);
+  try {
+    const moduleUrl: string = "/bonus/curtain/prize-reveal.js"; // a static file in web/public, loaded at runtime
+    const mod = await import(/* @vite-ignore */ moduleUrl) as { createPrizeReveal: (h: HTMLElement) => RevealApi };
+    const reveal = mod.createPrizeReveal(host);
+    await reveal.play(data);
+    reveal.destroy();
+  } finally {
+    host.remove();
+  }
+}
+
+export function BonusLayer({ childId, ready, onCompanion }: { childId: string; ready: boolean; onCompanion: (moment: CompanionMoment) => void }) {
+  const [view, setView] = useState<BonusView | null>(null);
+  const [stage, setStage] = useState<Stage>("hidden");
+  const beamed = useRef(false);
+  const polls = useRef(0);
+
+  const refresh = useCallback(async (): Promise<BonusView | null> => {
+    try {
+      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}`);
+      const next = (await res.json()) as BonusView;
+      setView(next);
+      return next;
+    } catch (error) {
+      console.error(" 🎮 [bonus-layer] [refresh] [failed]", error);
+      return null;
+    }
+  }, [childId]);
+
+  // After her first finished stop, with the board showing: the beam drops the star (once per session).
+  useEffect(() => {
+    if (!ready || beamed.current) return;
+    let cancelled = false;
+    void refresh().then((next) => {
+      if (cancelled || !next || !shouldOpenCurtains(next, beamed.current)) return;
+      beamed.current = true;
+      const data = curtainData(next, "reveal");
+      log("star", `beamed phase=${next.phase} meter=${data.filled}/${data.total}`);
+      onCompanion({ moment: "star", prize: data.prizeName, filled: data.filled, total: data.total });
+      setStage("star");
+    }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [beam] [failed]", error));
+    return () => { cancelled = true; };
+  }, [ready, refresh, onCompanion]);
+
+  // While the tutor builds her bonus, check every few seconds (bounded).
+  useEffect(() => {
+    if (view?.phase !== "building" || stage === "hidden") return;
+    if (polls.current >= MAX_POLLS) { log("poll", "stopped after limit"); return; }
+    const timer = setTimeout(() => { polls.current += 1; void refresh(); }, POLL_MS);
+    return () => clearTimeout(timer);
+  }, [view, stage, refresh]);
+
+  // When she is waiting and the lesson becomes ready, open it.
+  useEffect(() => {
+    if (stage === "waiting" && view?.phase === "ready") setStage("lesson");
+  }, [stage, view]);
+
+  const go = useCallback((next: BonusView | null) => {
+    const action = starAction(next);
+    setStage(action === "check" ? "check" : action === "lesson" ? "lesson" : action === "wait" ? "waiting" : "star");
+  }, []);
+
+  // Tap the star: the curtains show what she's playing for, then the work.
+  const tapStar = useCallback(async () => {
+    const next = (await refresh()) ?? view;
+    if (!next) return;
+    const data = curtainData(next, "reveal");
+    log("curtain", `before-work ${data.filled}/${data.total}`);
+    setStage("curtain");
+    onCompanion({ moment: "reveal", prize: data.prizeName, filled: data.filled, total: data.total });
+    await playCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [curtain] [failed]", error));
+    go(next);
+  }, [go, onCompanion, refresh, view]);
+
+  const afterCheck = useCallback(async () => {
+    go(await refresh());
+  }, [go, refresh]);
+
+  // After the lesson: the curtains again, one more bar lit (or the finale on the last bar).
+  const finishLesson = useCallback(async (right: number, total: number) => {
+    if (!view?.bonusId) return;
+    try {
+      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/finish`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: view.bonusId, right, total }),
+      });
+      const done = (await res.json()) as { meter: { filled: number; total: number; unlocked: boolean } };
+      const mode = done.meter.unlocked ? "unlock" : "progress";
+      const data = curtainData({ ...view, meter: done.meter }, mode);
+      setStage("curtain");
+      onCompanion({ moment: mode === "unlock" ? "unlock" : "bar", prize: data.prizeName, filled: done.meter.filled, total: done.meter.total });
+      await playCurtain(data);
+    } catch (error) {
+      console.error(" 🎮 [bonus-layer] [finish] [failed]", error);
+    }
+    await refresh();
+    setStage("hidden");
+  }, [childId, view, refresh, onCompanion]);
+
+  if (!view?.enabled) return null;
+  return (
+    <>
+      {stage === "star" ? <BonusStar onTap={() => void tapStar()} dim={view.phase === "building"} /> : null}
+      {stage === "check" && view.phase === "check" && view.items ? (
+        <BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onDone={() => void afterCheck()} />
+      ) : null}
+      {stage === "waiting" ? <MakingBonus onBack={() => setStage("star")} /> : null}
+      {stage === "lesson" && view.lessonUrl && view.bonusId ? (
+        <BonusLesson childId={childId} bonusId={view.bonusId} url={view.lessonUrl} onComplete={(r, t) => void finishLesson(r, t)} />
+      ) : null}
+    </>
+  );
+}
+
+function BonusStar({ onTap, dim }: { onTap: () => void; dim: boolean }) {
+  return (
+    <button type="button" aria-label="Bonus" onClick={onTap}
+      style={{ position: "fixed", right: "18%", bottom: "16%", zIndex: 120, width: 120, height: 120, border: 0, background: "transparent", cursor: "pointer", animation: "bonusDrop 1.1s cubic-bezier(.2,1.4,.4,1) both" }}>
+      <span style={{ position: "absolute", left: "50%", bottom: 40, width: 90, height: "100vh", transform: "translateX(-50%)", pointerEvents: "none",
+        background: "linear-gradient(to top, rgba(255,230,140,0.5), rgba(255,230,140,0))", animation: "bonusBeam 2.4s ease-in-out infinite" }} />
+      <svg viewBox="0 0 100 100" width="120" height="120" style={{ position: "relative", filter: "drop-shadow(0 0 18px rgba(182,255,59,0.9))", opacity: dim ? 0.7 : 1, animation: "bonusStarPulse 1.4s ease-in-out infinite" }}>
+        <polygon points="50,4 61,37 96,37 68,58 78,92 50,71 22,92 32,58 4,37 39,37" fill="#b6ff3b" stroke="#ff4fd8" strokeWidth="4" strokeLinejoin="round" />
+      </svg>
+      <style>{"@keyframes bonusStarPulse{50%{transform:scale(1.1) rotate(8deg)}}@keyframes bonusBeam{50%{opacity:.6}}@keyframes bonusDrop{from{transform:translateY(-70vh) scale(.4);opacity:0}to{transform:none;opacity:1}}"}</style>
+    </button>
+  );
+}
+
+function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusView; onDone: () => void }) {
+  const items = view.items ?? [];
+  const [index, setIndex] = useState(0);
+  const [answer, setAnswer] = useState("");
+  const answers = useRef<{ itemId: string; response: string }[]>([]);
+  const [sending, setSending] = useState(false);
+  const item = items[index];
+
+  const submit = useCallback(async () => {
+    if (!item || sending) return;
+    answers.current = [...answers.current, { itemId: item.id, response: answer }];
+    setAnswer("");
+    if (index + 1 < items.length) { setIndex(index + 1); return; }
+    setSending(true);
+    try {
+      await fetch(`/api/bonus/${encodeURIComponent(childId)}/check`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ checkpoint: view.checkpoint, skill: view.skill, answers: answers.current }),
+      });
+      log("check", `sent ${view.checkpoint} ${view.skill} n=${answers.current.length}`);
+    } catch (error) {
+      console.error(" 🎮 [bonus-layer] [check] [send-failed]", error);
+    }
+    onDone();
+  }, [answer, childId, index, item, items.length, onDone, sending, view.checkpoint, view.skill]);
+
+  if (!item) return null;
+  const key = (k: string) => setAnswer((a) => (k === "⌫" ? a.slice(0, -1) : cleanAnswer(a + k)));
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 300, background: "radial-gradient(circle at 50% 30%, #3b1d5e, #12061f)", color: "#fff", display: "grid", placeItems: "center", fontFamily: "system-ui" }}>
+      <div style={{ width: "min(760px, 92vw)", textAlign: "center" }}>
+        <div style={{ display: "flex", gap: 6, justifyContent: "center", marginBottom: 18 }}>
+          {items.map((row, i) => <span key={row.id} style={{ width: 18, height: 18, borderRadius: 9, background: i < index ? "#b6ff3b" : i === index ? "#ffd23f" : "rgba(255,255,255,.2)" }} />)}
+        </div>
+        <div style={{ fontSize: item.transfer === "far" ? 30 : 44, fontWeight: 800, lineHeight: 1.3, minHeight: 130 }}>{item.prompt}</div>
+        <div style={{ margin: "18px auto", width: 260, height: 76, borderRadius: 18, background: "#fff", color: "#241332", fontSize: 48, fontWeight: 900, display: "grid", placeItems: "center" }}>{answer || " "}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 90px)", gap: 10, justifyContent: "center" }}>
+          {["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓"].map((k) => (
+            <button key={k} type="button" aria-label={k === "✓" ? "Done" : k === "⌫" ? "Erase" : k}
+              onClick={() => (k === "✓" ? void submit() : key(k))}
+              style={{ height: 76, borderRadius: 18, border: 0, fontSize: 34, fontWeight: 900, cursor: "pointer", background: k === "✓" ? "#b6ff3b" : "rgba(255,255,255,.14)", color: k === "✓" ? "#1b0b33" : "#fff" }}>{k}</button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MakingBonus({ onBack }: { onBack: () => void }) {
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(18,6,31,.92)", display: "grid", placeItems: "center" }}>
+      <svg viewBox="0 0 100 100" width="180" height="180" style={{ animation: "bonusMake 1.6s linear infinite", filter: "drop-shadow(0 0 22px rgba(182,255,59,.8))" }}>
+        <polygon points="50,4 61,37 96,37 68,58 78,92 50,71 22,92 32,58 4,37 39,37" fill="#b6ff3b" />
+      </svg>
+      <button type="button" aria-label="Back to the board" onClick={onBack}
+        style={{ position: "fixed", left: 24, bottom: 24, width: 72, height: 72, borderRadius: 36, border: 0, background: "rgba(255,255,255,.15)", color: "#fff", fontSize: 32, cursor: "pointer" }}>↩</button>
+      <style>{"@keyframes bonusMake{to{transform:rotate(360deg)}}"}</style>
+    </div>
+  );
+}
+
+function BonusLesson({ childId, bonusId, url, onComplete }: { childId: string; bonusId: string; url: string; onComplete: (right: number, total: number) => void }) {
+  const done = useRef(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const speech = useRef<Promise<void>>(Promise.resolve());
+  const audio = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => {
+    void fetch(`/api/bonus/${encodeURIComponent(childId)}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId }) })
+      .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [start] [failed]", error));
+    const reply = (id: unknown, failed: boolean) => frame.current?.contentWindow?.postMessage({ type: "bonus_said", id, ...(failed ? { failed: true } : {}) }, "*");
+    // Every line the lesson says plays in her companion's ElevenLabs voice, one at a time (no robotic voices, ever).
+    const say = (id: unknown, text: string) => {
+      speech.current = speech.current.then(async () => {
+        try {
+          const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+          if (!res.ok) throw new Error(`say ${res.status}`);
+          const src = URL.createObjectURL(await res.blob());
+          await new Promise<void>((resolve) => {
+            const player = new Audio(src);
+            audio.current = player;
+            player.onended = () => resolve();
+            player.onerror = () => resolve();
+            player.play().catch(() => resolve());
+          });
+          URL.revokeObjectURL(src);
+          reply(id, false);
+        } catch (error) {
+          console.error(" 🎮 [bonus-layer] [say] [failed]", error);
+          reply(id, true);
+        }
+      });
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== frame.current?.contentWindow) return;
+      const data = event.data as { type?: string; id?: unknown; text?: unknown; right?: unknown; total?: unknown } | null;
+      if (data?.type === "bonus_say" && typeof data.text === "string") { say(data.id, data.text); return; }
+      if (!data || data.type !== "bonus_complete" || done.current) return;
+      done.current = true;
+      log("lesson", `complete ${String(data.right)}/${String(data.total)}`);
+      audio.current?.pause();
+      onComplete(Number(data.right) || 0, Number(data.total) || 0);
+    };
+    window.addEventListener("message", onMessage);
+    return () => { window.removeEventListener("message", onMessage); audio.current?.pause(); };
+  }, [bonusId, childId, onComplete]);
+  return (
+    <iframe ref={frame} title="Bonus" src={url} sandbox="allow-scripts"
+      style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0, zIndex: 300, background: "#fff" }} />
+  );
+}

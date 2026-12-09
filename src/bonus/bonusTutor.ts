@@ -1,0 +1,186 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import { requestPlannerMessage } from "../engine/plannerTransport";
+import type { BlindCheckSkill } from "./blindCheck";
+
+/**
+ * The bonus tutor: a second opinion on Opus 5.5 (bonus-node ticket). It gets one neutral goal and her whole
+ * record, and never the Planner's thinking. What it teaches and how is its call; code only checks that the page
+ * it writes can report back when she finishes.
+ */
+export const TUTOR_MODEL = process.env.SUNNY_BONUS_TUTOR_MODEL ?? "claude-opus-5-5";
+
+export const TUTOR_PROMPT = [
+  "You are a tutor. This is your student.",
+  "Goal: she can do {skill} on her own, and still can 30 days from now.",
+  "You have her full record. You decide everything: what to teach, how, how much, and how often the bonus comes back.",
+  "Before you teach, write down your plan, why you chose it, and what score you expect.",
+].join("\n");
+
+export const SKILL_LABELS: Record<BlindCheckSkill, string> = {
+  rounding: "rounding whole numbers to the nearest ten and the nearest hundred, and using rounding to estimate",
+  "three-digit-subtraction": "subtracting three-digit numbers with regrouping",
+};
+
+export function tutorPrompt(skillLabel: string): string {
+  return TUTOR_PROMPT.replace("{skill}", skillLabel);
+}
+
+/** How the page talks to Sunny. Plumbing facts only; nothing about how to teach. */
+export const LESSON_CONTRACT = [
+  "Technical facts about where your lesson runs (not teaching advice):",
+  "- Deliver the lesson as one complete HTML page. It opens full screen inside Sunny's kiosk app, in an iframe, on a Mac mini with a touch-friendly screen, mouse and keyboard.",
+  "- When she is done, the page must call parent.postMessage({ type: \"bonus_complete\", right: <number>, total: <number> }, \"*\") exactly once. right/total are your own count of what she got right; they are recorded as your own view and never decide anything.",
+  "- Optionally, after each answer call parent.postMessage({ type: \"bonus_answer\", correct: <boolean>, prompt: <short string> }, \"*\").",
+  "- Scripts may load only from cdn.jsdelivr.net, cdnjs.cloudflare.com or unpkg.com. No other network calls.",
+  "- Speaking: never use speechSynthesis or any built-in browser voice (the page is rejected if it does). To say something aloud, call parent.postMessage({ type: \"bonus_say\", id: <unique string>, text: <what to say> }, \"*\"). Sunny speaks it in her companion's real voice and, when it has finished, posts back to your window { type: \"bonus_said\", id } (with failed: true if it could not play). Lines are spoken one at a time in the order sent.",
+  "- Her companion is outside the page and hears about your bonus separately; the page cannot talk to her.",
+].join("\n");
+
+const PLANNER_THINKING = /(theory|hypothes|prediction|rationale|journal|planner|decisiontrace|forecast|assumption|engagement|experiment|^bets?$|bet$)/i;
+const MAX_ARRAY = 40;
+const MAX_STRING = 2000;
+
+export function withoutPlannerThinking(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutPlannerThinking);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+      if (PLANNER_THINKING.test(key)) continue;
+      out[key] = withoutPlannerThinking(inner);
+    }
+    return out;
+  }
+  return value;
+}
+
+function trimmed(value: unknown): unknown {
+  if (Array.isArray(value)) return value.slice(-MAX_ARRAY).map(trimmed);
+  if (typeof value === "string") return value.length > MAX_STRING ? `${value.slice(0, MAX_STRING)}…` : value;
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, trimmed(v)]));
+  return value;
+}
+
+export type Day0Summary = { right: number; total: number; nearRight: number; nearTotal: number; farRight: number; farTotal: number };
+export type OwnBonusHistory = { bonusId: string; bet: { plan: string; why: string; expectedScore: number }; finished: boolean; ownScore?: { right: number; total: number } };
+
+const CHART_KEYS = ["identity", "demographics", "childVoice", "teachingNotes", "learningProfile", "learningHistory", "factBank", "attention", "latestAttentionVitals", "learningCycle"] as const;
+const FOLDER_BUDGET = 70000;
+
+export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[] }) {
+  const student: Record<string, unknown> = {};
+  for (const key of CHART_KEYS) if (input.chart[key] !== undefined) student[key] = trimmed(withoutPlannerThinking(input.chart[key]));
+  let folder = { student, skill: input.skill, day0: input.day0, yourOwnPastBonuses: input.ownHistory };
+  // Biggest record parts go first if the folder is still over budget; her identity, voice and notes stay.
+  for (const key of ["learningCycle", "learningHistory", "learningProfile", "factBank", "attention"] as const) {
+    if (JSON.stringify(folder).length <= FOLDER_BUDGET) break;
+    const { [key]: _dropped, ...rest } = folder.student;
+    folder = { ...folder, student: rest };
+  }
+  return folder;
+}
+
+const ALLOWED_SCRIPT_HOSTS = new Set(["cdn.jsdelivr.net", "cdnjs.cloudflare.com", "unpkg.com"]);
+const MAX_PAGE = 500000;
+
+export function lessonContractProblems(html: string): string[] {
+  const problems: string[] = [];
+  if (html.length > MAX_PAGE) problems.push(`page is larger than ${MAX_PAGE} characters`);
+  if (!/postMessage\s*\(/.test(html) || !/bonus_complete/.test(html)) problems.push("missing bonus_complete postMessage");
+  // No robotic voices, ever (owner, 2026-12-09): every spoken word goes through ElevenLabs via bonus_say.
+  if (/speechSynthesis|SpeechSynthesisUtterance/.test(html)) problems.push("uses the browser voice (speechSynthesis); speak through bonus_say instead");
+  for (const match of html.matchAll(/<script[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)) {
+    const src = match[1]!;
+    if (!/^https?:\/\//i.test(src)) continue;
+    const host = new URL(src).host;
+    if (!ALLOWED_SCRIPT_HOSTS.has(host)) problems.push(`script from a host that is not allowed: ${host}`);
+  }
+  return problems;
+}
+
+export type TutorDelivery = {
+  plan?: { plannedBonuses: number; spacingDays: number[] };
+  bet: { plan: string; why: string; expectedScore: number };
+  lessonHtml: string;
+  usage: { inputTokens: number; outputTokens: number };
+};
+
+function deliverTool(firstBonus: boolean): Anthropic.Messages.Tool {
+  const bet = {
+    type: "object",
+    properties: {
+      plan: { type: "string", description: "What you will teach in this bonus and how." },
+      why: { type: "string", description: "Why you chose it, from her record." },
+      expectedScore: { type: "integer", minimum: 0, maximum: 10, description: "Your expected score out of 10 on a check of this skill at the end of the cycle." },
+    },
+    required: ["plan", "why", "expectedScore"],
+    additionalProperties: false,
+  };
+  const plan = {
+    type: "object",
+    properties: {
+      plannedBonuses: { type: "integer", minimum: 1, maximum: 6, description: "How many bonuses this cycle has. Fixed once chosen; she wins her prize when she finishes this many." },
+      spacingDays: { type: "array", items: { type: "integer", minimum: 0, maximum: 30 }, description: "For each bonus, how many days after today it opens. First is usually 0." },
+    },
+    required: ["plannedBonuses", "spacingDays"],
+    additionalProperties: false,
+  };
+  return {
+    name: "deliver_bonus",
+    description: "Deliver this bonus: your bet, the lesson page" + (firstBonus ? ", and your plan for the whole cycle." : "."),
+    input_schema: {
+      type: "object",
+      properties: { ...(firstBonus ? { cyclePlan: plan } : {}), bet, lessonHtml: { type: "string", description: "The complete HTML page." } },
+      required: [...(firstBonus ? ["cyclePlan"] : []), "bet", "lessonHtml"],
+      additionalProperties: false,
+    } as Anthropic.Messages.Tool.InputSchema,
+  };
+}
+
+export async function runTutor(input: {
+  client: Anthropic;
+  skill: BlindCheckSkill;
+  folder: ReturnType<typeof tutorFolder>;
+  firstBonus: boolean;
+  repairNotes?: string[];
+}): Promise<TutorDelivery> {
+  const tool = deliverTool(input.firstBonus);
+  const user = [
+    tutorPrompt(SKILL_LABELS[input.skill]),
+    "",
+    LESSON_CONTRACT,
+    "",
+    "Her record (JSON):",
+    JSON.stringify(input.folder),
+    ...(input.repairNotes?.length ? ["", "Your last page could not run because: " + input.repairNotes.join("; ")] : []),
+    "",
+    "Deliver this bonus with the deliver_bonus tool.",
+  ].join("\n");
+  const message = await requestPlannerMessage(input.client, {
+    model: TUTOR_MODEL,
+    max_tokens: 64000,
+    tools: [tool],
+    tool_choice: { type: "tool", name: tool.name },
+    messages: [{ role: "user", content: user }],
+  });
+  const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
+  if (!block || block.type !== "tool_use") throw new Error(`bonus_tutor_no_delivery stop=${message.stop_reason}`);
+  const raw = block.input as { cyclePlan?: { plannedBonuses: number; spacingDays: number[] }; bet: TutorDelivery["bet"]; lessonHtml: string };
+  if (typeof raw.lessonHtml !== "string" || !raw.bet) throw new Error("bonus_tutor_delivery_incomplete");
+  if (input.firstBonus) {
+    const plan = raw.cyclePlan;
+    if (!plan || !Number.isInteger(plan.plannedBonuses) || plan.plannedBonuses < 1 || plan.plannedBonuses > 6) throw new Error("bonus_tutor_bad_cycle_plan");
+  }
+  return {
+    ...(raw.cyclePlan ? { plan: raw.cyclePlan } : {}),
+    bet: raw.bet,
+    lessonHtml: raw.lessonHtml,
+    usage: { inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0 },
+  };
+}
+
+/** Dollars per million tokens, set in env so the cost line matches the account's real price. */
+export function tutorCostUsd(usage: { inputTokens: number; outputTokens: number }, env: Partial<Record<string, string | undefined>> = process.env): number {
+  const inRate = Number(env.SUNNY_BONUS_USD_PER_MTOK_IN ?? 15);
+  const outRate = Number(env.SUNNY_BONUS_USD_PER_MTOK_OUT ?? 75);
+  return (usage.inputTokens * inRate + usage.outputTokens * outRate) / 1_000_000;
+}

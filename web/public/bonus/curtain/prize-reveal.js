@@ -1,0 +1,423 @@
+// Prize reveal ceremony: a game-show curtain reveal of the prize a child is playing for.
+// Framework-free so it can be wrapped in a React component later:
+//   const reveal = createPrizeReveal(hostElement, { sounds });
+//   await reveal.play({ prizeName, previewVideo, poster, filled, total, mode });  // resolves when she taps to continue
+//   reveal.destroy();
+// mode: "reveal" (first time, no bars lit) | "progress" (bar `filled` lights now) | "unlock" (last bar, big finale).
+// The same ceremony works for any prize (game, outfit, pet) by swapping the data. Pictures and motion only:
+// the prize name is used for screen readers, never drawn. No white flashes: every light is a warm, slow glow.
+
+const HERE = new URL(".", import.meta.url);
+const DEFAULT_SOUNDS = {
+  drumroll: new URL("sfx/drumroll.mp3", HERE).href,
+  curtain: new URL("sfx/curtain.mp3", HERE).href,
+  fanfare: new URL("sfx/fanfare.mp3", HERE).href,
+  chime: new URL("sfx/chime.mp3", HERE).href,
+  finale: new URL("sfx/finale.mp3", HERE).href,
+};
+const GAIN = { drumroll: 0.8, curtain: 0.9, fanfare: 0.85, chime: 1.6, finale: 0.9 };
+const MODES = ["reveal", "progress", "unlock"];
+const log = (action, result = "") => console.log(` 🎮 [prize-reveal] [${action}] ${result}`);
+
+const CSS = `
+.pr-root { position: fixed; inset: 0; z-index: 9000; overflow: hidden; background: #07030a; opacity: 0; cursor: default;
+  font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.pr-root * { box-sizing: border-box; }
+.pr-back { position: absolute; inset: 0; background:
+  radial-gradient(ellipse 60% 55% at 50% 42%, #3a1430 0%, #1c0918 45%, #07030a 100%); }
+.pr-floor { position: absolute; left: 0; right: 0; bottom: 0; height: 17vh; background:
+  linear-gradient(#2a140c, #4a2414 30%, #1b0b06); box-shadow: 0 -2px 0 #c9922f, 0 -6px 18px #0008; }
+.pr-floor::after { content: ""; position: absolute; inset: 0; background:
+  repeating-linear-gradient(90deg, transparent 0 11vw, #0000002e 11vw calc(11vw + 2px)); }
+.pr-lights { position: absolute; left: 6vw; right: 6vw; bottom: 13.5vh; display: flex; justify-content: space-between; z-index: 6; pointer-events: none; }
+.pr-bulb { width: 3.2vh; height: 1.6vh; border-radius: 50%; background: #5b3a1c; box-shadow: none; opacity: .5; }
+.pr-bulb.on { background: radial-gradient(circle at 50% 40%, #fff6d8, #ffc560 55%, #d27a1c); opacity: 1;
+  box-shadow: 0 0 1.2vh .3vh #ffbf5a99, 0 -3vh 6vh 1vh #ffb24a33; transition: opacity .4s, box-shadow .4s; }
+.pr-spot { position: absolute; left: 50%; top: -8vh; width: 84vw; height: 112vh; translate: -50% 0; opacity: 0; pointer-events: none; z-index: 1;
+  clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%);
+  background: linear-gradient(#ffe7b24d, #ffd98a26 55%, #ffd27a0d); }
+.pr-pool { position: absolute; left: 50%; bottom: 4vh; width: 70vw; height: 14vh; translate: -50% 0; border-radius: 50%; opacity: 0; z-index: 1;
+  background: radial-gradient(ellipse at center, #ffd98a55, #ffd98a00 70%); pointer-events: none; }
+.pr-rays { position: absolute; left: 50%; top: 40%; width: 160vmax; height: 160vmax; margin: -80vmax 0 0 -80vmax; opacity: 0; z-index: 1; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, #ffcf5a2e 0deg 7deg, #ffcf5a00 7deg 18deg);
+  -webkit-mask: radial-gradient(circle, #000 0%, #0000 55%); mask: radial-gradient(circle, #000 0%, #0000 55%); }
+.pr-center { position: absolute; left: 0; right: 0; top: 12vh; bottom: 3vh; display: flex; flex-direction: column; align-items: center; gap: 3.2vh; z-index: 2; }
+.pr-screen { position: relative; width: min(60vw, calc(48vh * 16 / 9)); aspect-ratio: 16 / 9; border-radius: 2.2vh; padding: 1.1vh;
+  background: linear-gradient(135deg, #ffe39a, #c98a22 40%, #ffe7a6 60%, #a86a14); box-shadow: 0 0 0 .4vh #5a3208, 0 2vh 5vh #000a; }
+.pr-screen video, .pr-screen img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 1.4vh; background: #120a12; }
+.pr-glow { position: absolute; inset: -12vh -10vw; opacity: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse closest-side, #ffcf5a70, #ffcf5a2a 60%, #ffcf5a00); }
+.pr-meter { display: flex; align-items: center; gap: 1.6vh; opacity: 0; }
+.pr-bar { position: relative; width: clamp(56px, 11vh, 110px); height: clamp(30px, 6.2vh, 54px); border-radius: 99px; display: grid; place-items: center;
+  background: #2a1a2a; box-shadow: inset 0 .4vh .8vh #0009, 0 0 0 .35vh #6b4a2c; }
+.pr-bar svg { width: 55%; height: 75%; }
+.pr-bar .star { fill: #4a3446; transition: fill .3s; }
+.pr-bar.lit { background: linear-gradient(#ffe9a3, #ffbf3a 55%, #e08a12); box-shadow: inset 0 -.4vh .6vh #b8650a, 0 0 0 .35vh #fff1c4, 0 0 2.4vh .4vh #ffc24a99; }
+.pr-bar.lit .star { fill: #fffbe9; }
+.pr-ring { position: absolute; inset: -2.5vh; border-radius: 50%; opacity: 0; pointer-events: none;
+  background: radial-gradient(closest-side, #ffe08a00 55%, #ffd76acc 70%, #ffd76a00); }
+.pr-lock { width: clamp(44px, 8.5vh, 84px); height: clamp(44px, 8.5vh, 84px); margin-left: .6vh; }
+.pr-lock .shackle { transform-box: fill-box; transform-origin: 85% 100%; transition: transform .5s cubic-bezier(.3,1.8,.5,1); }
+.pr-lock.open .shackle { transform: translate(18%, -18%) rotate(-28deg); }
+.pr-lock .body { fill: #4a3446; stroke: #6b4a2c; transition: fill .4s; }
+.pr-lock.open .body { fill: #ffbf3a; stroke: #fff1c4; }
+.pr-go { position: absolute; right: 5vw; bottom: 5vh; width: clamp(84px, 17vh, 150px); height: clamp(84px, 17vh, 150px); border-radius: 50%; border: 0; cursor: pointer; z-index: 8;
+  background: radial-gradient(circle at 40% 32%, #fff3c4, #ffc23a 55%, #d9800e); box-shadow: 0 1vh 0 #8a4a06, 0 0 3vh 1vh #ffc24a66;
+  display: grid; place-items: center; opacity: 0; pointer-events: none; padding: 0; }
+.pr-go svg { width: 50%; height: 50%; margin-left: 8%; }
+.pr-go.show { pointer-events: auto; }
+.pr-curtains { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.pr-curtain { position: absolute; top: 0; bottom: 0; width: 51%; will-change: transform; backface-visibility: hidden;
+  background:
+    linear-gradient(#0000 0%, #0000 82%, #00000059 100%),
+    linear-gradient(#00000080, #0000 22%),
+    repeating-linear-gradient(90deg, #4c0510 0, #7c0b18 1.6%, #b8192a 3.4%, #d8344a 4.1%, #a5131f 5.2%, #6a0814 6.8%, #4c0510 8%); }
+.pr-curtain::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3.4vh;
+  background: linear-gradient(#ffe7a0, #d39a2a 30%, #0000 31%), repeating-linear-gradient(90deg, #f1bd4a 0 .5vh, #9b6412 .5vh .8vh);
+  -webkit-mask: linear-gradient(#000 30%, #000c 100%); mask: linear-gradient(#000 30%, #000c 100%); }
+.pr-curtain.l { left: 0; transform-origin: 0 0; box-shadow: inset -1.4vh 0 2vh #00000070; }
+.pr-curtain.r { right: 0; transform-origin: 100% 0; box-shadow: inset 1.4vh 0 2vh #00000070; }
+.pr-valance { position: absolute; left: 0; top: 0; width: 100%; height: 15vh; z-index: 5; pointer-events: none; filter: drop-shadow(0 1vh 1.2vh #000a); }
+.pr-beam { position: absolute; bottom: 12vh; width: 26vw; height: 110vh; opacity: 0; z-index: 5; pointer-events: none; transform-origin: 50% 100%;
+  clip-path: polygon(46% 100%, 54% 100%, 100% 0, 0 0);
+  background: linear-gradient(to top, #ffd98a40, #ffd98a00 85%); }
+.pr-beam.a { left: 4vw; } .pr-beam.b { right: 4vw; }
+.pr-confetti { position: absolute; inset: 0; z-index: 7; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .pr-rays { display: none; } }
+`;
+
+const VALANCE_SVG = (() => {
+  const swags = 6, w = 1000, h = 150;
+  let d = `M0 0H${w}V40`;
+  for (let i = swags - 1; i >= 0; i--) { const x0 = ((i + 1) * w) / swags, x1 = (i * w) / swags; d += ` Q${(x0 + x1) / 2} ${h - 18} ${x1} 40`; }
+  d += "Z";
+  let trim = "M0 40";
+  for (let i = 0; i < swags; i++) { const x0 = (i * w) / swags, x1 = ((i + 1) * w) / swags; trim += ` Q${(x0 + x1) / 2} ${h - 18} ${x1} 40`; }
+  const tassels = Array.from({ length: swags + 1 }, (_, i) => {
+    const x = (i * w) / swags;
+    return `<g transform="translate(${x} 36)"><circle r="9" fill="url(#prGold)"/><path d="M-7 6 L7 6 L10 40 L-10 40Z" fill="url(#prGold)"/><path d="M-10 40h20" stroke="#8a5a10" stroke-width="3"/></g>`;
+  }).join("");
+  return `<svg class="pr-valance" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="prVel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a0812"/><stop offset=".55" stop-color="#b3192a"/><stop offset="1" stop-color="#6a0a16"/></linearGradient>
+      <linearGradient id="prGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0b8"/><stop offset=".5" stop-color="#e2a83a"/><stop offset="1" stop-color="#9b6412"/></linearGradient>
+    </defs>
+    <path d="${d}" fill="url(#prVel)"/>
+    <path d="${trim}" fill="none" stroke="url(#prGold)" stroke-width="7"/>
+    <rect x="0" y="0" width="${w}" height="14" fill="url(#prGold)"/>
+    ${tassels}
+  </svg>`;
+})();
+
+const STAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="star" d="M12 2.5l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17l-5.9 3.3 1.3-6.5L2.5 9.3l6.6-.8z"/></svg>`;
+const LOCK = `<svg class="pr-lock" viewBox="0 0 64 64" aria-hidden="true">
+  <path class="shackle" d="M20 30V20a12 12 0 0 1 24 0v10" fill="none" stroke="#c9922f" stroke-width="7" stroke-linecap="round"/>
+  <rect class="body" x="10" y="28" width="44" height="30" rx="8" stroke-width="4"/>
+  <circle cx="32" cy="41" r="4.5" fill="#1c0918"/><rect x="30" y="43" width="4" height="8" rx="2" fill="#1c0918"/></svg>`;
+const GO = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.2-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z" fill="#fffbe9" stroke="#b8650a" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+
+function normalize(data) {
+  const total = Math.max(1, Math.min(12, Math.round(Number(data?.total) || 3)));
+  let mode = MODES.includes(data?.mode) ? data.mode : "reveal";
+  let filled = Math.max(0, Math.min(total, Math.round(Number(data?.filled) || 0)));
+  if (mode === "unlock") filled = total;
+  if (mode === "progress" && filled === 0) { log("data", `progress with filled=0 -> reveal`); mode = "reveal"; }
+  if (mode === "progress" && filled === total) { log("data", `progress with full meter -> unlock`); mode = "unlock"; }
+  const sources = Array.isArray(data?.previewVideo) ? data.previewVideo : data?.previewVideo ? [data.previewVideo] : [];
+  return { prizeName: String(data?.prizeName || "prize"), sources, poster: data?.poster || "", total, filled, mode };
+}
+
+export function createPrizeReveal(host = document.body, options = {}) {
+  const soundUrls = { ...DEFAULT_SOUNDS, ...(options.sounds || {}) };
+  const onStats = options.onStats || null;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!document.getElementById("pr-style")) {
+    const style = document.createElement("style");
+    style.id = "pr-style"; style.textContent = CSS;
+    document.head.appendChild(style);
+  }
+
+  // ---- sound: decoded once, played from saved files only ----
+  let ctx = null;
+  const buffers = {};
+  const live = new Set();
+  function audio() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    return ctx;
+  }
+  const loading = Promise.all(Object.entries(soundUrls).map(async ([name, url]) => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      buffers[name] = await audio().decodeAudioData(await res.arrayBuffer());
+    } catch (err) { log("sound", `load failed ${name}: ${err.message}`); }
+  })).then(() => log("sound", `loaded ${Object.keys(buffers).length}/${Object.keys(soundUrls).length}`));
+  function sfx(name) {
+    const buf = buffers[name];
+    if (!buf || !ctx) { log("sound", `skip ${name} (not loaded)`); return; }
+    const src = ctx.createBufferSource(); const gain = ctx.createGain();
+    gain.gain.value = GAIN[name] ?? 1;
+    src.buffer = buf; src.connect(gain).connect(ctx.destination);
+    src.onended = () => live.delete(src);
+    live.add(src); src.start();
+  }
+  function stopSounds() { live.forEach((s) => { try { s.stop(); } catch (err) { log("sound", `stop failed: ${err.message}`); } }); live.clear(); }
+
+  // ---- one run at a time: timers + animations are tracked so a replay cancels cleanly ----
+  let run = null;
+  let pending = null;
+  function teardown(reason) {
+    if (!run) return;
+    run.timers.forEach(clearTimeout);
+    run.anims.forEach((a) => a.cancel());
+    cancelAnimationFrame(run.raf); cancelAnimationFrame(run.confettiRaf);
+    stopSounds();
+    run.root.remove();
+    removeEventListener("keydown", run.onKey);
+    if (run.resolve) run.resolve({ continued: false, reason });
+    log("run", `ended (${reason})`);
+    run = null;
+  }
+
+  async function play(input) {
+    teardown("replaced");
+    const data = normalize(input);
+    const c = audio();
+    if (c.state !== "running") await c.resume().catch((err) => log("sound", `resume failed: ${err.message}`));
+    await loading;
+
+    const root = document.createElement("div");
+    root.className = "pr-root";
+    root.setAttribute("role", "dialog");
+    root.setAttribute("aria-label", `${data.prizeName}: ${data.filled} of ${data.total}`);
+    const video = data.sources.length
+      ? `<video muted loop playsinline preload="auto" ${data.poster ? `poster="${data.poster}"` : ""}>${data.sources.map((s) => `<source src="${typeof s === "string" ? s : s.src}"${typeof s === "object" && s.type ? ` type="${s.type}"` : ""}>`).join("")}</video>`
+      : `<img src="${data.poster}" alt="">`;
+    const bars = Array.from({ length: data.total }, (_, i) => `<div class="pr-bar" data-i="${i}">${STAR}<i class="pr-ring"></i></div>`).join("");
+    root.innerHTML = `
+      <div class="pr-back"></div><div class="pr-rays"></div><div class="pr-spot"></div><div class="pr-pool"></div><div class="pr-floor"></div>
+      <div class="pr-center"><div class="pr-screen"><div class="pr-glow"></div>${video}</div><div class="pr-meter">${bars}${LOCK}</div></div>
+      <div class="pr-curtains"><div class="pr-curtain l"></div><div class="pr-curtain r"></div></div>
+      ${VALANCE_SVG}
+      <div class="pr-beam a"></div><div class="pr-beam b"></div>
+      <div class="pr-lights">${'<i class="pr-bulb"></i>'.repeat(11)}</div>
+      <canvas class="pr-confetti"></canvas>
+      <button class="pr-go" aria-label="continue">${GO}</button>`;
+    host.appendChild(root);
+    const $ = (s) => root.querySelector(s);
+    const $$ = (s) => [...root.querySelectorAll(s)];
+    const barEls = $$(".pr-bar");
+    const preLit = data.mode === "reveal" ? data.filled : data.filled - 1; // bars already lit before tonight's bar
+    barEls.forEach((b, i) => b.classList.toggle("lit", i < preLit));
+
+    // warm the video decoder while the stage is still invisible, so its first-frame stall never lands mid-animation
+    const v = $(".pr-screen video");
+    const token = (pending = {});
+    if (v) {
+      const t = performance.now();
+      const playing = new Promise((r) => v.addEventListener("playing", r, { once: true }));
+      v.play().catch((err) => log("video", `play failed: ${err.message}`));
+      await Promise.race([playing, new Promise((r) => setTimeout(r, 1500))]);
+      log("video", `warm in ${Math.round(performance.now() - t)} ms`);
+    }
+    if (pending !== token) { root.remove(); return { continued: false, reason: "replaced" }; }
+
+    const me = { root, timers: [], anims: [], raf: 0, confettiRaf: 0, resolve: null, onKey: null, frames: [], data };
+    run = me;
+    const at = (sec, fn) => me.timers.push(setTimeout(() => { if (run === me) fn(); }, sec * 1000));
+    const anim = (el, frames, opts) => { if (!el) return null; const a = el.animate(frames, { fill: "forwards", ...opts }); me.anims.push(a); return a; };
+    log("run", `start mode=${data.mode} ${data.filled}/${data.total} prize=${data.prizeName}`);
+
+    // frame-rate probe for the whole ceremony (owner sees it in stats; console gets a summary)
+    const t0 = performance.now();
+    let last = t0;
+    const tick = (now) => {
+      me.frames.push({ t: now - t0, dt: now - last }); last = now;
+      if (me.frames.length < 20000) me.raf = requestAnimationFrame(tick); // guard: ~5 min at 60 fps
+    };
+    me.raf = requestAnimationFrame(tick);
+    me.stats = (from = 0, to = Infinity) => {
+      const f = me.frames.filter((x) => x.t >= from * 1000 && x.t <= to * 1000).slice(1);
+      if (!f.length) return null;
+      const span = f[f.length - 1].t - f[0].t + f[0].dt;
+      const sorted = f.map((x) => x.dt).sort((a, b) => a - b);
+      return { fps: +(f.length / (span / 1000)).toFixed(1), p95ms: +sorted[Math.floor(sorted.length * 0.95)].toFixed(1),
+        maxMs: +sorted[sorted.length - 1].toFixed(1), slowFrames: sorted.filter((d) => d > 25).length, frames: f.length,
+        hitches: f.filter((x) => x.dt > 50).map((x) => `${(x.t / 1000).toFixed(2)}s:${Math.round(x.dt)}ms`) };
+    };
+
+    // 1. lights down: stage fades in from the dim
+    anim(root, [{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: "ease-out" });
+    const bulbs = $$(".pr-bulb");
+    bulbs.forEach((b, i) => at(0.35 + Math.abs(i - 5) * 0.09, () => b.classList.add("on")));
+
+    // 2. drumroll: curtains breathe, two soft beams sweep across them
+    const L = $(".pr-curtain.l"), R = $(".pr-curtain.r");
+    at(0.45, () => {
+      sfx("drumroll");
+      if (!reduce) {
+        anim(L, [{ transform: "skewX(0deg) scaleX(1)" }, { transform: "skewX(0.6deg) scaleX(0.992)" }, { transform: "skewX(0deg) scaleX(1)" }], { duration: 760, iterations: 4, easing: "ease-in-out", fill: "none" });
+        anim(R, [{ transform: "skewX(0deg) scaleX(1)" }, { transform: "skewX(-0.6deg) scaleX(0.992)" }, { transform: "skewX(0deg) scaleX(1)" }], { duration: 760, iterations: 4, easing: "ease-in-out", fill: "none", delay: 120 });
+        anim($(".pr-beam.a"), [{ opacity: 0, transform: "rotate(-24deg)" }, { opacity: 1, transform: "rotate(18deg)", offset: 0.45 }, { opacity: 1, transform: "rotate(-10deg)", offset: 0.8 }, { opacity: 0, transform: "rotate(6deg)" }], { duration: 3200, easing: "ease-in-out" });
+        anim($(".pr-beam.b"), [{ opacity: 0, transform: "rotate(24deg)" }, { opacity: 1, transform: "rotate(-18deg)", offset: 0.45 }, { opacity: 1, transform: "rotate(10deg)", offset: 0.8 }, { opacity: 0, transform: "rotate(-6deg)" }], { duration: 3200, easing: "ease-in-out" });
+      }
+    });
+
+    // 3. curtains sweep open with weight and swing; spotlight + fanfare
+    const OPEN = 3.6;
+    at(OPEN - 0.15, () => sfx("curtain"));
+    // the clip has been playing behind the closed curtains; rewind so it starts as they part
+    at(OPEN, () => {
+      if (v) v.currentTime = 0;
+      if (reduce) {
+        anim(L, [{ opacity: 1 }, { opacity: 0 }], { duration: 700 });
+        anim(R, [{ opacity: 1 }, { opacity: 0 }], { duration: 700 });
+      } else {
+        const swing = (s) => [
+          { transform: "skewX(0deg) scaleX(1)", easing: "cubic-bezier(.5,0,.6,.4)" },
+          { transform: `skewX(${0.5 * s}deg) scaleX(0.97)`, offset: 0.1, easing: "cubic-bezier(.3,.3,.4,1)" },
+          { transform: `skewX(${5 * s}deg) scaleX(0.42)`, offset: 0.5, easing: "cubic-bezier(.3,.6,.4,1)" },
+          { transform: `skewX(${-2.2 * s}deg) scaleX(0.15)`, offset: 0.76, easing: "ease-in-out" },
+          { transform: `skewX(${1 * s}deg) scaleX(0.185)`, offset: 0.89, easing: "ease-in-out" },
+          { transform: "skewX(0deg) scaleX(0.17)" },
+        ];
+        anim(L, swing(1), { duration: 1900 });
+        anim(R, swing(-1), { duration: 1900 });
+      }
+      anim($(".pr-spot"), [{ opacity: 0 }, { opacity: 1 }], { duration: 900, delay: 350, easing: "ease-out" });
+      anim($(".pr-pool"), [{ opacity: 0 }, { opacity: 1 }], { duration: 900, delay: 350, easing: "ease-out" });
+      anim($(".pr-screen"), [{ transform: "scale(.9)" }, { transform: "scale(1.02)", offset: 0.7 }, { transform: "scale(1)" }], { duration: 1400, easing: "ease-out" });
+      anim($(".pr-glow"), [{ opacity: 0 }, { opacity: 1 }, { opacity: 0.55 }], { duration: 1800, delay: 400, easing: "ease-out" });
+    });
+    at(OPEN + 0.35, () => sfx("fanfare"));
+
+    // 4. prize meter rises under the screen
+    const METER = OPEN + 1.5;
+    at(METER, () => {
+      anim($(".pr-meter"), [{ opacity: 0, transform: "translateY(3vh)" }, { opacity: 1, transform: "translateY(0)" }], { duration: 500, easing: "cubic-bezier(.3,1.4,.5,1)" });
+      if (data.mode === "reveal") {
+        // nothing lit yet: the first empty bar breathes so she sees where her next star goes
+        const next = barEls[data.filled];
+        if (next) at(0.6, () => anim(next, [{ transform: "scale(1)" }, { transform: "scale(1.12)" }, { transform: "scale(1)" }], { duration: 900, iterations: 3, easing: "ease-in-out", fill: "none" }));
+      }
+    });
+
+    // 5. tonight's bar lights (progress + unlock)
+    const LIGHT = METER + 0.9;
+    function lightBar(i, at0) {
+      const b = barEls[i];
+      at(at0, () => {
+        sfx("chime");
+        b.classList.add("lit");
+        anim(b, [{ transform: "scale(1)" }, { transform: "scale(1.35)", offset: 0.35 }, { transform: "scale(.94)", offset: 0.7 }, { transform: "scale(1)" }], { duration: 700, easing: "ease-out" });
+        anim(b.querySelector(".pr-ring"), [{ opacity: 0.9, transform: "scale(1)" }, { opacity: 0, transform: "scale(1.8)" }], { duration: 750, easing: "ease-out" });
+        sparkle(b);
+      });
+    }
+    if (data.mode !== "reveal") lightBar(data.filled - 1, LIGHT);
+
+    // 6. unlock: lock opens, finale, confetti, rays
+    let goAt = data.mode === "reveal" ? METER + 2.2 : LIGHT + 1.4;
+    if (data.mode === "unlock") {
+      const FIN = LIGHT + 0.8;
+      at(FIN, () => {
+        sfx("finale");
+        $(".pr-lock").classList.add("open");
+        anim($(".pr-lock"), [{ transform: "scale(1) rotate(0)" }, { transform: "scale(1.5) rotate(-8deg)", offset: 0.4 }, { transform: "scale(1.2) rotate(4deg)", offset: 0.7 }, { transform: "scale(1.25) rotate(0)" }], { duration: 900, easing: "ease-out" });
+        barEls.forEach((b, i) => anim(b, [{ transform: "translateY(0)" }, { transform: "translateY(-2.2vh)" }, { transform: "translateY(0)" }], { duration: 520, delay: i * 110, iterations: 2, easing: "ease-in-out", fill: "none" }));
+        anim($(".pr-rays"), [{ opacity: 0, transform: "rotate(0deg)" }, { opacity: 1, transform: "rotate(25deg)", offset: 0.2 }, { opacity: 1, transform: "rotate(120deg)" }], { duration: 9000, easing: "linear" });
+        anim($(".pr-screen"), [{ transform: "scale(1)" }, { transform: "scale(1.07)" }, { transform: "scale(1.04)" }], { duration: 900, easing: "cubic-bezier(.3,1.5,.5,1)" });
+        anim($(".pr-glow"), [{ opacity: 0.55 }, { opacity: 1 }], { duration: 600 });
+        bulbs.forEach((b, i) => anim(b, [{ opacity: 1 }, { opacity: 0.45 }, { opacity: 1 }], { duration: 400, delay: i * 60, iterations: 6, fill: "none" }));
+        confetti(root.querySelector(".pr-confetti"), me);
+      });
+      goAt = FIN + 2.6;
+    }
+
+    // 7. continue: big picture button, then tap anywhere works too
+    return new Promise((resolve) => {
+      me.resolve = resolve;
+      let ready = false;
+      const go = $(".pr-go");
+      at(goAt, () => {
+        ready = true;
+        go.classList.add("show");
+        anim(go, [{ opacity: 0, transform: "scale(.4)" }, { opacity: 1, transform: "scale(1.1)", offset: 0.7 }, { opacity: 1, transform: "scale(1)" }], { duration: 500, easing: "ease-out" });
+        at(0.6, () => anim(go, [{ transform: "scale(1)" }, { transform: "scale(1.08)" }, { transform: "scale(1)" }], { duration: 1100, iterations: 60, easing: "ease-in-out", fill: "none" }));
+        log("run", `continue ready at ${goAt.toFixed(1)} s`);
+      });
+      const finish = (how) => {
+        if (!ready || run !== me) return;
+        ready = false;
+        const stats = { all: me.stats(), curtainOpen: me.stats(OPEN, OPEN + 1.9) };
+        log("fps", `all ${JSON.stringify(stats.all)} curtain ${JSON.stringify(stats.curtainOpen)}`);
+        if (onStats) onStats(stats);
+        log("run", `continue via ${how}`);
+        // close: curtains swing shut, lights down, then the stage fades away
+        const close = (s) => [{ transform: "skewX(0deg) scaleX(0.17)" }, { transform: `skewX(${-2 * s}deg) scaleX(0.7)`, offset: 0.6 }, { transform: "skewX(0deg) scaleX(1)" }];
+        anim(L, reduce ? [{ opacity: 0 }, { opacity: 1 }] : close(1), { duration: 800, easing: "ease-in-out" });
+        anim(R, reduce ? [{ opacity: 0 }, { opacity: 1 }] : close(-1), { duration: 800, easing: "ease-in-out" });
+        anim(go, [{ opacity: 1 }, { opacity: 0 }], { duration: 250 });
+        at(0.75, () => anim(root, [{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: "ease-in" }));
+        at(1.25, () => { me.resolve = null; teardown("continued"); resolve({ continued: true, stats }); });
+      };
+      root.addEventListener("pointerdown", () => finish("tap"));
+      me.onKey = (e) => { if (e.key === "Enter" || e.key === " ") finish("key"); };
+      addEventListener("keydown", me.onKey);
+    });
+  }
+
+  function sparkle(el) {
+    const r = el.getBoundingClientRect();
+    const host = run?.root; if (!host) return;
+    for (let i = 0; i < 10; i++) {
+      const s = document.createElement("i");
+      const a = (i / 10) * Math.PI * 2, d = 40 + Math.random() * 40;
+      s.style.cssText = `position:absolute;left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px;width:10px;height:10px;margin:-5px;border-radius:50%;z-index:7;pointer-events:none;background:radial-gradient(circle,#fff7d6,#ffc24a 60%,#ffc24a00 70%)`;
+      host.appendChild(s);
+      const a1 = s.animate([{ transform: "translate(0,0) scale(1)", opacity: 1 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) scale(.2)`, opacity: 0 }], { duration: 650 + Math.random() * 250, easing: "cubic-bezier(.2,.8,.4,1)", fill: "forwards" });
+      run.anims.push(a1);
+    }
+  }
+
+  function confetti(canvas, me) {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    const g = canvas.getContext("2d"); g.scale(dpr, dpr);
+    const colors = ["#ffcf4a", "#ff7fa8", "#7fd6ff", "#b49bff", "#5cc98a", "#ff9a3c"];
+    // two cannons from the wings, then a slow rain from the top
+    const bits = Array.from({ length: 220 }, (_, i) => {
+      const w = 7 + Math.random() * 7, h = 4 + Math.random() * 5, rot = Math.random() * 6, vr = (Math.random() - 0.5) * 0.3, c = colors[i % colors.length];
+      if (i < 110) {
+        const fromLeft = i % 2 === 0;
+        return { x: fromLeft ? -10 : W + 10, y: H * (0.55 + Math.random() * 0.3), vx: (fromLeft ? 1 : -1) * (4 + Math.random() * 7), vy: -(9 + Math.random() * 8), w, h, rot, vr, c, delay: Math.random() * 0.4, drag: 0.99, g: 18 };
+      }
+      return { x: Math.random() * W, y: -20 - Math.random() * 60, vx: (Math.random() - 0.5) * 1.5, vy: 1 + Math.random() * 2, w, h, rot, vr, c, delay: 0.3 + Math.random() * 2.2, drag: 0.995, g: 1.2 };
+    });
+    let tPrev = performance.now(), age = 0, guard = 0;
+    const step = (now) => {
+      const dt = Math.min(0.05, (now - tPrev) / 1000); tPrev = now; age += dt;
+      g.clearRect(0, 0, W, H);
+      let alive = 0;
+      for (const b of bits) {
+        if (age < b.delay) { alive++; continue; }
+        b.vy = Math.min(b.vy + b.g * dt, b.g < 5 ? 3.2 : 99); b.vx *= b.drag; b.x += Math.sin((age + b.delay) * 3) * 0.4; b.x += b.vx * dt * 60; b.y += b.vy * dt * 60; b.rot += b.vr;
+        if (b.y > H + 20) continue;
+        alive++;
+        g.save(); g.translate(b.x, b.y); g.rotate(b.rot); g.fillStyle = b.c; g.fillRect(-b.w / 2, -b.h / 2, b.w, b.h * Math.abs(Math.cos(b.rot * 2))); g.restore();
+      }
+      // exit: every piece has fallen off screen, or 8 s / 1000 frames have passed
+      if (alive && age < 8 && ++guard < 1000 && run === me) me.confettiRaf = requestAnimationFrame(step);
+      else { g.clearRect(0, 0, W, H); log("confetti", `done after ${age.toFixed(1)} s`); }
+    };
+    me.confettiRaf = requestAnimationFrame(step);
+  }
+
+  return {
+    play,
+    ready: loading,
+    stats: () => (run ? { all: run.stats(), curtainOpen: run.stats(3.6, 5.5) } : null),
+    destroy() { teardown("destroyed"); if (ctx) ctx.close().catch((err) => log("sound", `close failed: ${err.message}`)); },
+  };
+}
