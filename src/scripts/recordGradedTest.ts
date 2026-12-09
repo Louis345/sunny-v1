@@ -16,14 +16,22 @@ import { openChart } from "../chart/db";
 import { appendEvent } from "../chart/appendEvent";
 import { factId } from "../chart/spelling/schemas";
 import type { EventInput } from "../chart/eventTypes";
+import { getLearningCycle } from "../engine/learningCycleRepository";
+import { frozenSpellingWordMapping, recordConfirmedReturnedWork } from "../engine/longitudinalLearning";
+import { conceptKey, paperConceptId, type PaperReadinessCall } from "../engine/readyOnPaper";
 
+type Item = { n: string; teacherMark: string; skill?: string | null; prompt?: string | null; response?: string | null; help?: unknown[]; ownWork?: boolean;
+  /** The Planner's concept for this item, and who confirmed the match (2026-12-09); both stay out of the chart row. */
+  concept?: string | null; conceptConfirmedBy?: string | null };
 type Transcription = {
   document: { documentId: string; kind: string; subject: string | null; documentDate: string | null; author: string | null; pages: number };
-  test: Record<string, unknown> & { testId: string; testDate: string; items: Array<{ n: string; teacherMark: string }> };
+  test: Record<string, unknown> & { testId: string; testDate: string; items: Item[]; score?: { points: number; max: number } | null;
+    /** The homework weeks this paper grades, as the parent linked them; each week's cycle gets it as graded work. */
+    homeworkIds?: string[] };
   notes?: Array<{ noteId: string; item: string | null; text: string; kind: string; skill: string | null }>;
   readings?: Array<{ item: string; readerMark: string; reason: string; modelId: string }>;
 };
-export type RecordGradedTestOptions = { chartDir?: string; archiveDir?: string };
+export type RecordGradedTestOptions = { chartDir?: string; archiveDir?: string; rootDir?: string; now?: Date };
 
 export function recordGradedTest(input: { childId: string; transcription: Transcription; originalFile: string }, opts: RecordGradedTestOptions = {}) {
   const { childId, transcription: t } = input;
@@ -40,7 +48,9 @@ export function recordGradedTest(input: { childId: string; transcription: Transc
   const db = openChart(childId, opts.chartDir ? { chartDir: opts.chartDir } : {});
   try {
     const document = appendEvent(db, row("document.ingested", "parent", { ...t.document, fileHash, fileName: path.basename(input.originalFile), keptAt }, []));
-    const test = appendEvent(db, row("graded_test.recorded", "parent", { ...t.test, documentId: t.document.documentId }, [document.event_id]));
+    const { homeworkIds: _links, ...chartTest } = t.test;
+    const chartItems = t.test.items.map(({ concept: _concept, conceptConfirmedBy: _by, ...item }) => item);
+    const test = appendEvent(db, row("graded_test.recorded", "parent", { ...chartTest, items: chartItems, documentId: t.document.documentId }, [document.event_id]));
     const notes = (t.notes ?? []).map(note => appendEvent(db, row("teacher.note", "parent",
       { noteId: note.noteId, documentId: t.document.documentId, testId: t.test.testId, item: note.item, text: note.text, kind: note.kind, skill: note.skill },
       [document.event_id, test.event_id])));
@@ -51,8 +61,40 @@ export function recordGradedTest(input: { childId: string; transcription: Transc
     });
     const result = { keptAt, documentEventId: document.event_id, testEventId: test.event_id, noteEventIds: notes.map(n => n.event_id), readingEventIds: readings.map(r => r.event_id) };
     console.log(` 🎮 [graded-test] [recorded] child=${childId} test=${t.test.testId} subject=${String(t.test.subject)} items=${t.test.items.length} notes=${notes.length} readings=${readings.length} kept=${keptAt}`);
+    for (const homeworkId of t.test.homeworkIds ?? []) fileIntoCycle(childId, homeworkId, t, fileHash, keptAt, opts);
     return result;
   } finally { db.sql.close(); }
+}
+
+/**
+ * Owner 2026-12-09: the Planner's per-concept calls (ready_on_paper) are scored from the homework cycle, which this
+ * recorder never wrote, so ~130 math calls went unscored. A linked paper is filed into each week's cycle as graded work.
+ * An item carries its concept only when the Planner named that concept in this cycle, a person confirmed the match, and
+ * she did it on her own; otherwise it is recorded without one and scores no call. Spelling weeks keep their own bond.
+ */
+function fileIntoCycle(childId: string, homeworkId: string, t: Transcription, fileHash: string, keptAt: string, opts: RecordGradedTestOptions): void {
+  const tag = `child=${childId} test=${t.test.testId} homework=${homeworkId}`;
+  const cycle = getLearningCycle(childId, homeworkId, { rootDir: opts.rootDir });
+  if (!cycle || frozenSpellingWordMapping(cycle)) { console.warn(` 🎮 [graded-test] [cycle] [skipped] ${tag} reason=${cycle ? "spelling_uses_chart_bond" : "cycle_missing"}`); return; }
+  const named = new Set(cycle.decisionHistory.flatMap(row => (row as { readyOnPaper?: PaperReadinessCall[] }).readyOnPaper ?? []).map(call => conceptKey(call.concept)));
+  const conceptOf = (item: Item) => item.concept?.trim() && item.conceptConfirmedBy?.trim() && item.ownWork !== false && !item.help?.length && named.has(conceptKey(item.concept)) ? item.concept.trim() : null;
+  const items = t.test.items.map(item => {
+    const concept = conceptOf(item);
+    return { itemId: `${t.test.testId}:${item.n}`, prompt: item.prompt?.trim() || `${t.test.testId} #${item.n}`,
+      ...(item.response ? { childResponse: item.response } : {}), ...(item.teacherMark === "unmarked" ? {} : { correct: item.teacherMark === "right" }),
+      extractionConfidence: 1,
+      constructLinks: [{ constructId: `skill:${conceptKey(item.skill?.trim() || item.n)}`, role: "primary" as const, confidence: 1 },
+        ...(concept ? [{ constructId: paperConceptId(concept), role: "secondary" as const, confidence: 1 }] : [])] };
+  });
+  const right = t.test.items.filter(item => item.teacherMark === "right").length;
+  recordConfirmedReturnedWork({ childId, homeworkId,
+    source: { sourceId: `graded-test:${fileHash.slice(0, 20)}:${homeworkId}`, type: "graded_work", fileFingerprint: fileHash, sourceFile: keptAt, provenance: "caregiver",
+      capturedAt: (opts.now ?? new Date()).toISOString(), testDate: t.test.testDate,
+      assignmentLink: { homeworkId, method: "explicit_selection", confidence: 1, confirmedBy: "caregiver" }, status: "confirmed" },
+    score: t.test.score ? { earned: t.test.score.points, possible: t.test.score.max } : { earned: right, possible: t.test.items.length },
+    items }, { rootDir: opts.rootDir, now: opts.now });
+  const linked = items.filter(item => item.constructLinks.length > 1).length;
+  console.log(` 🎮 [graded-test] [cycle] [filed] ${tag} items=${items.length} concepts_linked=${linked} concepts_pending=${items.length - linked}`);
 }
 
 if (process.argv[1]?.endsWith("recordGradedTest.ts")) {

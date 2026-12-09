@@ -34,6 +34,8 @@ const doneAlone = (row: LearningObservation): "school_test" | "home_check" | nul
   : row.provenance === "delayed_reassessment" && row.assistance?.status === "unassisted" ? "home_check" : null;
 
 type Decision = LearningCycleRecordV2["decisionHistory"][number] & { readyOnPaper?: PaperReadinessCall[] };
+/** When paper can check a call: a school test only judges calls made before its day (2026-12-09), a home check those before it. */
+const checksFrom = (row: LearningObservation) => Date.parse(doneAlone(row) === "school_test" ? `${row.observedAt.slice(0, 10)}T00:00:00.000Z` : row.observedAt);
 
 export function scoreReadyCalls(cycle: LearningCycleRecordV2): ScoredReadyCall[] {
   const paper = (cycle.observations ?? []).filter(row => typeof row.result?.correct === "boolean" && doneAlone(row))
@@ -41,7 +43,7 @@ export function scoreReadyCalls(cycle: LearningCycleRecordV2): ScoredReadyCall[]
   return ((cycle.decisionHistory ?? []) as Decision[]).filter(row => row.eventType === "theory_decided" && row.readyOnPaper?.length).flatMap(decision =>
     decision.readyOnPaper!.map(call => {
       const key = conceptKey(call.concept);
-      const after = paper.filter(row => Date.parse(row.observedAt) > Date.parse(decision.createdAt)
+      const after = paper.filter(row => checksFrom(row) > Date.parse(decision.createdAt)
         && row.constructLinks?.some(link => link.constructId.startsWith("concept:") && conceptKey(link.constructId.slice("concept:".length)) === key));
       const first = after[0];
       const rows = first ? after.filter(row => row.sourceId === first.sourceId) : [];

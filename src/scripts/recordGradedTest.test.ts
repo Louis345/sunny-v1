@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { openChart } from "../chart/db";
+import { createLearningCycle, getLearningCycle } from "../engine/learningCycleRepository";
+import { scoreReadyCalls } from "../engine/readyOnPaper";
 import { recordGradedTest } from "./recordGradedTest";
 
 // Owner 2026-12-02: a graded paper goes into her chart as rows (the test, the teacher's notes, an AI reading where it
@@ -39,3 +41,65 @@ it("keeps the original by fingerprint and writes the test, notes and readings in
     expect(reading).toMatchObject({ testId: "quiz-ch1", item: "2", teacherMark: "unmarked", readerMark: "wrong", disagrees: true });
   } finally { db.sql.close(); }
 });
+
+// Owner 2026-12-09: the Planner had made ~130 per-concept math calls (ready_on_paper) and none was ever scored,
+// because this recorder wrote graded math papers only to the chart while the scorer reads the homework cycle. Now a
+// paper the parent links to its homework weeks also lands in each week's cycle as graded work. An item's concept counts
+// only when it is one the Planner named and a person confirmed it (matching a question to a concept is a
+// classification, so a human checks it); an unconfirmed tag, an unknown concept, or an item done with help scores nothing.
+it("files a linked graded math paper into its homework cycle so the Planner's concept calls are scored", () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-record-graded-cycle-")); roots.push(root);
+  const homeworkId = "hw-math-lab";
+  createLearningCycle(mathCycle(homeworkId), { rootDir: root });
+  // Test-only seeding: one saved Planner decision with concept calls, the day before the test.
+  const file = path.join(root, "src", "context", "lab-child", "homework", "cycles", `${homeworkId}.json`);
+  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  saved.decisionHistory = [...(saved.decisionHistory ?? []), { decisionId: "d1", eventType: "theory_decided", reason: "r", evidenceIds: [],
+    fromLifecycle: "baseline_evaluating", toLifecycle: "baseline_ready", createdAt: "2026-12-03T20:00:00.000Z",
+    readyOnPaper: [{ concept: "Equal groups", chance: 0.8, why: "w", proof: "p" }, { concept: "Rules for 0 and 1", chance: 0.6, why: "w", proof: "p" }] }];
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const original = path.join(root, "test.pdf"); fs.writeFileSync(original, "%PDF synthetic chapter test");
+  const item = (n: string, mark: string, concept: string, extra: Record<string, unknown> = {}) =>
+    ({ n, skill: "s", prompt: `problem ${n}`, points: 1, response: "r", key: "k", teacherMark: mark, help: [], ownWork: true, concept, conceptConfirmedBy: "parent", ...extra });
+  const transcription = {
+    document: { documentId: "doc-ch", kind: "graded_test", subject: "math", documentDate: "2026-12-04", author: "teacher", pages: 1 },
+    test: { testId: "ch-test", assignmentId: null, homeworkIds: [homeworkId], subject: "math", title: "Chapter test", testDate: "2026-12-04",
+      score: { points: 3, max: 5, markedBy: "teacher" }, accommodations: [],
+      items: [
+        item("1", "right", "Equal groups"),
+        item("2", "wrong", " equal GROUPS "),
+        item("3", "right", "Rules for 0 and 1", { help: [{ kind: "prompted", text: "prompted" }], ownWork: false }),
+        item("4", "right", "Rules for 0 and 1", { conceptConfirmedBy: null }),
+        item("5", "right", "Something the Planner never named"),
+      ] },
+  };
+  const opts = { chartDir: path.join(root, "charts"), archiveDir: path.join(root, "documents"), rootDir: root };
+  recordGradedTest({ childId: "lab-child", transcription, originalFile: original }, opts);
+  recordGradedTest({ childId: "lab-child", transcription, originalFile: original }, opts);
+  const cycle = getLearningCycle("lab-child", homeworkId, { rootDir: root })!;
+  expect(cycle.observations.filter(row => row.provenance === "graded_work")).toHaveLength(5);
+  const scored = scoreReadyCalls(cycle);
+  expect(scored.find(row => row.concept === "Equal groups")!.paper).toMatchObject({ kind: "school_test", right: 1, total: 2 });
+  expect(scored.find(row => row.concept === "Rules for 0 and 1")!.paper).toBeUndefined();
+});
+
+function mathCycle(homeworkId: string) {
+  return {
+    childId: "lab-child", homeworkId, domain: "math",
+    assignment: { title: "Division", contentFingerprint: `fingerprint:${homeworkId}`, capturedEvidenceIds: [`assignment:${homeworkId}`], targets: ["math.division.equal_groups"] },
+    academicTheory: { theoryId: `${homeworkId}:theory`, revision: 1, hypothesis: "h", supportCriteria: ["s"], reviseCriteria: ["r"], falsifyCriteria: ["f"] },
+    engagementTheory: null,
+    nodes: [{
+      nodeId: `${homeworkId}:practice`, role: "baseline" as const, title: "Lab", state: "ready" as const,
+      academicTarget: { domain: "math", skill: "equal groups", targets: ["12 ÷ 3"] }, algorithmOwner: "ai_tutor",
+      theoryId: `${homeworkId}:theory`, experimentId: `${homeworkId}:experiment`, mechanic: "m", theme: "t",
+      openingScreen: { title: "Lab", purpose: "p" }, generationPrompt: null,
+      prediction: { claim: "c", createdAt: "2026-12-01T12:00:00.000Z", evidenceLimit: "practice_only" as const },
+      artifactBinding: null, artwork: { status: "placeholder" as const, localPath: null, prompt: null }, sfxContract: [],
+      companionContract: { events: [] }, evidenceContract: { academic: true, engagement: true, companionObservations: true }, evidenceIds: [],
+    }],
+    academicPredictions: [],
+  };
+}
