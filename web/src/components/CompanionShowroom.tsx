@@ -6370,10 +6370,14 @@ export function CompanionShowroom({
    * no canned farewell). If her words are not ready before the cap, the call closes on the wave alone.
    */
   const farewellInFlightRef = useRef(false);
+  /** Set when she taps the house: the goodbye stops and nothing closes or returns a second time. */
+  const leavingForBoardRef = useRef(false);
+  const goodbyeAudioRef = useRef<HTMLAudioElement | null>(null);
   const closeShowroomVideoChatNow = closeShowroomVideoChat;
   const endShowroomVideoChatWithFarewell = useCallback((cause: string) => {
     // A call opened from the board always ends on her board, however it ends (BUGS.md 2026-11-07, SES-1209-09).
     const closeShowroomVideoChat = () => {
+      if (leavingForBoardRef.current) return;
       closeShowroomVideoChatNow(cause);
       if (boardReturn) returnToBoard("hangup", boardReturn);
     };
@@ -6428,6 +6432,7 @@ export function CompanionShowroom({
         setShowroomTalkPhase("speaking");
         const url = URL.createObjectURL(goodbye.audio);
         const audio = new Audio(url);
+        goodbyeAudioRef.current = audio;
         audio.addEventListener("ended", () => {
           URL.revokeObjectURL(url);
           window.clearTimeout(cap);
@@ -8111,8 +8116,16 @@ export function CompanionShowroom({
 	        onStopCamera={stopShowroomVideoChatCamera}
 	        onEnd={() => endShowroomVideoChatWithFarewell("hang_up_button")}
 	      />
-	      {boardReturn && (
-	        <BoardHomeButton url={boardReturn} onBeforeLeave={() => { if (showroomVideoChatOpen) closeShowroomVideoChatNow("home_button"); }} />
+	      {boardReturn && !wardrobeStoreOpen && (
+	        <BoardHomeButton
+	          url={boardReturn}
+	          onBeforeLeave={() => {
+	            if (leavingForBoardRef.current) return;
+	            leavingForBoardRef.current = true;
+	            goodbyeAudioRef.current?.pause();
+	            if (showroomVideoChatOpen) closeShowroomVideoChatNow("home_button");
+	          }}
+	        />
 	      )}
 
 	      <AnimatePresence>

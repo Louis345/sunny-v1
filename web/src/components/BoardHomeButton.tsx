@@ -1,5 +1,7 @@
+import { useRef } from "react";
+
 /**
- * The way back to her board (SES-1209-09): when the board opened the call page, a big house picture sits in a corner of
+ * The way back to her board (SES-1209-09): when the board opened the call page, a big house picture sits bottom-right (the call clock owns bottom-left) on
  * the picker and the call screen, and an ended call goes back the same way. The kiosk window has no back button.
  */
 const BOARD_CALL_SOURCES = new Set(["game_reward", "mystery_box"]);
@@ -8,7 +10,7 @@ const BOARD_CALL_SOURCES = new Set(["game_reward", "mystery_box"]);
 export function boardReturnUrl(search: string, callSource: string): string | null {
   if (!BOARD_CALL_SOURCES.has(callSource)) return null;
   const params = new URLSearchParams(search);
-  const child = params.get("child")?.trim();
+  const child = params.get("child")?.trim().toLowerCase();
   if (!child) return null;
   const back = new URLSearchParams({ child });
   const token = params.get("sunnyKioskToken")?.trim();
@@ -26,16 +28,19 @@ export function returnToBoard(
 }
 
 export function BoardHomeButton({ url, onBeforeLeave }: { url: string; onBeforeLeave?: () => void }) {
+  const leftRef = useRef(false);
   return (
     <button
       type="button"
       aria-label="Back to my board"
       onClick={() => {
+        if (leftRef.current) return;
+        leftRef.current = true;
         onBeforeLeave?.();
         returnToBoard("button", url);
       }}
       style={{
-        position: "fixed", left: 16, bottom: 16, zIndex: 120, width: 76, height: 76, borderRadius: 22, padding: 0,
+        position: "fixed", right: 16, bottom: 16, zIndex: 120, width: 76, height: 76, borderRadius: 22, padding: 0,
         border: "2.5px solid rgba(255,225,77,0.85)", background: "linear-gradient(180deg, rgba(60,20,90,0.9), rgba(25,8,45,0.9))",
         display: "grid", placeItems: "center", cursor: "pointer", boxShadow: "0 10px 30px rgba(0,0,0,0.35)",
       }}
