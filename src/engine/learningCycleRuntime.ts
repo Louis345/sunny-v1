@@ -1161,7 +1161,8 @@ export async function askPlanner(
     const openingFor=(subject:"spelling"|"math",facts:SuccessorFacts,goal:string,rules:string[])=>tutorOpening({cycle,now,childName:chart.identity.displayName,subject,goal,
       schoolTest:{line:schoolTestLine(schoolTest),daysLeft:schoolTest?.daysLeft??null},menu:(facts.activities??[]).map(row=>row.id),allowedActions:facts.allowedActions,
       child:{demographics:chart.demographics,childVoice:chart.childVoice},notes:teachingNotes.map(note=>`[${note.id}] ${note.date}, ${note.source}: ${note.text.replace(/\n+/g," / ")}`),
-      lookSections:[...Object.keys(record),...LIVE_RECORD_SECTIONS.filter(name=>!(name in record))],
+      // Stops Sunny failed to deliver stay on the page (owner 2026-11-11), so the Planner never reads them as hers.
+      systemBlocked,lookSections:[...Object.keys(record),...LIVE_RECORD_SECTIONS.filter(name=>!(name in record))],
       rules:[...rules,gameLoopLine(facts).trim(),facts.playedGames?.length?`She has played ${facts.playedGames.length} games Sunny built for her on this homework: read_record played_games lists them; a new generated-game can start from one with build_from.`:"",
         eligibilityLine,ownerReplanLine(cycle).trim(),ownerNoteLine.trim(),pastWeeksLine(pastWeeks)]});
         // Math: her recorded problems exactly as saved at intake, never re-authored; the menu is the one menu minus math's stated exceptions.

@@ -64,6 +64,26 @@ function lastBet(cycle: LearningCycleRecordV2): string {
     `  Bets: ${bets.length ? bets.join("; ") : "none made"}`].join("\n");
 }
 
+/** Who she is now, newest and most specific first: her recent signals and favorites always fit; only her long
+ * about-her text is trimmed (the rest is in look read_record chart). Bounded at about 2,000 characters. */
+function childLine(child: Record<string, unknown>): string {
+  const { childVoice, ...rest } = child as { childVoice?: { aboutHer?: string | null; favorites?: string[]; recentSignals?: Array<Record<string, unknown>> } };
+  const signals = (childVoice?.recentSignals ?? []).slice(-8).map(row => clip(`${String(row.at ?? "").slice(0, 10)} ${row.about ?? ""} (${row.feeling ?? ""}): ${row.text ?? ""}`, 160));
+  const head = [...(signals.length ? [`recent signals: ${signals.join("; ")}`] : []), ...(childVoice?.favorites?.length ? [`favorites: ${childVoice.favorites.join(", ")}`] : []),
+    ...(Object.keys(rest).length ? [JSON.stringify(rest)] : [])].join(" | ");
+  const room = Math.max(200, 2_000 - head.length);
+  const about = childVoice?.aboutHer ? `about her: ${childVoice.aboutHer.length > room ? `${childVoice.aboutHer.slice(0, room - 1)}… (the rest: look read_record chart)` : childVoice.aboutHer}` : "";
+  return [head, about].filter(Boolean).join(" | ") || "nothing recorded yet";
+}
+
+/** Her graded school tests in one line: right of returned, and the day (the items are in look read_record school_tests). */
+function gradedLine(cycle: LearningCycleRecordV2): string {
+  const graded = (cycle.observations ?? []).filter(row => row.provenance === "graded_work" && typeof row.result?.correct === "boolean");
+  if (!graded.length) return "Graded school test: none returned yet.";
+  const days = [...new Set(graded.map(row => row.observedAt.slice(0, 10)))].sort();
+  return `Graded school test: ${graded.filter(row => row.result.correct).length} of ${graded.length} right (${days.join(", ")}); look read_record school_tests for each item.`;
+}
+
 export type TutorOpeningInput = {
   cycle: LearningCycleRecordV2; now: Date; childName: string; subject: "spelling" | "math";
   /** The goal sentence(s), without the test date line. */
@@ -77,6 +97,8 @@ export type TutorOpeningInput = {
   lookSections: readonly string[];
   /** Bounded rules and dated facts for this subject (menu notes, Quest and Boss, an owner note). */
   rules?: readonly string[];
+  /** Stops Sunny planned and failed to deliver (systemBlockedSection): said as Sunny's failure, never hers. */
+  systemBlocked?: string;
 };
 
 export function tutorOpening(input: TutorOpeningInput): string {
@@ -84,7 +106,6 @@ export function tutorOpening(input: TutorOpeningInput): string {
   const due = dueForReview(rows, { now: input.now, daysLeft: input.schoolTest.daysLeft });
   const label = new Map(rows.map(row => [row.id, row.label]));
   const unit = input.subject === "spelling" ? "word" : "problem";
-  const child = JSON.stringify(input.child);
   return [
     `You're ${input.childName}'s tutor. You've taught for twenty years: kids with ADHD and dyslexia, anxious kids, perfectionists, kids who learned to follow steps so no one would notice they were lost. You know her from everything here: her work, her words, her family's notes, and every week you have worked with her.`,
     `${input.goal} ${input.schoolTest.line}`,
@@ -92,12 +113,14 @@ export function tutorOpening(input: TutorOpeningInput): string {
     "Sunny runs each stop as you write it. The board she has now stays as it is; yours opens when she chooses it. The kiosk shows up to 7 stops along any one path, counting the start, the choice and the finish. She sees each stop's title; her companion talks with her during each activity.",
     `Games Sunny can run or build for her: ${JSON.stringify(input.menu)}`,
     ...(input.rules ?? []).filter(Boolean),
+    ...(input.systemBlocked?.trim() ? [input.systemBlocked.trim()] : []),
     `Where she stands, one line per ${unit} (code counted every answer; on her own means a first try with no help recorded):`,
     ...rows.map(row => `- ${row.label} [${row.id}]: ${row.status}, last practiced ${row.lastPracticed ?? "never"}, on her own ${row.aloneRight}/${row.alone}, with help ${row.helped}`),
     "Your last bet and what happened (look read_record decisions and ledger for every earlier one):",
     lastBet(input.cycle),
     `Due for review on this board, weakest first${input.schoolTest.daysLeft !== null && input.schoolTest.daysLeft <= TEST_WEEK_DAYS ? " (test week: every item not solid yet)" : ""}: ${due.length ? due.map(id => label.get(id) ?? id).join(", ") : "nothing due"}`,
-    `The child now: ${child.length > 2_000 ? `${child.slice(0, 1_999)}… (the rest: look read_record chart)` : child}`,
+    `The child now: ${childLine(input.child)}`,
+    gradedLine(input.cycle),
     `Notes from her parents and tutors (newest ${Math.min(5, input.notes.length)} of ${input.notes.length}; look read_record teaching_notes for all):`,
     ...(input.notes.length ? input.notes.slice(-5).map(note => `- ${clip(note)}`) : ["- None yet."]),
     `Allowed progression actions: ${input.allowedActions.join(", ")}`,

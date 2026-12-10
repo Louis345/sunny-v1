@@ -65,9 +65,9 @@ it('builds the next board through small locked tools, re-running only built-ins,
  expect(f.stream).toHaveBeenCalledTimes(4);
  const tools=f.requests[0].tools;
  // REL-01: four tools, every instrument still an action behind one of them; the first turn looks up her history ids.
- expect(tools.map((tool:any)=>tool.name)).toEqual(['look','decide','build','finish']);
+ expect(tools.map((tool:any)=>tool.name)).toEqual(['look','decide','build','add_explainer','finish']);
  expect(readDoorRequest(f.requests[0]).names.sort()).toEqual(['decide','add_step','add_explainer','add_reward','read_record','read_board_wording','ask_parents','set_daily_goal','remove_step','set_order','add_choice','finish_board','allowed_values'].sort());
- expect(tools.every((tool:any)=>tool.strict===true)).toBe(true);
+ expect(tools.filter((tool:any)=>tool.name!=='add_explainer').every((tool:any)=>tool.strict===true)).toBe(true);
  expect(strictBudget(tools.filter((tool:any)=>tool.strict===true)).unsupported).toEqual([]);
  expect(f.requests[0].tool_choice).toEqual({type:'auto'});
  // On offer: the proven radar to re-run and the certified games and modes; a brand-new game cannot be ordered at all.

@@ -40,9 +40,9 @@ describe("Teaching Planner through small locked tools", () => {
       expect(result.planningResult.output.plannedMeasurements.find((row: any) => row.id === `measure-${id(2)}`)!.spelling).toMatchObject({ role: "fresh_checkpoint", finalCheck: true, interventionNodeIds: [id(1)] });
       const request = stream.mock.calls[0]![0];
       expect(request.tool_choice).toEqual({ type: "auto" });
-      // REL-01: four tools, every one strict (the lesson page's word list is out of its schema).
-      expect(request.tools.map((tool: any) => tool.name)).toEqual(["look", "decide", "build", "finish"]);
-      expect(request.tools.filter((tool: any) => !tool.strict)).toEqual([]);
+      // REL-01: four strict tools; the lesson page stays unlocked as its own tool (too large for the strict grammar).
+      expect(request.tools.map((tool: any) => tool.name)).toEqual(["look", "decide", "build", "add_explainer", "finish"]);
+      expect(request.tools.filter((tool: any) => !tool.strict).map((tool: any) => tool.name)).toEqual(["add_explainer"]);
       expect(JSON.stringify(request.tools)).not.toContain("create_learning_program");
       // The finished order is saved beside the turns, for audit and replay.
       expect(JSON.parse(fs.readFileSync(args.rawResponseFile, "utf8"))).toMatchObject({ program: { planId: result.planId }, stats: { stop: "finished", turns: 2 } });

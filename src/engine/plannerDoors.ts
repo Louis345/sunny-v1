@@ -79,7 +79,8 @@ function codeOf(door: Door, message: string, field?: string): string {
   if (/is not one of|^no (game|built-in) |is not an offered|is not a game Sunny built/.test(message)) {
     return (field && GAME_FIELDS.test(field)) || /^no (game|built-in) |is not an offered|is not a game Sunny built|the games/.test(message) ? "unknown_game" : "unknown_item";
   }
-  return field ? "invalid_input" : "not_allowed";
+  // An id it was never given is unknown; any other plain mistake is a fix-and-resend. Rules say not_allowed themselves.
+  return /^no (step|activity|step_id|activity_id) /.test(message) ? "unknown_item" : "invalid_input";
 }
 /** Up to five valid values closest to what was sent, so the fix is a pick, not a guess. */
 function closeMatches(sent: string, values: readonly string[]): string[] {
@@ -179,21 +180,31 @@ export function plannerDoors<S>(instruments: ReadonlyArray<PlannerTool<S>>): Pla
       const code = codeOf(row.door, issue.message, field);
       return { ok: false, error: toolError(code === "not_allowed" ? "invalid_input" : code, message, row.door, code.startsWith("unknown_") && typeof sent === "string" ? closeMatches(sent, valuesOf(name)) : []) };
     }
-    const outcome = row.tool.run(state, parsed.data);
+    // A read that throws is Sunny's trouble, not the Planner's: it can retry once or plan without it (REL-01).
+    let outcome: ToolOutcome;
+    try { outcome = row.tool.run(state, parsed.data); }
+    catch (error) {
+      if (row.door !== "look") throw error;
+      console.error(` 🎮 [planner-tools] [look] [read-failed] action=${name} reason=${error instanceof Error ? error.message : String(error)}`);
+      return { ok: false, error: toolError("record_unavailable", `${name} could not be read now`, "look") };
+    }
     if (outcome.ok || typeof outcome.error !== "string") return outcome;
     const code = outcome.code ?? codeOf(row.door, outcome.error);
     const sent = outcome.error.match(/^(\S+) is not one of/)?.[1];
     return { ok: false, error: toolError(code, outcome.error, row.door, sent ? closeMatches(sent, valuesOf(name)) : []) };
   };
   const tools = DOORS.flatMap((door): PlannerTool<S>[] => {
-    const members = rows.filter(row => row.door === door);
-    if (!members.length) return [];
+    // An unlocked instrument (the lesson page: its content is too large for the strict grammar, live check 2026-10-24) is
+    // its own tool, so the doors stay strict; with the four doors that is at most five tools.
+    const members = rows.filter(row => row.door === door && row.tool.strict !== false);
+    const own = rows.filter(row => row.door === door && row.tool.strict === false).map((row): PlannerTool<S> => ({ name: row.tool.name, strict: false, schema: z.any(), inputSchema: row.sent,
+      description: `${DOOR_DESCRIPTIONS[door]}\nAction: ${row.tool.name}: ${row.tool.description}`, run: (state, input) => run(state, row.tool.name, input) }));
+    if (!members.length) return own;
     const actions = members.map(row => `- ${row.tool.name}: ${row.tool.description}`).join("\n");
-    const strict = members.every(row => row.tool.strict !== false);
-    if (members.length === 1) return [{ name: door, description: `${DOOR_DESCRIPTIONS[door]}\nAction: ${actions.slice(2)}`, strict, schema: z.any(), inputSchema: members[0].sent,
-      run: (state, input) => run(state, members[0].tool.name, input) }];
+    if (members.length === 1) return [{ name: door, description: `${DOOR_DESCRIPTIONS[door]}\nAction: ${actions.slice(2)}`, strict: true, schema: z.any(), inputSchema: members[0].sent,
+      run: (state, input) => run(state, members[0].tool.name, input) }, ...own];
     const names = members.map(row => row.tool.name);
-    return [{ name: door, description: `${DOOR_DESCRIPTIONS[door]}\nActions (put the action's name in action and its fields in input):\n${actions}`, strict, schema: z.any(),
+    return [{ name: door, description: `${DOOR_DESCRIPTIONS[door]}\nActions (put the action's name in action and its fields in input):\n${actions}`, strict: true, schema: z.any(),
       inputSchema: { type: "object", additionalProperties: false, required: ["action", "input"],
         properties: { action: { type: "string", enum: names, description: DOOR_FIELDS.action }, input: { anyOf: members.map(row => row.sent), description: DOOR_FIELDS.input } } },
       run: (state, raw: { action?: unknown; input?: unknown }) => {
@@ -202,7 +213,7 @@ export function plannerDoors<S>(instruments: ReadonlyArray<PlannerTool<S>>): Pla
         const action = typeof raw?.action === "string" ? raw.action : "";
         if (!names.includes(action)) return { ok: false, error: toolError(door === "look" ? "unknown_section" : "invalid_input", `${action || "(no action)"} is not one of ${door}'s actions; valid: ${names.join(", ")}`, door) };
         return run(state, action, raw.input);
-      } }];
+      } }, ...own];
   });
   return { tools, lists, run, has: name => byName.has(name), actionOf: door => rows.find(row => row.door === door)?.tool.name ?? door };
 }

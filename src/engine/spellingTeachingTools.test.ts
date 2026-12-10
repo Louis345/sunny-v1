@@ -47,8 +47,8 @@ describe("spelling Teaching tools", () => {
     const { p, kit } = session();
     const definitions = plannerToolDefinitions(kit.tools);
     expect(definitions.map(tool => tool.name).sort()).toEqual(["add_activity", "add_choice", "add_explainer", "add_reward", "finish_board", "predict", "remove_activity", "request_capability", "set_daily_goal", "set_order"]);
-    // REL-01: with her word lists out of the schemas (they open the conversation instead), every tool is strict, the page tool too.
-    expect(definitions.filter(tool => !(tool as { strict?: boolean }).strict).map(tool => tool.name)).toEqual([]);
+    // Only the explainer's large teaching content is unlocked (too big for the strict grammar).
+    expect(definitions.filter(tool => !(tool as { strict?: boolean }).strict).map(tool => tool.name)).toEqual(["add_explainer"]);
     const budget = strictBudget(definitions.filter(tool => (tool as { strict?: boolean }).strict));
     expect(budget.unsupported).toEqual([]);
     expect(budget.optional).toBeLessThanOrEqual(24);

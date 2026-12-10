@@ -39,6 +39,13 @@ export function plannerToolDefinitions(tools: ReadonlyArray<PlannerTool<any>>, o
   });
 }
 
+/** How many runs a stage refused as "grammar too large" starts unlocked before it tries its strict tools again. */
+export const STRICT_RETRY_AFTER_RUNS = 3;
+/** Stages whose strict grammar the provider rejected as too large, with the unlocked starts left: the next few boards do
+ * not pay for one rejected request first (2026-11-11), but the memory expires, so a grammar that shrank is strict again
+ * without a server restart (P5, 2026-11-14). */
+const GRAMMAR_TOO_LARGE = new Map<string, number>();
+
 /** The Planner talks to Sunny through four tools (look, decide, build, finish; REL-01) over the stage's instruments
  * until the board is finished. Every call in a turn runs in order and all answers return together. Bounded by caps
  * (Law 2): a stuck conversation stops; it never loops or buys a correction. A saved turn that names an instrument
@@ -64,8 +71,12 @@ export async function runPlannerToolLoop<S>(input: {
   const blocks: Anthropic.Messages.ContentBlockParam[] = typeof opening === "string" ? [{ type: "text", text: opening }] : [...opening];
   blocks[blocks.length - 1] = { ...blocks[blocks.length - 1], cache_control: { type: "ephemeral" } } as Anthropic.Messages.ContentBlockParam;
   const messages: Anthropic.Messages.MessageParam[] = [{ role: "user", content: blocks }];
-  let unlocked = false;
-  let tools = plannerToolDefinitions(doors.tools);
+  const unlockedLeft = GRAMMAR_TOO_LARGE.get(input.label) ?? 0;
+  let unlocked = unlockedLeft > 0;
+  if (unlocked) GRAMMAR_TOO_LARGE.set(input.label, unlockedLeft - 1);
+  else if (GRAMMAR_TOO_LARGE.delete(input.label)) console.log(` 🎮 [planner-tools] [${input.label}] [strict-grammar-too-large] [memory-expired] retry-strict`);
+  let tools = plannerToolDefinitions(doors.tools, { unlocked });
+  if (unlocked) console.log(` 🎮 [planner-tools] [${input.label}] [strict-grammar-too-large] [start-unlocked] tools=${tools.length} left=${unlockedLeft - 1}`);
   // REL-01 step 1: what each board's conversation is made of, so growth is seen before it hurts.
   console.log(` 🎮 [planner-question] [size] label=${input.label} opening_chars=${prompt.length} tool_chars=${JSON.stringify(tools).length} tools=${tools.length}`);
   let turns = 0, calls = 0, errors = 0, erringTurns = 0, repeats = 0, size = JSON.stringify(messages).length;
@@ -79,12 +90,13 @@ export async function runPlannerToolLoop<S>(input: {
     if (turns >= caps.maxTurns) return done("cap_turns");
     turns += 1;
     const ask = () => input.send({ model: input.model, max_tokens: input.maxTokens, ...(input.system ? { system: input.system } : {}), messages: structuredClone(messages), tools, tool_choice: { type: "auto" } }, turns);
-    // REL-01: the tools are small and history-free, so "grammar too large" should never happen. If it does it is an
-    // alarm, never a quiet fallback; this board still goes out on the same tools unlocked (code checks every answer),
-    // and the next board starts strict again.
+    // A real child's history outgrew the provider's strict grammar (2026-11-10). REL-01 took every history list out of
+    // the schemas, but the provider still refused the four doors live (2026-12-10, opus-5-5, long-history next board with
+    // past weeks and claims; main's 16 strict tools were refused too), so the cause is not fixed and a refusal is an alarm:
+    // this board goes out on the same tools unlocked (code checks every answer) and the next few start unlocked too.
     const response = await ask().catch(async (error: unknown) => {
       if (unlocked || !/compiled grammar is too large/i.test(error instanceof Error ? error.message : String(error))) throw error;
-      unlocked = true; tools = plannerToolDefinitions(doors.tools, { unlocked });
+      unlocked = true; GRAMMAR_TOO_LARGE.set(input.label, STRICT_RETRY_AFTER_RUNS); tools = plannerToolDefinitions(doors.tools, { unlocked });
       console.error(` 🎮 [planner-tools] [grammar-too-large] [alarm] label=${input.label} turn=${turns} tools=${tools.length} tool_chars=${JSON.stringify(tools).length} this-board-unlocked`);
       return ask();
     });

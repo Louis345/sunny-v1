@@ -97,7 +97,8 @@ describe("REL-01 row 1: at most 5 tools at every Planner stage", () => {
 // Review 2026-12-10: what the provider compiles is structure (optional fields, either-or unions, enums), not
 // descriptions, and the strict grammar on main was already about 6k characters and flat, so a size test alone does not
 // prove the refusal stops. These tests guard growth and the documented limits; whether the provider accepts the four
-// doors needs a live check (owner's call on a paid probe).
+// doors needs a live check. Live check 2026-12-10 (opus-5-5, this fixture at 15 boards plus past weeks and claims): the
+// four doors were refused "compiled grammar is too large", and so were main's 16 strict tools; the refusal is not fixed.
 describe("REL-01 row 2: a 15-board, 60-word history sends tools that do not grow", () => {
   for (const [subject, extra] of [["spelling", { words: 60 }], ["math", { words: 0, problems: 40 }]] as const) {
     it(`${subject}: the four doors strict and within the documented limits, the page tool unlocked as before, the same size as 3 boards, nothing from her history`, async () => {

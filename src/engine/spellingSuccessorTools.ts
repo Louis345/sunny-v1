@@ -143,7 +143,7 @@ export function recordDoorTools<S>(facts: Pick<SuccessorFacts, "record" | "child
           fs.appendFileSync(file, `\n## Note for her parents (${familyClock(new Date())})\n\n${input.note.trim()}\n`);
         } catch (error) {
           console.error(` 🎮 [planner] [ask-parents] [failed] homework=${facts.childEvidence!.homeworkId}`, error);
-          return { ok: false, error: "the note could not be saved now" };
+          return { ok: false, code: "record_unavailable", error: "the note could not be saved now" };
         }
         console.log(` 🎮 [planner] [ask-parents] [saved] child=${facts.childEvidence!.childId} homework=${facts.childEvidence!.homeworkId}`);
         return { ok: true, result: { saved: true } };
@@ -165,11 +165,11 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
   const buildFromField = sources.length ? { build_from: pickFrom(sources, "none", "the games Sunny built for her that she played", `generated-game only: a game Sunny built for her that she played (the nodeId from that list in the question${shelf.length ? ", or a ref from read_shelf for one on her earlier homework" : ""}). She keeps what she already learned there and gets this step's content: its comesBack fact says whether it returns as it is at no build cost or is rebuilt from (a full build). Leave out to build a new game.`, true).optional(),
     ...(facts.gameVerdicts ? { change: z.string().optional().describe("With build_from only: a repair. The one change to make to that game for her, in a sentence (for example: help appears only after her first answer). The builder keeps everything else. Leave out to bring it back with new content only.") } : {}) } : {};
   /** The game to build from, when the Planner named one: only a generated-game can start from a game she played. */
-  const buildFromOf = (input: { built_in: string; build_from?: string; change?: string }): { ok: true; value: { buildFrom?: string; repairChange?: string } } | { ok: false; error: string } => {
+  const buildFromOf = (input: { built_in: string; build_from?: string; change?: string }): { ok: true; value: { buildFrom?: string; repairChange?: string } } | { ok: false; error: string; code?: string } => {
     const from = typeof input.build_from === "string" && input.build_from !== "none" ? input.build_from : "";
     const change = typeof input.change === "string" ? input.change.trim() : "";
     if (!from) return change ? { ok: false, error: "a change repairs a game she played: name it with build_from" } : { ok: true, value: {} };
-    if (fresh.get(input.built_in)?.setup.type !== "generated-game") return { ok: false, error: `build_from starts a generated-game from a game she played; ${input.built_in} plays as it is` };
+    if (fresh.get(input.built_in)?.setup.type !== "generated-game") return { ok: false, code: "not_allowed", error: `build_from starts a generated-game from a game she played; ${input.built_in} plays as it is` };
     if (!sources.includes(from)) return { ok: false, error: `${from} is not a game Sunny built for her that she played` };
     return { ok: true, value: { buildFrom: from, ...(change ? { repairChange: change } : {}) } };
   };
@@ -216,13 +216,13 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
   const libraryField = library.length ? { library_game: pickFrom(["none", ...library.map(game => game.id)], "none", "the offered library games", "A hand-built library game, or none.").optional()
     .describe(`A hand-built game Sunny serves with this step's ${problems ? "problems" : "words"} instead of building one, on an ordinary step only (never the Quest or Boss): ${library.map(game => `${game.id} = ${game.title}${game.role === "teach" ? " (teach: without check_first)" : ""}`).join("; ")}. none or leave out otherwise.`) } : {};
   /** The library game the Planner put on this step, checked against its encounter (one rule: libraryGameForStep). */
-  const libraryOf = (input: { library_game?: string; check_first?: boolean }, encounter: Encounter | undefined): { ok: true; value: { libraryGame?: string } } | { ok: false; error: string } => {
+  const libraryOf = (input: { library_game?: string; check_first?: boolean }, encounter: Encounter | undefined): { ok: true; value: { libraryGame?: string } } | { ok: false; error: string; code?: string } => {
     const id = typeof input.library_game === "string" && input.library_game !== "none" ? input.library_game : "";
     if (!id) return { ok: true, value: {} };
     const game = library.find(row => row.id === id);
     if (!game) return { ok: false, error: `${id} is not an offered library game` };
-    if (game.role === "teach" && (encounter || input.check_first)) return { ok: false, error: `${game.title} teaches: put it on an ordinary step without an encounter and without check_first, never on one that checks her on her own` };
-    if (encounter) return { ok: false, error: `a ${encounter} is always a new game made for her, so it stays a surprise and an honest check: leave out library_game and use generated-game. ${game.title} can go on an ordinary step` };
+    if (game.role === "teach" && (encounter || input.check_first)) return { ok: false, code: "not_allowed", error: `${game.title} teaches: put it on an ordinary step without an encounter and without check_first, never on one that checks her on her own` };
+    if (encounter) return { ok: false, code: "not_allowed", error: `a ${encounter} is always a new game made for her, so it stays a surprise and an honest check: leave out library_game and use generated-game. ${game.title} can go on an ordinary step` };
     return { ok: true, value: { libraryGame: id } };
   };
   const tools: PlannerTool<SuccessorState>[] = [
@@ -348,19 +348,19 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
         if (unwritten) return { ok: false, error: `${unwritten} is not one of her recorded problems or the problems add_problem returned on this board; valid: ${JSON.stringify([...problems.keys(), ...Object.keys(state.written ?? {})])}. A new problem needs add_problem first.` };
         const encounter = input.encounter && input.encounter !== "none" ? input.encounter as Encounter : undefined;
         if (encounter) {
-          if (!state.decision || encounterFor(state.decision.progressionAction) !== encounter) return { ok: false, error: encounterDecision(encounter, state) };
-          if (state.steps.some(row => row.encounter)) return { ok: false, error: "the board already has its one encounter step" };
+          if (!state.decision || encounterFor(state.decision.progressionAction) !== encounter) return { ok: false, code: state.decision ? "not_allowed" : "decide_first", error: encounterDecision(encounter, state) };
+          if (state.steps.some(row => row.encounter)) return { ok: false, code: "not_allowed", error: "the board already has its one encounter step" };
           // Owner 2026-12-07: a Quest or Boss is always a new game built for her.
-          if (game.setup.type !== "generated-game") return { ok: false, error: `a ${encounter} is always a new game built for her: use generated-game` };
+          if (game.setup.type !== "generated-game") return { ok: false, code: "not_allowed", error: `a ${encounter} is always a new game built for her: use generated-game` };
           // A math Quest or Boss checks unseen problems on her own: one she has answered already is no longer unseen.
           const seen = input.problems.filter(id => answered.has(id));
-          if (!input.check_first || seen.length) return { ok: false, error: `the ${encounter} checks problems she has not seen, on her own: set check_first${seen.length ? ` and leave out ${seen.join(", ")}, which she has answered already` : ""}` };
+          if (!input.check_first || seen.length) return { ok: false, code: "not_allowed", error: `the ${encounter} checks problems she has not seen, on her own: set check_first${seen.length ? ` and leave out ${seen.join(", ")}, which she has answered already` : ""}` };
         }
         const focus = typeof input.focus === "string" ? input.focus.trim() : "";
         const from = buildFromOf(input as { built_in: string; build_from?: string; change?: string });
         if (!from.ok) return from;
         // Owner 2026-11-28: a Quest or Boss is always a new game; that is how the content stays fresh.
-        if (encounter && from.value.buildFrom) return { ok: false, error: `a ${encounter} is always a new game, so the content stays fresh: leave out build_from` };
+        if (encounter && from.value.buildFrom) return { ok: false, code: "not_allowed", error: `a ${encounter} is always a new game, so the content stays fresh: leave out build_from` };
         const libraryGame = libraryOf(input as { library_game?: string; check_first?: boolean }, encounter);
         if (!libraryGame.ok) return libraryGame;
         state.next += 1;
@@ -384,22 +384,22 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
         if (new Set(input.words).size !== input.words.length) return { ok: false, error: "a word is listed more than once" };
         const creatureReason = typeof input.creature_encounter === "string" ? input.creature_encounter.trim() : "";
         const creatureHolder = state.steps.find(row => row.creatureEncounter);
-        if (creatureReason && creatureHolder) return { ok: false, error: `the board already has its one creature encounter, on ${creatureHolder.id}: remove it there first` };
+        if (creatureReason && creatureHolder) return { ok: false, code: "not_allowed", error: `the board already has its one creature encounter, on ${creatureHolder.id}: remove it there first` };
         const creature = creatureReason ? { creatureEncounter: creatureReason } : {};
         const focus = typeof input.focus === "string" ? input.focus.trim() : "";
         const from = buildFromOf(input as { built_in: string; build_from?: string; change?: string });
         if (!from.ok) return from;
-        if (focus && fresh.get(input.built_in)?.setup.type !== "generated-game") return { ok: false, error: `focus aims a generated-game; ${input.built_in} plays as it is` };
+        if (focus && fresh.get(input.built_in)?.setup.type !== "generated-game") return { ok: false, code: "not_allowed", error: `focus aims a generated-game; ${input.built_in} plays as it is` };
         const encounter = input.encounter && input.encounter !== "none" ? input.encounter as Encounter : undefined;
         // Owner 2026-11-28: a Quest or Boss is always a new game; that is how the content stays fresh.
-        if (encounter && from.value.buildFrom) return { ok: false, error: `a ${encounter} is always a new game, so the content stays fresh: leave out build_from` };
+        if (encounter && from.value.buildFrom) return { ok: false, code: "not_allowed", error: `a ${encounter} is always a new game, so the content stays fresh: leave out build_from` };
         const libraryGame = libraryOf(input as { library_game?: string; check_first?: boolean }, encounter);
         if (!libraryGame.ok) return libraryGame;
         if (encounter) {
-          if (!state.decision || encounterFor(state.decision.progressionAction) !== encounter) return { ok: false, error: encounterDecision(encounter, state) };
-          if (state.steps.some(row => row.encounter)) return { ok: false, error: "the board already has its one encounter step" };
+          if (!state.decision || encounterFor(state.decision.progressionAction) !== encounter) return { ok: false, code: state.decision ? "not_allowed" : "decide_first", error: encounterDecision(encounter, state) };
+          if (state.steps.some(row => row.encounter)) return { ok: false, code: "not_allowed", error: "the board already has its one encounter step" };
           // Owner 2026-12-07: a Quest or Boss is always a new game built for her (her words hidden and typed, on her own).
-          if (fresh.get(input.built_in)?.setup.type !== "generated-game") return { ok: false, error: `a ${encounter} is always a new game built for her: use generated-game` };
+          if (fresh.get(input.built_in)?.setup.type !== "generated-game") return { ok: false, code: "not_allowed", error: `a ${encounter} is always a new game built for her: use generated-game` };
         }
         const game = fresh.get(input.built_in);
         if (game) {
@@ -414,7 +414,7 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
         if (!builtIn) return { ok: false, error: `no built-in ${input.built_in}` };
         const foreign = input.words.find(word => !builtIn.wordIds.includes(word));
         if (foreign) return { ok: false, error: `${foreign} is not one of ${builtIn.title}'s words (${builtIn.wordIds.join(", ")})` };
-        if (input.words.length && !facts.rerunnable(builtIn.nodeId, input.words)) return { ok: false, error: `${builtIn.title} cannot be re-run for just those words (its questions or tiles use its other words). It can be re-run with all of its words: leave words empty, or choose another built-in.${facts.explainer && builtIn.implementationType === "visual-explainer" ? " To teach just those words, write a new page with add_explainer." : ""}` };
+        if (input.words.length && !facts.rerunnable(builtIn.nodeId, input.words)) return { ok: false, code: "not_allowed", error: `${builtIn.title} cannot be re-run for just those words (its questions or tiles use its other words). It can be re-run with all of its words: leave words empty, or choose another built-in.${facts.explainer && builtIn.implementationType === "visual-explainer" ? " To teach just those words, write a new page with add_explainer." : ""}` };
         state.next += 1;
         const id = `${facts.idPrefix}-${state.next}`;
         state.steps.push({ id, title: input.title, purpose: input.purpose, story: input.story, picture: input.picture, wordIds: input.words.length ? [...input.words] : [...builtIn.wordIds], builtIn, ...(encounter ? { encounter } : {}), ...creature, ...libraryGame.value });

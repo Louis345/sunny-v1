@@ -35,12 +35,12 @@ export const spellingActivityMenu = plannerMenu;
 type ExplainerPage = { words: string[]; activityConfig: Record<string, unknown> };
 type ExplainerInput = { title: string; story: string; picture: string };
 
-/** The one page-writing tool, for the Teaching board and the next board. It was unlocked while her words were an enum
- * in its schema (live compile check 2026-10-24: too large); REL-01 moved every word list out of the schemas, so it is
- * strict with the rest of build, and its handler still checks every page. */
+/** The one page-writing tool, for the Teaching board and the next board. Its teaching content is too large
+ * for the API's strict grammar alongside the other tools (live compile check 2026-10-24), so it stays
+ * unlocked (REL-01: as its own tool beside the four strict ones) and its handler checks it. */
 export function explainerPageTool<State>(input: { grade: unknown; word: z.ZodType<string>; look: Record<string, z.ZodType<string>>; returns: string; run: (state: State, page: ExplainerPage, given: ExplainerInput) => Result }): PlannerTool<State> {
   const { word } = input;
-  return { name: "add_explainer", description: `Add a Visual Explainer that teaches a spelling pattern with chunked words and one check question at the end. It is always instruction. She is in grade ${input.grade ?? "school"} and Elli reads it with her. Returns its ${input.returns}.`,
+  return { name: "add_explainer", strict: false, description: `Add a Visual Explainer that teaches a spelling pattern with chunked words and one check question at the end. It is always instruction. She is in grade ${input.grade ?? "school"} and Elli reads it with her. Returns its ${input.returns}.`,
     schema: z.object({
       title: text("The short name she sees under the portal."), ...input.look, topic: z.string().min(1).max(120), learning_goal: z.string().min(1).max(220), misconception: text("The mistake this explainer addresses."),
       strategy: z.object({ title: z.string().min(1).max(32).describe("A name for the trick, in her words."), steps: z.array(z.string().min(1).max(60)).min(2).max(3).describe("Two or three short steps she can hear and remember.") }).strict(),

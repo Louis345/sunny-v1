@@ -108,8 +108,7 @@ describe("spelling next-board tools", () => {
       const { kit } = withExplainer();
       const tool = plannerToolDefinitions(kit.tools).find(row => row.name === "add_explainer")!;
       expect(tool.description).toContain("grade 3");
-      // REL-01: with her word lists out of its schema, the page tool is strict like every other tool.
-      expect((tool as { strict?: boolean }).strict).toBe(true);
+      expect((tool as { strict?: boolean }).strict).toBeUndefined();
     });
 
     it("serves only the words the page teaches, and carries the page to the board", () => {
