@@ -14,9 +14,9 @@ export type LearningBoardKind = "probe" | "teaching" | "successor" | "legacy";
 /** The "board is finished" rule a new board is made under. 1: a Mystery is optional. A change to when a board
  * finishes bumps this, so it reaches only boards made after it, never a board she is playing (REL-04). */
 export const BOARD_FINISH_RULE = 1;
-/** When rule 1 (the optional Mystery, PR #79) went live: its merge time. A board published before stamping existed
- * counts as rule 1 from this moment on, rule 0 before it, so the deploy that added the stamp changes no board. */
-export const OPTIONAL_MYSTERY_RULE_SINCE = "2026-12-09T02:08:24Z";
+/** When the kiosk first ran rule 1 (the optional Mystery, PR #79): the start of the kiosk process that ran its deploy.
+ * An unstamped board published from then on counts as rule 1, earlier ones rule 0, so stamping changes no board. */
+export const OPTIONAL_MYSTERY_RULE_SINCE = "2026-12-10T04:43:00Z";
 export const boardFinishRule = (board: Pick<LearningBoardInstance, "finishRule" | "publishedAt">): number =>
   board.finishRule ?? (board.publishedAt && Date.parse(board.publishedAt) >= Date.parse(OPTIONAL_MYSTERY_RULE_SINCE) ? 1 : 0);
 

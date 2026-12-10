@@ -9,7 +9,7 @@ import { builtInWordRadar } from "../scripts/fixtures/builtInSpellingActivity";
 import { buildSpellingRecallItems } from "../engine/learningCycleIngest";
 import { canonicalJourneyFrontier, canonicalJourneyLaunchable, canonicalStopsLeft, closeStuckFinishedBoard, createLearningCycle, getLearningCycle, projectLearningCycle,
   type CreateLearningCycleInput, type LearningCycleNodeRole, type LearningCycleRecordV2 } from "../engine/learningCycleRepository";
-import { BOARD_FINISH_RULE, OPTIONAL_MYSTERY_RULE_SINCE, currentBoardInstance, publishBoardInstance } from "../engine/learningBoardInstances";
+import { BOARD_FINISH_RULE, OPTIONAL_MYSTERY_RULE_SINCE, boardFinishRule, currentBoardInstance, publishBoardInstance } from "../engine/learningBoardInstances";
 import * as canvas from "../engine/adventureBoardCanvas";
 import * as runtime from "../engine/learningCycleRuntime";
 import * as routes from "./routes";
@@ -87,6 +87,9 @@ describe("row 2: a finish rule applies only to boards made after it", () => {
   });
 
   it("treats an unstamped board published at or after the optional-Mystery rule as rule 1, so a deploy never brings the Mystery back", () => {
+    // Pinned: the rule starts when the kiosk first ran it, not when its PR merged hours earlier.
+    expect(boardFinishRule({ publishedAt: "2026-12-10T04:42:59Z" })).toBe(0);
+    expect(boardFinishRule({ publishedAt: "2026-12-10T04:43:00Z" })).toBe(1);
     for (const at of [OPTIONAL_MYSTERY_RULE_SINCE, afterOptionalMystery]) {
       const kiosk = board(at);
       kiosk.complete("learn");
