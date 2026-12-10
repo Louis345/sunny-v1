@@ -22,7 +22,7 @@ import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind } from "./subjectDoo
 import type { BoardPortraitLook } from "../../lib/boardPortraitLook";
 import { captureXwearAvatarBindPose, dressCompanionVrm } from "../../lib/dressCompanion";
 import { HallwaySfx } from "./hallwaySfx";
-import type { HallwayArch, HallwayGrand } from "./SubjectHallway";
+import { DOOR_FLASH_BG, DOOR_FLIGHT_S, DOOR_OPEN_S, type HallwayArch, type HallwayGrand } from "./SubjectHallway";
 
 export type HallwaySceneOptions = {
   doors: SubjectDoor[];
@@ -49,7 +49,7 @@ const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const JT = 0.13, ZB = -0.14, ND = 2.7, OPEN = 1.92, HZ = 0.1; // jamb, leaf back plane, niche depth, open angle (110°, outward), hinge plane
 const WALL_W = 36, WALL_H = 5.6, SPACING = 3.6, FOV = 34;
-const OPEN_BEFORE_FLIGHT_S = 0.8, FLIGHT_S = 1.2, BACK_S = 1.2;
+const OPEN_BEFORE_FLIGHT_S = DOOR_OPEN_S, FLIGHT_S = DOOR_FLIGHT_S, BACK_S = 1.2;
 const GW = 2.3, GH = 3.2, GT = 0.22, ROOM_HW = 2.05, GRAND_INNER_X = 3.15, GRAND_STEP_X = 2.55; // grand door, surprise room, doors either side
 const FINALE_CAM_Z = 0.62;
 const ANIMS = ["idle_stand", "wave", "talking", "surprise_jump", "dance_victory"] as const;
@@ -164,7 +164,7 @@ export class SubjectHallwayScene {
     Object.assign(this.renderer.domElement.style, { display: "block", width: "100%", height: "100%" });
     host.appendChild(this.renderer.domElement);
     this.flash = document.createElement("div");
-    Object.assign(this.flash.style, { position: "absolute", inset: "0", pointerEvents: "none", opacity: "0", background: "radial-gradient(circle at 50% 45%,#fffdf4 0,#fff4cc 45%,#ffd77a 100%)" });
+    Object.assign(this.flash.style, { position: "absolute", inset: "0", pointerEvents: "none", opacity: "0", background: DOOR_FLASH_BG });
     host.appendChild(this.flash);
     this.scene.background = new THREE.Color(0x3a2618);
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -950,12 +950,13 @@ export class SubjectHallwayScene {
       if (this.phaseT >= (RM ? 0.6 : OPEN_BEFORE_FLIGHT_S)) this.startFlight();
     }
     if (this.phase === "flight") {
-      const t = (this.phaseT += rdt); // ~1.2 s, wall clock: glide to the door, push through, white-gold flash
+      const t = (this.phaseT += rdt); // FLIGHT_S, wall clock: glide to the door (first half), push through, white-gold flash
       if (RM) { this.flashK = clamp01(t / 0.4); if (t >= 0.45) this.finishFlight(); }
       else {
-        if (t < 0.6) { const q = ease(t / 0.6); this.camera.position.lerpVectors(this.P0, this.P1, q); this.camLook.lerpVectors(this.L0, this.L1, q); }
-        else { const q = clamp01((t - 0.6) / 0.6), qq = q * q; this.camera.position.lerpVectors(this.P1, this.P2, qq); this.camLook.lerpVectors(this.L1, this.L2, qq); this.setFov(FOV + 22 * qq); }
-        this.flashK = clamp01((t - 0.8) / 0.35);
+        const H = FLIGHT_S / 2;
+        if (t < H) { const q = ease(t / H); this.camera.position.lerpVectors(this.P0, this.P1, q); this.camLook.lerpVectors(this.L0, this.L1, q); }
+        else { const q = clamp01((t - H) / H), qq = q * q; this.camera.position.lerpVectors(this.P1, this.P2, qq); this.camLook.lerpVectors(this.L1, this.L2, qq); this.setFov(FOV + 22 * qq); }
+        this.flashK = clamp01((t - (FLIGHT_S - 0.55)) / 0.5);
         if (t >= FLIGHT_S) this.finishFlight();
       }
     } else if (this.phase === "back") {

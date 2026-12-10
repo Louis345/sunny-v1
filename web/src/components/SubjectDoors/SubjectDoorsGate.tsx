@@ -4,7 +4,7 @@ import type { SubjectDoor, SurpriseRoom } from "../../../../src/shared/subjectDo
 import { REWARD_CATALOG } from "../../../../src/shared/itemLedger";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../NodeTreasureChest";
 import { prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
-import { SubjectHallway, type HallwayArch, type HallwayCompanion } from "./SubjectHallway";
+import { DOOR_FLASH_BG, SubjectHallway, type HallwayArch, type HallwayCompanion } from "./SubjectHallway";
 
 import { SUBJECT_DOOR_OPENED_EVENT } from "../../utils/subjectDoorEvents";
 
@@ -28,6 +28,9 @@ const seenStars = new Map<string, number>();
 const surpriseAsked = new Set<string>();
 /** The grand door's finale (lock off, doors swing, confetti, present opens) before her chest is shown. */
 export const FINALE_MS = 3400;
+/** After a door, her board fades in from the flight's light over this long (reduced motion: a short crossfade). */
+export const REVEAL_FADE_MS = 800;
+const REVEAL_FADE_RM_MS = 300;
 
 /** Her arches: a door has one only when the Planner set a goal for that subject today. Display only; the server counts. */
 export function hallwayArches(doors: SubjectDoor[], childId: string, day: string): HallwayArch[] {
@@ -149,12 +152,21 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
 
   // The board's arrival has its own sound, a new place appearing (owner 2026-12-02).
   const revealSfx = useRef(new HallwaySfx());
+  // SES-1209-01: the flight ends on full white-gold light; her board mounts under that same light, which fades away.
+  const [revealMs, setRevealMs] = useState<number | null>(null);
+  useEffect(() => {
+    if (revealMs === null) return;
+    const timer = setTimeout(() => setRevealMs(null), revealMs);
+    return () => clearTimeout(timer);
+  }, [revealMs]);
   const flightDone = useCallback((domain: DoorDomain) => {
     refreshPacket()
       .catch((error: unknown) => console.error(` 🎮 [subject-door] [board] [refresh-failed] child=${childId} domain=${domain}`, error))
       .finally(() => {
-        console.log(` 🎮 [subject-door] [board] [shown] child=${childId} domain=${domain}`);
+        const fadeMs = hasHallwayRef.current ? (prefersReducedMotion() ? REVEAL_FADE_RM_MS : REVEAL_FADE_MS) : null;
+        console.log(` 🎮 [subject-door] [board] [shown] child=${childId} domain=${domain} reveal=${fadeMs ?? 0}ms`);
         revealSfx.current.reveal();
+        setRevealMs(fadeMs);
         setOpening(null);
         setView("board");
       });
@@ -261,6 +273,14 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
     <>
       {children}
       {homeDoorVisible(subjects, inGame) ? <HomeDoorButton onClick={goHome} /> : null}
+      {revealMs !== null ? (
+        <>
+          <style>{"@keyframes sd-board-reveal{from{opacity:1}to{opacity:0}}"}</style>
+          <div data-testid="board-reveal" aria-hidden="true" className="fixed inset-0"
+            style={{ zIndex: 80, pointerEvents: "none", background: DOOR_FLASH_BG, animationName: "sd-board-reveal",
+              animationDuration: `${revealMs}ms`, animationTimingFunction: "ease-out", animationFillMode: "forwards" }} />
+        </>
+      ) : null}
     </>
   );
 }
