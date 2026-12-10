@@ -13,6 +13,7 @@ import { resolveChildContextDir } from "../utils/contextRoot";
 import { familyDay } from "../utils/familyCalendar";
 import { getLearningCycle, transitionLearningCycle } from "../engine/learningCycleRepository";
 import { getChildChart } from "../profiles/childChart";
+import { saveSessionChildFacts as saveChildFacts } from "./livingProfileFacts";
 
 export type RoomLine = { at: string; text: string };
 type Quote = { quote: string; shows?: string; what?: string; helps_answer?: boolean };
@@ -27,6 +28,10 @@ const plain = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\
 /** One line per thing said: speech-to-text re-sends a growing transcript, and the longest version replaces the rest. */
 export class RoomTalkBuffer {
   private rows: RoomLine[] = [];
+  /** SES-1209-07: what she said to her companion, kept apart from room talk; both reach her chart facts at session end. */
+  private toCompanion?: RoomTalkBuffer;
+  addToCompanion(at: string, text: string): void { (this.toCompanion ??= new RoomTalkBuffer()).add(at, text); }
+  companionLines(): RoomLine[] { return this.toCompanion?.lines() ?? []; }
   add(at: string, text: string): void {
     const clean = text.replace(/\s+/g, " ").trim();
     if (!clean) return;
@@ -37,6 +42,12 @@ export class RoomTalkBuffer {
     if (this.rows.length > MAX_LINES) this.rows.shift();
   }
   lines(): RoomLine[] { return [...this.rows]; }
+}
+
+/** Session end: her companion turns and the room talk go through the same fact path as FaceTime talk. Never throws. */
+export function saveSessionChildFacts(talk: RoomTalkBuffer, ids: { childId: string; companionId: string; sessionId: string }): void {
+  void saveChildFacts(talk.companionLines(), talk.lines(), ids)
+    .catch((error: unknown) => console.error(` 🔴 [living-profile] [facts] [failed] child=${ids.childId} source=homework_session`, error));
 }
 
 const DIGEST_TOOL = "save_room_talk_digest";

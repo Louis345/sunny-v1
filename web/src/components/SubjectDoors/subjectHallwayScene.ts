@@ -8,7 +8,7 @@
  * All motion is time-based (wall clock), so a slow frame never drags the swing or the ~1.2 s flight.
  */
 import * as THREE from "three";
-import type { VRM } from "@pixiv/three-vrm";
+import { VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -20,9 +20,9 @@ import { loadCompanionVrm } from "../../utils/loadCompanionVrm";
 import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRetarget";
 import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind } from "./subjectDoorArt";
 import type { BoardPortraitLook } from "../../lib/boardPortraitLook";
-import { captureXwearAvatarBindPose, dressCompanionVrm } from "../../lib/dressCompanion";
+import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin } from "../../lib/dressCompanion";
 import { HallwaySfx } from "./hallwaySfx";
-import type { HallwayArch, HallwayGrand } from "./SubjectHallway";
+import { DOOR_FLASH_BG, DOOR_FLIGHT_S, DOOR_OPEN_S, type HallwayArch, type HallwayGrand } from "./SubjectHallway";
 
 export type HallwaySceneOptions = {
   doors: SubjectDoor[];
@@ -49,7 +49,7 @@ const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const JT = 0.13, ZB = -0.14, ND = 2.7, OPEN = 1.92, HZ = 0.1; // jamb, leaf back plane, niche depth, open angle (110°, outward), hinge plane
 const WALL_W = 36, WALL_H = 5.6, SPACING = 3.6, FOV = 34;
-const OPEN_BEFORE_FLIGHT_S = 0.8, FLIGHT_S = 1.2, BACK_S = 1.2;
+const OPEN_BEFORE_FLIGHT_S = DOOR_OPEN_S, FLIGHT_S = DOOR_FLIGHT_S, BACK_S = 1.2;
 const GW = 2.3, GH = 3.2, GT = 0.22, ROOM_HW = 2.05, GRAND_INNER_X = 3.15, GRAND_STEP_X = 2.55; // grand door, surprise room, doors either side
 const FINALE_CAM_Z = 0.62;
 const ANIMS = ["idle_stand", "wave", "talking", "surprise_jump", "dance_victory"] as const;
@@ -164,7 +164,7 @@ export class SubjectHallwayScene {
     Object.assign(this.renderer.domElement.style, { display: "block", width: "100%", height: "100%" });
     host.appendChild(this.renderer.domElement);
     this.flash = document.createElement("div");
-    Object.assign(this.flash.style, { position: "absolute", inset: "0", pointerEvents: "none", opacity: "0", background: "radial-gradient(circle at 50% 45%,#fffdf4 0,#fff4cc 45%,#ffd77a 100%)" });
+    Object.assign(this.flash.style, { position: "absolute", inset: "0", pointerEvents: "none", opacity: "0", background: DOOR_FLASH_BG });
     host.appendChild(this.flash);
     this.scene.background = new THREE.Color(0x3a2618);
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -685,12 +685,14 @@ export class SubjectHallwayScene {
       .catch((error: unknown) => { console.warn(" 🎮 [subject-door] [companion] [look-unavailable] drawing=own-model", error); return null; });
     const modelUrl = chosen?.modelUrl || url, look = chosen?.look;
     const vrm = await loadCompanionVrm(modelUrl.startsWith("http") || modelUrl.startsWith("/") ? modelUrl : `/${modelUrl}`, { webgpu: false });
-    if (this.disposed) return;
+    if (this.disposed) { VRMUtils.deepDispose(vrm.scene); return; }
     if (look && look.outfitId !== "none") captureXwearAvatarBindPose(vrm.scene);
-    if (look) void dressCompanionVrm(vrm, look, modelUrl, () => this.disposed, "subject-hallway")
-      .catch((error: unknown) => console.warn(" 🎮 [subject-door] [companion] [dress-failed]", error));
+    // Dressed before she enters the hallway, so the outfit never lands on her in view (SES-1209-02); a hung outfit
+    // download shows her in her own clothes after a few seconds.
+    if (look) await dressWithin((isCancelled) => dressCompanionVrm(vrm, look, modelUrl, isCancelled, "subject-hallway"), () => this.disposed, "subject-hallway");
+    if (this.disposed) { VRMUtils.deepDispose(vrm.scene); return; }
     vrm.scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) { mesh.castShadow = true; mesh.frustumCulled = false; } });
-    vrm.scene.position.copy(this.companionPos); this.scene.add(vrm.scene);
+    vrm.scene.position.copy(this.companionPos);
     const mixer = new THREE.AnimationMixer(vrm.scene);
     const companion: Companion = { vrm, mixer, actions: {}, current: "idle_stand", happy: 1, blinkAt: 2, lookYaw: 0, bodyYaw: 0 };
     this.companion = companion;
@@ -706,6 +708,8 @@ export class SubjectHallwayScene {
     if (this.disposed) return;
     companion.actions.idle_stand?.play();
     this.play(this.phase === "hall" ? "wave" : "idle_stand", 0.3);
+    this.scene.add(vrm.scene); // shown only once her clips are posing her, never in the raw bind pose
+    console.log(` 🎮 [subject-door] [companion] [visible] clips=${Object.keys(companion.actions).length}`);
     console.log(" 🎮 [subject-door] [companion] [loaded]");
   }
 
@@ -948,12 +952,13 @@ export class SubjectHallwayScene {
       if (this.phaseT >= (RM ? 0.6 : OPEN_BEFORE_FLIGHT_S)) this.startFlight();
     }
     if (this.phase === "flight") {
-      const t = (this.phaseT += rdt); // ~1.2 s, wall clock: glide to the door, push through, white-gold flash
+      const t = (this.phaseT += rdt); // FLIGHT_S, wall clock: glide to the door (first half), push through, white-gold flash
       if (RM) { this.flashK = clamp01(t / 0.4); if (t >= 0.45) this.finishFlight(); }
       else {
-        if (t < 0.6) { const q = ease(t / 0.6); this.camera.position.lerpVectors(this.P0, this.P1, q); this.camLook.lerpVectors(this.L0, this.L1, q); }
-        else { const q = clamp01((t - 0.6) / 0.6), qq = q * q; this.camera.position.lerpVectors(this.P1, this.P2, qq); this.camLook.lerpVectors(this.L1, this.L2, qq); this.setFov(FOV + 22 * qq); }
-        this.flashK = clamp01((t - 0.8) / 0.35);
+        const H = FLIGHT_S / 2;
+        if (t < H) { const q = ease(t / H); this.camera.position.lerpVectors(this.P0, this.P1, q); this.camLook.lerpVectors(this.L0, this.L1, q); }
+        else { const q = clamp01((t - H) / H), qq = q * q; this.camera.position.lerpVectors(this.P1, this.P2, qq); this.camLook.lerpVectors(this.L1, this.L2, qq); this.setFov(FOV + 22 * qq); }
+        this.flashK = clamp01((t - (FLIGHT_S - 0.55)) / 0.5);
         if (t >= FLIGHT_S) this.finishFlight();
       }
     } else if (this.phase === "back") {
@@ -992,6 +997,10 @@ export class SubjectHallwayScene {
     c.bodyYaw += (bodyGoal - c.bodyYaw) * Math.min(1, dt * 3);
     const v0 = String((v as unknown as { meta?: { metaVersion?: string } }).meta?.metaVersion ?? "").startsWith("0");
     v.scene.rotation.y = c.bodyYaw + (v0 ? Math.PI : 0);
+    // The head look is one bounded offset on top of the rest/animated pose, never compounded (SES-1209-06): undo last
+    // frame's offset first, because the mixer leaves the head alone when no clip has loaded or its value is unchanged.
+    const head = v.humanoid?.getNormalizedBoneNode("head");
+    head?.quaternion.multiply(this.headQ.invert());
     c.mixer.update(dt);
     const em = v.expressionManager;
     if (em) {
@@ -1000,7 +1009,6 @@ export class SubjectHallwayScene {
       em.setValue("blink", c.happy > 0.4 ? 0 : blink); em.setValue("happy", Math.min(0.85, c.happy));
       em.setValue("aa", clamp01(this.opts.mouthLevel() * 3) * 0.8); // her real voice moves her mouth
     }
-    const head = v.humanoid?.getNormalizedBoneNode("head");
     if (head) {
       const hp = head.getWorldPosition(this.tmp2);
       const lx = focusX ?? this.camera.position.x, lz = focusX !== null ? 0 : this.camera.position.z;

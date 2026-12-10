@@ -130,6 +130,7 @@ import { boardCallTicket } from "./utils/callCompanion";
 import { pronunciationBoardCompletion } from "./utils/pronunciationBoardCompletion";
 import type { PostActivityAction } from "../../src/engine/choiceEvents";
 import { CallProgressBadge } from "./components/CallProgressBadge";
+import { RewardCallButton } from "./components/RewardCallButton";
 import {
   playAdventureBoardSfx,
   playUnlockCeremonySfx,
@@ -238,13 +239,11 @@ function CompanionEconomyControls(props: {
   return (
     <>
       {earnedTicket && props.callOffered ? (
-        <button
-          type="button"
-          className="fixed right-5 top-20 z-[90] rounded-lg bg-cyan-400 px-4 py-3 text-sm font-black text-slate-950 shadow-xl"
-          onClick={() => props.onOpenVideoCall(earnedTicket)}
-        >
-          Call {props.companionName}
-        </button>
+        <RewardCallButton
+          key={props.callOnly ? "next-board" : "board"}
+          companionName={props.companionName}
+          onCall={() => props.onOpenVideoCall(earnedTicket)}
+        />
       ) : null}
       {props.callOnly ? null : <>
       {SHOW_CARE_STRIP ? (
@@ -1758,6 +1757,9 @@ function App() {
       companion: plannerBoardPacket?.childChart.companion.id ?? effectiveCompanion?.companionId ?? "elli",
       ...(ticket.bonusUrl ? { bonusUrl: ticket.bonusUrl } : {}),
     });
+    // The way back to the board keeps the kiosk token (SES-1209-09).
+    const sunnyKioskToken = new URLSearchParams(window.location.search).get("sunnyKioskToken");
+    if (sunnyKioskToken) query.set("sunnyKioskToken", sunnyKioskToken);
     window.location.assign(`/companions?${query.toString()}`);
   }, [adventureChildId, rewardCallHeld, plannerBoardPacket?.childChart.companion.id, effectiveCompanion?.companionId]);
 

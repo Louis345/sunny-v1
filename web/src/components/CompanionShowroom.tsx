@@ -137,6 +137,7 @@ import {
 } from "./CompanionVideoCallOverlay";
 import { releaseCompanionRenderer } from "../lib/releaseCompanionRenderer";
 import { NeonPickerStage } from "./neon/NeonPickerStage";
+import { BoardHomeButton, boardReturnUrl, returnToBoard } from "./BoardHomeButton";
 import { resolveShowroomPickerMode, showroomCallOpeningPhase } from "./neon/neonPicker";
 
 export const DEFAULT_SHOWROOM_THEME = "aurora";
@@ -3596,6 +3597,8 @@ export function CompanionShowroom({
     ? { childId: talkChildId }
     : undefined;
   const wardrobeShopEnabled = wardrobeLabEnabled || Boolean(earnedCallWallet);
+  // Opened from the board: a house picture always leads back to it (SES-1209-09).
+  const boardReturn = typeof window === "undefined" ? null : boardReturnUrl(window.location.search, activeVideoCallContext.callSource);
   // Games in the call (owner, 2026-11-09): her won games lit, the rest dark; an owned game plays inside the call.
   const [callGames, setCallGames] = useState<{ open: boolean; owned: string[]; playing: RewardBreakGame | null }>({ open: false, owned: [], playing: null });
   const openCallGames = useCallback(() => {
@@ -6367,15 +6370,16 @@ export function CompanionShowroom({
    * no canned farewell). If her words are not ready before the cap, the call closes on the wave alone.
    */
   const farewellInFlightRef = useRef(false);
+  /** Set when she taps the house: the goodbye stops and nothing closes or returns a second time. */
+  const leavingForBoardRef = useRef(false);
+  const goodbyeAudioRef = useRef<HTMLAudioElement | null>(null);
   const closeShowroomVideoChatNow = closeShowroomVideoChat;
   const endShowroomVideoChatWithFarewell = useCallback((cause: string) => {
-    // An earned call always ends on her own map, however it ends (BUGS.md 2026-11-07).
-    const earnedChildId = earnedCallWallet?.childId;
+    // A call opened from the board always ends on her board, however it ends (BUGS.md 2026-11-07, SES-1209-09).
     const closeShowroomVideoChat = () => {
+      if (leavingForBoardRef.current) return;
       closeShowroomVideoChatNow(cause);
-      if (!earnedChildId) return;
-      console.log(` 🎮 [call-clock] [return-to-map] child=${earnedChildId}`);
-      window.location.assign(`/?child=${encodeURIComponent(earnedChildId)}`);
+      if (boardReturn) returnToBoard("hangup", boardReturn);
     };
     if (farewellInFlightRef.current) {
       closeShowroomVideoChat();
@@ -6428,6 +6432,7 @@ export function CompanionShowroom({
         setShowroomTalkPhase("speaking");
         const url = URL.createObjectURL(goodbye.audio);
         const audio = new Audio(url);
+        goodbyeAudioRef.current = audio;
         audio.addEventListener("ended", () => {
           URL.revokeObjectURL(url);
           window.clearTimeout(cap);
@@ -6444,9 +6449,9 @@ export function CompanionShowroom({
         if (!closed) console.warn(" 🎮 [call-moment] [goodbye] [silent]", err);
       });
   }, [
+    boardReturn,
     closeShowroomVideoChatNow,
     current,
-    earnedCallWallet?.childId,
     playCurrentCompanionAnimation,
     videoCallStt,
     voiceSelections,
@@ -8111,6 +8116,20 @@ export function CompanionShowroom({
 	        onStopCamera={stopShowroomVideoChatCamera}
 	        onEnd={() => endShowroomVideoChatWithFarewell("hang_up_button")}
 	      />
+	      {boardReturn && !wardrobeStoreOpen && (
+	        <BoardHomeButton
+	          url={boardReturn}
+	          onBeforeLeave={() => {
+	            if (leavingForBoardRef.current) return;
+	            leavingForBoardRef.current = true;
+	            goodbyeAudioRef.current?.pause();
+	            if (showroomVideoChatOpen) closeShowroomVideoChatNow("home_button");
+	          }}
+	          onLeaveFailed={() => {
+	            leavingForBoardRef.current = false;
+	          }}
+	        />
+	      )}
 
 	      <AnimatePresence>
 	        {spotlightOpen && (
