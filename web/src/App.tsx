@@ -107,6 +107,7 @@ import { createDoorAnnouncer, type DoorAnnouncer } from "./components/SubjectDoo
 import { useAdaptiveMathGenerationRefresh } from "./hooks/useAdaptiveMathGenerationRefresh";
 import { DiscoveryCompletionChapter } from "./components/DiscoveryCompletionChapter";
 import { LearningPreparationStatus } from "./components/LearningPreparationStatus";
+import { BoardBuildingWait, waitingDoorFacts } from "./components/AdventurePreparation/BoardBuildingWait";
 import { resolvePreparationSurface, useAppAdventurePreparation, boardReadyRaiseHand, hasUnbuiltActivity } from "./components/AdventurePreparation/useAppAdventurePreparation";
 import { isPublishedStatus } from "./components/AdventurePreparation/preparationStatusAdapter";
 import { kioskScreenReport } from "./utils/kioskScreenReport";
@@ -928,6 +929,8 @@ function App() {
     .filter((node) => node.state === "completed" || locallyCompletedPlannerNodeIds.includes(node.id)).length;
   const subjectHomeDoorShown = Boolean(plannerBoardPacket) && !directDiscoveryMode && !preparation.screen && !targetedBoardHeldForPreparation
     && !subjectHallway.shown && homeDoorVisible(plannerBoardPacket?.subjects ?? [], plannerBoardInGame);
+  // REL-03: a waiting screen is up (her next board is being built); her doors put the house button on it.
+  const waitingScreenShown = !plannerBoardInGame && (preparation.screen != null || (!directDiscoveryMode && targetedBoardHeldForPreparation));
   const sendSubjectDoorEvent = useCallback((payload: SubjectDoorEvent) => {
     sendMessage("game_event", { event: { type: "subject_door", payload } });
   }, [sendMessage]);
@@ -2328,6 +2331,7 @@ function App() {
           childId={adventureChildId}
           subjects={plannerBoardPacket.subjects ?? []}
           inGame={directDiscoveryMode || plannerBoardInGame}
+          waiting={waitingScreenShown}
           completedStops={plannerBoardCompletedStops}
           companion={plannerBoardPacket.childChart.companion.config?.vrmUrl
             ? { name: plannerBoardPacket.childChart.companion.displayName, vrmUrl: plannerBoardPacket.childChart.companion.config.vrmUrl,
@@ -2373,8 +2377,9 @@ function App() {
           <div className="w-screen h-screen overflow-hidden relative bg-zinc-950" />
         )
       ) : preparation.screen ? preparation.screen : targetedBoardHeldForPreparation ? (
-        <div className="flex h-screen w-screen items-center justify-center bg-zinc-950 p-6">
-          <div className="w-full max-w-lg"><LearningPreparationStatus {...generationProgress} onCheck={generationProgress.checkNow} onFinish={finishHomeworkSession}/></div>
+        <div className="h-screen w-screen">
+          <BoardBuildingWait childId={adventureChildId} status={generationProgress.status} {...waitingDoorFacts(plannerBoardPacket)}
+            onReady={() => { void refreshPlannerBoardPacket(); }} onRest={finishHomeworkSession}/>
         </div>
       ) : (
         <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">

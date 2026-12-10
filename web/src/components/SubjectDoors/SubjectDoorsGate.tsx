@@ -43,6 +43,9 @@ type Props = {
   subjects: SubjectDoor[];
   /** A game is open on her board: the home door hides (she leaves a game through the game). */
   inGame: boolean;
+  /** A waiting screen (her next board is being built) is what she sees: the house button is always on it, even with one
+   * subject and whatever the game flags say (REL-03). */
+  waiting?: boolean;
   /** Stops completed on the board on screen, for "stops done this visit" when she goes home. */
   completedStops: number;
   companion: HallwayCompanion | null;
@@ -66,9 +69,11 @@ type Opening = { domain: DoorDomain; nonce: number };
  * Her subject doors (owner, 2026-12-01). Two or more subjects with a board: the hallway first, then the board she
  * picks; one subject: straight to her map, as before. The server alone decides whether a door opens.
  */
-export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, companion, refreshPacket, sendEvent, onHallwayChange, getMouthLevel, onDoorOpening, surpriseRoom, onSurpriseChestOpened, children }: Props) {
+export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, refreshPacket, sendEvent, onHallwayChange, getMouthLevel, onDoorOpening, surpriseRoom, onSurpriseChestOpened, children }: Props) {
   const doors = useMemo(() => hallwayDoors(subjects), [subjects]);
-  const hasHallway = doors.length >= 2;
+  // One subject has no hallway, except once she walked out of a waiting screen: then her one door waits there (REL-03).
+  const [waitedOut, setWaitedOut] = useState(false);
+  const hasHallway = doors.length >= 2 || (waitedOut && doors.length >= 1);
   const [view, setView] = useState<"hallway" | "board">(hasHallway ? "hallway" : "board");
   const [opening, setOpening] = useState<Opening | null>(null);
   const [refused, setRefused] = useState<Opening | null>(null);
@@ -177,9 +182,10 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
     const stopsDone = Math.max(0, completedStops - entryStops.current);
     console.log(` 🎮 [subject-door] [home] child=${childId} from=${current ?? "none"} stopsDone=${stopsDone}`);
     sendRef.current({ action: "home", ...(current ? { from: current } : {}), stopsDone });
+    if (waiting) { setWaitedOut(true); console.log(` 🎮 [subject-door] [home] [from-waiting] child=${childId} doors=${doors.length}`); }
     setReturningFrom(current);
     setView("hallway");
-  }, [childId, completedStops, current]);
+  }, [childId, completedStops, current, waiting, doors.length]);
 
   // Her arches, her gems and the grand door: the server counts and decides; the hallway shows and celebrates.
   const day = surpriseRoom?.day ?? new Date().toLocaleDateString("en-CA");
@@ -272,7 +278,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
   return (
     <>
       {children}
-      {homeDoorVisible(subjects, inGame) ? <HomeDoorButton onClick={goHome} /> : null}
+      {homeDoorVisible(subjects, inGame) || (waiting && doors.length >= 1) ? <HomeDoorButton onClick={goHome} /> : null}
       {revealMs !== null ? (
         <>
           <style>{"@keyframes sd-board-reveal{from{opacity:1}to{opacity:0}}"}</style>

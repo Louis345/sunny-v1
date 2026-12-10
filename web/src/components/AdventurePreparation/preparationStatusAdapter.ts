@@ -63,3 +63,17 @@ export function preparationPhaseFromStatus(status: GenerationStatus | null): Pre
   if (status.phase === "board_generating") return "building";
   return status.phase === "board_ready" ? "ready" : undefined;
 }
+
+/**
+ * How full her build picture is (REL-03), read only from the server's job: a sliver for planning, a quarter for
+ * designing, then the rest by prepared activities, and full only when the board is published. Same status, same picture.
+ */
+export function buildPictureLevel(status: GenerationStatus | null): number {
+  if (!status) return 0;
+  if (PUBLISHED.has(status.phase)) return 1;
+  const total = status.nodes.length;
+  if (total > 0) return 0.25 + (0.65 * status.nodes.filter(node => PREPARED.has(node.status)).length) / total;
+  if (status.phase === "board_designing" || status.phase === "board_generating") return 0.25;
+  if (PLANNING.has(status.phase) || status.phase === "successor_preparing") return 0.1;
+  return 0;
+}
