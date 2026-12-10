@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import * as THREE from "three";
+import { VRMUtils } from "@pixiv/three-vrm";
 import {
   COMPANION_ANIMATE_TO_EXPRESSION_KEY,
   type CompanionCommand,
@@ -19,7 +20,7 @@ import type {
 import { loadCompanionVrm } from "../utils/loadCompanionVrm";
 import { COMPANION_LOOK_SHOWN_EVENT, WARDROBE_LOOK_CHANGED_EVENT, companionLookNames, loadBoardPortraitLook, type BoardPortraitLook } from "../lib/boardPortraitLook";
 import { postChartWearing } from "../lib/wardrobeWallet";
-import { captureXwearAvatarBindPose, dressCompanionVrm } from "../lib/dressCompanion";
+import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin } from "../lib/dressCompanion";
 import { CompanionMotor } from "../companion/CompanionMotor";
 import { CompanionVfxLayer } from "../companion/CompanionVfxLayer";
 import {
@@ -186,6 +187,9 @@ export function CompanionLayer({
     ? { modelUrl: portraitLook.modelUrl, look: portraitLook.look }
     : { modelUrl: companion?.vrmUrl ?? "", look: { accessoryId: "none", outfitId: "none" } };
   const companionLookKey = JSON.stringify(companionLook);
+  // SES-1209-02: she is never drawn until her saved look is known, so she appears once, already in her clothes.
+  // With no child, companion id or model there is no saved look to wait for (the look effect below does not run).
+  const lookKnown = !childId || !companion?.companionId || !companion.vrmUrl || portraitLook?.companionId === companion.companionId;
   const companionLookRef = useRef(companionLook);
   companionLookRef.current = companionLook;
   useEffect(() => {
@@ -205,7 +209,10 @@ export function CompanionLayer({
           // Tell the screen report what she is drawn wearing, so Elli can be told (2026-11-15, W8).
           window.dispatchEvent(new CustomEvent(COMPANION_LOOK_SHOWN_EVENT, { detail: companionLookNames(look.look) }));
         })
-        .catch((error: unknown) => console.error(" 🎮 [board-portrait] [look] [failed]", error));
+        .catch((error: unknown) => {
+          console.error(" 🎮 [board-portrait] [look] [failed] drawing=own-model", error);
+          if (current) setPortraitLook({ modelUrl: defaultModelUrl, look: { accessoryId: "none", outfitId: "none" }, companionId });
+        });
     };
     resolve();
     window.addEventListener(WARDROBE_LOOK_CHANGED_EVENT, resolve);
@@ -451,8 +458,9 @@ export function CompanionLayer({
       return;
     }
 
-    let cancelled = false;
     setModelStatus("loading");
+    if (!lookKnown) return;
+    let cancelled = false;
     portraitHeadPosRef.current = null;
     stopLoop();
 
@@ -578,15 +586,18 @@ export function CompanionLayer({
         webgpu: false,
       });
       loadCompanionVrm(modelUrl, { webgpu: false })
-      .then((vrm) => {
+      .then(async (vrm) => {
+        if (look.outfitId !== "none") captureXwearAvatarBindPose(vrm.scene);
+        // Dressed before she is attached, so the outfit never lands on her in view (SES-1209-02); a hung outfit
+        // download shows her in her own clothes after a few seconds.
+        await dressWithin((isCancelled) => dressCompanionVrm(vrm, look, lookModelUrl, isCancelled, "board-portrait"), () => cancelled, "board-portrait");
         if (cancelled) {
           vrm.scene.removeFromParent();
+          VRMUtils.deepDispose(vrm.scene);
           return;
         }
-        if (look.outfitId !== "none") captureXwearAvatarBindPose(vrm.scene);
         const { w: mw, h: mh } = readMountSize();
         motor.attachVrm(vrm, scene, mw, mh);
-        void dressCompanionVrm(vrm, look, lookModelUrl, () => cancelled, "board-portrait");
         applyBehaviorToMotor(behaviorRef.current);
 
         if (modeRef.current === "portrait") {
@@ -705,7 +716,7 @@ export function CompanionLayer({
         rendererRef.current = null;
       }
     };
-  }, [childId, companion?.companionId, companion?.vrmUrl, companionLookKey, mode, startLoop, stopLoop]);
+  }, [childId, companion?.companionId, companion?.vrmUrl, companionLookKey, lookKnown, mode, startLoop, stopLoop]);
 
   // The companion's raised hand (2026-11-10): shown until she calls her companion, or for two minutes.
   const latestRaise = companionCommands.filter(command => command.type === "check_back_in" && (command.payload as { how?: string })?.how === "raise_hand").reduce((latest, command) => Math.max(latest, command.timestamp), 0);
