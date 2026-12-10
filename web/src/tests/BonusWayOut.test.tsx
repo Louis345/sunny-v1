@@ -1,0 +1,55 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BonusLayer } from "../bonus/BonusLayer";
+
+/**
+ * Lab invariant (AGENTS.md "every child-facing screen has a visible way out"): a human caught a child stuck
+ * inside the bonus check and lesson because both covered the whole screen with no button out. Logs showed
+ * nothing wrong (no error, just no progress), and the lab only checked the happy path to the end.
+ */
+const prize = { id: "game:chess", name: "Chess", previewVideo: "/v.webm", poster: "/p.jpg" };
+const items = [
+  { id: "rounding:day0:1", prompt: "Round 46 to the nearest ten.", transfer: "near" as const },
+  { id: "rounding:day0:2", prompt: "Round 83 to the nearest ten.", transfer: "near" as const },
+];
+
+function stubBonus(view: Record<string, unknown>) {
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url.startsWith("/api/bonus/") && !url.includes("/start") && !url.includes("/say")) {
+      return new Response(JSON.stringify({ enabled: true, meter: { filled: 0, total: 3, unlocked: false }, prize, ...view }), { status: 200 });
+    }
+    return new Response("{}", { status: 200 });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+async function openBonus() {
+  render(<BonusLayer childId="demo-child" ready onCompanion={() => {}} />);
+  const star = await screen.findByRole("button", { name: "Bonus" });
+  await act(async () => { fireEvent.click(star); });
+}
+
+describe("bonus screens always have a way out", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("the blind check shows a way-out button that returns her to the board with the star still there", async () => {
+    stubBonus({ phase: "check", checkpoint: "day0", skill: "rounding", items });
+    await openBonus();
+    await screen.findByText("Round 46 to the nearest ten.");
+    const out = screen.getByRole("button", { name: "Leave" });
+    expect(out.textContent ?? "").not.toMatch(/[a-z]/i); // a picture, not words
+    fireEvent.click(out);
+    await waitFor(() => expect(screen.queryByText("Round 46 to the nearest ten.")).toBeNull());
+    expect(screen.getByRole("button", { name: "Bonus" })).toBeTruthy();
+  });
+
+  it("the tutor's lesson shows a way-out button above the lesson page", async () => {
+    stubBonus({ phase: "ready", bonusId: "b1", lessonUrl: "/api/bonus/demo-child/lesson/b1" });
+    await openBonus();
+    await screen.findByTitle("Bonus");
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(screen.queryByTitle("Bonus")).toBeNull());
+    expect(screen.getByRole("button", { name: "Bonus" })).toBeTruthy();
+  });
+});

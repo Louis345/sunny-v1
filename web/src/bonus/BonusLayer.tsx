@@ -93,6 +93,12 @@ export function BonusLayer({ childId, ready, onCompanion }: { childId: string; r
     go(next);
   }, [go, onCompanion, refresh, view]);
 
+  // Her way out of any bonus screen: back to the board, star still there to come back to.
+  const leave = useCallback(() => {
+    log("leave", `from=${stage}`);
+    setStage("star");
+  }, [stage]);
+
   const afterCheck = useCallback(async () => {
     go(await refresh());
   }, [go, refresh]);
@@ -122,11 +128,11 @@ export function BonusLayer({ childId, ready, onCompanion }: { childId: string; r
     <>
       {stage === "star" ? <BonusStar onTap={() => void tapStar()} dim={view.phase === "building"} /> : null}
       {stage === "check" && view.phase === "check" && view.items ? (
-        <BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onDone={() => void afterCheck()} />
+        <><BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onDone={() => void afterCheck()} /><WayOut onLeave={leave} /></>
       ) : null}
-      {stage === "waiting" ? <MakingBonus onBack={() => setStage("star")} /> : null}
+      {stage === "waiting" ? <><MakingBonus /><WayOut onLeave={leave} /></> : null}
       {stage === "lesson" && view.lessonUrl && view.bonusId ? (
-        <BonusLesson childId={childId} bonusId={view.bonusId} url={view.lessonUrl} onComplete={(r, t) => void finishLesson(r, t)} />
+        <><BonusLesson childId={childId} bonusId={view.bonusId} url={view.lessonUrl} onComplete={(r, t) => void finishLesson(r, t)} /><WayOut onLeave={leave} /></>
       ) : null}
     </>
   );
@@ -194,14 +200,26 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
   );
 }
 
-function MakingBonus({ onBack }: { onBack: () => void }) {
+/** The same picture button (a house, no words) on every full-screen bonus screen, above whatever the screen shows. */
+function WayOut({ onLeave }: { onLeave: () => void }) {
+  return (
+    <button type="button" aria-label="Leave" onClick={onLeave}
+      style={{ position: "fixed", left: 24, top: 24, zIndex: 310, width: 84, height: 84, borderRadius: 42, border: "3px solid rgba(255,255,255,.7)", background: "rgba(36,19,50,.78)", cursor: "pointer", display: "grid", placeItems: "center", boxShadow: "0 6px 20px rgba(0,0,0,.35)" }}>
+      <svg viewBox="0 0 48 48" width="46" height="46" aria-hidden="true">
+        <path d="M6 24 L24 8 L42 24" fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M12 22 V40 H36 V22" fill="#ffd23f" stroke="#fff" strokeWidth="4" strokeLinejoin="round" />
+        <rect x="20" y="28" width="8" height="12" rx="2" fill="#241332" />
+      </svg>
+    </button>
+  );
+}
+
+function MakingBonus() {
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(18,6,31,.92)", display: "grid", placeItems: "center" }}>
       <svg viewBox="0 0 100 100" width="180" height="180" style={{ animation: "bonusMake 1.6s linear infinite", filter: "drop-shadow(0 0 22px rgba(182,255,59,.8))" }}>
         <polygon points="50,4 61,37 96,37 68,58 78,92 50,71 22,92 32,58 4,37 39,37" fill="#b6ff3b" />
       </svg>
-      <button type="button" aria-label="Back to the board" onClick={onBack}
-        style={{ position: "fixed", left: 24, bottom: 24, width: 72, height: 72, borderRadius: 36, border: 0, background: "rgba(255,255,255,.15)", color: "#fff", fontSize: 32, cursor: "pointer" }}>↩</button>
       <style>{"@keyframes bonusMake{to{transform:rotate(360deg)}}"}</style>
     </div>
   );
@@ -217,8 +235,10 @@ function BonusLesson({ childId, bonusId, url, onComplete }: { childId: string; b
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [start] [failed]", error));
     const reply = (id: unknown, failed: boolean) => frame.current?.contentWindow?.postMessage({ type: "bonus_said", id, ...(failed ? { failed: true } : {}) }, "*");
     // Every line the lesson says plays in her companion's ElevenLabs voice, one at a time (no robotic voices, ever).
+    let left = false; // she left the lesson: queued lines stay silent
     const say = (id: unknown, text: string) => {
       speech.current = speech.current.then(async () => {
+        if (left) return;
         try {
           const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
           if (!res.ok) throw new Error(`say ${res.status}`);
@@ -249,7 +269,7 @@ function BonusLesson({ childId, bonusId, url, onComplete }: { childId: string; b
       onComplete(Number(data.right) || 0, Number(data.total) || 0);
     };
     window.addEventListener("message", onMessage);
-    return () => { window.removeEventListener("message", onMessage); audio.current?.pause(); };
+    return () => { left = true; window.removeEventListener("message", onMessage); audio.current?.pause(); };
   }, [bonusId, childId, onComplete]);
   return (
     <iframe ref={frame} title="Bonus" src={url} sandbox="allow-scripts"
