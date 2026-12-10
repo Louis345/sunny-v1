@@ -13,9 +13,16 @@ const items = [
   { id: "rounding:day0:2", prompt: "Round 83 to the nearest ten.", transfer: "near" as const },
 ];
 
-function stubBonus(view: Record<string, unknown>) {
-  const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+function stubBonus(view: Record<string, unknown>, after?: { answer: Record<string, unknown>; view: Record<string, unknown> }) {
+  let current = view;
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    void init; // kept so tests can read the body the layer sent
+    if (url.endsWith("/answer")) {
+      if (after) current = after.view;
+      return new Response(JSON.stringify(after?.answer ?? { saved: true, finished: false }), { status: 200 });
+    }
     if (url.startsWith("/api/bonus/") && !url.includes("/start") && !url.includes("/say")) {
+      view = current;
       return new Response(JSON.stringify({ enabled: true, meter: { filled: 0, total: 3, unlocked: false }, prize, ...view }), { status: 200 });
     }
     return new Response("{}", { status: 200 });
@@ -66,5 +73,19 @@ describe("bonus check saves each answer", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
     const sent = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/answer"));
     expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ checkpoint: "day0", skill: "rounding", itemId: "rounding:day0:2", response: "80" });
+  });
+
+  it("after she finishes one check, the bonus rests until her next session instead of starting the next check", async () => {
+    stubBonus(
+      { phase: "check", checkpoint: "day0", skill: "rounding", items, answered: ["rounding:day0:1"] },
+      { answer: { saved: true, finished: true, right: 1, total: 2 }, view: { phase: "check", checkpoint: "day0", skill: "three-digit-subtraction", items: [{ id: "s:1", prompt: "412 - 158", transfer: "near" }], answered: [] } },
+    );
+    await openBonus();
+    await screen.findByText("Round 83 to the nearest ten.");
+    fireEvent.click(screen.getByRole("button", { name: "8" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
+    await waitFor(() => expect(screen.queryByText("Round 83 to the nearest ten.")).toBeNull());
+    expect(screen.queryByText("412 - 158")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bonus" })).toBeNull();
   });
 });

@@ -99,9 +99,13 @@ export function BonusLayer({ childId, ready, onCompanion }: { childId: string; r
     setStage("star");
   }, [stage]);
 
+  // One check per session (owner, 2026-12-09: twenty questions in a row exhausted her). The next check or the
+  // tutor's lesson waits for her next session; the star comes back then.
   const afterCheck = useCallback(async () => {
-    go(await refresh());
-  }, [go, refresh]);
+    await refresh();
+    log("check", "finished; bonus rests until next session");
+    setStage("hidden");
+  }, [refresh]);
 
   // After the lesson: the curtains again, one more bar lit (or the finale on the last bar).
   const finishLesson = useCallback(async (right: number, total: number) => {
