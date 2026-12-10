@@ -42,7 +42,6 @@ const SELF_ECHO_WINDOW_MS = 15_000;
 import { appendRewardLog } from "../agents/elli/tools/logReward";
 import { mathProblem } from "../agents/elli/tools/mathProblem";
 import {
-  recordAttempt,
   finalizeSession,
   formatLegacySessionAccuracy,
   childIdFromName,
@@ -62,7 +61,7 @@ import { grantSpellingHelpOnRequest, markCurrentSpellingSupport, recordSpellingA
 import { createSpeechTools, speechScopeFor } from "./companionSpeechTools";
 import { createReplayWordTools } from "./companionReplayTool";
 import { createSubjectDoorTools } from "./companionSubjectDoorTool";
-import { RoomTalkBuffer, summarizeAndSaveRoomTalk } from "./roomTalk";
+import { RoomTalkBuffer, saveSessionChildFacts, summarizeAndSaveRoomTalk } from "./roomTalk";
 import type { HomeworkExtractionResult } from "../agents/psychologist/psychologist";
 import { GameBridge } from "./game-bridge";
 import {
@@ -172,7 +171,6 @@ import {
   mathContentToSpoken,
   normalizeSessionChartChildId,
   normalizeToolName,
-  pronunciationCueFor,
   shouldAcceptInterruptedTranscript,
   stripSvgFences,
 } from "./sessionTextHelpers";
@@ -1490,6 +1488,7 @@ export class SessionManager {
     console.log(`  🏁 [${ts}] Ending session for ${this.childName}`);
     if (shouldPersistSessionData()) {
       const lines = this.roomTalk.lines();
+      saveSessionChildFacts(this.roomTalk, { childId: endChildId, companionId: this.companion.name, sessionId: this.sessionId });
       this.roomTalk = new RoomTalkBuffer();
       void summarizeAndSaveRoomTalk({ childId: endChildId, sessionId: this.sessionId, lines })
         .catch((error: unknown) => console.error(" 🔴 [room-talk] [digest] [failed]", error));
@@ -1940,6 +1939,7 @@ export class SessionManager {
 
     const ts = new Date().toISOString();
     console.log(`  💬 [${ts}] ${this.childName}: "${transcript}"`);
+    this.roomTalk.addToCompanion(ts, transcript);
 
     this.send("final", { text: transcript });
     this.send("echo_answer", { text: transcript });
