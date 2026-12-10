@@ -20,7 +20,7 @@ import {
   questChoiceLockedBoard,
   questChoiceUnlockedBoard,
   questLockedBoard,
-  reinaCurrentHomeworkBoard,
+  kidBCurrentHomeworkBoard,
   buildSlotLabBoard,
   type AdventureBoardBranchDensity,
   type AdventureBoardChosenRoute,
@@ -29,7 +29,7 @@ import {
   type AdventureBoardSlotRouteShape,
 } from "../storybook/adventureBoardFixtures";
 import rawHorizontalBoardJson from "../storybook/raw-horizontal-adventure-board.json";
-import reinaChartPacketJson from "../storybook/reina-chart-experience-packet.json";
+import kidBChartPacketJson from "../storybook/kid-b-chart-experience-packet.json";
 import anthropicAdventureBoardJson from "../storybook/anthropic-adventure-board.json";
 import type {
   AdventureBoardJson,
@@ -50,7 +50,7 @@ type AdventureBoardStoryArgs = {
     | "grokFull"
     | "rawJson"
     | "slotLab"
-    | "reinaCurrent";
+    | "kidBCurrent";
   routeChoiceBehavior: "exclusive" | "parallel";
   branchDensity: AdventureBoardBranchDensity;
   chosenRoute: AdventureBoardChosenRoute;
@@ -73,10 +73,10 @@ const boards: Record<AdventureBoardStoryArgs["scenario"], AdventureBoardJson> = 
   grokFull: grokFullExperienceBoard,
   rawJson: rawHorizontalBoardJson as AdventureBoardJson,
   slotLab: buildSlotLabBoard(),
-  reinaCurrent: reinaCurrentHomeworkBoard,
+  kidBCurrent: kidBCurrentHomeworkBoard,
 };
 
-const reinaChartPacket = reinaChartPacketJson as unknown as ChildExperiencePacket;
+const kidBChartPacket = kidBChartPacketJson as unknown as ChildExperiencePacket;
 const anthropicAdventureBoard = anthropicAdventureBoardJson as AdventureBoardJson;
 
 function playfulAdventureCompanionBehavior(board: AdventureBoardJson): CompanionBehavior {
@@ -104,7 +104,7 @@ function childExperiencePacketForBoard(board: AdventureBoardJson): ChildExperien
     childChart: {
       childId: board.childId,
       identity: {
-        displayName: "Reina",
+        displayName: "Kit",
         ttsName: "Ray-nah",
       },
       companion: {
@@ -317,8 +317,8 @@ export const SlotTemplateLab: Story = {
   render: (args) => <BoardFixture {...args} />,
 };
 
-export const ReinaCurrentHomework: Story = {
-  args: { scenario: "reinaCurrent" },
+export const KidBCurrentHomework: Story = {
+  args: { scenario: "kidBCurrent" },
   render: (args) => <BoardFixture {...args} />,
 };
 
@@ -503,13 +503,13 @@ function UnlockCeremonyFixture({ baseBoard }: { baseBoard: AdventureBoardJson })
 }
 
 export const UnlockCeremonyPreview: Story = {
-  args: { scenario: "reinaCurrent" },
-  render: () => <UnlockCeremonyFixture baseBoard={reinaCurrentHomeworkBoard} />,
+  args: { scenario: "kidBCurrent" },
+  render: () => <UnlockCeremonyFixture baseBoard={kidBCurrentHomeworkBoard} />,
 };
 
 function ChoicePatternComparisonFixture() {
   const choiceSets = [
-    reinaCurrentHomeworkBoard.choiceSets?.find((choiceSet) => choiceSet.kind === "baseline-route"),
+    kidBCurrentHomeworkBoard.choiceSets?.find((choiceSet) => choiceSet.kind === "baseline-route"),
     grokFullExperienceBoard.choiceSets?.find((choiceSet) => choiceSet.kind === "mystery"),
     questChoiceUnlockedBoard.choiceSets?.find((choiceSet) => choiceSet.kind === "quest-wrapper"),
     bossChoiceUnlockedBoard.choiceSets?.find((choiceSet) => choiceSet.kind === "boss-wrapper"),
@@ -562,13 +562,13 @@ export const ChoicePatternComparison: Story = {
   render: () => <ChoicePatternComparisonFixture />,
 };
 
-export const ReinaChartPacket: Story = {
+export const KidBChartPacket: Story = {
   args: { scenario: "grokFull" },
   render: (args) => {
-    const board = reinaChartPacket.activeSessionPlan?.adventureBoard;
+    const board = kidBChartPacket.activeSessionPlan?.adventureBoard;
     return (
       <AdventureBoardExperience
-        packet={reinaChartPacket}
+        packet={kidBChartPacket}
         showCompanion={args.showCompanion}
         idlePose="center"
         companionBehavior={board ? playfulAdventureCompanionBehavior(board) : undefined}
