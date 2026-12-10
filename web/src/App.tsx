@@ -1751,6 +1751,9 @@ function App() {
       companion: plannerBoardPacket?.childChart.companion.id ?? effectiveCompanion?.companionId ?? "elli",
       ...(ticket.bonusUrl ? { bonusUrl: ticket.bonusUrl } : {}),
     });
+    // The way back to the board keeps the kiosk token (SES-1209-09).
+    const sunnyKioskToken = new URLSearchParams(window.location.search).get("sunnyKioskToken");
+    if (sunnyKioskToken) query.set("sunnyKioskToken", sunnyKioskToken);
     window.location.assign(`/companions?${query.toString()}`);
   }, [adventureChildId, rewardCallHeld, plannerBoardPacket?.childChart.companion.id, effectiveCompanion?.companionId]);
 
