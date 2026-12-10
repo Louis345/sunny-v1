@@ -113,3 +113,18 @@ describe("leaving the lesson silences it", () => {
     expect(played).not.toHaveBeenCalled();
   });
 });
+
+describe("a resumed check never asks an answered question again", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("skips questions she already answered when moving to the next one", async () => {
+    const three = [...items, { id: "rounding:day0:3", prompt: "Round 27 to the nearest ten.", transfer: "near" as const }];
+    stubBonus({ phase: "check", checkpoint: "day0", skill: "rounding", items: three, answered: ["rounding:day0:2"] });
+    await openBonus();
+    await screen.findByText("Round 46 to the nearest ten.");
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
+    await screen.findByText("Round 27 to the nearest ten.");
+    expect(screen.queryByText("Round 83 to the nearest ten.")).toBeNull();
+  });
+});

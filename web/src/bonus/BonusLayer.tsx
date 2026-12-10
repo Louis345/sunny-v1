@@ -156,10 +156,15 @@ function BonusStar({ onTap, dim }: { onTap: () => void; dim: boolean }) {
   );
 }
 
+/** The first question at or after `from` she hasn't answered, or -1. */
+function nextOpen(items: { id: string }[], done: Set<string>, from: number): number {
+  return items.findIndex((row, i) => i >= from && !done.has(row.id));
+}
+
 function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusView; onDone: () => void }) {
   const items = view.items ?? [];
-  const firstOpen = items.findIndex((row) => !(view.answered ?? []).includes(row.id));
-  const [index, setIndex] = useState(firstOpen < 0 ? 0 : firstOpen);
+  const done = useRef(new Set(view.answered ?? []));
+  const [index, setIndex] = useState(() => Math.max(0, nextOpen(items, done.current, 0)));
   const [answer, setAnswer] = useState("");
   const [sending, setSending] = useState(false);
   const item = items[index];
@@ -168,7 +173,7 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
   const submit = useCallback(async () => {
     if (!item || sending) return;
     setSending(true);
-    let finished = index + 1 >= items.length;
+    let finished = false;
     try {
       const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/answer`, {
         method: "POST", headers: { "content-type": "application/json" },
@@ -183,9 +188,13 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
     }
     setSending(false);
     setAnswer("");
-    if (finished || index + 1 >= items.length) { onDone(); return; }
-    setIndex(index + 1);
-  }, [answer, childId, index, item, items.length, onDone, sending, view.checkpoint, view.skill]);
+    done.current.add(item.id);
+    // Next question she hasn't answered; one she skipped earlier in the list comes after the end.
+    const later = nextOpen(items, done.current, index + 1);
+    const next = later >= 0 ? later : nextOpen(items, done.current, 0);
+    if (finished || next < 0) { onDone(); return; }
+    setIndex(next);
+  }, [answer, childId, index, item, items, onDone, sending, view.checkpoint, view.skill]);
 
   if (!item) return null;
   const key = (k: string) => setAnswer((a) => (k === "⌫" ? a.slice(0, -1) : cleanAnswer(a + k)));
