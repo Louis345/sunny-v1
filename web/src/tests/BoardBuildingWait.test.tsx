@@ -87,6 +87,48 @@ describe("the new board opens without a reload (row 4)", () => {
   });
 });
 
+describe("a refresh that fails after the board is published (REL-03 review)", () => {
+  it("tries once more after a short wait, then stops and logs (Law 2)", async () => {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const onReady = vi.fn(async () => null);
+    const { rerender, props } = wait({ onReady });
+    rerender(<BoardBuildingWait {...props} status={status("successor_published")} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(onReady).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(onReady).toHaveBeenCalledTimes(2);
+    const lines = log.mock.calls.map((call) => String(call[0]));
+    expect(lines.some((line) => line.includes("[board-build] [waiting-door] [refresh-retry]"))).toBe(true);
+    expect(lines.some((line) => line.includes("[board-build] [waiting-door] [refresh-gave-up]"))).toBe(true);
+  });
+
+  it("does not retry when the board came back", async () => {
+    vi.useFakeTimers();
+    const onReady = vi.fn(async () => ({ ok: true }));
+    const { rerender, props } = wait({ onReady });
+    rerender(<BoardBuildingWait {...props} status={status("successor_published")} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the castle fills its body in step with the build (REL-03 review)", () => {
+  it("half built fills half of the castle body", () => {
+    wait({ status: status("board_generating", [{ nodeId: "a", status: "ready" }, { nodeId: "b", status: "preparing" }]) });
+    const level = Number(screen.getByTestId("build-picture").getAttribute("data-level"));
+    const top = Number(screen.getByTestId("build-fill").getAttribute("y"));
+    // The body runs from y=100 (ground) to y=40 (walls' top).
+    expect(top).toBeCloseTo(100 - 60 * level, 1);
+    expect(top).toBeGreaterThan(55);
+  });
+
+  it("a paused build shows a cloud, not a moon that looks like the rest button", () => {
+    wait({ blocked: true, status: status("needs_attention") });
+    expect(screen.getByTestId("build-paused-cloud")).toBeTruthy();
+  });
+});
+
 describe("a build that failed for good (row 5, backup board not built yet)", () => {
   it("shows her progress and a resting picture, and logs once that no backup board is available", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});

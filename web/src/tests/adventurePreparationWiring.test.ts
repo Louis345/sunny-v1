@@ -23,10 +23,13 @@ it("renders the preparation screen for the spelling Discovery chapter end and th
   expect(surfaces).not.toContain("<LearningPreparationStatus");
 });
 
-it("REL-03: a waiting screen tells her doors it is up, so the house button is always there, and a published board opens", () => {
-  expect(app).toMatch(/const waitingScreenShown = [^;]*preparation\.screen != null[^;]*targetedBoardHeldForPreparation[^;]*;/s);
-  expect(app).toContain("waiting={waitingScreenShown}");
-  expect(app).toMatch(/<BoardBuildingWait[^>]*onReady=\{\(\) => \{ void refreshPlannerBoardPacket\(\); \}\}/s);
+it("REL-03: her doors get one set of flags from what is drawn, so the house button is always on a waiting screen", () => {
+  // The decision itself is tested in waitingDoorStaleGame.test.tsx; here: App feeds it the real state and uses all three flags.
+  expect(app).toMatch(/const subjectDoorState = subjectDoorFlags\(\{[^}]*launch: plannerBoardLaunch,[^}]*postActivity: postActivityEngagement,[^}]*finished: homeworkSessionFinished,[^}]*\}\);/s);
+  expect(app).toContain("inGame={subjectDoorState.inGame}");
+  expect(app).toContain("waiting={subjectDoorState.waiting}");
+  expect(app).toMatch(/const subjectHomeDoorShown = [^;]*subjectDoorState\.houseButton[^;]*;/s);
+  expect(app).toMatch(/<BoardBuildingWait[^>]*onReady=\{refreshPlannerBoardPacket\}/s);
 });
 
 it("keeps the small on-board overlay unchanged", () => {
