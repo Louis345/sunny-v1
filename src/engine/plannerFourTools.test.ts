@@ -1,3 +1,8 @@
+import { z } from "zod";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { runMathProviderStage } from "./adaptiveMathDiscovery";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { ChildChart } from "../profiles/childChart";
@@ -78,9 +83,10 @@ describe("REL-01 row 1: at most 5 tools at every Planner stage", () => {
   it.each(stages().map(([name, tools, nextBoard]) => [name, tools, nextBoard] as const))("%s sends at most 5 tools", async (_name, tools, nextBoard) => {
     const request = await firstRequest(tools);
     expect(request.tools.length).toBeLessThanOrEqual(5);
-    if (nextBoard) expect(request.tools.map(tool => tool.name)).toEqual(["look", "decide", "build", "finish"]);
+    // The lesson page stays unlocked (review 2026-12-10), so it is its own fifth tool and the four doors stay strict.
+    if (nextBoard) expect(request.tools.map(tool => tool.name).filter(name => name !== "add_explainer")).toEqual(["look", "decide", "build", "finish"]);
   });
-  it("keeps every instrument: each of today's next-board tools is still an action behind one of the four", async () => {
+  it("keeps every instrument: each of today's next-board tools is still an action behind one of the tools", async () => {
     const instruments = spellingSuccessorToolkit(successorFacts({ boards: 3, words: 10 })).tools.map(tool => tool.name);
     const request = await firstRequest(spellingSuccessorToolkit(successorFacts({ boards: 3, words: 10 })).tools);
     const offered = JSON.stringify(request.tools);
@@ -88,26 +94,31 @@ describe("REL-01 row 1: at most 5 tools at every Planner stage", () => {
   });
 });
 
-describe("REL-01 row 2: a 15-board, 60-word history sends small strict tools that do not grow", () => {
+// Review 2026-12-10: what the provider compiles is structure (optional fields, either-or unions, enums), not
+// descriptions, and the strict grammar on main was already about 6k characters and flat, so a size test alone does not
+// prove the refusal stops. These tests guard growth and the documented limits; whether the provider accepts the four
+// doors needs a live check (owner's call on a paid probe).
+describe("REL-01 row 2: a 15-board, 60-word history sends tools that do not grow", () => {
   for (const [subject, extra] of [["spelling", { words: 60 }], ["math", { words: 0, problems: 40 }]] as const) {
-    it(`${subject}: strict, within the documented limits, the same size as 3 boards, nothing from her history`, async () => {
+    it(`${subject}: the four doors strict and within the documented limits, the page tool unlocked as before, the same size as 3 boards, nothing from her history`, async () => {
       const short = await firstRequest(spellingSuccessorToolkit(successorFacts({ boards: 3, ...extra })).tools);
       const facts = successorFacts({ boards: 15, ...extra });
       const long = await firstRequest(spellingSuccessorToolkit(facts).tools);
       console.log(` 🎮 [rel-01] [tool-size] [${subject}] boards3=${JSON.stringify(short.tools).length} boards15=${JSON.stringify(long.tools).length} tools=${long.tools.length}`);
-      expect(long.tools.every(tool => tool.strict === true)).toBe(true);
-      const budget = strictBudget(long.tools);
+      const doors = long.tools.filter(tool => tool.name !== "add_explainer");
+      expect(doors.every(tool => tool.strict === true)).toBe(true);
+      expect(long.tools.filter(tool => tool.name === "add_explainer").every(tool => tool.strict === undefined)).toBe(true);
+      const budget = strictBudget(long.tools.filter(tool => tool.strict));
+      console.log(` 🎮 [rel-01] [strict-budget] [${subject}] optional=${budget.optional} unions=${budget.unions}`);
       expect(budget.unsupported).toEqual([]);
       expect(budget.optional).toBeLessThanOrEqual(24);
       expect(budget.unions).toBeLessThanOrEqual(16);
       expect(JSON.stringify(long.tools).length).toBe(JSON.stringify(short.tools).length);
-      // Today's 17 tools on this fixture: 32,164 characters at 15 boards (22,609 at 3), growing with every board. The four
-      // carry the ticket's full descriptions and no history, so they stay well under that at any length of history.
-      expect(JSON.stringify(long.tools).length).toBeLessThanOrEqual(25_000);
-      // What the provider compiles is the schemas without their descriptions: it must stay small too.
+      // Today on this fixture: 32,164 characters at 15 boards (22,609 at 3), growing every board; these stay flat.
+      expect(JSON.stringify(long.tools).length).toBeLessThanOrEqual(27_000);
       const strip = (node: unknown): unknown => Array.isArray(node) ? node.map(strip) : node && typeof node === "object"
         ? Object.fromEntries(Object.entries(node).filter(([key, value]) => key !== "description" || typeof value !== "string").map(([key, value]) => [key, strip(value)])) : node;
-      const grammar = JSON.stringify(long.tools.map(tool => strip(tool.input_schema))).length;
+      const grammar = JSON.stringify(doors.map(tool => strip(tool.input_schema))).length;
       console.log(` 🎮 [rel-01] [grammar-size] [${subject}] chars=${grammar}`);
       expect(grammar).toBeLessThanOrEqual(10_000);
       const hers = [...facts.builtIns.map(row => row.nodeId), ...(facts.playedGames ?? []).map(row => row.nodeId), ...facts.evaluationIds, ...(facts.explainer?.words ?? []).map(row => row.wordId), ...(facts.problems ?? []).map(row => row.id)];
@@ -116,7 +127,7 @@ describe("REL-01 row 2: a 15-board, 60-word history sends small strict tools tha
     });
   }
 
-  it("a grammar-too-large refusal is a logged alarm, and the next board starts strict again", async () => {
+  it("a grammar-too-large refusal is a logged alarm, and the stage starts unlocked for the next few boards", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const firstStrict: boolean[] = [];
     for (let run = 0; run < 2; run += 1) {
@@ -128,8 +139,28 @@ describe("REL-01 row 2: a 15-board, 60-word history sends small strict tools tha
           throw new Error(STOP);
         } }).catch(error => { if (!String(error).includes(STOP)) throw error; });
     }
-    expect(errors.mock.calls.map(call => String(call[0])).filter(line => line.includes("[planner-tools] [grammar-too-large] [alarm]"))).toHaveLength(2);
-    expect(firstStrict).toEqual([true, true]);
+    expect(errors.mock.calls.map(call => String(call[0])).filter(line => line.includes("[planner-tools] [grammar-too-large] [alarm]"))).toHaveLength(1);
+    // The next board does not pay for one refused request first (the memory from 2026-11-11 stays).
+    expect(firstStrict).toEqual([true, false]);
+  });
+});
+
+// Review 2026-12-10: saved turns are keyed by a hash of the whole request, tools included. A next-board decision in
+// flight when this ships was saved under the old tools, so its next turn no longer matches. Invariant shown here: it
+// stops with provider_stage_request_changed (no paid call, nothing published); deploy only when no next-board
+// decision is in flight.
+describe("REL-01 deploy: a turn saved under the old tools", () => {
+  it("does not replay under the four tools: it stops with provider_stage_request_changed and buys nothing", async () => {
+    const draftDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-rel01-replay-"));
+    try {
+      const stage = "progression-decision-r3-tools-turn-1";
+      const old = { model: "claude-sonnet-5", tools: [{ name: "decide" }, { name: "add_step" }, { name: "finish_board" }], messages: [{ role: "user", content: "FACTS" }] };
+      await runMathProviderStage({ draftDir, stage, model: "claude-sonnet-5", request: old, execute: async () => ({ id: "saved", content: [] }) });
+      const execute = vi.fn(async () => ({ id: "bought", content: [] }));
+      const now = { ...old, tools: [{ name: "look" }, { name: "decide" }, { name: "build" }, { name: "finish" }] };
+      await expect(runMathProviderStage({ draftDir, stage, model: "claude-sonnet-5", request: now, execute })).rejects.toThrow("provider_stage_request_changed");
+      expect(execute).not.toHaveBeenCalled();
+    } finally { fs.rmSync(draftDir, { recursive: true, force: true }); }
   });
 });
 
@@ -196,6 +227,41 @@ describe("REL-01 row 10: every tool error is is_error with one JSON object { cat
     expectError(rows[3], "not_allowed");
     expectError(rows[4], "invalid_input");
   });
+  // Review 2026-12-10: a plain mistake in build is validation (fix and resend); only a learning or safety rule is
+  // business. Unknown step ids are unknown_item; a note that cannot be saved, or a read that throws, is transient.
+  it("build: a plain mistake is invalid_input; rules are not_allowed; an unknown step id is unknown_item", async () => {
+    const rows = await answers(facts(), [
+      { name: "decide", input: { action: "decide", input: decide } },
+      { name: "build", input: { action: "add_step", input: step({ words: [wordId(1), wordId(1)] }) } },
+      { name: "build", input: { action: "add_step", input: step({ built_in: "word-radar:visible_read", focus: "the m before p" }) } },
+      { name: "build", input: { action: "add_step", input: step({ library_game: "lab-quest", encounter: "quest" }) } },
+      { name: "build", input: { action: "remove_step", input: { step_id: "no-such-step" } } },
+      { name: "build", input: { action: "set_order", input: { opening: ["no-such-step"], closing: [] } } },
+    ]);
+    expectError(rows[1], "invalid_input");
+    expectError(rows[2], "not_allowed");
+    expectError(rows[3], "not_allowed");
+    expectError(rows[4], "unknown_item");
+    expectError(rows[5], "unknown_item");
+  });
+  it("decide: a parent note that cannot be saved is record_unavailable", async () => {
+    const blocked = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-rel01-note-"));
+    try {
+      // Her folder path runs through a file, so the journal folder cannot be made.
+      fs.writeFileSync(path.join(blocked, "src"), "not a folder");
+      const rows = await answers({ ...facts(), childEvidence: { childId: "lab-child", homeworkId: "hw-lab", asOf: "2026-12-10T00:00:00.000Z", rootDir: blocked } },
+        [{ name: "decide", input: { action: "ask_parents", input: { note: "A lab note." } } }]);
+      expectError(rows[0], "record_unavailable");
+    } finally { fs.rmSync(blocked, { recursive: true, force: true }); }
+  });
+  it("look: a read that throws is record_unavailable, never a failed decision", () => {
+    const doors = plannerDoors<unknown>([{ name: "read_record", description: "Reads.", schema: z.object({ section: z.string() }).strict(), run: () => { throw new Error("disk gone"); } }]);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const outcome = doors.run({}, "read_record", { section: "observations" });
+    expect(outcome.ok).toBe(false);
+    expectError({ error: true, value: (outcome as { error: unknown }).error }, "record_unavailable");
+    expect(error.mock.calls.flat().join(" ")).toContain("[planner-tools] [look] [read-failed]");
+  });
   it("finish: incomplete", async () => {
     const rows = await answers(facts(), [{ name: "decide", input: { action: "decide", input: decide } }, { name: "finish", input: { title: "Board", endpoint_label: "Finish", single_path_reason: "One path." } }]);
     expectError(rows[1], "incomplete");
@@ -231,7 +297,7 @@ describe("REL-01 row 1: the size of every board's conversation is logged", () =>
     await runPlannerToolLoop({ label: "lab-size", prompt: "FACTS", model: "claude-sonnet-5", maxTokens: 1000, tools: kit.tools, state, finished: kit.finished,
       send: async () => { const next = script.shift(); if (!next) throw new Error(STOP); return next; } }).catch(error => { if (!String(error).includes(STOP)) throw error; });
     const lines = logs.mock.calls.map(call => String(call[0]));
-    expect(lines.find(line => line.includes("[planner-question] [size]") && line.includes("label=lab-size"))).toMatch(/opening_chars=\d+ tool_chars=\d+ tools=4/);
+    expect(lines.find(line => line.includes("[planner-question] [size]") && line.includes("label=lab-size"))).toMatch(/opening_chars=\d+ tool_chars=\d+ tools=[45]/);
     expect(lines.filter(line => line.includes("[planner-tools] [lab-size] [turn-size]"))).toHaveLength(2);
     expect(lines.find(line => line.includes("[planner-tools] [lab-size] [sections-read]"))).toContain("read_record:observations");
   });

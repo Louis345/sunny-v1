@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
 import { strictBudget } from "./plannerTransport";
-import { DEFAULT_TOOL_LOOP_CAPS, plannerToolDefinitions, runPlannerToolLoop, type PlannerTool } from "./plannerToolLoop";
+import { DEFAULT_TOOL_LOOP_CAPS, STRICT_RETRY_AFTER_RUNS, plannerToolDefinitions, runPlannerToolLoop, type PlannerTool } from "./plannerToolLoop";
 
 type State = { added: string[]; finished: boolean };
 const tools: PlannerTool<State>[] = [
@@ -120,9 +120,9 @@ describe("planner tool loop", () => {
     const result = await runPlannerToolLoop<State>({ label: "test", prompt: "FACTS", model: "claude-sonnet-5", maxTokens: 1000, tools: [...tools, loose], state: { added: [], finished: false }, finished: state => state.finished, send: script.send });
     expect(result.state.added).toEqual(["sign", "know"]);
     const sent = script.requests[0].tools;
-    // REL-01: the unlocked instrument shares the build door with add, so that door goes unlocked; finish stays strict.
-    expect(sent.find((tool: any) => tool.name === "build").strict).toBeUndefined();
-    expect(sent.filter((tool: any) => tool.name !== "build").every((tool: any) => tool.strict === true)).toBe(true);
+    // REL-01: an unlocked instrument is offered as its own tool, so the four doors stay strict.
+    expect(sent.find((tool: any) => tool.name === "note").strict).toBeUndefined();
+    expect(sent.filter((tool: any) => tool.name !== "note").every((tool: any) => tool.strict === true)).toBe(true);
   });
 
   it("can open with the worksheet page and a persona, caching everything up to the facts", async () => {
@@ -166,27 +166,33 @@ describe("planner tool loop", () => {
   });
 
   // 2026-11-14 (P5): 80186e9e remembered a too-large stage for the whole server life, so once 4bc19c54 made the
-  // next-board grammar small again a long-running kiosk still sent every board unlocked. REL-01 (2026-12-10): the four
-  // tools carry no history, so the refusal should never come; there is no memory at all. Each board starts strict,
-  // and a refusal is a logged alarm for that board only.
-  it("every board starts strict; a too-large refusal is an alarm for that board only", async () => {
-    const alarms = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  // next-board grammar small again a long-running kiosk still sent every board unlocked. Invariant: the memory expires;
+  // after STRICT_RETRY_AFTER_RUNS unlocked starts the stage tries its strict tools again (and still retries once on refusal).
+  it("a stage remembered as too large starts unlocked only for a few runs, then tries strict again", async () => {
+    const tooLarge = () => Object.assign(new Error("400 The compiled grammar is too large"), { status: 400 });
+    let refuse = true;
     const firstStrict: boolean[] = [];
-    for (let run = 0; run < 3; run += 1) {
+    const runOnce = async () => {
       let first = true;
       const script = scripted(reply({ name: "add", input: { word: "sign" } }, { name: "finish", input: { title: "Board" } }));
-      const result = await runPlannerToolLoop<State>({ label: "no-memory", prompt: "FACTS", model: "claude-sonnet-5", maxTokens: 1000, tools, state: { added: [], finished: false }, finished: state => state.finished,
+      return runPlannerToolLoop<State>({ label: "expiring-memory", prompt: "FACTS", model: "claude-sonnet-5", maxTokens: 1000, tools, state: { added: [], finished: false }, finished: state => state.finished,
         send: async (request: any) => {
           const strict = request.tools.some((tool: any) => tool.strict);
           if (first) { firstStrict.push(strict); first = false; }
-          if (strict) throw Object.assign(new Error("400 The compiled grammar is too large"), { status: 400 });
+          if (strict && refuse) throw tooLarge();
           return script.send(request);
         } });
-      expect(result.stats.stop).toBe("finished");
-    }
-    expect(firstStrict).toEqual([true, true, true]);
-    expect(alarms.mock.calls.filter(call => String(call[0]).includes("[planner-tools] [grammar-too-large] [alarm]"))).toHaveLength(3);
-    alarms.mockRestore();
+    };
+    await runOnce();
+    for (let i = 0; i < STRICT_RETRY_AFTER_RUNS; i += 1) await runOnce();
+    expect(firstStrict).toEqual([true, ...Array(STRICT_RETRY_AFTER_RUNS).fill(false)]);
+    refuse = false;
+    const locked = await runOnce();
+    expect(firstStrict.at(-1)).toBe(true);
+    expect(locked.stats.stop).toBe("finished");
+    // Still strict next time once the provider accepts it.
+    await runOnce();
+    expect(firstStrict.at(-1)).toBe(true);
   });
 
   it("does not retry any other provider refusal", async () => {

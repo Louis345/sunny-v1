@@ -50,6 +50,41 @@ describe("REL-01 rows 3 and 4: a one-page opening that does not grow with her hi
   });
 });
 
+// Review 2026-12-10: three facts the old question carried must stay on the one page.
+describe("REL-01 review: what stays on the one page", () => {
+  const base = (over: Partial<Parameters<typeof tutorOpening>[0]>) => tutorOpening({
+    cycle: longHistoryCycle({ boards: 4, words: 20 }), now, childName: "Lab", subject: "spelling", goal: "The goal.", schoolTest: { line: "Test in 5 days.", daysLeft: 5 },
+    menu: ["generated-game"], allowedActions: ["generate_support"], child: {}, notes: [], lookSections: ["observations"], ...over });
+  it("a stop Sunny failed to deliver is said as Sunny's failure, before her standing, so it is never read as hers", () => {
+    const blocked = "Stops you planned that Sunny failed to deliver (system failures, counted by code; not her choice and not your plan):\n- Board 3: Lab Stop, blocked";
+    const text = base({ systemBlocked: blocked });
+    expect(text).toContain(blocked);
+    expect(text.indexOf(blocked)).toBeLessThan(text.indexOf("Where she stands"));
+    expect(base({ systemBlocked: "" })).not.toContain("failed to deliver");
+  });
+  it("the runtime hands the opening its system-blocked stops", async () => {
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync(`${__dirname}/learningCycleRuntime.ts`, "utf8");
+    expect(source.slice(source.indexOf("const openingFor="), source.indexOf("const openingFor=") + 1500)).toContain("systemBlocked");
+  });
+  it("her favorites and newest signals survive a long about-her in the shape the runtime passes", () => {
+    const childVoice = { aboutHer: `Who she is: ${"x".repeat(6000)}`, favorites: ["lab favorite game"], recentSignals: [{ at: "2026-12-09", kind: "stated_preference", about: "games", feeling: "likes", text: "lab signal: more racing" }] };
+    const text = base({ child: { demographics: { grade: 3 }, childVoice } });
+    expect(text).toContain("lab favorite game");
+    expect(text).toContain("lab signal: more racing");
+    expect(text).toContain('"grade":3');
+    expect(text.length).toBeLessThan(base({}).length + 3_000);
+  });
+  it("her graded school-test results are one line", () => {
+    const cycle = longHistoryCycle({ boards: 2, words: 20 });
+    (cycle.observations as any[]).push(
+      { observationId: "school-1", sourceId: "returned-work:lab", itemId: "hw-lab:list:word0", childResponse: "word0", result: { correct: true }, assistance: { status: "unassisted", scaffolds: [] }, exposure: "previously_practiced", provenance: "graded_work", observedAt: "2026-11-20T12:00:00Z", confounds: [], constructLinks: [] },
+      { observationId: "school-2", sourceId: "returned-work:lab", itemId: "hw-lab:list:word1", childResponse: "wurd1", result: { correct: false }, assistance: { status: "unassisted", scaffolds: [] }, exposure: "previously_practiced", provenance: "graded_work", observedAt: "2026-11-20T12:00:00Z", confounds: [], constructLinks: [] });
+    expect(base({ cycle })).toMatch(/Graded school test: 1 of 2 right \(2026-11-20\)/);
+    expect(base({})).toContain("Graded school test: none returned yet");
+  });
+});
+
 describe("REL-01 row 6: review coverage, checked by code on the board", () => {
   const cycle = longHistoryCycle({ boards: 6, words: 20 });
   it("each word's status comes from her answers: solid, shaky, missed or unseen, with the day last practiced", () => {
