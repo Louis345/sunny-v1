@@ -49,7 +49,7 @@ export type SubjectHallwayProps = {
   /** Every star she had not seen has popped (or there were none). */
   onArchesSettled?: () => void;
   companion: HallwayCompanion | null;
-  /** The door the server opened: play it open, fly through (~1.2 s), then call onOpened. */
+  /** The door the server opened: play it open, fly through (DOOR_OPEN_S + DOOR_FLIGHT_S), then call onOpened. */
   opening: Nonced | null;
   /** A door that stayed shut (its board is still being built). */
   refused: Nonced | null;
@@ -72,7 +72,11 @@ export const MIN_LOWEST_STEP_FPS = 30;
 export const MAX_QUALITY_LEVEL = 3;
 const FPS_SAMPLE_MS = 1500;
 const STEP_SAMPLE_MS = 800;
-export const FLIGHT_MS = 1200;
+/** The trip through a door (SES-1209-01): it swings open, then she flies through, slow enough to feel she travelled. */
+export const DOOR_OPEN_S = 1.0, DOOR_FLIGHT_S = 1.8;
+const FLIGHT_MS = (DOOR_OPEN_S + DOOR_FLIGHT_S) * 1000;
+/** The white-gold light at the end of the flight; her board is revealed from under the same light. */
+export const DOOR_FLASH_BG = "radial-gradient(circle at 50% 45%,#fffdf4 0,#fff4cc 45%,#ffd77a 100%)";
 let measuredFlat: number | null = null;
 
 function webglAvailable(): boolean {
@@ -271,7 +275,7 @@ function StarArch({ arch, lit }: { arch: HallwayArch; lit: number }) {
 
 const FLAT_CSS = `
 .sd-hall{position:fixed;inset:0;z-index:30;overflow:hidden;background:radial-gradient(ellipse at 50% 30%,#fff3dc 0,#ffe7bd 55%,#e2a96d 100%);display:grid;place-items:center;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.sd-row{display:flex;gap:6vmin;align-items:flex-end;justify-content:center;transition:transform 1.2s cubic-bezier(.6,0,.9,.6)}
+.sd-row{display:flex;gap:6vmin;align-items:flex-end;justify-content:center;transition:transform ${DOOR_FLIGHT_S}s cubic-bezier(.45,0,.75,.6) ${DOOR_OPEN_S}s}
 .sd-flying .sd-row{transform:scale(5)}
 .sd-rm .sd-row{transition:none}.sd-rm.sd-flying .sd-row{transform:none}
 .sd-door{position:relative;border:0;padding:0;background:#9b6440;cursor:pointer;perspective:900px;box-shadow:0 1.2vmin 0 rgba(90,50,20,.35)}
@@ -285,7 +289,7 @@ const FLAT_CSS = `
 .sd-rm .sd-leaf{transition:none}
 .sd-door[data-state="building"] .sd-leaf{filter:saturate(.55) brightness(.92)}
 .sd-shimmer{position:absolute;inset:6%;border-radius:inherit;pointer-events:none;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);background-size:250% 100%;opacity:.8}
-.sd-flash{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 45%,#fffdf4 0,#fff4cc 45%,#ffd77a 100%);opacity:0;transition:opacity .4s ease-in .8s}
+.sd-flash{position:absolute;inset:0;pointer-events:none;background:${DOOR_FLASH_BG};opacity:0;transition:opacity .5s ease-in ${(DOOR_OPEN_S + DOOR_FLIGHT_S - 0.55).toFixed(2)}s}
 .sd-flying .sd-flash{opacity:1}.sd-rm .sd-flash{transition:opacity .3s}
 .sd-arch{position:absolute;inset:0;pointer-events:none;z-index:2}
 .sd-star{position:absolute;width:4.2vmin;height:4.2vmin;margin:-2.1vmin 0 0 -2.1vmin;clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);background:#a8774c;opacity:.85}
