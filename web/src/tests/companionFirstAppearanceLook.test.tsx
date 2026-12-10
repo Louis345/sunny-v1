@@ -11,6 +11,7 @@ const lab = vi.hoisted(() => ({
   events: [] as string[],
   resolveLook: null as null | (() => Promise<{ modelUrl: string; look: { accessoryId: string; outfitId: string } }>),
   dress: null as null | (() => Promise<void>),
+  isCancelled: null as null | (() => boolean),
 }));
 
 vi.mock("../utils/loadCompanionVrm", async () => {
@@ -29,11 +30,16 @@ vi.mock("../utils/loadCompanionVrm", async () => {
   };
 });
 
-vi.mock("../lib/dressCompanion", () => ({
+vi.mock("../lib/dressCompanion", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/dressCompanion")>()),
   captureXwearAvatarBindPose: vi.fn(),
-  dressCompanionVrm: vi.fn(() => {
+  dressCompanionVrm: vi.fn((_vrm: unknown, _look: unknown, modelUrl: string, isCancelled: () => boolean, room: string) => {
     lab.events.push("dress:start");
-    return (lab.dress ?? (() => Promise.resolve()))().then(() => { lab.events.push("dress:settled"); });
+    lab.isCancelled = isCancelled;
+    return (lab.dress ?? (() => Promise.resolve()))().then(() => {
+      lab.events.push("dress:settled");
+      console.log(` 🎮 [${room}] [look] [wearing] outfit=test-outfit accessory=none model=${modelUrl}`);
+    });
   }),
 }));
 
@@ -76,14 +82,17 @@ const companion: CompanionConfig = { ...cloneCompanionDefaults(), companionId: "
 const DRESSED = { modelUrl: "/companions/dressed-body.vrm", look: { accessoryId: "none", outfitId: "test-outfit" } };
 const later = <T,>(ms: number, value: T) => () => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
 
+const never = () => new Promise<void>(() => {});
+
 beforeEach(() => {
   lab.events = [];
   lab.dress = null;
+  lab.isCancelled = null;
   vi.mocked(loadCompanionVrm).mockClear();
   vi.mocked(dressCompanionVrm).mockClear();
 });
 const quiet: Array<{ mockRestore: () => void }> = [];
-afterEach(() => { cleanup(); quiet.splice(0).forEach((spy) => spy.mockRestore()); });
+afterEach(() => { cleanup(); vi.useRealTimers(); quiet.splice(0).forEach((spy) => spy.mockRestore()); });
 
 describe("board portrait first appearance (SES-1209-02)", () => {
   it("waits for a slow saved look and loads only the dressed body, never the default model first", async () => {
@@ -107,6 +116,22 @@ describe("board portrait first appearance (SES-1209-02)", () => {
     expect(container.querySelector("[data-companion-model-status='ready']")).toBeNull();
     release();
     await waitFor(() => expect(container.querySelector("[data-companion-model-status='ready']")).toBeTruthy());
+  });
+
+  it("a hung outfit download times out: she is shown in her own clothes and the late outfit is discarded", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const warns: string[] = [];
+    quiet.push(vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => { warns.push(args.map(String).join(" ")); }));
+    lab.resolveLook = later(0, DRESSED);
+    lab.dress = never;
+    const { container } = render(<CompanionLayer childId="fixture" companion={companion} toggledOff={false} mode="portrait" />);
+    await waitFor(() => expect(dressCompanionVrm).toHaveBeenCalled());
+    expect(container.querySelector("[data-companion-model-status='ready']")).toBeNull();
+    expect(lab.isCancelled!()).toBe(false);
+    await vi.advanceTimersByTimeAsync(4100);
+    await waitFor(() => expect(container.querySelector("[data-companion-model-status='ready']")).toBeTruthy());
+    expect(lab.isCancelled!()).toBe(true);
+    expect(warns.some((line) => line.includes("[look] [dress-timeout] drawing=own-clothes"))).toBe(true);
   });
 
   it("with the wallet unreachable she appears once in her own model", async () => {
@@ -148,6 +173,12 @@ describe("hallway first appearance (SES-1209-02)", () => {
   it("adds her to the hallway only after her outfit is on", async () => {
     let release!: () => void;
     lab.dress = () => new Promise<void>((resolve) => { release = resolve; });
+    const logs: string[] = [];
+    quiet.push(vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      const line = args.map(String).join(" ");
+      logs.push(line);
+      if (line.includes("[look] [wearing]")) lab.events.push("log:wearing");
+    }));
     const self = fakeScene(() => Promise.resolve(DRESSED));
     const done = loadCompanion.call(self, "/companions/sample.vrm");
     await waitFor(() => expect(dressCompanionVrm).toHaveBeenCalled());
@@ -156,6 +187,24 @@ describe("hallway first appearance (SES-1209-02)", () => {
     release();
     await done;
     expect(lab.events.indexOf("dress:settled")).toBeLessThan(lab.events.indexOf("scene:add"));
+    expect(logs.filter((line) => line.includes(" 🎮 [subject-hallway] [look] [wearing]"))).toHaveLength(1);
+    expect(lab.events.indexOf("log:wearing")).toBeLessThan(lab.events.indexOf("scene:add"));
+  });
+
+  it("a hung outfit download times out: she enters the hallway in her own clothes and the late outfit is discarded", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const warns: string[] = [];
+    quiet.push(vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => { warns.push(args.map(String).join(" ")); }));
+    lab.dress = never;
+    const self = fakeScene(() => Promise.resolve(DRESSED));
+    const done = loadCompanion.call(self, "/companions/sample.vrm");
+    await waitFor(() => expect(dressCompanionVrm).toHaveBeenCalled());
+    expect(self.scene.add).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(4100);
+    await done;
+    expect(self.scene.add).toHaveBeenCalledTimes(1);
+    expect(lab.isCancelled!()).toBe(true);
+    expect(warns.some((line) => line.includes("[look] [dress-timeout] drawing=own-clothes"))).toBe(true);
   });
 
   it("a failed dress still shows her, in her own clothes", async () => {

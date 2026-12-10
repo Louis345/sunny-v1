@@ -80,3 +80,32 @@ export async function dressCompanionVrm(
     console.error(` 🎮 [${room}] [outfit] [failed] outfit=${outfit.id} model=${modelUrl}`, error);
   }
 }
+
+/** How long a room waits for her outfit before showing her in her own clothes (SES-1209-02 review). */
+export const DRESS_TIMEOUT_MS = 4000;
+
+/**
+ * Runs a room's dress, but never lets it hold her back longer than `ms`: a hung outfit download shows her in her own
+ * clothes, and the dress is told it was cancelled so a late outfit is discarded instead of swapping her clothes in view.
+ * Never rejects.
+ */
+export function dressWithin(
+  dress: (isCancelled: () => boolean) => Promise<void>,
+  isCancelled: () => boolean,
+  room: string,
+  ms = DRESS_TIMEOUT_MS,
+): Promise<void> {
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      console.warn(` 🎮 [${room}] [look] [dress-timeout] drawing=own-clothes after=${ms}ms`);
+      resolve();
+    }, ms);
+  });
+  const dressed = Promise.resolve()
+    .then(() => dress(() => timedOut || isCancelled()))
+    .catch((error: unknown) => console.warn(` 🎮 [${room}] [look] [dress-failed] drawing=own-clothes`, error));
+  return Promise.race([dressed, timeout]).finally(() => clearTimeout(timer));
+}

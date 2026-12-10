@@ -8,7 +8,7 @@
  * All motion is time-based (wall clock), so a slow frame never drags the swing or the ~1.2 s flight.
  */
 import * as THREE from "three";
-import type { VRM } from "@pixiv/three-vrm";
+import { VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -20,7 +20,7 @@ import { loadCompanionVrm } from "../../utils/loadCompanionVrm";
 import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRetarget";
 import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind } from "./subjectDoorArt";
 import type { BoardPortraitLook } from "../../lib/boardPortraitLook";
-import { captureXwearAvatarBindPose, dressCompanionVrm } from "../../lib/dressCompanion";
+import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin } from "../../lib/dressCompanion";
 import { HallwaySfx } from "./hallwaySfx";
 import type { HallwayArch, HallwayGrand } from "./SubjectHallway";
 
@@ -687,10 +687,10 @@ export class SubjectHallwayScene {
     const vrm = await loadCompanionVrm(modelUrl.startsWith("http") || modelUrl.startsWith("/") ? modelUrl : `/${modelUrl}`, { webgpu: false });
     if (this.disposed) return;
     if (look && look.outfitId !== "none") captureXwearAvatarBindPose(vrm.scene);
-    // Dressed before she enters the hallway, so the outfit never lands on her in view (SES-1209-02).
-    if (look) await dressCompanionVrm(vrm, look, modelUrl, () => this.disposed, "subject-hallway")
-      .catch((error: unknown) => console.warn(" 🎮 [subject-door] [companion] [dress-failed] drawing=own-clothes", error));
-    if (this.disposed) return;
+    // Dressed before she enters the hallway, so the outfit never lands on her in view (SES-1209-02); a hung outfit
+    // download shows her in her own clothes after a few seconds.
+    if (look) await dressWithin((isCancelled) => dressCompanionVrm(vrm, look, modelUrl, isCancelled, "subject-hallway"), () => this.disposed, "subject-hallway");
+    if (this.disposed) { VRMUtils.deepDispose(vrm.scene); return; }
     vrm.scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) { mesh.castShadow = true; mesh.frustumCulled = false; } });
     vrm.scene.position.copy(this.companionPos); this.scene.add(vrm.scene);
     const mixer = new THREE.AnimationMixer(vrm.scene);

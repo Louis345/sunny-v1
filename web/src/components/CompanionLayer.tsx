@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import * as THREE from "three";
+import { VRMUtils } from "@pixiv/three-vrm";
 import {
   COMPANION_ANIMATE_TO_EXPRESSION_KEY,
   type CompanionCommand,
@@ -19,7 +20,7 @@ import type {
 import { loadCompanionVrm } from "../utils/loadCompanionVrm";
 import { COMPANION_LOOK_SHOWN_EVENT, WARDROBE_LOOK_CHANGED_EVENT, companionLookNames, loadBoardPortraitLook, type BoardPortraitLook } from "../lib/boardPortraitLook";
 import { postChartWearing } from "../lib/wardrobeWallet";
-import { captureXwearAvatarBindPose, dressCompanionVrm } from "../lib/dressCompanion";
+import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin } from "../lib/dressCompanion";
 import { CompanionMotor } from "../companion/CompanionMotor";
 import { CompanionVfxLayer } from "../companion/CompanionVfxLayer";
 import {
@@ -587,11 +588,12 @@ export function CompanionLayer({
       loadCompanionVrm(modelUrl, { webgpu: false })
       .then(async (vrm) => {
         if (look.outfitId !== "none") captureXwearAvatarBindPose(vrm.scene);
-        // Dressed before she is attached, so the outfit never lands on her in view (SES-1209-02).
-        await dressCompanionVrm(vrm, look, lookModelUrl, () => cancelled, "board-portrait")
-          .catch((error: unknown) => console.error(" 🎮 [board-portrait] [look] [dress-failed] drawing=own-clothes", error));
+        // Dressed before she is attached, so the outfit never lands on her in view (SES-1209-02); a hung outfit
+        // download shows her in her own clothes after a few seconds.
+        await dressWithin((isCancelled) => dressCompanionVrm(vrm, look, lookModelUrl, isCancelled, "board-portrait"), () => cancelled, "board-portrait");
         if (cancelled) {
           vrm.scene.removeFromParent();
+          VRMUtils.deepDispose(vrm.scene);
           return;
         }
         const { w: mw, h: mh } = readMountSize();
