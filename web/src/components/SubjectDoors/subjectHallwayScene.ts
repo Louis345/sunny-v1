@@ -687,8 +687,10 @@ export class SubjectHallwayScene {
     const vrm = await loadCompanionVrm(modelUrl.startsWith("http") || modelUrl.startsWith("/") ? modelUrl : `/${modelUrl}`, { webgpu: false });
     if (this.disposed) return;
     if (look && look.outfitId !== "none") captureXwearAvatarBindPose(vrm.scene);
-    if (look) void dressCompanionVrm(vrm, look, modelUrl, () => this.disposed, "subject-hallway")
-      .catch((error: unknown) => console.warn(" 🎮 [subject-door] [companion] [dress-failed]", error));
+    // Dressed before she enters the hallway, so the outfit never lands on her in view (SES-1209-02).
+    if (look) await dressCompanionVrm(vrm, look, modelUrl, () => this.disposed, "subject-hallway")
+      .catch((error: unknown) => console.warn(" 🎮 [subject-door] [companion] [dress-failed] drawing=own-clothes", error));
+    if (this.disposed) return;
     vrm.scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) { mesh.castShadow = true; mesh.frustumCulled = false; } });
     vrm.scene.position.copy(this.companionPos); this.scene.add(vrm.scene);
     const mixer = new THREE.AnimationMixer(vrm.scene);
