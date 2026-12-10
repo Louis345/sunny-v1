@@ -21,6 +21,7 @@ import { installServerLogFile } from "./server/serverLogFile";
 import { recoverUnendedSessions } from "./server/sessionLedger";
 import { usageContextMiddleware } from "./server/usageContext";
 import { defaultSessionLogRoot } from "./server/session-debug-recorder";
+import { startKeepAwake } from "./server/keepAwake";
 
 const PORT = parseInt(process.env.PORT || "3001", 10);
 const isKiosk = process.argv.includes("--kiosk");
@@ -30,6 +31,8 @@ const serveStatic = process.argv.includes("--serve-static");
 installServerLogFile({ dir: path.join(process.cwd(), "logs", "server") });
 // Say up front whether every required setting is present, so a missing one is seen before a session starts.
 console.log(requiredSettingsReport().line);
+// REL-05: the Mac must not sleep while Sunny serves (a slept kiosk cut off a board build).
+startKeepAwake();
 // Validate/open the declared charts before accepting any HTTP or kiosk traffic.
 const charts = openKioskCharts(process.env, undefined, isKiosk);
 // Contract 70: a session that started but never finalized (crash, kill, power) is closed at its last event.
