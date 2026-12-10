@@ -162,7 +162,7 @@ const waitingDoor = (status: GenerationStatus, blocked = false): Story => ({
       <div style={{ position: "relative", width: "100%", height: "100%", transform: "translateZ(0)" }}>
         <SubjectDoorsGate childId="story-kid" subjects={waitDoors} inGame={false} waiting completedStops={4} companion={null}
           refreshPacket={async () => null} sendEvent={noop}>
-          <BoardBuildingWait childId="story-kid" status={status} blocked={blocked} onReady={noop} onRest={noop}
+          <BoardBuildingWait childId="story-kid" status={status} blocked={blocked} onReady={async () => ({})} onRest={noop}
             flower={{ progress: 0.55, before: 0.55, drops: 0, thirst: 0, bloom: false }} rightWords={["lantern", "harbor", "pebble", "meadow", "candle"]} />
         </SubjectDoorsGate>
       </div>
@@ -173,3 +173,16 @@ export const S20WaitingDoorPlanning = waitingDoor(waitStatus("targeted_planning"
 export const S21WaitingDoorBuildingHalf = waitingDoor(waitStatus("board_generating", 2, 4));
 export const S22WaitingDoorAlmostReady = waitingDoor(waitStatus("board_generating", 4, 4));
 export const S23WaitingDoorBlocked = waitingDoor(waitStatus("needs_attention", 1, 4), true);
+// REL-03 review: the preparation screen under her doors' house button, to check it never covers her leftmost word card.
+export const S24PreparationWithHouseButton: Story = {
+  render: () => (
+    <Frame size="kiosk">
+      <div style={{ position: "relative", width: "100%", height: "100%", transform: "translateZ(0)" }}>
+        <SubjectDoorsGate childId="story-kid" subjects={waitDoors} inGame={false} waiting completedStops={4} companion={null}
+          refreshPacket={async () => null} sendEvent={noop}>
+          <AdventurePreparationScreen {...screenFor("build", { elliSlot: undefined })} />
+        </SubjectDoorsGate>
+      </div>
+    </Frame>
+  ),
+};

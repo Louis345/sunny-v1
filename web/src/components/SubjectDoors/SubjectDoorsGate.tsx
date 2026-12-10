@@ -20,6 +20,25 @@ export function homeDoorVisible(subjects: SubjectDoor[], inGame: boolean): boole
   return hallwayDoors(subjects).length >= 2 && !inGame;
 }
 
+/** The house button is drawn: on her map with two or more subjects, and on every waiting screen (REL-03). */
+export function houseButtonDrawn(subjects: SubjectDoor[], inGame: boolean, waiting: boolean): boolean {
+  return homeDoorVisible(subjects, inGame) || (waiting && hallwayDoors(subjects).length >= 1);
+}
+
+/**
+ * Her doors' flags from what the kiosk really draws (REL-03 review). A game counts only while its launch is open and the
+ * session is not finished; a leftover result card (`postActivity`) with no open launch draws nothing, so it is ignored.
+ */
+export function subjectDoorFlags(facts: {
+  subjects: SubjectDoor[]; launch: unknown | null; postActivity: unknown | null; finished: boolean;
+  directDiscovery: boolean; preparationScreen: boolean; boardHeld: boolean;
+}): { inGame: boolean; waiting: boolean; houseButton: boolean } {
+  const gameDrawn = facts.launch != null && !facts.finished;
+  const inGame = facts.directDiscovery || gameDrawn;
+  const waiting = !gameDrawn && (facts.preparationScreen || (!facts.directDiscovery && facts.boardHeld));
+  return { inGame, waiting, houseButton: houseButtonDrawn(facts.subjects, inGame, waiting) };
+}
+
 export type SubjectDoorEvent = Record<string, unknown> & { action: "shown" | "chosen" | "home" | "refused" | "renderer" };
 
 /** Stars she has already seen light, per child, day and subject: a lit star pops in once, when she first comes back. */
@@ -278,7 +297,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
   return (
     <>
       {children}
-      {homeDoorVisible(subjects, inGame) || (waiting && doors.length >= 1) ? <HomeDoorButton onClick={goHome} /> : null}
+      {houseButtonDrawn(subjects, inGame, waiting) ? <HomeDoorButton onClick={goHome} /> : null}
       {revealMs !== null ? (
         <>
           <style>{"@keyframes sd-board-reveal{from{opacity:1}to{opacity:0}}"}</style>

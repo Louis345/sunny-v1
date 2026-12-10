@@ -19,12 +19,15 @@ export type BoardBuildingWaitProps = {
   rightWords: string[];
   /** The build has failed for good (the cycle is blocked). No backup board exists yet; she keeps her progress and the way out. */
   blocked: boolean;
-  /** The server published the board: read it again so her door opens onto it. Called once per publication. */
-  onReady: () => void;
+  /** The server published the board: read it again so her door opens onto it. Resolves null when the read failed; then
+   * it is tried once more after a short wait (Law 2: at most REFRESH_ATTEMPTS reads per publication). */
+  onReady: () => Promise<unknown>;
   onRest: () => void;
 };
 
 const FAILED_NODE = new Set(["needs_attention", "failed_resumable"]);
+const REFRESH_ATTEMPTS = 2;
+const REFRESH_RETRY_MS = 5_000;
 
 /** Her progress from the packet the kiosk already has: the flower where it stands, and her right answers on her last board. */
 export function waitingDoorFacts(packet: ChildExperiencePacket | null): Pick<BoardBuildingWaitProps, "flower" | "rightWords" | "blocked"> {
@@ -53,7 +56,26 @@ export function BoardBuildingWait({ childId, status, flower, rightWords, blocked
     if (asked.current) return;
     asked.current = true;
     console.log(` 🎮 [board-build] [waiting-door] [published] child=${childId} phase=${status?.phase ?? "none"}`);
-    onReadyRef.current();
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = (attempt: number) => {
+      let reading: Promise<unknown>;
+      try { reading = Promise.resolve(onReadyRef.current()); } catch (error) { reading = Promise.reject(error); }
+      reading
+        .catch((error: unknown) => { console.error(` 🎮 [board-build] [waiting-door] [refresh-failed] child=${childId}`, error); return null; })
+        .then((packet) => {
+          if (cancelled || packet != null) return;
+          if (attempt >= REFRESH_ATTEMPTS) {
+            console.log(` 🎮 [board-build] [waiting-door] [refresh-gave-up] child=${childId} attempts=${attempt}`);
+            return;
+          }
+          console.log(` 🎮 [board-build] [waiting-door] [refresh-retry] child=${childId} attempt=${attempt + 1}`);
+          timer = setTimeout(() => read(attempt + 1), REFRESH_RETRY_MS);
+        })
+        .catch((error: unknown) => console.error(` 🎮 [board-build] [waiting-door] [refresh-failed] child=${childId}`, error));
+    };
+    read(1);
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [published, childId, status?.phase]);
 
   // Row 5 (backup board) needs a reopen-a-played-game path that does not exist yet: say so once, plainly, in the log.
@@ -90,12 +112,13 @@ export function BoardBuildingWait({ childId, status, flower, rightWords, blocked
   );
 }
 
-/** A little castle that fills with gold from the ground up as the server's build moves; a moon over it when paused. */
+/** A little castle whose body fills with gold from the ground up as the server's build moves (the towers light only when
+ * the board is published); a grey cloud drifts over it when paused, so it never looks like the moon rest button. */
 function BuildPicture({ level, paused }: { level: number; paused: boolean }) {
   const fill = Math.max(0, Math.min(1, level));
-  const top = 100 - 88 * fill;
+  const top = fill >= 1 ? 0 : 100 - 60 * fill;
   return (
-    <svg data-testid="build-picture" data-level={fill.toFixed(2)} data-paused={paused ? "true" : "false"} viewBox="0 0 100 110"
+    <svg data-testid="build-picture" data-level={fill.toFixed(3)} data-paused={paused ? "true" : "false"} viewBox="0 0 100 110"
       aria-hidden="true" style={{ width: "40cqmin", height: "44cqmin", opacity: paused ? 0.55 : 1, transition: "opacity .4s" }}>
       <defs>
         <clipPath id="bbw-castle">
@@ -104,12 +127,12 @@ function BuildPicture({ level, paused }: { level: number; paused: boolean }) {
       </defs>
       <path d="M14 100 V40 H24 V30 H32 V40 H42 V24 L50 12 L58 24 V40 H68 V30 H76 V40 H86 V100 Z" fill="#2e2058" stroke="#c9b8f0" strokeWidth="1.6" />
       <g clipPath="url(#bbw-castle)">
-        <rect x="0" y={top} width="100" height={110 - top} fill="#f4c56b" style={{ transition: "y 1.2s ease-out, height 1.2s ease-out" }} />
+        <rect data-testid="build-fill" x="0" y={top} width="100" height={110 - top} fill="#f4c56b" style={{ transition: "y 1.2s ease-out, height 1.2s ease-out" }} />
         {fill > 0 && fill < 1 && !paused ? <rect className="motion-safe:animate-pulse" x="0" y={top - 1.5} width="100" height="3" fill="#fff7e1" /> : null}
       </g>
       <path d="M44 100 V78 Q50 70 56 78 V100 Z" fill="#14102b" />
       {fill >= 1 ? <path d="M50 2 l2.4 4.9 5.4.8-3.9 3.8.9 5.4L50 14.4l-4.8 2.5.9-5.4-3.9-3.8 5.4-.8z" fill="#fff7e1" /> : null}
-      {paused ? <path d="M84 18A9 9 0 1 1 72.5 6.2a7.3 7.3 0 0 0 11.5 11.8z" fill="#e6defb" /> : null}
+      {paused ? <path data-testid="build-paused-cloud" d="M30 34a8 8 0 0 1 9-9 11 11 0 0 1 21-1 8 8 0 0 1 10 10z" fill="#8e88a6" opacity=".9" /> : null}
     </svg>
   );
 }
