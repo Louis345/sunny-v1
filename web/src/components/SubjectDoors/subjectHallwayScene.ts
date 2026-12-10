@@ -690,7 +690,7 @@ export class SubjectHallwayScene {
     if (look) void dressCompanionVrm(vrm, look, modelUrl, () => this.disposed, "subject-hallway")
       .catch((error: unknown) => console.warn(" 🎮 [subject-door] [companion] [dress-failed]", error));
     vrm.scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) { mesh.castShadow = true; mesh.frustumCulled = false; } });
-    vrm.scene.position.copy(this.companionPos); this.scene.add(vrm.scene);
+    vrm.scene.position.copy(this.companionPos);
     const mixer = new THREE.AnimationMixer(vrm.scene);
     const companion: Companion = { vrm, mixer, actions: {}, current: "idle_stand", happy: 1, blinkAt: 2, lookYaw: 0, bodyYaw: 0 };
     this.companion = companion;
@@ -706,6 +706,8 @@ export class SubjectHallwayScene {
     if (this.disposed) return;
     companion.actions.idle_stand?.play();
     this.play(this.phase === "hall" ? "wave" : "idle_stand", 0.3);
+    this.scene.add(vrm.scene); // shown only once her clips are posing her, never in the raw bind pose
+    console.log(` 🎮 [subject-door] [companion] [visible] clips=${Object.keys(companion.actions).length}`);
     console.log(" 🎮 [subject-door] [companion] [loaded]");
   }
 
@@ -992,6 +994,10 @@ export class SubjectHallwayScene {
     c.bodyYaw += (bodyGoal - c.bodyYaw) * Math.min(1, dt * 3);
     const v0 = String((v as unknown as { meta?: { metaVersion?: string } }).meta?.metaVersion ?? "").startsWith("0");
     v.scene.rotation.y = c.bodyYaw + (v0 ? Math.PI : 0);
+    // The head look is one bounded offset on top of the rest/animated pose, never compounded (SES-1209-06): undo last
+    // frame's offset first, because the mixer leaves the head alone when no clip has loaded or its value is unchanged.
+    const head = v.humanoid?.getNormalizedBoneNode("head");
+    head?.quaternion.multiply(this.headQ.invert());
     c.mixer.update(dt);
     const em = v.expressionManager;
     if (em) {
@@ -1000,7 +1006,6 @@ export class SubjectHallwayScene {
       em.setValue("blink", c.happy > 0.4 ? 0 : blink); em.setValue("happy", Math.min(0.85, c.happy));
       em.setValue("aa", clamp01(this.opts.mouthLevel() * 3) * 0.8); // her real voice moves her mouth
     }
-    const head = v.humanoid?.getNormalizedBoneNode("head");
     if (head) {
       const hp = head.getWorldPosition(this.tmp2);
       const lx = focusX ?? this.camera.position.x, lz = focusX !== null ? 0 : this.camera.position.z;
