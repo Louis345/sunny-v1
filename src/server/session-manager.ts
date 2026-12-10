@@ -42,7 +42,6 @@ const SELF_ECHO_WINDOW_MS = 15_000;
 import { appendRewardLog } from "../agents/elli/tools/logReward";
 import { mathProblem } from "../agents/elli/tools/mathProblem";
 import {
-  recordAttempt,
   finalizeSession,
   formatLegacySessionAccuracy,
   childIdFromName,
@@ -62,8 +61,7 @@ import { grantSpellingHelpOnRequest, markCurrentSpellingSupport, recordSpellingA
 import { createSpeechTools, speechScopeFor } from "./companionSpeechTools";
 import { createReplayWordTools } from "./companionReplayTool";
 import { createSubjectDoorTools } from "./companionSubjectDoorTool";
-import { RoomTalkBuffer, summarizeAndSaveRoomTalk } from "./roomTalk";
-import { saveSessionChildFacts } from "./livingProfileFacts";
+import { RoomTalkBuffer, saveSessionChildFacts, summarizeAndSaveRoomTalk } from "./roomTalk";
 import type { HomeworkExtractionResult } from "../agents/psychologist/psychologist";
 import { GameBridge } from "./game-bridge";
 import {
@@ -173,7 +171,6 @@ import {
   mathContentToSpoken,
   normalizeSessionChartChildId,
   normalizeToolName,
-  pronunciationCueFor,
   shouldAcceptInterruptedTranscript,
   stripSvgFences,
 } from "./sessionTextHelpers";
@@ -222,8 +219,6 @@ export class SessionManager {
   private companionPresence: "collapsed" | "summoned" = "collapsed";
   /** What the mic hears while her companion is minimized; one digest goes to her record at session end (2026-11-23). */
   private roomTalk = new RoomTalkBuffer();
-  /** What she said to her companion this session; at session end it reaches her chart facts like FaceTime talk. */
-  private childTalk = new RoomTalkBuffer();
   private companionDispositionAfterSpeech:
     | "standby_after_speech"
     | "await_child_response" = "standby_after_speech";
@@ -1493,11 +1488,10 @@ export class SessionManager {
     console.log(`  🏁 [${ts}] Ending session for ${this.childName}`);
     if (shouldPersistSessionData()) {
       const lines = this.roomTalk.lines();
+      saveSessionChildFacts(this.roomTalk, { childId: endChildId, companionId: this.companion.name, sessionId: this.sessionId });
       this.roomTalk = new RoomTalkBuffer();
       void summarizeAndSaveRoomTalk({ childId: endChildId, sessionId: this.sessionId, lines })
         .catch((error: unknown) => console.error(" 🔴 [room-talk] [digest] [failed]", error));
-      void saveSessionChildFacts(this.childTalk.lines(), lines, { childId: endChildId, companionId: this.companion.name, sessionId: this.sessionId })
-        .catch((error: unknown) => console.error(" 🔴 [living-profile] [facts] [failed] source=homework_session", error));
     }
 
     if (this.clearSessionTimer) {
@@ -1945,7 +1939,7 @@ export class SessionManager {
 
     const ts = new Date().toISOString();
     console.log(`  💬 [${ts}] ${this.childName}: "${transcript}"`);
-    this.childTalk.add(ts, transcript);
+    this.roomTalk.addToCompanion(ts, transcript);
 
     this.send("final", { text: transcript });
     this.send("echo_answer", { text: transcript });
