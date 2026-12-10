@@ -11,6 +11,10 @@ import type {
 
 export type LearningBoardKind = "probe" | "teaching" | "successor" | "legacy";
 
+/** The "board is finished" rule a new board is made under. 1: a Mystery is optional. A change to when a board
+ * finishes bumps this, so it reaches only boards made after it, never a board she is playing (REL-04). */
+export const BOARD_FINISH_RULE = 1;
+
 /** One complete, immutable published board inside the canonical cycle (contract 21). */
 export type LearningBoardInstance = {
   boardId: string;
@@ -22,6 +26,8 @@ export type LearningBoardInstance = {
   nodeIds: string[];
   agencyExperiment?: LearningCycleAgencyExperiment;
   topologyHash: string;
+  /** The finish rule this board was made under; absent means every stop counts, the Mystery too. */
+  finishRule?: number;
   /** Null while the complete successor is still being implemented and verified. */
   publishedAt: string | null;
 };
@@ -99,6 +105,7 @@ export function publishBoardInstance(cycle: LearningCycleRecordV2, input: Publis
     ...structuredClone(input),
     boardId: `${cycle.homeworkId}:board:${boards.length + 1}`,
     topologyHash: "",
+    finishRule: BOARD_FINISH_RULE,
   };
   board.topologyHash = boardTopologyHash(cycle, board);
   console.log(` 🎮 [learning-board] [publish] [${board.boardId}] kind=${board.kind} decision=${board.plannerDecisionId ?? "none"} nodes=${board.nodeIds.length}`);

@@ -958,8 +958,11 @@ function agencyNodeIds(experiment: LearningCycleAgencyExperiment): Set<string> {
 
 const notReadyNodeIds=(cycle:LearningCycleRecordV2)=>cycle.nodes.filter(node=>unavailableActivityReason(node)).map(node=>node.nodeId);
 /** A Mystery reward break is a treat she may play or skip: it never holds her board open, the Planner's next-board
- * decision or the call, and never counts in stops left (owner, 2026-12-09). It stays playable while its board is current. */
-const optionalNodeIds=(cycle:LearningCycleRecordV2)=>cycle.nodes.filter(node=>node.role==='mystery').map(node=>node.nodeId);
+ * decision or the call, and never counts in stops left (owner, 2026-12-09). It stays playable while its board is current.
+ * Only boards made under finish rule 1 or later; an older board keeps the rule it was made under (REL-04). */
+const optionalNodeIds=(cycle:LearningCycleRecordV2)=>(currentBoardInstance(cycle).finishRule ?? 0) >= 1 ? cycle.nodes.filter(node=>node.role==='mystery').map(node=>node.nodeId) : [];
+/** An unplayed stop on her current board that she can open now. */
+const unplayedStopOpen=(cycle:LearningCycleRecordV2)=>currentBoardInstance(cycle).nodeIds.some(nodeId=>cycle.nodes.find(node=>node.nodeId===nodeId)?.state!=='completed'&&canonicalJourneyLaunchable(cycle,nodeId));
 export function canonicalJourneyFrontier(cycle:LearningCycleRecordV2) {
   const definition = currentBoardInstance(cycle).definition;
   return definition ? journeyFrontier(definition,cycle.routeSelection?.choices ?? {},cycle.nodes.filter(node=>node.state==='completed').map(node=>node.nodeId),notReadyNodeIds(cycle),optionalNodeIds(cycle)) : undefined;
@@ -1628,10 +1631,15 @@ const STUCK_FINISHED_LIFECYCLES = new Set<LearningCycleRecordV2["lifecycle"]>(["
  * A published board whose route is all done but still says ready is closed, so the next board gets made
  * (BUGS.md 2026-11-13: Ila played both sides of a fork by tapping the stops, never the fork, and was left on a
  * finished map). Run at startup before the successor resume; returns the cycle as it now stands.
+ * A board with an unplayed stop she can still open is never closed by a restart (REL-04).
  */
 export function closeStuckFinishedBoard(childId: string, homeworkId: string, opts: LearningCycleRepositoryOptions = {}): LearningCycleRecordV2 | null {
   const cycle = getLearningCycle(childId, homeworkId, opts);
   if (!cycle?.boards || !STUCK_FINISHED_LIFECYCLES.has(cycle.lifecycle) || !currentBoardInstance(cycle).publishedAt || !canonicalJourneyFrontier(cycle)?.complete) return cycle;
+  if (unplayedStopOpen(cycle)) {
+    console.log(` 🎮 [learning-board] [finished-board] [kept-open] child=${childId} homework=${homeworkId} board=${currentBoardInstance(cycle).boardId} reason=unplayed_stop_playable`);
+    return cycle;
+  }
   const closed = transitionLearningCycle(childId, homeworkId, cycle.revision, { type: "finished_board_closed" }, opts);
   console.log(` 🎮 [learning-board] [finished-board] [closed] child=${childId} homework=${homeworkId} board=${currentBoardInstance(cycle).boardId} lifecycle=${closed.lifecycle}`);
   return closed;
@@ -1779,7 +1787,7 @@ export function transitionLearningCycle(
     next.schoolForecasts = [...(next.schoolForecasts ?? []), ...schoolForecastPredictions(next, undefined, at)];
     reason = "Code's baseline school-test forecast was locked between decisions; nothing about her learning changed.";
   } else if (event.type === "finished_board_closed") {
-    if (!STUCK_FINISHED_LIFECYCLES.has(next.lifecycle) || !canonicalJourneyFrontier(next)?.complete) throw new Error("learning_cycle_board_not_finished");
+    if (!STUCK_FINISHED_LIFECYCLES.has(next.lifecycle) || !canonicalJourneyFrontier(next)?.complete || unplayedStopOpen(next)) throw new Error("learning_cycle_board_not_finished");
     const boardNodeIds = new Set(currentBoardInstance(next).nodeIds);
     const completedRoles = next.nodes.filter(candidate => boardNodeIds.has(candidate.nodeId) && candidate.state === "completed").map(candidate => candidate.role);
     next.lifecycle = completedRoles.includes("boss") ? "boss_evaluating" : completedRoles.includes("quest") ? "quest_evaluating" : "baseline_evaluating";
