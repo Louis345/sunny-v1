@@ -62,8 +62,8 @@ import { grantSpellingHelpOnRequest, markCurrentSpellingSupport, recordSpellingA
 import { createSpeechTools, speechScopeFor } from "./companionSpeechTools";
 import { createReplayWordTools } from "./companionReplayTool";
 import { createSubjectDoorTools } from "./companionSubjectDoorTool";
-import { RoomTalkBuffer, summarizeAndSaveRoomTalk, type RoomLine } from "./roomTalk";
-import { extractAndRecordChildFacts } from "./livingProfileFacts";
+import { RoomTalkBuffer, summarizeAndSaveRoomTalk } from "./roomTalk";
+import { saveSessionChildFacts } from "./livingProfileFacts";
 import type { HomeworkExtractionResult } from "../agents/psychologist/psychologist";
 import { GameBridge } from "./game-bridge";
 import {
@@ -1459,14 +1459,6 @@ export class SessionManager {
     }
   }
 
-  /** SES-1209-07: her companion turns and the room talk go through the same fact extractor as FaceTime talk. */
-  public saveSessionChildFacts(room: RoomLine[] = []): Promise<number> {
-    const lines = [...this.childTalk.lines(), ...room].sort((a, b) => a.at.localeCompare(b.at));
-    this.childTalk = new RoomTalkBuffer();
-    return extractAndRecordChildFacts({ childId: this.chartChildId, companionId: this.companion.name.toLowerCase(), sessionId: this.sessionId, source: "homework_session",
-      events: lines.map((line, index) => ({ id: `${this.sessionId}:${index}`, createdAt: line.at, questionText: line.text })) });
-  }
-
   async end(): Promise<void> {
     if (this.isEnding) return;
     this.isEnding = true;
@@ -1504,7 +1496,7 @@ export class SessionManager {
       this.roomTalk = new RoomTalkBuffer();
       void summarizeAndSaveRoomTalk({ childId: endChildId, sessionId: this.sessionId, lines })
         .catch((error: unknown) => console.error(" 🔴 [room-talk] [digest] [failed]", error));
-      void this.saveSessionChildFacts(lines)
+      void saveSessionChildFacts(this.childTalk.lines(), lines, { childId: endChildId, companionId: this.companion.name, sessionId: this.sessionId })
         .catch((error: unknown) => console.error(" 🔴 [living-profile] [facts] [failed] source=homework_session", error));
     }
 

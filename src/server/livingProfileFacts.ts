@@ -3,7 +3,8 @@ import { openChart } from "../chart/db";
 import { readLivingProfile } from "../chart/livingProfile";
 export { livingProfileLines, readLivingProfile } from "../chart/livingProfile";
 import { recordFact } from "../chart/spelling/record";
-import { extractChildFactsWithHaiku, type ChildFactsExtractor, type ChildFactsTurn } from "./childFactExtractor";
+import { ROOM_LINE, extractChildFactsWithHaiku, type ChildFactsExtractor, type ChildFactsTurn } from "./childFactExtractor";
+import type { RoomLine } from "./roomTalk";
 
 /** What the memory summarizer may propose about her; code decides what is kept. */
 export type ProposedChildFact = { topic: string; kind: string; statement: string; quote: string; speaker: "child" | "someone_else"; judgment?: string };
@@ -77,4 +78,14 @@ export async function extractAndRecordChildFacts(
   const kept = recordLivingFactsFromCall({ childId, companionId, events: input.events, proposed, sessionId: input.sessionId });
   console.log(` 🎮 [living-profile] [facts] [saved] child=${childId} source=${source} facts=${kept} companion=${companionId}`);
   return kept;
+}
+
+/**
+ * SES-1209-07, session end: what she said to her companion and what the room mic heard, oldest first, through the same
+ * path as FaceTime talk. Room lines are marked so the speaker judgment knows anyone in the room may have said them.
+ */
+export function saveSessionChildFacts(childTalk: RoomLine[], room: RoomLine[], ids: { childId: string; companionId: string; sessionId: string }): Promise<number> {
+  const lines = [...childTalk.map(line => ({ ...line, companionText: "" })), ...room.map(line => ({ ...line, companionText: ROOM_LINE }))].sort((a, b) => a.at.localeCompare(b.at));
+  return extractAndRecordChildFacts({ childId: ids.childId, companionId: ids.companionId.toLowerCase(), sessionId: ids.sessionId, source: "homework_session",
+    events: lines.map((line, index) => ({ id: `${ids.sessionId}:${index}`, createdAt: line.at, questionText: line.text, ...(line.companionText && { companionText: line.companionText }) })) });
 }
