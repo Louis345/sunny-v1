@@ -137,6 +137,7 @@ import {
 } from "./CompanionVideoCallOverlay";
 import { releaseCompanionRenderer } from "../lib/releaseCompanionRenderer";
 import { NeonPickerStage } from "./neon/NeonPickerStage";
+import { BoardHomeButton, boardReturnUrl, returnToBoard } from "./BoardHomeButton";
 import { resolveShowroomPickerMode, showroomCallOpeningPhase } from "./neon/neonPicker";
 
 export const DEFAULT_SHOWROOM_THEME = "aurora";
@@ -3596,6 +3597,8 @@ export function CompanionShowroom({
     ? { childId: talkChildId }
     : undefined;
   const wardrobeShopEnabled = wardrobeLabEnabled || Boolean(earnedCallWallet);
+  // Opened from the board: a house picture always leads back to it (SES-1209-09).
+  const boardReturn = typeof window === "undefined" ? null : boardReturnUrl(window.location.search, activeVideoCallContext.callSource);
   // Games in the call (owner, 2026-11-09): her won games lit, the rest dark; an owned game plays inside the call.
   const [callGames, setCallGames] = useState<{ open: boolean; owned: string[]; playing: RewardBreakGame | null }>({ open: false, owned: [], playing: null });
   const openCallGames = useCallback(() => {
@@ -6369,13 +6372,10 @@ export function CompanionShowroom({
   const farewellInFlightRef = useRef(false);
   const closeShowroomVideoChatNow = closeShowroomVideoChat;
   const endShowroomVideoChatWithFarewell = useCallback((cause: string) => {
-    // An earned call always ends on her own map, however it ends (BUGS.md 2026-11-07).
-    const earnedChildId = earnedCallWallet?.childId;
+    // A call opened from the board always ends on her board, however it ends (BUGS.md 2026-11-07, SES-1209-09).
     const closeShowroomVideoChat = () => {
       closeShowroomVideoChatNow(cause);
-      if (!earnedChildId) return;
-      console.log(` 🎮 [call-clock] [return-to-map] child=${earnedChildId}`);
-      window.location.assign(`/?child=${encodeURIComponent(earnedChildId)}`);
+      if (boardReturn) returnToBoard("hangup", boardReturn);
     };
     if (farewellInFlightRef.current) {
       closeShowroomVideoChat();
@@ -6444,9 +6444,9 @@ export function CompanionShowroom({
         if (!closed) console.warn(" 🎮 [call-moment] [goodbye] [silent]", err);
       });
   }, [
+    boardReturn,
     closeShowroomVideoChatNow,
     current,
-    earnedCallWallet?.childId,
     playCurrentCompanionAnimation,
     videoCallStt,
     voiceSelections,
@@ -8111,6 +8111,9 @@ export function CompanionShowroom({
 	        onStopCamera={stopShowroomVideoChatCamera}
 	        onEnd={() => endShowroomVideoChatWithFarewell("hang_up_button")}
 	      />
+	      {boardReturn && (
+	        <BoardHomeButton url={boardReturn} onBeforeLeave={() => { if (showroomVideoChatOpen) closeShowroomVideoChatNow("home_button"); }} />
+	      )}
 
 	      <AnimatePresence>
 	        {spotlightOpen && (
