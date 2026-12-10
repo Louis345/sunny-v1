@@ -9,7 +9,7 @@ import { builtInWordRadar } from "../scripts/fixtures/builtInSpellingActivity";
 import { buildSpellingRecallItems } from "../engine/learningCycleIngest";
 import { canonicalJourneyFrontier, canonicalJourneyLaunchable, canonicalStopsLeft, closeStuckFinishedBoard, createLearningCycle, getLearningCycle, projectLearningCycle,
   type CreateLearningCycleInput, type LearningCycleNodeRole, type LearningCycleRecordV2 } from "../engine/learningCycleRepository";
-import { BOARD_FINISH_RULE, currentBoardInstance, publishBoardInstance } from "../engine/learningBoardInstances";
+import { BOARD_FINISH_RULE, OPTIONAL_MYSTERY_RULE_SINCE, currentBoardInstance, publishBoardInstance } from "../engine/learningBoardInstances";
 import * as canvas from "../engine/adventureBoardCanvas";
 import * as runtime from "../engine/learningCycleRuntime";
 import * as routes from "./routes";
@@ -46,9 +46,12 @@ vi.mock("../engine/canonicalProgressionGenerator", async original => {
 const roots: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); lab.providerCalls = 0; lab.prepares = 0; for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
 const childId = "restart-lab", homeworkId = "lab-assignment", words = ["write", "island"];
+// One second either side of the cutoff, and the cutoff itself.
+const beforeOptionalMystery = new Date(Date.parse(OPTIONAL_MYSTERY_RULE_SINCE) - 1000).toISOString();
+const afterOptionalMystery = new Date(Date.parse(OPTIONAL_MYSTERY_RULE_SINCE) + 1000).toISOString();
 
-/** A published board of two learning stops and a Mystery; `madeBeforeRule` drops the finish-rule stamp. */
-function board(madeBeforeRule: boolean) {
+/** A published board of two learning stops and a Mystery; `unstampedAt` drops the finish-rule stamp and publishes it then. */
+function board(unstampedAt?: string) {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-restart-board-")); roots.push(rootDir);
   vi.stubEnv("SUNNY_CONTEXT_ROOT", path.join(rootDir, "src/context"));
   for (const name of ["SUNNY_CHILD", "SUNNY_CHART_DIR", "SUNNY_CERTIFICATION_RUN_ID", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"]) vi.stubEnv(name, "");
@@ -63,8 +66,8 @@ function board(madeBeforeRule: boolean) {
       generationPrompt: null, artwork: { status: "ready", localPath: "/generated/world.jpeg", prompt: null }, sfxContract: [], companionContract: { events: [] }, evidenceIds: [],
       ...builtInWordRadar({ rootDir, childId, homeworkId, nodeId, title: nodeId, items }) }) as never) };
   const published = publishBoardInstance({ ...input, boards: [] } as unknown as LearningCycleRecordV2, { kind: "teaching", definition: linearJourneyFixture(sequence.map(([id]) => id)) as never,
-    predecessorBoardId: null, plannerDecisionId: "lab", evidenceIds: [], nodeIds: input.nodes.map(node => node.nodeId), publishedAt: new Date().toISOString() });
-  if (madeBeforeRule) delete (published as { finishRule?: number }).finishRule;
+    predecessorBoardId: null, plannerDecisionId: "lab", evidenceIds: [], nodeIds: input.nodes.map(node => node.nodeId), publishedAt: unstampedAt ?? new Date().toISOString() });
+  if (unstampedAt) delete (published as { finishRule?: number }).finishRule;
   createLearningCycle({ ...input, boards: [published] }, { rootDir });
   const opts = { rootDir };
   const complete = (nodeId: string) => runtime.recordCanonicalNodeCompletion({ childId, homeworkId, nodeId, sessionId: `play-${nodeId}`,
@@ -78,13 +81,22 @@ const settle = async () => { for (let turn = 0; turn < 5; turn += 1) await new P
 
 describe("row 2: a finish rule applies only to boards made after it", () => {
   it("stamps each new board with the finish rule it was made under", () => {
-    const kiosk = board(false);
+    const kiosk = board();
     expect(BOARD_FINISH_RULE).toBeGreaterThan(0);
     expect(currentBoardInstance(kiosk.cycle()).finishRule).toBe(BOARD_FINISH_RULE);
   });
 
-  it("keeps the older rule for a board made before it: every stop, the Mystery too, holds the board open", () => {
-    const kiosk = board(true);
+  it("treats an unstamped board published at or after the optional-Mystery rule as rule 1, so a deploy never brings the Mystery back", () => {
+    for (const at of [OPTIONAL_MYSTERY_RULE_SINCE, afterOptionalMystery]) {
+      const kiosk = board(at);
+      kiosk.complete("learn");
+      expect(kiosk.complete("check").lifecycle).toBe("baseline_evaluating");
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps the older rule for an unstamped board published before it: every stop, the Mystery too, holds the board open", () => {
+    const kiosk = board(beforeOptionalMystery);
     kiosk.complete("learn");
     expect(kiosk.complete("check").lifecycle).toBe("baseline_ready");
     expect(canonicalJourneyFrontier(kiosk.cycle())?.complete).toBe(false);
@@ -94,8 +106,8 @@ describe("row 2: a finish rule applies only to boards made after it", () => {
 });
 
 describe("row 1: a restart never closes a board she can still play", () => {
-  it("leaves a board made before the rule open, with its Mystery playable", () => {
-    const kiosk = board(true);
+  it("leaves an unstamped rule-0 board open (route not complete, early return), with its Mystery playable", () => {
+    const kiosk = board(beforeOptionalMystery);
     kiosk.complete("learn"); kiosk.complete("check");
     const before = kiosk.cycle();
     vi.stubEnv("SUNNY_CONTEXT_ROOT", path.join(kiosk.rootDir, "src/context"));
@@ -108,7 +120,7 @@ describe("row 1: a restart never closes a board she can still play", () => {
   });
 
   it("never closes a board while an unplayed stop on it is still playable, even when its route is done", () => {
-    const kiosk = board(false);
+    const kiosk = board();
     kiosk.complete("learn"); kiosk.complete("check");
     // A board left open by an older finish rule: route done, Mystery still unplayed.
     const stuck = JSON.parse(fs.readFileSync(kiosk.cycleFile, "utf8"));
@@ -123,7 +135,7 @@ describe("row 1: a restart never closes a board she can still play", () => {
 
 describe("row 3: no provider call during boot", () => {
   it("queues the pending next-board decision until startup is ready", async () => {
-    const kiosk = board(false);
+    const kiosk = board();
     kiosk.complete("learn");
     expect(kiosk.complete("check").lifecycle).toBe("baseline_evaluating");
     const before = kiosk.cycle();
@@ -143,7 +155,7 @@ describe("row 3: no provider call during boot", () => {
 
 describe("row 4: her board stays playable until the next one is published, then swaps in one step", () => {
   it("never saves a state with her board closed and the next board not published", async () => {
-    const kiosk = board(false);
+    const kiosk = board();
     vi.spyOn(canvas, "verifyPreparingBoardCanvas").mockResolvedValue(undefined);
     const saved: LearningCycleRecordV2[] = [];
     const rename = fs.renameSync.bind(fs);

@@ -31,6 +31,7 @@ import { validateActivityEngineConfig, validateLetterRushConfig } from "./activi
 import { libraryGameForStep, type LibraryGameId } from "./libraryGames";
 import {
   assertPublishedBoardsImmutable,
+  boardFinishRule,
   boardOwningNode,
   boardTopologyHash,
   boardsForWrite,
@@ -960,7 +961,7 @@ const notReadyNodeIds=(cycle:LearningCycleRecordV2)=>cycle.nodes.filter(node=>un
 /** A Mystery reward break is a treat she may play or skip: it never holds her board open, the Planner's next-board
  * decision or the call, and never counts in stops left (owner, 2026-12-09). It stays playable while its board is current.
  * Only boards made under finish rule 1 or later; an older board keeps the rule it was made under (REL-04). */
-const optionalNodeIds=(cycle:LearningCycleRecordV2)=>(currentBoardInstance(cycle).finishRule ?? 0) >= 1 ? cycle.nodes.filter(node=>node.role==='mystery').map(node=>node.nodeId) : [];
+const optionalNodeIds=(cycle:LearningCycleRecordV2)=>boardFinishRule(currentBoardInstance(cycle)) >= 1 ? cycle.nodes.filter(node=>node.role==='mystery').map(node=>node.nodeId) : [];
 /** An unplayed stop on her current board that she can open now. */
 const unplayedStopOpen=(cycle:LearningCycleRecordV2)=>currentBoardInstance(cycle).nodeIds.some(nodeId=>cycle.nodes.find(node=>node.nodeId===nodeId)?.state!=='completed'&&canonicalJourneyLaunchable(cycle,nodeId));
 export function canonicalJourneyFrontier(cycle:LearningCycleRecordV2) {
@@ -1787,7 +1788,7 @@ export function transitionLearningCycle(
     next.schoolForecasts = [...(next.schoolForecasts ?? []), ...schoolForecastPredictions(next, undefined, at)];
     reason = "Code's baseline school-test forecast was locked between decisions; nothing about her learning changed.";
   } else if (event.type === "finished_board_closed") {
-    if (!STUCK_FINISHED_LIFECYCLES.has(next.lifecycle) || !canonicalJourneyFrontier(next)?.complete || unplayedStopOpen(next)) throw new Error("learning_cycle_board_not_finished");
+    if (!STUCK_FINISHED_LIFECYCLES.has(next.lifecycle) || !canonicalJourneyFrontier(next)?.complete) throw new Error("learning_cycle_board_not_finished");
     const boardNodeIds = new Set(currentBoardInstance(next).nodeIds);
     const completedRoles = next.nodes.filter(candidate => boardNodeIds.has(candidate.nodeId) && candidate.state === "completed").map(candidate => candidate.role);
     next.lifecycle = completedRoles.includes("boss") ? "boss_evaluating" : completedRoles.includes("quest") ? "quest_evaluating" : "baseline_evaluating";
