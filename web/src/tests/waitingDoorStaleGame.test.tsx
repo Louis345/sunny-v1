@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SubjectDoorsGate, subjectDoorFlags } from "../components/SubjectDoors/SubjectDoorsGate";
 import { BoardBuildingWait } from "../components/AdventurePreparation/BoardBuildingWait";
@@ -13,7 +13,8 @@ const ready = (domain: SubjectDoor["domain"], current = false): SubjectDoor => (
 const twoDoors = [ready("spelling", true), ready("math")];
 const staleResult = { title: "old game", outcome: { completed: true } };
 
-beforeEach(() => { vi.spyOn(console, "log").mockImplementation(() => {}); vi.stubGlobal("fetch", vi.fn()); });
+const fetchMock = vi.fn();
+beforeEach(() => { fetchMock.mockReset(); vi.spyOn(console, "log").mockImplementation(() => {}); vi.stubGlobal("fetch", fetchMock); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function drawn(subjects: SubjectDoor[], flags: ReturnType<typeof subjectDoorFlags>) {
@@ -26,12 +27,16 @@ function drawn(subjects: SubjectDoor[], flags: ReturnType<typeof subjectDoorFlag
 }
 
 describe("her doors read the game that is drawn, not leftover game state", () => {
-  it("a leftover result card with no open game still gives the waiting screen its house button", () => {
+  it("a leftover result card with no open game still gives the waiting screen its house button", async () => {
     const flags = subjectDoorFlags({ subjects: twoDoors, launch: null, postActivity: staleResult, finished: false, directDiscovery: false, preparationScreen: false, boardHeld: true });
     expect(flags).toEqual({ inGame: false, waiting: true, houseButton: true });
     drawn(twoDoors, flags);
+    // Two subjects: her visit starts in the hallway; she opens the building subject's door and waits there.
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, domain: "spelling", switched: false }) });
+    fireEvent.click(screen.getByRole("button", { name: "spelling door" }));
+    await waitFor(() => expect(screen.getByTestId("board-building-wait")).toBeTruthy(), { timeout: 5000 });
     expect(screen.getByRole("button", { name: "back to my doors" })).toBeTruthy();
-  });
+  }, 10_000);
 
   it("the same with one subject and the preparation screen up", () => {
     const one = [ready("spelling", true)];
