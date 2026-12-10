@@ -245,15 +245,16 @@ function withPlayedChoices(definition:AdventureJourneyDefinition, selections:Rea
   return taken;
 }
 
-/** Sole interpretation of selected order; completed instruments survive a route switch. */
-export function journeyFrontier(definition:AdventureJourneyDefinition, chosen:Readonly<Record<string,string>>, completed:readonly string[], notReady:readonly string[]=[]):{activityNodeId?:string;portalId?:string;choiceId?:string;complete:boolean} {
+/** Sole interpretation of selected order; completed instruments survive a route switch.
+ * An optional stop (a Mystery reward break) is passed over: it never holds the board open (owner, 2026-12-09). */
+export function journeyFrontier(definition:AdventureJourneyDefinition, chosen:Readonly<Record<string,string>>, completed:readonly string[], notReady:readonly string[]=[], optional:readonly string[]=[]):{activityNodeId?:string;portalId?:string;choiceId?:string;complete:boolean} {
   const choices = new Map(definition.choices.map(choice => [choice.portalId,choice]));
   for (const [choiceId,optionId] of Object.entries(chosen)) if (!definition.choices.some(choice => choice.id === choiceId && choice.options.some(option => option.id === optionId))) throw new Error(`choice_option_missing:${choiceId}:${optionId}`);
   const selections = withCollapsedChoices(definition,withPlayedChoices(definition,chosen,completed),notReady);
   const execution = journeyExecutions(definition).find(candidate => Object.entries(selections).every(([key,value]) => candidate.selections[key] === undefined || candidate.selections[key] === value));
   if (!execution) throw new Error('journey_selection_incompatible');
-  // A not-ready activity is never played, so the path passes over it.
-  const done = new Set([...completed,...notReady]);
+  // A not-ready activity is never played, and an optional one need not be, so the path passes over both.
+  const done = new Set([...completed,...notReady,...optional]);
   const portals = new Map(definition.portals.map(portal => [portal.id,portal]));
   // Every stop on a whole route is done: the board is finished, even if she never tapped the fork (BUGS.md 2026-11-13).
   const routeDone = journeyExecutions(definition).some(candidate => Object.entries(selections).every(([key,value]) => candidate.selections[key] === undefined || candidate.selections[key] === value)
@@ -269,12 +270,12 @@ export function journeyFrontier(definition:AdventureJourneyDefinition, chosen:Re
 }
 
 /** Stops left on her path before the board is finished (owner, 2026-11-07: show how close the call is). Follows the
- * chosen route, or the first compatible route while a choice is open; a not-ready stop is passed over. */
-export function journeyStopsLeft(definition:AdventureJourneyDefinition, chosen:Readonly<Record<string,string>>, completed:readonly string[], notReady:readonly string[]=[]):number {
+ * chosen route, or the first compatible route while a choice is open; a not-ready or optional stop is passed over. */
+export function journeyStopsLeft(definition:AdventureJourneyDefinition, chosen:Readonly<Record<string,string>>, completed:readonly string[], notReady:readonly string[]=[], optional:readonly string[]=[]):number {
   const selections = withCollapsedChoices(definition,withPlayedChoices(definition,chosen,completed),notReady);
   const execution = journeyExecutions(definition).find(candidate => Object.entries(selections).every(([key,value]) => candidate.selections[key] === undefined || candidate.selections[key] === value));
   if (!execution) return 0;
-  const done = new Set([...completed,...notReady]);
+  const done = new Set([...completed,...notReady,...optional]);
   const portals = new Map(definition.portals.map(portal => [portal.id,portal]));
   const left = new Set(execution.portalIds.map(portalId => portals.get(portalId)?.activityNodeId).filter((id): id is string => Boolean(id) && !done.has(id!)));
   return left.size;
@@ -322,11 +323,11 @@ function playableEdges(definition:AdventureBoardDefinition, notReady:readonly st
 
 export type BoardRuntimeActivity = { id:string; activityId?:string; type?:string; state?:string; encounter?:'quest'|'boss'; verified?:boolean; thumbnailUrl?:string; thumbnailPrompt?:string; gameHtmlPath?:string; activityConfigPath?:string; targets?:string[]; wordRadarConfig?:import('./adventureBoardJson').AdventureBoardWordRadarConfig };
 /** Pure projection: presentation comes from the definition, operational facts from runtime. */
-export function renderBoardDefinition(definition:AdventureBoardDefinition, input:{boardId:string;planId:string;childId:string;domain:string;allowReadyActivitySelection?:boolean;activities:readonly BoardRuntimeActivity[];completedNodeIds?:readonly string[];selections?:Record<string,string>;companion?:import('./adventureBoardJson').AdventureBoardCompanion;notReady?:Readonly<Record<string,string>>}):import('./adventureBoardJson').AdventureBoardJson {
+export function renderBoardDefinition(definition:AdventureBoardDefinition, input:{boardId:string;planId:string;childId:string;domain:string;allowReadyActivitySelection?:boolean;activities:readonly BoardRuntimeActivity[];completedNodeIds?:readonly string[];selections?:Record<string,string>;companion?:import('./adventureBoardJson').AdventureBoardCompanion;notReady?:Readonly<Record<string,string>>;optional?:readonly string[]}):import('./adventureBoardJson').AdventureBoardJson {
   const activities = new Map(input.activities.map(activity => [activity.id,activity]));
   const completed = input.completedNodeIds ?? input.activities.filter(activity => activity.state === 'completed').map(activity => activity.id);
   const notReady = Object.keys(input.notReady ?? {}).filter(id => !completed.includes(id));
-  const frontier = journeyFrontier(definition,input.selections ?? {},completed,notReady);
+  const frontier = journeyFrontier(definition,input.selections ?? {},completed,notReady,input.optional);
   const done = new Set(completed);
   // She never sees a stop she cannot play: a not-ready activity, or a choice left with fewer than two playable options.
   const playable = playableChoiceOptions(definition,notReady);

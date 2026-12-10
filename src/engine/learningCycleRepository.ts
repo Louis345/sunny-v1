@@ -957,9 +957,12 @@ function agencyNodeIds(experiment: LearningCycleAgencyExperiment): Set<string> {
 }
 
 const notReadyNodeIds=(cycle:LearningCycleRecordV2)=>cycle.nodes.filter(node=>unavailableActivityReason(node)).map(node=>node.nodeId);
+/** A Mystery reward break is a treat she may play or skip: it never holds her board open, the Planner's next-board
+ * decision or the call, and never counts in stops left (owner, 2026-12-09). It stays playable while its board is current. */
+const optionalNodeIds=(cycle:LearningCycleRecordV2)=>cycle.nodes.filter(node=>node.role==='mystery').map(node=>node.nodeId);
 export function canonicalJourneyFrontier(cycle:LearningCycleRecordV2) {
   const definition = currentBoardInstance(cycle).definition;
-  return definition ? journeyFrontier(definition,cycle.routeSelection?.choices ?? {},cycle.nodes.filter(node=>node.state==='completed').map(node=>node.nodeId),notReadyNodeIds(cycle)) : undefined;
+  return definition ? journeyFrontier(definition,cycle.routeSelection?.choices ?? {},cycle.nodes.filter(node=>node.state==='completed').map(node=>node.nodeId),notReadyNodeIds(cycle),optionalNodeIds(cycle)) : undefined;
 }
 
 /** Stops left before this board ends and the FaceTime call is earned (owner, 2026-11-07). Only teaching and successor
@@ -967,7 +970,7 @@ export function canonicalJourneyFrontier(cycle:LearningCycleRecordV2) {
 export function canonicalStopsLeft(cycle:LearningCycleRecordV2):number|undefined {
   const board = currentBoardInstance(cycle);
   if (!board.definition || !['teaching','successor'].includes(board.kind)) return undefined;
-  return journeyStopsLeft(board.definition,cycle.routeSelection?.choices ?? {},cycle.nodes.filter(node=>node.state==='completed').map(node=>node.nodeId),notReadyNodeIds(cycle));
+  return journeyStopsLeft(board.definition,cycle.routeSelection?.choices ?? {},cycle.nodes.filter(node=>node.state==='completed').map(node=>node.nodeId),notReadyNodeIds(cycle),optionalNodeIds(cycle));
 }
 
 // Prepared practice is selectable on any subject's teaching and successor boards (one pipeline, owner
@@ -2418,6 +2421,7 @@ export function projectLearningCycle(
     activities:nodePlan.map(node => ({...node,...encounterOf(boardNodes.find(item => item.nodeId === node.id)),verified:boardNodes.find(item => item.nodeId === node.id)?.artifactBinding?.validationStatus === "passed",wordRadarConfig:node.wordRadarConfig ? {...node.wordRadarConfig} : undefined,state:boardNodes.find(item => item.nodeId === node.id)?.state})),
     selections:cycle.routeSelection?.choices,companion:{id:"elli",name:"Elli"},
     notReady:Object.fromEntries(boardNodes.flatMap(node=> { const reason = node.notReadyReason ?? unavailableActivityReason(node); return reason ? [[node.nodeId,reason]] : []; })),
+    optional:optionalNodeIds(cycle),
   }) : buildAdventureBoardFromActiveSessionPlan({
     plan: {
       ...activeSessionPlan,
