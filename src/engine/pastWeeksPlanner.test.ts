@@ -9,6 +9,7 @@ import { PAST_WEEKS_CHILD, WEEK1, WEEK2, seedPastWeeks } from "../scripts/fixtur
 import { recordedIntake } from "../scripts/fixtures/recordedIntake";
 import { recordedSpellingDiagnostic, seedSpellingLab } from "../scripts/fixtures/spellingEvidenceFirst";
 import { plainDraw, successorToolReply } from "../scripts/fixtures/successorToolConversation";
+import { readDoorRequest } from "../scripts/fixtures/plannerDoorRequest";
 import { runSpellingDiscoveryIntake } from "../scripts/ingestHomework";
 import * as canvas from "./adventureBoardCanvas";
 import { resolveAdaptiveMathDraftDir } from "./adaptiveMathDiscovery";
@@ -54,7 +55,7 @@ it("week 3's first board: the intake Planner sees one line of her earlier weeks 
   expect(opening).toContain(`Her earlier weeks (2 on record, newest first): ${WEEK2} "Subtraction with regrouping"`);
   expect(opening).toContain(`${WEEK1} "Week 8 words: -ant and -ent" (spelling, from 2026-10-26; school test 5 of 6 right (83%), graded 2026-11-02)`);
   expect(opening).not.toContain("Recall-first worked");
-  expect(sent[0].tools.map(tool => tool.name)).toContain("read_past_weeks");
+  expect(readDoorRequest(sent[0]).names).toContain("read_past_weeks");
   const [index, ant, conclusions, week] = results(sent[1]);
   expect(index.value.rows.map((row: { week: string }) => row.week)).toEqual([WEEK2, WEEK1]);
   expect(index.value.rows[1].schoolTest).toBe("5 of 6 right (83%), graded 2026-11-02");
@@ -96,7 +97,7 @@ it("the next-board question carries the same line and tool, with the archive fro
   const question = promptOf(requests[0]);
   expect(question).toContain(pastWeeksLine(readPastWeeks(PAST_WEEKS_CHILD, { rootDir, excludeHomeworkIds: [homeworkId] })));
   expect(question).toContain(`${WEEK1} "Week 8 words: -ant and -ent"`);
-  expect(requests[0].tools.map((tool: { name: string }) => tool.name)).toContain("read_past_weeks");
+  expect(readDoorRequest(requests[0]).names).toContain("read_past_weeks");
   const frozen = fs.readdirSync(path.join(rootDir, "src/context", PAST_WEEKS_CHILD, "homework/cycles/.planner", homeworkId), { recursive: true }).map(String).find(file => file.endsWith("-tools.question.json"))!;
   const saved = JSON.parse(fs.readFileSync(path.join(rootDir, "src/context", PAST_WEEKS_CHILD, "homework/cycles/.planner", homeworkId, frozen), "utf8"));
   expect(saved.facts.pastWeeks.weeks.map((week: { homeworkId: string }) => week.homeworkId)).toEqual([WEEK2, WEEK1]);
@@ -133,7 +134,7 @@ it("a new assignment's first math board reads her teaching notes and her own wor
   const { runItemsIntake } = await import("../scripts/itemsIntake");
   await runItemsIntake({ childId: PAST_WEEKS_CHILD, sourceFile, rootDir }, { send, draw: plainDraw, gameClient: game }).catch(() => undefined);
   expect(promptOf(sent[0])).toContain("She rounds by the rule but cannot say why; start from meaning.");
-  expect(sent[0].tools.map(tool => tool.name)).toEqual(expect.arrayContaining(["read_record", "read_past_weeks", "ask_parents"]));
+  expect(readDoorRequest(sent[0]).names).toEqual(expect.arrayContaining(["read_record", "read_past_weeks", "ask_parents"]));
   const [talk, notes] = results(sent[1]);
   expect(JSON.stringify(talk.value)).toContain("I don't understand rounding");
   expect(JSON.stringify(notes.value)).toContain("start from meaning");
@@ -153,7 +154,7 @@ it("week 3's first math board: the math intake question carries the line and rea
   const { runItemsIntake } = await import("../scripts/itemsIntake");
   await runItemsIntake({ childId: PAST_WEEKS_CHILD, sourceFile, rootDir }, { send, draw: plainDraw, gameClient: game }).catch(() => undefined);
   expect(promptOf(sent[0])).toContain(`Her earlier weeks (2 on record, newest first): ${WEEK2} "Subtraction with regrouping"`);
-  expect(sent[0].tools.map(tool => tool.name)).toContain("read_past_weeks");
+  expect(readDoorRequest(sent[0]).names).toContain("read_past_weeks");
   const [search] = results(sent[1]);
   expect(search.value.targets.map((row: { target: string }) => row.target)).toEqual([`p2 "Subtract 165 from 400."`]);
   expect(search.value.notes.map((row: { where: string }) => row.where)).toContain("decision 1 reason");
@@ -173,5 +174,5 @@ it("the Teaching board question carries the line and read_past_weeks when given 
   const pastWeeks = readPastWeeks(PAST_WEEKS_CHILD, { rootDir });
   await askLearningPlanner({ domain: "spelling", childId: PAST_WEEKS_CHILD, chart, extraction, packet, client, pastWeeks }).catch(() => undefined);
   expect(promptOf(sent[0])).toContain(pastWeeksLine(pastWeeks));
-  expect(sent[0].tools.map((tool: { name: string }) => tool.name)).toContain("read_past_weeks");
+  expect(readDoorRequest(sent[0]).names).toContain("read_past_weeks");
 });

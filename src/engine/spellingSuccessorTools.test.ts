@@ -108,7 +108,8 @@ describe("spelling next-board tools", () => {
       const { kit } = withExplainer();
       const tool = plannerToolDefinitions(kit.tools).find(row => row.name === "add_explainer")!;
       expect(tool.description).toContain("grade 3");
-      expect((tool as { strict?: boolean }).strict).toBeUndefined();
+      // REL-01: with her word lists out of its schema, the page tool is strict like every other tool.
+      expect((tool as { strict?: boolean }).strict).toBe(true);
     });
 
     it("serves only the words the page teaches, and carries the page to the board", () => {
@@ -149,7 +150,7 @@ describe("spelling next-board tools", () => {
     // Her built-ins and evaluations are offered by name, and checked by code rather than the strict grammar (2026-11-10).
     expect(offeredValues(fields("add_step").built_in)).toEqual(expect.arrayContaining(["act-1", "act-6"]));
     expect(offeredValues(fields("decide").prediction_evaluation_ids.items)).toEqual(["eval-1", "eval-2"]);
-    expect(fields("decide").progression_action.enum).toContain("await_calibration");
+    expect(offeredValues(fields("decide").progression_action)).toContain("await_calibration");
     expect(text).not.toContain("generate_quest");
     for (const bookkeeping of ["boardDefinition", "nodeId", "wordIds", "responseMode", "measurementRole", "portals", "edges", "position"]) expect(text).not.toContain(`"${bookkeeping}"`);
   });

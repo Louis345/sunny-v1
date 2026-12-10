@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { offeredValues } from "./plannerTransport";
+import { plannerCanSee, readDoorRequest } from "../scripts/fixtures/plannerDoorRequest";
 import { linearJourneyFixture } from "../scripts/fixtures/authoredJourney";
 import { seedSpellingLab } from "../scripts/fixtures/spellingEvidenceFirst";
 import { plainDraw, successorToolReply } from "../scripts/fixtures/successorToolConversation";
@@ -151,7 +151,7 @@ it("aims her game at the one error the Planner names", async () => {
   const f = fixture();
   (f.decision.nextInstruments[0] as Record<string, unknown>).focus = "the m before p in import";
   const planned = await plannedBoard(f);
-  expect(plannerRequests.at(-1).tools.find((tool: any) => tool.name === "add_step").input_schema.properties.focus).toBeTruthy();
+  expect(readDoorRequest(plannerRequests.at(-1)).properties("add_step")?.focus).toBeTruthy();
   expect(planned.nodes.find(row => row.implementationType === "generated-game")).toMatchObject({ focus: "the m before p in import" });
   const builder = recordedBuilder([GOOD]);
   await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
@@ -260,10 +260,10 @@ it("builds her next game from a game she played when the Planner names it, keepi
   fs.writeFileSync(path.join(f.rootDir, "src/context", f.childId, playedPath), `<!doctype html><html><body data-sunny-no-help><div id="door">Voice Gate door</div></body></html>`);
   (f.decision.nextInstruments[0] as Record<string, unknown>).buildFrom = "practice";
   const planned = await plannedBoard(f);
-  const prompt = plannerRequests.at(-1).messages[0].content[0].text as string;
-  expect(prompt).toMatch(/Games Sunny built for her that she played[^\n]*build_from/);
+  const prompt = plannerCanSee(plannerRequests.at(-1), f.rootDir);
+  expect(prompt).toMatch(/games Sunny built for her[^\n]*build_from/);
   expect(prompt).toContain('"title":"Spelling Voice Gate"');
-  expect(offeredValues(plannerRequests.at(-1).tools.find((tool: any) => tool.name === "add_step").input_schema.properties.build_from)).toContain("practice");
+  expect(readDoorRequest(plannerRequests.at(-1)).offered("add_step", "build_from")).toContain("practice");
   expect(planned.nodes.find(row => row.implementationType === "generated-game" && row.nodeId !== "practice")).toMatchObject({ buildFrom: "practice" });
   const builder = recordedBuilder([GOOD]);
   await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
@@ -287,10 +287,10 @@ it("gives the Planner and the builder each played game's track record and the Pl
     `${JSON.stringify({ sessionId: "s1", startedAt: "2026-11-10T00:22:00Z", homeworkId: "school-words", answers: {}, games: [{ title: "Spelling Voice Gate", answers: 11, right: 5, finished: true, minutesToFirstAnswer: 14.9 }], helpRequests: 4, bugsReported: 1, predictions: { checked: 0, inRange: 0 } })}\n`);
   (f.decision as Record<string, unknown>).gameNotes = [{ game: "practice", verdict: "reuse", why: "She loved the doors once she understood them." }];
   await plannedBoard(f);
-  const prompt = plannerRequests.at(-1).messages[0].content[0].text as string;
+  const prompt = plannerCanSee(plannerRequests.at(-1), f.rootDir);
   expect(prompt).toContain('"minutesToFirstAnswer":14.9');
   // Contract 64: the note is its own small write, note_game, not part of decide.
-  expect(plannerRequests.at(-1).tools.map((tool: any) => tool.name)).toContain("note_game");
+  expect(readDoorRequest(plannerRequests.at(-1)).names).toContain("note_game");
   const builder = recordedBuilder([GOOD]);
   await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
   const ask = builder.requests[0].messages[0].content as string;

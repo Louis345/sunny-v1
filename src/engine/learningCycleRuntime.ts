@@ -16,7 +16,9 @@ import { gameTrackRecord } from "./gameTrackRecord";
 import { conceptSignalSection } from "./conceptSignal";
 import { teachingNotesSection } from "./teachingNotes";
 import { READ_BACK_GRADES } from "./plannerReadBack";
-import { childFeedbackSection, experimentLedgerSection, ownerReplanLine, schoolTestSection, mathAnswersSection, mathAnswerRows, recentPlayedGames, spellingTrackRecordSection, writePlannerJournalEntry, type PlannerSelfReview } from "./plannerIntrospection";
+import { childFeedbackSection, experimentLedgerSection, ownerReplanLine, schoolTestSection, mathAnswersSection, mathAnswerRows, spellingTrackRecordSection, writePlannerJournalEntry, type PlannerSelfReview } from "./plannerIntrospection";
+import { dueForReview, itemStatusRows, tutorOpening } from "./tutorOpening";
+import { LIVE_RECORD_SECTIONS } from "../profiles/childEvidence";
 import type { LearningCycleNodeContract, PlannerExpectation, PlannerExperiment, PlannerReadBack } from "./learningCycleRepository";
 import { replayableGame } from "./spellingGameBuilder";
 import { spellingActivityCatalog } from "./assignmentPlanner";
@@ -1128,32 +1130,40 @@ export async function askPlanner(
     const systemBlocked=systemBlockedSection(cycle);
     const blockedStops=boardDeliveries(cycle).flatMap(board=>board.stops);
     console.log(` 🎮 [canonical-progression] [system-blocked-stops] [${systemBlocked?"found":"none"}] homework=${cycle.homeworkId} blocked=${blockedStops.filter(stop=>!stop.repaired).length} repaired=${blockedStops.filter(stop=>stop.repaired).length}`);
-    // The newest evidence summaries (per-word response times, frustration, help) stay in the question; older ones are in read_record.
-    const recentEvidence=JSON.stringify({academic:factualEvidence.academic.slice(-12),engagement:factualEvidence.engagement.slice(-12),companionObservations:factualEvidence.companionObservations.slice(-12)});
     // Her earlier weeks (owner, 2026-11-10): one line here, every week behind read_past_weeks. Frozen with the question.
     const pastWeeks=(()=>{try{return readPastWeeks(cycle.childId,{rootDir:opts.rootDir,homework:chart.homework as HomeworkSources,excludeHomeworkIds:[cycle.homeworkId]});}
       catch(error){console.error(` 🎮 [past-weeks] [read] [failed] homework=${cycle.homeworkId} reason=${error instanceof Error?error.message:String(error)}`);return undefined;}})();
-    const RECORD_LINE=`Her newest evidence summaries (the 12 newest of each kind; per-word response times are here):\n${recentEvidence}\nHer full record is behind read_record, a page at a time: lifecycle, assignment, theory, predictions, prediction_evaluations, evidence (all of it), observations (every answer), stops, learning_history, prior_plan, time (her minutes per session and per day: learning games, play, call, waiting, map), decisions (your earlier decisions in full), school_forecasts; and, read from her files: her_talk (everything she said to her companions, with their replies), child_signals, session_notes, choices, ratings, motivation, about_her (her profile files, IEP and teacher notes, tutor notes), teaching_notes, companion_memory, sessions, session_transcripts, screens_and_narration (what each screen showed and what the narrator read her). read_board_wording opens the exact words any board showed her. The summaries above are drawn from these.${pastWeeksLine(pastWeeks)?`\n${pastWeeksLine(pastWeeks)}`:""}`;
     const cycleFacts=()=>JSON.stringify({ lifecycle: cycle.lifecycle, assignment: cycle.assignment, theory: cycle.academicTheory, predictions: cycle.academicPredictions, predictionEvaluations: cycle.predictionEvaluations, evidence: factualEvidence, observations: factualObservations, nodes: cycle.nodes.map((node) => ({ nodeId: node.nodeId, role: node.role, title: node.title, state: node.state, routeId: node.routeId, evidenceIds: node.evidenceIds.filter((id) => !isSynthetic(id)) })) });
     // The raw record is a tool, not part of the question (2026-11-10: 431,000 characters drowned the summaries).
     const record:Record<string,unknown>=JSON.parse(cycleFacts());
+    const {learningHistory:_history,...chartInline}=childContext as Record<string,unknown>; delete chartInline.priorPlan;
+    const teachingNotes=chart.teachingNotes??[];
+    // REL-01 (owner 2026-12-10): the opening is the tutor's one-page summary. Every section the question used to paste in
+    // full (her track record, the experiment ledger, how she thinks, her feedback, school tests, handoffs, scorecards,
+    // the newest evidence, her chart) is a read_record section, one look away.
     // time: her minutes per session and per day (learning games, play, call, waiting, map), to weigh effort against results (owner, 2026-11-10).
     Object.assign(record,{stops:record.nodes,prediction_evaluations:record.predictionEvaluations,learning_history:childContext.learningHistory,prior_plan:(childContext as Record<string,unknown>).priorPlan,time:timeRecord(cycle,opts),
       // Its own earlier decisions in full (read-backs, self-reviews, calls) and its school-test forecasts (owner 2026-11-23: the whole system reachable).
       decisions:cycle.decisionHistory.filter(row=>row.eventType==="theory_decided"),school_forecasts:cycle.schoolForecasts??[],
-      // Owner 2026-11-28 (context engineering): the newest boards are in the question; every answer and game stays one lookup away.
-      every_answer:mathAnswerRows(cycle),played_games:playedGamesOf(cycle,opts)});
+      every_answer:mathAnswerRows(cycle),played_games:playedGamesOf(cycle,opts),
+      track_record:math?mathAnswersSection(cycle,{recentBoards:Number.MAX_SAFE_INTEGER}):spellingTrackRecordSection(cycle),ledger:experimentLedgerSection(cycle,schoolTestLine(schoolTest)),
+      thinking:conceptSignalSection(cycle,opts).text,ready_on_paper:readyOnPaperSection(cycle),child_feedback:childFeedbackSection(cycle,opts),school_tests:schoolTestSection(cycle),
+      handoff:handoffSection(cycle,opts),scorecard:scorecardSection(cycle,opts),system_blocked:systemBlocked||"Nothing Sunny planned failed to reach her.",
+      recent_evidence:{academic:factualEvidence.academic.slice(-12),engagement:factualEvidence.engagement.slice(-12),companionObservations:factualEvidence.companionObservations.slice(-12)},
+      chart:chartInline,teaching_notes_from_chart:teachingNotesSection(teachingNotes)});
     delete record.nodes; delete record.predictionEvaluations;
-    const {learningHistory:_history,...chartInline}=childContext as Record<string,unknown>; delete chartInline.priorPlan;
-    // How she thinks, apart from counts (owner 2026-11-22).
-    const conceptSignal=conceptSignalSection(cycle,opts);
-    const thinkingSection=conceptSignal.text;
-    // A parent's or tutor's teaching notes come first, as outside knowledge (owner 2026-11-22).
-    const teachingNotes=chart.teachingNotes??[];
-    const notesSection=`${teachingNotesSection(teachingNotes)}\n`;
     // Owner 2026-11-24: the tutor writes its experiment and bets; reality grades them (no self-review or read-back).
     const readBackFacts={childEvidence:{childId:cycle.childId,homeworkId:cycle.homeworkId,asOf:new Date().toISOString(),...(opts.rootDir?{rootDir:opts.rootDir}:{})},experiment:true};
-    const ledger=experimentLedgerSection(cycle,schoolTestLine(schoolTest));
+    const now=new Date();
+    const due=dueForReview(itemStatusRows(cycle,now),{now,daysLeft:schoolTest?.daysLeft??null});
+    const eligibilityLine=`${encounterGate?"Baseline Quest eligibility (runtime truth boundary, not a mastery judgment):":"Fresh independent evidence so far (a fact for your decision, not a gate; Quest is your call):"} ${JSON.stringify(baselineEligibility)}`;
+    /** The one-page opening for either subject, from the same facts the tools check against. */
+    const openingFor=(subject:"spelling"|"math",facts:SuccessorFacts,goal:string,rules:string[])=>tutorOpening({cycle,now,childName:chart.identity.displayName,subject,goal,
+      schoolTest:{line:schoolTestLine(schoolTest),daysLeft:schoolTest?.daysLeft??null},menu:(facts.activities??[]).map(row=>row.id),allowedActions:facts.allowedActions,
+      child:{demographics:chart.demographics,childVoice:chart.childVoice},notes:teachingNotes.map(note=>`[${note.id}] ${note.date}, ${note.source}: ${note.text.replace(/\n+/g," / ")}`),
+      lookSections:[...Object.keys(record),...LIVE_RECORD_SECTIONS.filter(name=>!(name in record))],
+      rules:[...rules,gameLoopLine(facts).trim(),facts.playedGames?.length?`She has played ${facts.playedGames.length} games Sunny built for her on this homework: read_record played_games lists them; a new generated-game can start from one with build_from.`:"",
+        eligibilityLine,ownerReplanLine(cycle).trim(),ownerNoteLine.trim(),pastWeeksLine(pastWeeks)]});
         // Math: her recorded problems exactly as saved at intake, never re-authored; the menu is the one menu minus math's stated exceptions.
     const mathQuestion=math?(()=>{
       const saved=new Map<string,NonNullable<SuccessorFacts["problems"]>[number]>();
@@ -1167,33 +1177,10 @@ export async function askPlanner(
       const facts:SuccessorFacts={builtIns:[],
         // The one game menu is declared on the full catalog (Law 16); STAGE_EXCEPTIONS["math-successor"] removes what cannot bind her problems.
         ...successorMenuFacts(spellingActivityCatalog(cycle.childId),{grade:chart.demographics?.grade,words:[]},"math-successor"),
-        evaluationIds,allowedActions:offered,idPrefix,...readBackFacts,aimedGames:true,problems,answeredProblemIds,stepProblems:stepProblemsOf(cycle),writeProblems:true,playedGames:playedGamesOf(cycle,opts),gameVerdicts:true,...shelfFacts(cycle,opts),record,...(pastWeeks?.weeks.length?{pastWeeks}:{}),...libraryFacts,rerunnable:()=>false};
-      const prompt=`You're ${chart.identity.displayName}'s tutor. You've taught for twenty years: kids with ADHD and dyslexia, anxious kids, perfectionists, kids who learned to follow steps so no one would notice they were lost. You know her from everything here: her work, her words, her family's notes, and every week you have worked with her.
-The goal: she wants to come back to Sunny, she solves problems like these on her own by the school test, and ${KEEPS_GROWING} ${schoolTestLine(schoolTest)} ${TEST_WINDOW}
-What you can do here, with your tools: decide records your call on what happens next (status, reason and progression_action; the rest of decide is there when you want it, and code locks and scores any calls and forecasts you make). Build her next board in Sunny: add_step for games Sunny builds for her around the problems you choose, add_problem to write new problems${facts.rewardBreak?', add_reward for a Mystery reward break (recorded as play, apart from her learning evidence)':''}, set_order and add_choice for her path, and finish_board to publish it. read_record, read_board_wording and read_past_weeks open everything she and you have done. ask_parents leaves a note or question for her parents in your journal (what you see, or what you want to know; teaching her is Sunny's job); it never waits for a reply. Allowed progression actions are listed below.
-Sunny runs each step as you write it. The board she has now stays as it is; yours opens when she chooses it, right away or at a later session. The kiosk screen shows up to 7 stops along any one path, counting the start, the choice and the finish. She sees each step's title. Per-problem answers, assistance and exposure are in the evidence below; her companion talks with her during each activity.
-Games Sunny can build for her:
-${JSON.stringify((facts.activities??[]).map(row=>row.id))}
-generated-game is a new game Sunny builds for her from her chart and the story you write for that step, around the problems you give it. It can teach an idea as well as practice it, and it can be aimed at one specific error you name in its focus. Sunny scores her first answer to each problem against the answer recorded at intake. add_problem writes a new problem for her (harder, or a step past her worksheet); Sunny computes its answer from the arithmetic you give, and it counts as unseen. check_first marks a step that checks what she does on her own; a problem she has answered before is recorded as practice there, never as an unseen check.
-${facts.playedGames?.length?`Games Sunny built for her that she played; a new generated-game can start from one with build_from, so she keeps what she already learned there and gets this step's content (comesBack says what that costs):
-${playedGamesLine(cycle,facts.playedGames)}
-`:""}${gameLoopLine(facts)}${notesSection}${mathAnswersSection(cycle)}
-${thinkingSection}
-${ledger}
-${readyOnPaperSection(cycle)}
-${childFeedbackSection(cycle,opts)}
-${schoolTestSection(cycle)}
-${handoffSection(cycle,opts)}
-${scorecardSection(cycle,opts)}
-${systemBlocked}${ownerReplanLine(cycle)}Her recorded problems (from her worksheet; give their ids):
-${JSON.stringify(problems.map(item=>({id:item.id,problem:item.prompt})))}
-Child chart context (her learning history and prior plan are in read_record):
-${JSON.stringify(chartInline)}
-${encounterGate ? "Baseline Quest eligibility (runtime truth boundary, not a mastery judgment):" : "Fresh independent evidence so far (a fact for your decision, not a gate; Quest is your call):"}
-${JSON.stringify(baselineEligibility)}
-Allowed progression actions: ${offered.join(", ")}
-${offered.some(action=>action==="generate_quest"||action==="generate_boss")?`Quest and Boss check problems she has not answered yet, on her own. Boss opens from her Quest results and always ends awaiting the graded test. When you choose generate_quest or generate_boss, add exactly one step with that encounter and check_first, using only problems she has not answered.
-`:""}${ownerNoteLine}${RECORD_LINE}`;
+        evaluationIds,allowedActions:offered,idPrefix,...readBackFacts,tutorOpening:true,dueForReview:due,aimedGames:true,problems,answeredProblemIds,stepProblems:stepProblemsOf(cycle),writeProblems:true,playedGames:playedGamesOf(cycle,opts),gameVerdicts:true,...shelfFacts(cycle,opts),record,...(pastWeeks?.weeks.length?{pastWeeks}:{}),...libraryFacts,rerunnable:()=>false};
+      const prompt=openingFor("math",facts,`The goal: she wants to come back to Sunny, she solves problems like these on her own by the school test, and ${KEEPS_GROWING} ${TEST_WINDOW}`,[
+        "generated-game is a new game Sunny builds for her from her chart and the story you write for that step, around the problems you give it. It can teach an idea as well as practice it, and it can be aimed at one specific error you name in its focus. Sunny scores her first answer to each problem against the answer recorded at intake. add_problem writes a new problem for her (harder, or a step past her worksheet); Sunny computes its answer from the arithmetic you give, and it counts as unseen. check_first marks a step that checks what she does on her own; a problem she has answered before is recorded as practice there, never as an unseen check.",
+        offered.some(action=>action==="generate_quest"||action==="generate_boss")?"Quest and Boss check problems she has not answered yet, on her own. Boss opens from her Quest results and always ends awaiting the graded test. When you choose generate_quest or generate_boss, add exactly one step with that encounter and check_first, using only problems she has not answered.":""]);
       return {facts,prompt};
     })():undefined;
     const facts:SuccessorFacts=mathQuestion?.facts??{builtIns:builtIns.map(node=>{const items=Object.values(node.evidenceContract.spellingItems??{});const roles=Object.values(node.evidenceContract.itemRoles??{});
@@ -1201,41 +1188,20 @@ ${offered.some(action=>action==="generate_quest"||action==="generate_boss")?`Que
       return {...(model?.spellingModel?{page:{trick:model.spellingModel.strategy.title,steps:model.spellingModel.strategy.steps,words:model.spellingModel.words.map(word=>({word:word.text,tip:word.tip})),check:model.questions?.[0]?.prompt??""}}:{}),nodeId:node.nodeId,title:node.title,implementationType:node.implementationType??"word-radar",wordIds:[...new Set(items.map(item=>item.wordId))],responseMode:items[0]?.response.mode??"spelling_letters",checkpoint:roles.length>0&&roles.every(role=>role==="fresh_checkpoint")};}),
       // The one menu (Law 16): every certified game and mode, set up fresh for the words she is given, the explainer and the reward break.
       ...successorMenuFacts(spellingActivityCatalog(cycle.childId),{grade:chart.demographics?.grade,words:[...savedSpellingItems.values()].map(item=>({wordId:item.wordId,word:item.word}))}),
-      evaluationIds,allowedActions:actions,idPrefix,
+      evaluationIds,allowedActions:actions,idPrefix,tutorOpening:true,dueForReview:due,
       // Owner, 2026-11-08: the Planner may place the board's one creature encounter (a reward; recorded as practice).
       creatureEncounters:true,
       // Contract 56: the decision carries its self-review, and her built-for-her game can be aimed at one error.
       ...readBackFacts,aimedGames:true,playedGames:playedGamesOf(cycle,opts),gameVerdicts:true,...shelfFacts(cycle,opts),record,...(pastWeeks?.weeks.length?{pastWeeks}:{}),...libraryFacts,
       // The same check the re-run step applies, asked while the Planner is still choosing.
       rerunnable:(nodeId:string,wordIds:string[])=>{const source=builtIns.find(node=>node.nodeId===nodeId);return Boolean(source&&repointReusedSetup(source,`${nodeId}-check`,wordIds.map(wordId=>({id:`check:${wordId}`,wordId}))));}};
-    const prompt=mathQuestion?.prompt??`You're ${chart.identity.displayName}'s tutor. You've taught for twenty years: kids with ADHD and dyslexia, anxious kids, perfectionists, kids who learned to follow steps so no one would notice they were lost. You know her from everything here: her work, her words, her family's notes, and every week you have worked with her.
-The goal: she wants to come back to Sunny, she knows her words by the school test, and ${KEEPS_GROWING} ${schoolTestLine(schoolTest)} ${TEST_WINDOW} ${SPELLING_TEST_CONDITIONS}
-What you can do here, with your tools: decide records your call on what happens next (status, reason and progression_action; the rest of decide is there when you want it, and code locks and scores any calls and forecasts you make). Build her next board in Sunny: add_step for games and modes, add_explainer for a lesson page${facts.rewardBreak?', add_reward for a Mystery reward break (recorded as play, apart from her learning evidence)':''}, set_order and add_choice for her path, and finish_board to publish it. read_record, read_board_wording and read_past_weeks open everything she and you have done. ask_parents leaves a note or question for her parents in your journal (what you see, or what you want to know; teaching her is Sunny's job); it never waits for a reply. Allowed progression actions are listed below.
-Sunny runs each step as you write it. The board she has now stays as it is; yours opens when she chooses it, right away or at a later session. The kiosk screen shows up to 7 stops along any one path, counting the start, the choice and the finish. She sees each step's title. Per-word response time, assistance, exposure and response mode are in the evidence below; Elli talks with her during each activity.
-Games and modes Sunny can run for her (a hidden-word Radar is an independent check; the rest are practice):
-${JSON.stringify(facts.activities!.map(row=>row.id))}
-${facts.activities!.some(row=>row.id==="generated-game")?`generated-game is a new game Sunny builds for her from her chart and the story you write for that step. It can be aimed at one specific error you name in its focus. What she picks and replays shows what she enjoys.
-`:""}${facts.playedGames?.length?`Games Sunny built for her that she played; a new generated-game can start from one with build_from, so she keeps what she already learned there and gets this step's content (comesBack says what that costs):
-${playedGamesLine(cycle,facts.playedGames)}
-`:""}${gameLoopLine(facts)}${notesSection}${spellingTrackRecordSection(cycle)}
-${thinkingSection}
-${ledger}
-${readyOnPaperSection(cycle)}
-${childFeedbackSection(cycle,opts)}
-${schoolTestSection(cycle)}
-${handoffSection(cycle,opts)}
-${scorecardSection(cycle,opts)}
-${systemBlocked}${ownerReplanLine(cycle)}Tested built-in activities she played, which you may re-run:
-${JSON.stringify(facts.builtIns.map(row=>({builtIn:row.nodeId,title:row.title,type:row.implementationType,words:row.wordIds.length,checkpoint:row.checkpoint})))}
-Saved spelling words:
-${JSON.stringify([...savedSpellingItems.values()].map(item=>({wordId:item.wordId,word:item.word})))}
-Child chart context (her learning history and prior plan are in read_record):
-${JSON.stringify(chartInline)}
-${encounterGate ? "Baseline Quest eligibility (runtime truth boundary, not a mastery judgment):" : "Fresh independent evidence so far (a fact for your decision, not a gate; Quest is your call):"}
-${JSON.stringify(baselineEligibility)}
-Allowed progression actions: ${actions.join(", ")}
-${actions.some(action=>action==="generate_quest"||action==="generate_boss")?`Quest and Boss check her own list words. Boss opens from her Quest results and always ends awaiting the graded test. When you choose generate_quest or generate_boss, add exactly one step with that encounter: a hidden-word check or her generated-game, where each word is hidden and she types it without help.
-`:""}${ownerNoteLine}${RECORD_LINE}`;
+    // Her tested built-ins she can re-run are one look away (they grow with every board).
+    record.built_ins=facts.builtIns.map(row=>({builtIn:row.nodeId,title:row.title,type:row.implementationType,words:row.wordIds.length,checkpoint:row.checkpoint}));
+    const prompt=mathQuestion?.prompt??openingFor("spelling",facts,`The goal: she wants to come back to Sunny, she knows her words by the school test, and ${KEEPS_GROWING} ${TEST_WINDOW} ${SPELLING_TEST_CONDITIONS}`,[
+      "On the menu, a hidden-word Radar is an independent check; the rest are practice.",
+      facts.activities!.some(row=>row.id==="generated-game")?"generated-game is a new game Sunny builds for her from her chart and the story you write for that step. It can be aimed at one specific error you name in its focus. What she picks and replays shows what she enjoys.":"",
+      facts.builtIns.length?`She played ${facts.builtIns.length} tested built-in activities you may re-run (add_step with its id): read_record built_ins lists them.`:"",
+      actions.some(action=>action==="generate_quest"||action==="generate_boss")?"Quest and Boss check her own list words. Boss opens from her Quest results and always ends awaiting the graded test. When you choose generate_quest or generate_boss, add exactly one step with that encounter: a hidden-word check or her generated-game, where each word is hidden and she types it without help.":""]);
     // The question is frozen when its evidence batch closes: a restart asks the same question and replays
     // the saved turns at no cost, whatever has been recorded since.
     const frozenFile=path.join(draftDir,`${decisionStage}-tools.question.json`);
@@ -1243,8 +1209,8 @@ ${actions.some(action=>action==="generate_quest"||action==="generate_boss")?`Que
     const question=fs.existsSync(frozenFile)?JSON.parse(fs.readFileSync(frozenFile,"utf8")) as {prompt:string;model:string;facts:typeof factData}:{prompt,model:plannerModel,facts:factData};
     if(!fs.existsSync(frozenFile)){fs.mkdirSync(draftDir,{recursive:true});fs.writeFileSync(`${frozenFile}.tmp`,JSON.stringify(question));fs.renameSync(`${frozenFile}.tmp`,frozenFile);}
     const kit=spellingSuccessorToolkit({...question.facts,rerunnable});
-    // Owner 2026-11-28 (context engineering): the starting size of every Planner question, so the watch sees it grow.
-    console.log(` 🎮 [planner-question] [size] homework=${cycle.homeworkId} stage=${decisionStage} prompt_chars=${question.prompt.length} tool_chars=${JSON.stringify(kit.tools.map(tool=>tool.schema)).length} boards=${cycle.boards?.length??0}`);
+    // Owner 2026-11-28 (context engineering): which board this question is; the tool loop logs its opening and tool sizes (REL-01).
+    console.log(` 🎮 [planner-question] [board] homework=${cycle.homeworkId} stage=${decisionStage} prompt_chars=${question.prompt.length} boards=${cycle.boards?.length??0} tutor_opening=${Boolean((question.facts as {tutorOpening?:boolean}).tutorOpening)}`);
     const state=kit.initialState();
     // The self-check never holds back a board: once one is drafted, a failed provider turn publishes the draft.
     const label=math?"math-next-board":"spelling-next-board";
@@ -1552,13 +1518,6 @@ function dropCommittedRequestCopies(cycle: LearningCycleRecordV2, opts: Learning
   } catch (error) {
     console.warn(` 🎮 [storage] [request-copies] [kept-uncompressed] homework=${cycle.homeworkId} reason=${error instanceof Error ? error.message : String(error)}`);
   }
-}
-
-/** Games Sunny built for her that she played, with her answers in each (owner, 2026-11-09): the Planner may build from one. */
-/** The games from her newest boards inline; older ones counted and left in read_record played_games (owner 2026-11-28). */
-function playedGamesLine(cycle:LearningCycleRecordV2,games:SuccessorFacts["playedGames"]):string{
-  const all=games??[],recent=recentPlayedGames(cycle,all),older=all.length-recent.length;
-  return `${JSON.stringify(recent)}${older?`\n(${older} games from her earlier boards on this homework: read_record played_games lists them; any can still go in build_from or note_game.)`:""}`;
 }
 
 /** Contract 64: her shelf, as a view over her own saved cycles in this subject. */

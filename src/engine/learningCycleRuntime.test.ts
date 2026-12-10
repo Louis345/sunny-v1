@@ -9,6 +9,7 @@ import { createLearningCycle, getLearningCycle, projectLearningCycle, transition
 import { pageTimeFromKiosk, recordExitChoice, advanceCanonicalCycleFromEvidence, authorizeCanonicalPlannerRetry, parseCanonicalProgressionDecision, recordCanonicalNodeCompletion, recordCanonicalLateTries } from "./learningCycleRuntime";
 import {runMathProviderStage} from "./adaptiveMathDiscovery";
 import {authorizePlannerRecoveryFromArgs} from "../scripts/authorizePlannerRecovery";
+import {plannerCanSee} from "../scripts/fixtures/plannerDoorRequest";
 
 // I2: every temp root this file makes is removed after the file runs.
 const tempRoots: string[] = [];
@@ -1255,7 +1256,8 @@ it('keeps slow correct spelling practice visible as latency evidence, not effort
   fs.writeFileSync(path.join(dir,'learning_profile.json'),JSON.stringify({childId:'reina'}));
   const create=vi.fn(async(_payload?:unknown)=>{throw Error('fixture-stop');});
   await expect(advanceCanonicalCycleFromEvidence({childId:'reina',homeworkId:'hw-runtime',client:{messages:{create,stream:(payload:unknown)=>({finalMessage:()=>create(payload)})}} as never},{rootDir})).rejects.toThrow('fixture-stop');
-  const plannerRequest=JSON.stringify(create.mock.calls[0]);
+  // REL-01: the newest evidence is one look away (read_record recent_evidence); the Planner can see it.
+  const plannerRequest=plannerCanSee(create.mock.calls[0][0],rootDir);
   // The Planner sees the slow answer as evidence; a sentence warning it is no longer needed (owner rule 2026-10-25).
   expect(plannerRequest).toContain('tomorrow: response=74000ms');
 });
