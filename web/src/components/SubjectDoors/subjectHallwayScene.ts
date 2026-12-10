@@ -685,7 +685,7 @@ export class SubjectHallwayScene {
       .catch((error: unknown) => { console.warn(" 🎮 [subject-door] [companion] [look-unavailable] drawing=own-model", error); return null; });
     const modelUrl = chosen?.modelUrl || url, look = chosen?.look;
     const vrm = await loadCompanionVrm(modelUrl.startsWith("http") || modelUrl.startsWith("/") ? modelUrl : `/${modelUrl}`, { webgpu: false });
-    if (this.disposed) return;
+    if (this.disposed) { VRMUtils.deepDispose(vrm.scene); return; }
     if (look && look.outfitId !== "none") captureXwearAvatarBindPose(vrm.scene);
     // Dressed before she enters the hallway, so the outfit never lands on her in view (SES-1209-02); a hung outfit
     // download shows her in her own clothes after a few seconds.

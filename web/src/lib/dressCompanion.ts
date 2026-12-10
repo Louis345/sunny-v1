@@ -5,7 +5,7 @@
  * gets her clothes for free. The 3D games load it as /companion/sunny-dress.js (web/vite.dress.config.ts).
  */
 import type * as THREE from "three";
-import type { VRM } from "@pixiv/three-vrm";
+import { VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { fittedCallLook } from "./callStartLook";
 import { attachWardrobeAccessory } from "./wardrobeAccessory";
 import { retainIntrinsicAccessories } from "./wardrobeAccessoryFit";
@@ -13,7 +13,7 @@ import { resolvePreparedWardrobePresentation } from "./wardrobeBodyProfiles";
 import { attachWardrobeHairCollisions } from "./wardrobeHairCollision";
 import { createInitialWardrobeStoreState, resolveEquippedWardrobeSelection, type WardrobeSelection } from "./wardrobeStore";
 import type { ChartWearing } from "./wardrobeWallet";
-import { attachXwearOutfit, captureXwearAvatarBindPose, getXwearOutfitDefinition, isXwearOutfitApprovedForAvatar } from "./xwearDress";
+import { attachXwearOutfit, captureXwearAvatarBindPose, getXwearOutfitDefinition, isXwearOutfitApprovedForAvatar, setVrmBaseClothingVisible } from "./xwearDress";
 
 export { captureXwearAvatarBindPose };
 
@@ -71,7 +71,11 @@ export async function dressCompanionVrm(
   try {
     const part: THREE.Object3D = await attachXwearOutfit(vrm.scene, outfit, look.outfitMaterialVariant ?? null, modelUrl);
     if (isCancelled()) {
+      // The attach already hid her own clothes under the garment; put them back so a late outfit never strips her.
       part.removeFromParent();
+      setVrmBaseClothingVisible(vrm.scene, true);
+      VRMUtils.deepDispose(part);
+      console.log(` 🎮 [${room}] [look] [late-outfit-discarded] outfit=${outfit.id} drawing=own-clothes`);
       return;
     }
     part.userData.disposeWardrobeColliders = attachWardrobeHairCollisions(vrm, outfit.id);
