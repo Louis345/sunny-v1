@@ -1008,8 +1008,8 @@ export function assertJourneyChoiceAvailable(cycle:LearningCycleRecordV2,choiceI
   if(unfinishedActivityClosesChoices(allowsReadyActivitySelection(cycle),cycle.nodes.filter(node=>board.nodeIds.includes(node.nodeId)).map(node=>node.state)))throw new Error('journey_choice_activity_in_progress');
   const selections=cycle.routeSelection?.choices??{};
   const completed=cycle.nodes.filter(node=>node.state==='completed').map(node=>node.nodeId);
-  journeyFrontier(definition,{...selections,[choiceId]:optionId},completed,notReadyNodeIds(cycle));
-  if(!journeyChoiceAvailable(definition,selections,completed,choiceId,notReadyNodeIds(cycle),allowsReadyActivitySelection(cycle)))throw new Error('journey_choice_not_reached');
+  journeyFrontier(definition,{...selections,[choiceId]:optionId},completed,notReadyNodeIds(cycle),optionalNodeIds(cycle));
+  if(!journeyChoiceAvailable(definition,selections,completed,choiceId,notReadyNodeIds(cycle),allowsReadyActivitySelection(cycle),optionalNodeIds(cycle)))throw new Error('journey_choice_not_reached');
 }
 
 function normalizeAgencyNodeStates(cycle: LearningCycleRecordV2): void {

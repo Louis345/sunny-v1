@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {afterEach,expect,it,vi} from 'vitest';
-import {linearJourneyFixture} from '../scripts/fixtures/authoredJourney';
+import {afterEach,describe,expect,it,vi} from 'vitest';
+import {choiceJourneyFixture,linearJourneyFixture} from '../scripts/fixtures/authoredJourney';
+import {journeyChoiceAvailable,journeyFrontier,journeyStopsLeft,renderBoardDefinition,type AdventureBoardDefinition} from '../shared/adventureBoardDefinition';
 import {seedSpellingLab} from '../scripts/fixtures/spellingEvidenceFirst';
 import {builtInWordRadar} from '../scripts/fixtures/builtInSpellingActivity';
 import {buildSpellingRecallItems} from './learningCycleIngest';
@@ -71,4 +72,44 @@ it('keeps every learning stop required',()=>{
  expect(lab.complete('treat').lifecycle).not.toMatch(/evaluating/);
  expect(canonicalJourneyFrontier(lab.cycle())?.complete).toBe(false);
  expect(canonicalStopsLeft(lab.cycle())).toBe(1);
+});
+
+// PR #79 review: a Mystery inside a fork option must not make the choice for her, and every choice rule
+// must read the same optional ids as the board's end.
+describe('a Mystery in a fork',()=>{
+ const routes=(...ids:string[])=>ids.map(id=>({id,label:`Go ${id}`,nodeIds:[id]}));
+ const fork=(opening:string[],tail:string[])=>choiceJourneyFixture(routes('treat','extra'),opening,tail) as AdventureBoardDefinition;
+
+ it('waits for her pick when one option is only the Mystery',()=>{
+  const definition=fork(['learn'],['check']);
+  expect(journeyFrontier(definition,{},['learn','check'],[],['treat'])).toMatchObject({choiceId:'choice',complete:false});
+  expect(journeyStopsLeft(definition,{},['learn','check'],[],['treat'])).toBe(1);
+  // Her pick of the Mystery is a real choice: the board then finishes.
+  expect(journeyFrontier(definition,{choice:'treat'},['learn','check'],[],['treat'])).toEqual({complete:true});
+  expect(journeyFrontier(definition,{},['learn','check','extra'],[],['treat'])).toEqual({complete:true});
+ });
+
+ it('never finishes a board of only a fork with nothing played',()=>{
+  const definition=fork([],[]);
+  expect(journeyFrontier(definition,{},[],[],['treat']).complete).toBe(false);
+  expect(journeyStopsLeft(definition,{},[],[],['treat'])).toBe(1);
+ });
+
+ it('closes the fork once the board is finished without its Mystery',()=>{
+  const definition=choiceJourneyFixture(routes('x','y'),['a'],['treat']) as AdventureBoardDefinition;
+  expect(journeyChoiceAvailable(definition,{},['a','x'],'choice',[],true,['treat'])).toBe(false);
+  const shown=renderBoardDefinition(definition,{boardId:'board',planId:'plan',childId:'synthetic',domain:'spelling',allowReadyActivitySelection:true,
+   activities:['a','x','y','treat'].map(id=>({id,verified:true,state:['a','x'].includes(id)?'completed':'ready'})),completedNodeIds:['a','x'],optional:['treat']});
+  expect(shown.nodes.find(node=>node.id==='end')!.state).toBe('completed');
+  expect(shown.nodes.find(node=>node.id==='choice')!.state).not.toBe('available');
+  expect(shown.choiceSets![0].options.every(option=>option.state==='locked')).toBe(true);
+  expect(shown.nodes.find(node=>node.activityNodeId==='treat')!.state).toBe('available');
+ });
+});
+
+it('shows an unplayed Mystery as not taken on a finished fixed-order board',()=>{
+ const shown=renderBoardDefinition(linearJourneyFixture(['learn','treat','check']) as AdventureBoardDefinition,{boardId:'board',planId:'plan',childId:'synthetic',domain:'reading',
+  activities:['learn','treat','check'].map(id=>({id,verified:true,state:id==='treat'?'ready':'completed'})),completedNodeIds:['learn','check'],optional:['treat']});
+ expect(shown.nodes.find(node=>node.id==='end')!.state).toBe('completed');
+ expect(shown.nodes.find(node=>node.activityNodeId==='treat')!.lock?.label).toBe('Not taken');
 });
