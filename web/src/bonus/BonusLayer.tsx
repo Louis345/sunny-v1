@@ -251,7 +251,9 @@ function BonusLesson({ childId, bonusId, url, onComplete }: { childId: string; b
         try {
           const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
           if (!res.ok) throw new Error(`say ${res.status}`);
-          const src = URL.createObjectURL(await res.blob());
+          const blob = await res.blob();
+          if (left) return; // she left while this line was loading
+          const src = URL.createObjectURL(blob);
           await new Promise<void>((resolve) => {
             const player = new Audio(src);
             audio.current = player;

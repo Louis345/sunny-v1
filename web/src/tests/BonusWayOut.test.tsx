@@ -89,3 +89,27 @@ describe("bonus check saves each answer", () => {
     expect(screen.queryByRole("button", { name: "Bonus" })).toBeNull();
   });
 });
+
+describe("leaving the lesson silences it", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("a lesson line still loading when she leaves never plays", async () => {
+    let finishSay: (r: Response) => void = () => {};
+    const fetchMock = stubBonus({ phase: "ready", bonusId: "b1", lessonUrl: "/api/bonus/demo-child/lesson/b1" });
+    const plain = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.endsWith("/say") ? new Promise<Response>((resolve) => { finishSay = resolve; }) : plain(url, init));
+    const played = vi.fn();
+    vi.stubGlobal("Audio", vi.fn(() => ({ play: () => { played(); return Promise.resolve(); }, pause: () => {} })));
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+    await openBonus();
+    const frame = (await screen.findByTitle("Bonus")) as HTMLIFrameElement;
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { data: { type: "bonus_say", id: 1, text: "Hop to the closest house." }, source: frame.contentWindow }));
+    });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/say"))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    await act(async () => { finishSay({ ok: true, status: 200, blob: async () => ({}) } as unknown as Response); await new Promise((r) => setTimeout(r, 20)); });
+    expect(played).not.toHaveBeenCalled();
+  });
+});
