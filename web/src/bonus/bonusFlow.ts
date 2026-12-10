@@ -5,6 +5,8 @@ export type BonusView = {
   checkpoint?: string;
   skill?: string;
   items?: { id: string; prompt: string; transfer: "near" | "far" }[];
+  /** Items of the due check she already answered (saved one by one); she resumes at the first one not here. */
+  answered?: string[];
   bonusId?: string;
   lessonUrl?: string;
   meter?: { filled: number; total: number; unlocked: boolean };

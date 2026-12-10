@@ -154,28 +154,33 @@ function BonusStar({ onTap, dim }: { onTap: () => void; dim: boolean }) {
 
 function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusView; onDone: () => void }) {
   const items = view.items ?? [];
-  const [index, setIndex] = useState(0);
+  const firstOpen = items.findIndex((row) => !(view.answered ?? []).includes(row.id));
+  const [index, setIndex] = useState(firstOpen < 0 ? 0 : firstOpen);
   const [answer, setAnswer] = useState("");
-  const answers = useRef<{ itemId: string; response: string }[]>([]);
   const [sending, setSending] = useState(false);
   const item = items[index];
 
+  // Each answer is saved the moment she taps done, so leaving halfway loses nothing.
   const submit = useCallback(async () => {
     if (!item || sending) return;
-    answers.current = [...answers.current, { itemId: item.id, response: answer }];
-    setAnswer("");
-    if (index + 1 < items.length) { setIndex(index + 1); return; }
     setSending(true);
+    let finished = index + 1 >= items.length;
     try {
-      await fetch(`/api/bonus/${encodeURIComponent(childId)}/check`, {
+      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/answer`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ checkpoint: view.checkpoint, skill: view.skill, answers: answers.current }),
+        body: JSON.stringify({ checkpoint: view.checkpoint, skill: view.skill, itemId: item.id, response: answer }),
       });
-      log("check", `sent ${view.checkpoint} ${view.skill} n=${answers.current.length}`);
+      if (!res.ok) throw new Error(`answer ${res.status}`);
+      const saved = (await res.json()) as { finished?: boolean };
+      finished = Boolean(saved.finished);
+      log("answer", `saved ${view.checkpoint} ${view.skill} ${index + 1}/${items.length}`);
     } catch (error) {
-      console.error(" 🎮 [bonus-layer] [check] [send-failed]", error);
+      console.error(" 🎮 [bonus-layer] [answer] [send-failed]", error);
     }
-    onDone();
+    setSending(false);
+    setAnswer("");
+    if (finished || index + 1 >= items.length) { onDone(); return; }
+    setIndex(index + 1);
   }, [answer, childId, index, item, items.length, onDone, sending, view.checkpoint, view.skill]);
 
   if (!item) return null;

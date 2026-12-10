@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import type { Express, Request, Response } from "express";
 import Anthropic from "@anthropic-ai/sdk";
-import { BLIND_CHECK_SKILLS, BLIND_CHECKPOINTS, generateBlindCheck, gradeBlindAnswer, type BlindCheckSkill, type BlindCheckpoint } from "./blindCheck";
+import { generateBlindCheck, gradeBlindAnswer, type BlindCheckSkill } from "./blindCheck";
 import { finishBonus, meterView, startBonusCycle } from "./bonusCycle";
 import { bonusEnabledFor, bonusPhase, type BonusState, type CheckRecord } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, lessonPath, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
@@ -181,7 +181,8 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     }
     if (phase.phase === "check") {
       const check = generateBlindCheck({ childId, skill: phase.skill, checkpoint: phase.checkpoint });
-      return { ...base, ...phase, items: check.items.map(({ id, prompt, transfer }) => ({ id, prompt, transfer })) };
+      const partial = state.partial?.checkpoint === phase.checkpoint && state.partial.skill === phase.skill ? state.partial : null;
+      return { ...base, ...phase, items: check.items.map(({ id, prompt, transfer }) => ({ id, prompt, transfer })), answered: partial?.answers.map((a) => a.itemId) ?? [] };
     }
     if (phase.phase === "ready") return { ...base, ...phase, lessonUrl: `/api/bonus/${childId}/lesson/${phase.bonusId}` };
     return { ...base, ...phase };
@@ -197,29 +198,38 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     }
   });
 
-  app.post("/api/bonus/:childId/check", (req: Request, res: Response) => {
+  // One answer at a time, saved as she gives it; the check is graded once every item has an answer.
+  app.post("/api/bonus/:childId/answer", (req: Request, res: Response) => {
     const childId = childParam(req);
     if (!childId || !enabled(childId)) return res.status(404).json({ error: "bonus_off" });
-    const body = (req.body ?? {}) as { checkpoint?: string; skill?: string; answers?: { itemId?: string; response?: string }[] };
+    const body = (req.body ?? {}) as { checkpoint?: string; skill?: string; itemId?: string; response?: string };
     const state = readBonusState(childId, root);
     const phase = bonusPhase(state, deps.now());
     if (phase.phase !== "check" || phase.checkpoint !== body.checkpoint || phase.skill !== body.skill) {
       return res.status(409).json({ error: "bonus_check_not_due", due: phase });
     }
-    const checkpoint = body.checkpoint as BlindCheckpoint;
-    const skill = body.skill as BlindCheckSkill;
-    if (!BLIND_CHECKPOINTS.includes(checkpoint) || !BLIND_CHECK_SKILLS.includes(skill)) return res.status(400).json({ error: "bonus_check_bad_input" });
+    const { checkpoint, skill } = phase;
     const items = generateBlindCheck({ childId, skill, checkpoint }).items;
-    const given = new Map((body.answers ?? []).map((a) => [String(a.itemId), String(a.response ?? "")]));
-    const answers = items.map((item) => {
-      const response = given.get(item.id) ?? "";
-      return { itemId: item.id, response, correct: gradeBlindAnswer(item, response) };
+    const itemId = String(body.itemId ?? "");
+    if (!items.some((item) => item.id === itemId)) return res.status(400).json({ error: "bonus_check_bad_item" });
+    const now = deps.now().toISOString();
+    const earlier = state.partial?.checkpoint === checkpoint && state.partial.skill === skill ? state.partial.answers : [];
+    const answers = [...earlier.filter((a) => a.itemId !== itemId), { itemId, response: String(body.response ?? ""), answeredAt: now }];
+    if (answers.length < items.length) {
+      writeBonusState({ ...state, partial: { checkpoint, skill, answers } }, root);
+      console.log(` 🎮 [bonus] [answer] [saved] child=${childId} ${checkpoint} ${skill} ${answers.length}/${items.length}`);
+      return res.json({ saved: true, finished: false, answered: answers.length, total: items.length });
+    }
+    const given = new Map(answers.map((a) => [a.itemId, a]));
+    const graded = items.map((item) => {
+      const a = given.get(item.id)!;
+      return { itemId: item.id, response: a.response, correct: gradeBlindAnswer(item, a.response), answeredAt: a.answeredAt };
     });
-    const record: CheckRecord = { skill, checkpoint, right: answers.filter((a) => a.correct).length, total: items.length, takenAt: deps.now().toISOString(), answers };
-    writeBonusState({ ...state, checks: [...state.checks, record] }, root);
+    const record: CheckRecord = { skill, checkpoint, right: graded.filter((a) => a.correct).length, total: items.length, takenAt: now, answers: graded };
+    writeBonusState({ ...state, partial: null, checks: [...state.checks, record] }, root);
     appendBonusEvent(childId, { type: "check_taken", skill, checkpoint, right: record.right, total: record.total }, root);
     console.log(` 🎮 [bonus] [check] [graded] child=${childId} ${checkpoint} ${skill} ${record.right}/${record.total}`);
-    res.json({ right: record.right, total: record.total, next: view(childId) });
+    res.json({ saved: true, finished: true, right: record.right, total: record.total });
   });
 
   app.post("/api/bonus/:childId/start", (req: Request, res: Response) => {

@@ -48,9 +48,10 @@ describe("bonus routes", () => {
   async function answerDay0(post: (r: string, b: unknown) => Promise<{ status: number; body: any }>) {
     for (const skill of ["rounding", "three-digit-subtraction"] as const) {
       const check = generateBlindCheck({ childId: "demo-child", skill, checkpoint: "day0" });
-      const answers = check.items.map((item, i) => ({ itemId: item.id, response: i < 3 ? String(item.answer) : "0" }));
-      const res = await post("/api/bonus/demo-child/check", { checkpoint: "day0", skill, answers });
-      expect(res.status).toBe(200);
+      for (const [i, item] of check.items.entries()) {
+        const res = await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill, itemId: item.id, response: i < 3 ? String(item.answer) : "0" });
+        expect(res.status).toBe(200);
+      }
     }
   }
 
@@ -78,7 +79,7 @@ describe("bonus routes", () => {
 
   it("grades a check, refuses the wrong one, then builds the first bonus", async () => {
     const { get, post, deps } = start();
-    const wrong = await post("/api/bonus/demo-child/check", { checkpoint: "day0", skill: "three-digit-subtraction", answers: [] });
+    const wrong = await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "three-digit-subtraction", itemId: "three-digit-subtraction:day0:1", response: "5" });
     expect(wrong.status).toBe(409);
     await answerDay0(post);
     const ready = await settle(get);
@@ -87,6 +88,24 @@ describe("bonus routes", () => {
     expect(deps.deliver).toHaveBeenCalledTimes(1);
     const lesson = await get(ready.body.lessonUrl);
     expect(lesson.body).toContain("bonus_complete");
+  });
+
+  it("saves each answer as she gives it, so leaving halfway loses nothing", async () => {
+    const { get, post, contextRoot } = start();
+    const items = generateBlindCheck({ childId: "demo-child", skill: "rounding", checkpoint: "day0" }).items;
+    const first = await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: items[0].id, response: String(items[0].answer) });
+    expect(first.body).toMatchObject({ saved: true, finished: false });
+    const back = await get("/api/bonus/demo-child");
+    expect(back.body).toMatchObject({ phase: "check", skill: "rounding", answered: [items[0].id] });
+    const stray = await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: "not-an-item", response: "1" });
+    expect(stray.status).toBe(400);
+    for (const item of items.slice(1)) await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: item.id, response: "0" });
+    const state = JSON.parse(fs.readFileSync(path.join(contextRoot, "demo-child", "bonus", "state.json"), "utf8"));
+    expect(state.partial ?? null).toBeNull();
+    expect(state.checks[0]).toMatchObject({ skill: "rounding", checkpoint: "day0", right: 1, total: 10 });
+    expect(state.checks[0].answers[0]).toMatchObject({ itemId: items[0].id, correct: true });
+    expect(typeof state.checks[0].answers[0].answeredAt).toBe("string");
+    expect((await get("/api/bonus/demo-child")).body).toMatchObject({ phase: "check", skill: "three-digit-subtraction", answered: [] });
   });
 
   it("fills one bar per finished bonus whatever the score and grants chess once on the last bar", async () => {

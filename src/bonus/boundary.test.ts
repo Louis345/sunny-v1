@@ -12,6 +12,7 @@ const ALLOWED = new Set([
   "src/server/game-event-handler.ts",
   "web/src/App.tsx",
   "web/src/tests/bonusFlow.test.ts",
+  "web/src/tests/BonusWayOut.test.tsx",
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {

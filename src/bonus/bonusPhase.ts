@@ -11,7 +11,14 @@ export type CheckRecord = {
   right: number;
   total: number;
   takenAt: string;
-  answers: { itemId: string; response: string; correct: boolean }[];
+  answers: { itemId: string; response: string; correct: boolean; answeredAt?: string }[];
+};
+
+/** A check she has started: each answer is saved the moment she gives it, so leaving loses nothing. */
+export type PartialCheck = {
+  skill: BlindCheckSkill;
+  checkpoint: BlindCheckpoint;
+  answers: { itemId: string; response: string; answeredAt: string }[];
 };
 
 export type TutorPlan = {
@@ -40,6 +47,7 @@ export type BonusState = {
   plan: TutorPlan | null;
   checks: CheckRecord[];
   bonuses: BonusRecord[];
+  partial?: PartialCheck | null;
   blockedSessions?: number;
 };
 

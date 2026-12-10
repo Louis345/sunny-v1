@@ -14,7 +14,7 @@ const items = [
 ];
 
 function stubBonus(view: Record<string, unknown>) {
-  const fetchMock = vi.fn(async (url: string) => {
+  const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
     if (url.startsWith("/api/bonus/") && !url.includes("/start") && !url.includes("/say")) {
       return new Response(JSON.stringify({ enabled: true, meter: { filled: 0, total: 3, unlocked: false }, prize, ...view }), { status: 200 });
     }
@@ -51,5 +51,20 @@ describe("bonus screens always have a way out", () => {
     fireEvent.click(screen.getByRole("button", { name: "Leave" }));
     await waitFor(() => expect(screen.queryByTitle("Bonus")).toBeNull());
     expect(screen.getByRole("button", { name: "Bonus" })).toBeTruthy();
+  });
+});
+
+describe("bonus check saves each answer", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("sends each answer when she taps done, and resumes at the first question she hasn't answered", async () => {
+    const fetchMock = stubBonus({ phase: "check", checkpoint: "day0", skill: "rounding", items, answered: ["rounding:day0:1"] });
+    await openBonus();
+    await screen.findByText("Round 83 to the nearest ten.");
+    fireEvent.click(screen.getByRole("button", { name: "8" }));
+    fireEvent.click(screen.getByRole("button", { name: "0" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
+    const sent = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/answer"));
+    expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ checkpoint: "day0", skill: "rounding", itemId: "rounding:day0:2", response: "80" });
   });
 });
