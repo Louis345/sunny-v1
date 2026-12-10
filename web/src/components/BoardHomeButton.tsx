@@ -18,26 +18,52 @@ export function boardReturnUrl(search: string, callSource: string): string | nul
   return `/?${back.toString()}`;
 }
 
+/** Sends her to the board. Returns false (and logs) when the browser refused, so the caller can let her tap again. */
 export function returnToBoard(
   source: "button" | "hangup",
   url: string,
   assign: (url: string) => void = (next) => window.location.assign(next),
-): void {
-  console.log(` 🎮 [call] [return-to-board] [done] source=${source}`);
-  assign(url);
+): boolean {
+  try {
+    assign(url);
+    console.log(` 🎮 [call] [return-to-board] [done] source=${source}`);
+    return true;
+  } catch (err) {
+    console.error(` 🎮 [call] [return-to-board] [failed] source=${source}`, err);
+    return false;
+  }
 }
 
-export function BoardHomeButton({ url, onBeforeLeave }: { url: string; onBeforeLeave?: () => void }) {
+/** The question bar under the call is up to 860 px wide and centred; below this width it reaches the corner. */
+const LIFT_ABOVE_CALL_BAR_CSS = "@media (max-width: 1060px) { .sunny-board-home { bottom: 104px !important; } }";
+
+export function BoardHomeButton({ url, onBeforeLeave, onLeaveFailed }: {
+  url: string;
+  onBeforeLeave?: () => void;
+  /** Leaving failed: reset any guard so a second tap (or hang-up) can try again. */
+  onLeaveFailed?: () => void;
+}) {
   const leftRef = useRef(false);
   return (
+    <>
+    <style>{LIFT_ABOVE_CALL_BAR_CSS}</style>
     <button
       type="button"
       aria-label="Back to my board"
+      className="sunny-board-home"
       onClick={() => {
         if (leftRef.current) return;
         leftRef.current = true;
-        onBeforeLeave?.();
-        returnToBoard("button", url);
+        try {
+          onBeforeLeave?.();
+        } catch (err) {
+          console.error(" 🎮 [call] [return-to-board] [close-failed]", err);
+        } finally {
+          if (!returnToBoard("button", url)) {
+            leftRef.current = false;
+            onLeaveFailed?.();
+          }
+        }
       }}
       style={{
         position: "fixed", right: 16, bottom: 16, zIndex: 120, width: 76, height: 76, borderRadius: 22, padding: 0,
@@ -50,5 +76,6 @@ export function BoardHomeButton({ url, onBeforeLeave }: { url: string; onBeforeL
         <rect x="18" y="26" width="8" height="13" rx="1.5" fill="#3c145a" />
       </svg>
     </button>
+    </>
   );
 }

@@ -6,6 +6,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { chromium } from "playwright";
+import { CompanionVideoCallOverlay } from "../components/CompanionVideoCallOverlay";
 
 /**
  * SES-1209-09 (human-caught on the kiosk, 2026-12-09): the board's earned call ticket opened the Neon FaceTime picker,
@@ -18,7 +19,7 @@ import { chromium } from "playwright";
 type BoardReturnModule = {
   boardReturnUrl: (search: string, callSource: string) => string | null;
   returnToBoard: (source: "button" | "hangup", url: string, assign?: (url: string) => void) => void;
-  BoardHomeButton: (props: { url: string; onBeforeLeave?: () => void }) => ReactElement;
+  BoardHomeButton: (props: { url: string; onBeforeLeave?: () => void; onLeaveFailed?: () => void }) => ReactElement;
 };
 const modulePath = "../components/BoardHomeButton";
 const load = () => import(/* @vite-ignore */ modulePath).catch(() => null) as Promise<BoardReturnModule | null>;
@@ -80,6 +81,84 @@ describe("a child can always get from FaceTime back to her board", () => {
     Object.defineProperty(window, "location", { configurable: true, value: realLocation });
     logs.mockRestore();
   });
+
+  // Review catch on PR #76: a guard that never resets would leave her with a dead house and no other way out.
+  it("if closing the call throws, she still goes back to the board", async () => {
+    const mod = await load();
+    const realLocation = window.location;
+    const assign = vi.fn();
+    Object.defineProperty(window, "location", { configurable: true, value: { ...realLocation, assign } });
+    const logs = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const Home = mod!.BoardHomeButton;
+    render(<Home url="/?child=lab-child" onBeforeLeave={() => { throw new Error("close failed"); }} />);
+    fireEvent.click(screen.getByRole("button", { name: /back to my board/i }));
+    expect(assign).toHaveBeenCalledWith("/?child=lab-child");
+    Object.defineProperty(window, "location", { configurable: true, value: realLocation });
+    logs.mockRestore();
+    errors.mockRestore();
+  });
+
+  it("if leaving fails, it logs, resets, and a second tap tries again", async () => {
+    const mod = await load();
+    const realLocation = window.location;
+    const assign = vi.fn().mockImplementationOnce(() => { throw new Error("navigation blocked"); });
+    Object.defineProperty(window, "location", { configurable: true, value: { ...realLocation, assign } });
+    const logs = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const onLeaveFailed = vi.fn();
+    const Home = mod!.BoardHomeButton;
+    render(<Home url="/?child=lab-child" onLeaveFailed={onLeaveFailed} />);
+    const home = screen.getByRole("button", { name: /back to my board/i });
+    fireEvent.click(home);
+    expect(errors.mock.calls.some((call) => String(call[0]).includes(" 🎮 [call] [return-to-board] [failed]"))).toBe(true);
+    expect(onLeaveFailed).toHaveBeenCalledTimes(1);
+    fireEvent.click(home);
+    expect(assign).toHaveBeenCalledTimes(2);
+    expect(logs).toHaveBeenCalledWith(" 🎮 [call] [return-to-board] [done] source=button");
+    Object.defineProperty(window, "location", { configurable: true, value: realLocation });
+    logs.mockRestore();
+    errors.mockRestore();
+  });
+
+  it("the showroom resets its leaving guard when leaving fails, so hang-up works again", () => {
+    expect(showroomSrc).toMatch(/onLeaveFailed=\{\(\) => \{\s*leavingForBoardRef\.current = false;/);
+  });
+
+  // Review catch on PR #76: in narrower windows the house covered the right-most button of the typed-question bar.
+  it("the house covers no call-screen button and stays tappable, wide or narrow", async () => {
+    const mod = await load();
+    const noop = () => undefined;
+    const overlay = renderToStaticMarkup(
+      <CompanionVideoCallOverlay open companionName="Lab" phase="live" cameraState="live" talkPhase="idle" responseText="" error={null} question=""
+        statusCopy={{ heading: "Video Chat", status: "Camera live", helperText: "" }}
+        primaryBackground="#333" portrait={<div style={{ width: "100%", height: 260 }} />}
+        onGoShopping={noop} onAskVoice={noop} onQuestionChange={noop} onSubmitQuestion={noop} onLook={noop} onStartCamera={noop} onStopCamera={noop} onEnd={noop} />,
+    );
+    const Home = mod!.BoardHomeButton;
+    const house = renderToStaticMarkup(<Home url="/?child=lab-child" />);
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`<body>${overlay}${house}</body>`);
+      for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 700 }, { width: 900, height: 700 }]) {
+        await page.setViewportSize(size);
+        const result = await page.evaluate(() => {
+          const home = document.querySelector<HTMLElement>("[aria-label='Back to my board']")!;
+          const points = (r: DOMRect, inset: number) => [[r.left + inset, r.top + inset], [r.right - inset, r.top + inset], [r.left + inset, r.bottom - inset], [r.right - inset, r.bottom - inset], [r.left + r.width / 2, r.top + r.height / 2]];
+          const covered = [...document.querySelectorAll<HTMLElement>("[role=dialog] button")]
+            .filter((b) => b.getBoundingClientRect().width > 0)
+            .filter((b) => points(b.getBoundingClientRect(), 3).some(([x, y]) => home.contains(document.elementFromPoint(x!, y!))))
+            .map((b) => b.getAttribute("aria-label") ?? b.textContent);
+          const homeTappable = points(home.getBoundingClientRect(), 12).every(([x, y]) => home.contains(document.elementFromPoint(x!, y!)));
+          return { covered, homeTappable };
+        });
+        expect(result, `at ${size.width}x${size.height}`).toEqual({ covered: [], homeTappable: true });
+      }
+    } finally {
+      await browser.close();
+    }
+  }, 30_000);
 
   // Review catch on PR #76: the call clock sat on top of the house in the same corner during every earned call.
   it("the house never shares a corner with the call clock, at any window size", async () => {

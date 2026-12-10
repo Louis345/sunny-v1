@@ -8125,6 +8125,9 @@ export function CompanionShowroom({
 	            goodbyeAudioRef.current?.pause();
 	            if (showroomVideoChatOpen) closeShowroomVideoChatNow("home_button");
 	          }}
+	          onLeaveFailed={() => {
+	            leavingForBoardRef.current = false;
+	          }}
 	        />
 	      )}
 
