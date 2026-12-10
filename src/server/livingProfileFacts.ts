@@ -3,6 +3,7 @@ import { openChart } from "../chart/db";
 import { readLivingProfile } from "../chart/livingProfile";
 export { livingProfileLines, readLivingProfile } from "../chart/livingProfile";
 import { recordFact } from "../chart/spelling/record";
+import { extractChildFactsWithHaiku, type ChildFactsExtractor, type ChildFactsTurn } from "./childFactExtractor";
 
 /** What the memory summarizer may propose about her; code decides what is kept. */
 export type ProposedChildFact = { topic: string; kind: string; statement: string; quote: string; speaker: "child" | "someone_else"; judgment?: string };
@@ -17,7 +18,7 @@ const chartReady = () => Boolean(process.env.SUNNY_CHART_DIR?.trim());
  * Keeps each proposed fact only when it came from her (the child who opened the call) and its quote is found in her own
  * words in this call. Everything else is logged and dropped. Never throws into the call.
  */
-export function recordLivingFactsFromCall(input: { childId: string; companionId: string; events: CallEvent[]; proposed: unknown }): number {
+export function recordLivingFactsFromCall(input: { childId: string; companionId: string; events: CallEvent[]; proposed: unknown; sessionId?: string }): number {
   const proposed = Array.isArray(input.proposed) ? input.proposed.slice(0, 6) as ProposedChildFact[] : [];
   if (!proposed.length) return 0;
   if (!chartReady()) {
@@ -35,7 +36,7 @@ export function recordLivingFactsFromCall(input: { childId: string; companionId:
       if (why) { console.log(` 🎮 [living-profile] [fact] [dropped] child=${input.childId} reason=${why} topic=${JSON.stringify(fact?.topic ?? "")}`); continue; }
       const factId = `fact:${crypto.createHash("sha256").update(`${input.childId}:${fact.topic.trim().toLowerCase()}:${plain(quote)}:${sources[0].id}`).digest("hex").slice(0, 20)}`;
       recordFact(db, "child.fact_learned", { factId, topic: fact.topic.trim().slice(0, 80), kind: fact.kind as never, statement: fact.statement.trim().slice(0, 600), quote: quote.slice(0, 600),
-        speaker: "caller_child", sessionId: `call:${input.companionId}:${sources[0].createdAt}`, companionId: input.companionId, sourceEventIds: sources.map(event => event.id),
+        speaker: "caller_child", sessionId: input.sessionId ?? `call:${input.companionId}:${sources[0].createdAt}`, companionId: input.companionId, sourceEventIds: sources.map(event => event.id),
         ...(JUDGMENTS.has(String(fact.judgment)) && { judgment: fact.judgment as never }) },
         { occurred_at: sources[0].createdAt });
       kept += 1;
@@ -46,5 +47,34 @@ export function recordLivingFactsFromCall(input: { childId: string; companionId:
   } finally {
     db?.close();
   }
+  return kept;
+}
+
+/**
+ * One path from what she said to her chart, for FaceTime calls and homework sessions alike (SES-1209-07: a dislike she
+ * told her companion during homework never reached her chart). The extractor judges each line; the recorder keeps only
+ * her own quoted words. Never throws.
+ */
+export async function extractAndRecordChildFacts(
+  input: { childId: string; companionId: string; events: Array<ChildFactsTurn & { activityContext?: unknown }>; source: string; sessionId?: string },
+  extractFacts: ChildFactsExtractor = extractChildFactsWithHaiku,
+): Promise<number> {
+  const { childId, companionId, source } = input;
+  const spoken = input.events.filter((event) => !event.activityContext && event.questionText.trim());
+  let proposed: ProposedChildFact[] = [];
+  if (spoken.length) {
+    try {
+      const known = (readLivingProfile(childId)?.current ?? []).map((fact) => ({ topic: fact.topic, statement: fact.statement, learnedOn: fact.learnedOn }));
+      proposed = await extractFacts({ childId, companionId, events: spoken, knownFacts: known });
+    } catch (error) {
+      console.error(` 🎮 [living-profile] [facts] [extract_failed] child=${childId} companion=${companionId} source=${source} reason=${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (!proposed.length) {
+    console.log(` 🎮 [living-profile] [facts] [none] child=${childId} companion=${companionId} spoken=${spoken.length} source=${source}`);
+    return 0;
+  }
+  const kept = recordLivingFactsFromCall({ childId, companionId, events: input.events, proposed, sessionId: input.sessionId });
+  console.log(` 🎮 [living-profile] [facts] [saved] child=${childId} source=${source} facts=${kept} companion=${companionId}`);
   return kept;
 }

@@ -1,5 +1,5 @@
-import { readLivingProfile, recordLivingFactsFromCall, type ProposedChildFact } from "./livingProfileFacts";
-import { extractChildFactsWithHaiku, type ChildFactsExtractor } from "./childFactExtractor";
+import { extractAndRecordChildFacts } from "./livingProfileFacts";
+import type { ChildFactsExtractor } from "./childFactExtractor";
 import Anthropic from "@anthropic-ai/sdk";
 import crypto from "crypto";
 import fs from "fs";
@@ -665,17 +665,8 @@ export async function maybeCompactCompanionInteractionMemory(
   relationship.save(nextMemory);
   // Her living profile: what she said about herself, extracted by its own step (the relationship summary left it out
   // 3 of 3 times in a replay of a real call), then kept only when her own words in this call carry it.
-  const spoken = events.filter((event) => !event.activityContext && event.questionText.trim());
-  if (spoken.length) {
-    let proposed: ProposedChildFact[] = [];
-    try {
-      const known = (readLivingProfile(childId)?.current ?? []).map((fact) => ({ topic: fact.topic, statement: fact.statement, learnedOn: fact.learnedOn }));
-      proposed = await (opts.extractFacts ?? extractChildFactsWithHaiku)({ childId, companionId, events: spoken, knownFacts: known });
-    } catch (error) {
-      console.error(` 🎮 [living-profile] [facts] [extract_failed] child=${childId} companion=${companionId} reason=${error instanceof Error ? error.message : String(error)}`);
-    }
-    if (!proposed.length) console.log(` 🎮 [living-profile] [facts] [none] child=${childId} companion=${companionId} spoken=${spoken.length}`);
-    recordLivingFactsFromCall({ childId, companionId, events, proposed });
+  if (events.some((event) => !event.activityContext && event.questionText.trim())) {
+    await extractAndRecordChildFacts({ childId, companionId, events, source: "companion_call" }, opts.extractFacts);
   }
   console.log(
     ` 🎮 [companion-memory] [compact] [ok] child=${childId} companion=${companionId} events=${events.length}`,
