@@ -11,6 +11,15 @@ import type {
 
 export type LearningBoardKind = "probe" | "teaching" | "successor" | "legacy";
 
+/** The "board is finished" rule a new board is made under. 1: a Mystery is optional. A change to when a board
+ * finishes bumps this, so it reaches only boards made after it, never a board she is playing (REL-04). */
+export const BOARD_FINISH_RULE = 1;
+/** When the kiosk first ran rule 1 (the optional Mystery, PR #79): the start of the kiosk process that ran its deploy.
+ * An unstamped board published from then on counts as rule 1, earlier ones rule 0, so stamping changes no board. */
+export const OPTIONAL_MYSTERY_RULE_SINCE = "2026-12-10T04:43:00Z";
+export const boardFinishRule = (board: Pick<LearningBoardInstance, "finishRule" | "publishedAt">): number =>
+  board.finishRule ?? (board.publishedAt && Date.parse(board.publishedAt) >= Date.parse(OPTIONAL_MYSTERY_RULE_SINCE) ? 1 : 0);
+
 /** One complete, immutable published board inside the canonical cycle (contract 21). */
 export type LearningBoardInstance = {
   boardId: string;
@@ -22,6 +31,8 @@ export type LearningBoardInstance = {
   nodeIds: string[];
   agencyExperiment?: LearningCycleAgencyExperiment;
   topologyHash: string;
+  /** The finish rule this board was made under; absent means every stop counts, the Mystery too. */
+  finishRule?: number;
   /** Null while the complete successor is still being implemented and verified. */
   publishedAt: string | null;
 };
@@ -99,6 +110,7 @@ export function publishBoardInstance(cycle: LearningCycleRecordV2, input: Publis
     ...structuredClone(input),
     boardId: `${cycle.homeworkId}:board:${boards.length + 1}`,
     topologyHash: "",
+    finishRule: BOARD_FINISH_RULE,
   };
   board.topologyHash = boardTopologyHash(cycle, board);
   console.log(` 🎮 [learning-board] [publish] [${board.boardId}] kind=${board.kind} decision=${board.plannerDecisionId ?? "none"} nodes=${board.nodeIds.length}`);
