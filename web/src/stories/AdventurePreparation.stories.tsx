@@ -3,6 +3,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { AdventurePreparationScreen, type AdventurePreparationScreenProps, type PreparationItem } from "../components/AdventurePreparation/AdventurePreparationScreen";
 import { type PreparationEvent, type PreparationState } from "../components/AdventurePreparation/adventurePreparationMachine";
 import { useAdventurePreparation } from "../components/AdventurePreparation/useAdventurePreparation";
+import { BoardBuildingWait } from "../components/AdventurePreparation/BoardBuildingWait";
+import { SubjectDoorsGate } from "../components/SubjectDoors/SubjectDoorsGate";
+import type { SubjectDoor } from "../../../src/shared/subjectDoor";
+import type { GenerationStatus } from "../hooks/useAdaptiveMathGenerationRefresh";
 
 /**
  * "Getting your next adventure ready": the wait between Discovery and the new map.
@@ -145,3 +149,40 @@ export const S17FlowerThirsty = flowerCard({ progress: 0.7, before: 0.7, drops: 
 export const S18FlowerWilted = flowerCard({ progress: 1, before: 1, drops: 0, thirst: 2, bloom: true });
 export const S19FlowerFullBloom = flowerCard({ progress: 1, before: 0.9, drops: 6, thirst: 0, bloom: true });
 export const S12ReportCardTray = kiosk("build", { items: ilaBoard5 });
+
+// REL-03 (2026-12-10): her subject's door while its next board builds. Pictures only: flower, right words, a castle that
+// fills on real server steps, the moon to rest, and the house button her doors draw over every waiting screen. Invented data.
+const waitStatus = (phase: string, ready: number, total: number): GenerationStatus => ({
+  phase, updatedAt: "story", nodes: Array.from({ length: total }, (_, index) => ({ nodeId: `n${index}`, status: index < ready ? "ready" : "preparing" })),
+});
+const waitDoors: SubjectDoor[] = [{ domain: "spelling", ready: true, building: false, testDate: null, current: true }];
+const waitingDoor = (status: GenerationStatus, blocked = false): Story => ({
+  render: () => (
+    <Frame size="kiosk">
+      <div style={{ position: "relative", width: "100%", height: "100%", transform: "translateZ(0)" }}>
+        <SubjectDoorsGate childId="story-kid" subjects={waitDoors} inGame={false} waiting completedStops={4} companion={null}
+          refreshPacket={async () => null} sendEvent={noop}>
+          <BoardBuildingWait childId="story-kid" status={status} blocked={blocked} onReady={async () => ({})} onRest={noop}
+            flower={{ progress: 0.55, before: 0.55, drops: 0, thirst: 0, bloom: false }} rightWords={["lantern", "harbor", "pebble", "meadow", "candle"]} />
+        </SubjectDoorsGate>
+      </div>
+    </Frame>
+  ),
+});
+export const S20WaitingDoorPlanning = waitingDoor(waitStatus("targeted_planning", 0, 0));
+export const S21WaitingDoorBuildingHalf = waitingDoor(waitStatus("board_generating", 2, 4));
+export const S22WaitingDoorAlmostReady = waitingDoor(waitStatus("board_generating", 4, 4));
+export const S23WaitingDoorBlocked = waitingDoor(waitStatus("needs_attention", 1, 4), true);
+// REL-03 review: the preparation screen under her doors' house button, to check it never covers her leftmost word card.
+export const S24PreparationWithHouseButton: Story = {
+  render: () => (
+    <Frame size="kiosk">
+      <div style={{ position: "relative", width: "100%", height: "100%", transform: "translateZ(0)" }}>
+        <SubjectDoorsGate childId="story-kid" subjects={waitDoors} inGame={false} waiting completedStops={4} companion={null}
+          refreshPacket={async () => null} sendEvent={noop}>
+          <AdventurePreparationScreen {...screenFor("build", { elliSlot: undefined })} />
+        </SubjectDoorsGate>
+      </div>
+    </Frame>
+  ),
+};

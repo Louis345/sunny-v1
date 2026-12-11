@@ -101,12 +101,13 @@ import {
   type HomeworkRegenerateSuccess,
 } from "./utils/adventureBoardGeneratedChoices";
 import { useChildExperiencePacket } from "./hooks/useChildExperiencePacket";
-import { SubjectDoorsGate, homeDoorVisible, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
+import { SubjectDoorsGate, subjectDoorFlags, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
 import { analyserLevel } from "./utils/subjectDoorEvents";
 import { createDoorAnnouncer, type DoorAnnouncer } from "./components/SubjectDoors/doorAnnouncer";
 import { useAdaptiveMathGenerationRefresh } from "./hooks/useAdaptiveMathGenerationRefresh";
 import { DiscoveryCompletionChapter } from "./components/DiscoveryCompletionChapter";
 import { LearningPreparationStatus } from "./components/LearningPreparationStatus";
+import { BoardBuildingWait, waitingDoorFacts } from "./components/AdventurePreparation/BoardBuildingWait";
 import { resolvePreparationSurface, useAppAdventurePreparation, boardReadyRaiseHand, hasUnbuiltActivity } from "./components/AdventurePreparation/useAppAdventurePreparation";
 import { isPublishedStatus } from "./components/AdventurePreparation/preparationStatusAdapter";
 import { kioskScreenReport } from "./utils/kioskScreenReport";
@@ -923,11 +924,15 @@ function App() {
   const discoveryChapterEnd = directDiscoveryMode && Boolean(effectiveDiscoveryCompletionHandoff);
   const companionLook = useCompanionLookShown();
   // Her subject doors (2026-12-01): stops done on this board, the home door on her board, her door moments, her mouth.
-  const plannerBoardInGame = plannerBoardLaunch != null || postActivityEngagement != null;
   const plannerBoardCompletedStops = (plannerBoardPacket?.activeSessionPlan?.adventureBoard?.nodes ?? [])
     .filter((node) => node.state === "completed" || locallyCompletedPlannerNodeIds.includes(node.id)).length;
-  const subjectHomeDoorShown = Boolean(plannerBoardPacket) && !directDiscoveryMode && !preparation.screen && !targetedBoardHeldForPreparation
-    && !subjectHallway.shown && homeDoorVisible(plannerBoardPacket?.subjects ?? [], plannerBoardInGame);
+  // REL-03: her doors read what is drawn (an open game, a waiting screen), never leftover game state; the house button is
+  // on every waiting screen, and the companion's screen report says so.
+  const subjectDoorState = subjectDoorFlags({
+    subjects: plannerBoardPacket?.subjects ?? [], launch: plannerBoardLaunch, postActivity: postActivityEngagement, finished: homeworkSessionFinished,
+    directDiscovery: directDiscoveryMode, preparationScreen: preparation.screen != null, boardHeld: targetedBoardHeldForPreparation,
+  });
+  const subjectHomeDoorShown = Boolean(plannerBoardPacket) && !subjectHallway.shown && subjectDoorState.houseButton;
   const sendSubjectDoorEvent = useCallback((payload: SubjectDoorEvent) => {
     sendMessage("game_event", { event: { type: "subject_door", payload } });
   }, [sendMessage]);
@@ -2327,7 +2332,8 @@ function App() {
         <SubjectDoorsGate
           childId={adventureChildId}
           subjects={plannerBoardPacket.subjects ?? []}
-          inGame={directDiscoveryMode || plannerBoardInGame}
+          inGame={subjectDoorState.inGame}
+          waiting={subjectDoorState.waiting}
           completedStops={plannerBoardCompletedStops}
           companion={plannerBoardPacket.childChart.companion.config?.vrmUrl
             ? { name: plannerBoardPacket.childChart.companion.displayName, vrmUrl: plannerBoardPacket.childChart.companion.config.vrmUrl,
@@ -2373,8 +2379,9 @@ function App() {
           <div className="w-screen h-screen overflow-hidden relative bg-zinc-950" />
         )
       ) : preparation.screen ? preparation.screen : targetedBoardHeldForPreparation ? (
-        <div className="flex h-screen w-screen items-center justify-center bg-zinc-950 p-6">
-          <div className="w-full max-w-lg"><LearningPreparationStatus {...generationProgress} onCheck={generationProgress.checkNow} onFinish={finishHomeworkSession}/></div>
+        <div className="h-screen w-screen">
+          <BoardBuildingWait childId={adventureChildId} status={generationProgress.status} {...waitingDoorFacts(plannerBoardPacket)}
+            onReady={refreshPlannerBoardPacket} onRest={finishHomeworkSession}/>
         </div>
       ) : (
         <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">
