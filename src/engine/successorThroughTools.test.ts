@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {afterEach,expect,it,vi} from 'vitest';
-import {offeredValues} from './plannerTransport';
+import {readDoorRequest} from '../scripts/fixtures/plannerDoorRequest';
 import {linearJourneyFixture} from '../scripts/fixtures/authoredJourney';
 import {seedSpellingLab} from '../scripts/fixtures/spellingEvidenceFirst';
 import {oldFormDecisionStage,plainDraw,saveOldFormDecision,successorToolReply} from '../scripts/fixtures/successorToolConversation';
@@ -62,14 +62,16 @@ it('builds the next board through small locked tools, re-running only built-ins,
  const f=fixture(),opts={rootDir:f.rootDir};
  await runtime.advanceCanonicalCycleFromEvidence(f.request,opts);
  // A short conversation of locked tools, never the old single form.
- expect(f.stream).toHaveBeenCalledTimes(3);
+ expect(f.stream).toHaveBeenCalledTimes(4);
  const tools=f.requests[0].tools;
- expect(tools.map((tool:any)=>tool.name)).toEqual(['decide','add_step','add_explainer','add_reward','read_record','read_board_wording','ask_parents','set_daily_goal','remove_step','set_order','add_choice','finish_board']);
+ // REL-01: four tools, every instrument still an action behind one of them; the first turn looks up her history ids.
+ expect(tools.map((tool:any)=>tool.name)).toEqual(['look','decide','build','add_explainer','finish']);
+ expect(readDoorRequest(f.requests[0]).names.sort()).toEqual(['decide','add_step','add_explainer','add_reward','read_record','read_board_wording','ask_parents','set_daily_goal','remove_step','set_order','add_choice','finish_board','allowed_values'].sort());
  expect(tools.filter((tool:any)=>tool.name!=='add_explainer').every((tool:any)=>tool.strict===true)).toBe(true);
  expect(strictBudget(tools.filter((tool:any)=>tool.strict===true)).unsupported).toEqual([]);
  expect(f.requests[0].tool_choice).toEqual({type:'auto'});
  // On offer: the proven radar to re-run and the certified games and modes; a brand-new game cannot be ordered at all.
- expect(offeredValues(tools.find((tool:any)=>tool.name==='add_step').input_schema.properties.built_in)).toEqual(['radar-check',...spellingActivityMenu(spellingActivityCatalog(childId)).choices]);
+ expect(readDoorRequest(f.requests[1]).offered('add_step','built_in')).toEqual(['radar-check',...spellingActivityMenu(spellingActivityCatalog(childId)).choices]);
  vi.spyOn(canvas,'verifyPreparingBoardCanvas').mockResolvedValue(undefined);
  const generateHtml=vi.fn(async()=>'<html></html>');
  const after=await prepareSuccessorBoard({childId,homeworkId,generateHtml,generateArtwork:async()=>'/generated/world.jpeg',validate:async()=>({passed:true,failures:[]})},opts);
@@ -94,7 +96,7 @@ it('decides through the tools when an old single-form request was frozen but nev
  fs.mkdirSync(draftDir,{recursive:true});fs.writeFileSync(path.join(draftDir,`${stage}.request.json`),JSON.stringify({request,snapshot:null,policy:plannerTransportPolicy('claude-sonnet-5',32000,300000)}));
  await runtime.advanceCanonicalCycleFromEvidence(f.request,{rootDir:f.rootDir});
  expect(f.requests.flatMap((row:any)=>row.tools.map((tool:any)=>tool.name))).not.toContain('decide_learning_cycle_progression');
- expect(f.requests[0].tools[0].name).toBe('decide');
+ expect(readDoorRequest(f.requests[0]).names).toContain('decide');
 });
 
 it('never buys a citation patch for a saved old-form decision',async()=>{
@@ -118,13 +120,13 @@ it('publishes the next board when engagement updates while the Planner decides, 
  const cycle=await runtime.advanceCanonicalCycleFromEvidence({...f.request,draw},{rootDir:f.rootDir});
  expect(cycle.lifecycle).not.toBe('blocked');
  expect(cycle.decisionHistory.at(-1)?.eventType).toBe('theory_decided');
- expect(f.stream).toHaveBeenCalledTimes(3);
+ expect(f.stream).toHaveBeenCalledTimes(4);
 });
 
 it('publishes the drafted board when the Planner cannot answer its one look',async()=>{
  const f=fixture();
  const answer=f.stream.getMockImplementation()!;
- f.stream.mockImplementation((...args:any[])=>{if(f.stream.mock.calls.length>=3)return {finalMessage:async()=>{throw Object.assign(new Error('lab_provider_down'),{status:400});}} as never;return (answer as any)(...args);});
+ f.stream.mockImplementation((...args:any[])=>{if(f.stream.mock.calls.length>=4)return {finalMessage:async()=>{throw Object.assign(new Error('lab_provider_down'),{status:400});}} as never;return (answer as any)(...args);});
  const warn=vi.spyOn(console,'warn');
  const cycle=await runtime.advanceCanonicalCycleFromEvidence(f.request,{rootDir:f.rootDir});
  expect(cycle.lifecycle).not.toBe('blocked');
@@ -137,7 +139,7 @@ it('replays the frozen question after a restart even though the chart changed me
  const f=fixture();
  const crash=async()=>{throw Object.assign(new Error('lab_process_stopped'),{status:503});};
  await expect(runtime.advanceCanonicalCycleFromEvidence({...f.request,draw:crash},{rootDir:f.rootDir})).rejects.toThrow('lab_process_stopped');
- expect(f.stream).toHaveBeenCalledTimes(3);
+ expect(f.stream).toHaveBeenCalledTimes(4);
  writeEngagementTheory(childId,buildInitialEngagementTheory({childId,domain:'spelling',homeworkId}),{rootDir:f.rootDir});
  const noCall=vi.fn(()=>{throw new Error('must_not_buy_the_decision_again');});
  const cycle=await runtime.advanceCanonicalCycleFromEvidence({...f.request,client:{messages:{stream:noCall}} as never},{rootDir:f.rootDir});
@@ -278,11 +280,11 @@ it('lets an operator retry a cycle blocked by the fixed stage-changed bug, then 
  const reopened=runtime.authorizeCanonicalPlannerRetry({childId,homeworkId,blockedDecisionId,reason:'The stage-changed bug is fixed'},opts);
  expect(reopened.lifecycle).toBe(before.lifecycle);
  const superseded=path.join(draftDir,'superseded',blockedDecisionId.replace(/[^a-zA-Z0-9_-]+/g,'_'));
- expect(fs.readdirSync(superseded).filter(name=>name.startsWith(`${stage}-tools-turn-`))).toHaveLength(3);
+ expect(fs.readdirSync(superseded).filter(name=>name.startsWith(`${stage}-tools-turn-`))).toHaveLength(4);
  f.stream.mockClear();
  const decided=await runtime.advanceCanonicalCycleFromEvidence(f.request,opts);
  expect(decided.decisionHistory.at(-1)?.eventType).toBe('theory_decided');
- expect(f.stream).toHaveBeenCalledTimes(3);
+ expect(f.stream).toHaveBeenCalledTimes(4);
 });
 
 /** The Planner question as Sunny froze it, with the record read_record serves. */

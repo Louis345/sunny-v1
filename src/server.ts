@@ -11,7 +11,7 @@ import cors from "cors";
 import path from "path";
 import { createServer } from "http";
 import { WebSocketServer } from "ws";
-import { setupRoutes } from "./server/routes";
+import { runStartupRecovery, setupRoutes } from "./server/routes";
 import { registerBonusRoutes } from "./bonus/bonusRoutes";
 import { handleWsConnection } from "./server/ws-handler";
 import { openKioskCharts } from "./chart/kioskLifecycle";
@@ -22,6 +22,7 @@ import { installServerLogFile } from "./server/serverLogFile";
 import { recoverUnendedSessions } from "./server/sessionLedger";
 import { usageContextMiddleware } from "./server/usageContext";
 import { defaultSessionLogRoot } from "./server/session-debug-recorder";
+import { startKeepAwake } from "./server/keepAwake";
 
 const PORT = parseInt(process.env.PORT || "3001", 10);
 const isKiosk = process.argv.includes("--kiosk");
@@ -31,6 +32,8 @@ const serveStatic = process.argv.includes("--serve-static");
 installServerLogFile({ dir: path.join(process.cwd(), "logs", "server") });
 // Say up front whether every required setting is present, so a missing one is seen before a session starts.
 console.log(requiredSettingsReport().line);
+// REL-05: the Mac must not sleep while Sunny serves (a slept kiosk cut off a board build).
+startKeepAwake();
 // Validate/open the declared charts before accepting any HTTP or kiosk traffic.
 const charts = openKioskCharts(process.env, undefined, isKiosk);
 // Contract 70: a session that started but never finalized (crash, kill, power) is closed at its last event.
@@ -86,6 +89,9 @@ httpServer.listen(PORT, () => {
   } catch (error) {
     console.error(" 🎮 [startup-check] [failed] reason=", error instanceof Error ? error.message : String(error));
   }
+  // Paid builds and decisions wait until startup is ready; they never run during boot (REL-04).
+  try { runStartupRecovery(); }
+  catch (error) { console.error(" 🎮 [startup-recovery] [failed] reason=", error instanceof Error ? error.message : String(error)); }
   console.log(`  📡 WebSocket at ws://localhost:${PORT}/ws\n`);
 
   if (serveStatic) {

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { subjectDoorFlags } from "../components/SubjectDoors/SubjectDoorsGate";
 
 // Human-caught 2026-12-03: a child with a math test the next day tapped her avatar and landed straight in the
 // first check of a new spelling list; no doors were shown. The first-check (Discovery) surface was rendered outside
@@ -20,6 +21,13 @@ describe("a first check sits behind her subject doors", () => {
   });
 
   it("hides the home door while the first-check game is open", () => {
-    expect(app).toMatch(/inGame=\{directDiscoveryMode \|\| plannerBoardInGame\}/);
+    // REL-03 review: the doors' flags come from one function; the first check counts as a game there.
+    expect(app).toContain("inGame={subjectDoorState.inGame}");
+    expect(app).toMatch(/subjectDoorFlags\(\{[^}]*directDiscovery: directDiscoveryMode,/s);
+    const spelling = { domain: "spelling" as const, ready: true, building: false, testDate: null, current: true };
+    const math = { domain: "math" as const, ready: true, building: false, testDate: null, current: false };
+    const flags = subjectDoorFlags({ subjects: [spelling, math], launch: null, postActivity: null, finished: false, directDiscovery: true, preparationScreen: false, boardHeld: false });
+    expect(flags.inGame).toBe(true);
+    expect(flags.houseButton).toBe(false);
   });
 });

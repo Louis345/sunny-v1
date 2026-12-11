@@ -3,6 +3,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { AdventurePreparationScreen, type AdventurePreparationScreenProps, type PreparationItem } from "../components/AdventurePreparation/AdventurePreparationScreen";
 import { type PreparationEvent, type PreparationState } from "../components/AdventurePreparation/adventurePreparationMachine";
 import { useAdventurePreparation } from "../components/AdventurePreparation/useAdventurePreparation";
+import { BoardBuildingWait } from "../components/AdventurePreparation/BoardBuildingWait";
+import { SubjectDoorsGate } from "../components/SubjectDoors/SubjectDoorsGate";
+import type { SubjectDoor } from "../../../src/shared/subjectDoor";
+import type { GenerationStatus } from "../hooks/useAdaptiveMathGenerationRefresh";
 
 /**
  * "Getting your next adventure ready": the wait between Discovery and the new map.
@@ -113,7 +117,7 @@ export const ReplayWholeWait: StoryObj<{ path: Path; speed: number; size: keyof 
 
 /** Owner 2026-11-12: the same screen after a finished math board; each tile is her answer, read aloud as the problem. */
 const mathItems: PreparationItem[] = [
-  { face: "7", spoken: "Reina has 42 stickers. Each sheet holds 6. How many sheets?", correct: true, improved: true },
+  { face: "7", spoken: "Kit has 42 stickers. Each sheet holds 6. How many sheets?", correct: true, improved: true },
   { face: "8", spoken: "56 apples go into 7 bags equally. How many in each bag?", correct: true },
   { face: "6", spoken: "A coach splits 54 wrestlers into 9 equal teams. How many on each team?", correct: true },
   { face: "8", spoken: "63 cards are shared by 9 friends. How many does each friend get?", correct: false },
@@ -126,7 +130,7 @@ export const S14MathBuildingNextBoard: Story = { render: () => <Frame size="kios
 export const S15MathPhoneLooking: Story = { render: () => <Frame size="phone"><AdventurePreparationScreen {...screenFor("look", { items: mathItems, reviewed: [0, 1, 2, 3, 4, 5] })} /></Frame> };
 
 // A real board (2026-11-15) as a report card: on her own, fixed it, with help, still growing; growth flower beside it.
-const ilaBoard5: PreparationItem[] = [
+const kidABoard5: PreparationItem[] = [
   { face: "60", spoken: "Round 64 to the nearest ten.", correct: true, own: true },
   { face: "70", spoken: "Round 67 to the nearest ten.", correct: true, own: true },
   { face: "60", spoken: "Round 58 to the nearest ten.", correct: true, own: true },
@@ -137,11 +141,48 @@ const ilaBoard5: PreparationItem[] = [
   { face: "50", spoken: "A number problem.", correct: true, helped: true },
   { face: "45", spoken: "A pattern problem.", correct: false },
 ];
-export const S11ReportCardIlaBoard5 = kiosk("look", { items: ilaBoard5, reviewed: [], flower: { progress: 0.62, before: 0.45, drops: 6, thirst: 0, bloom: false } });
+export const S11ReportCardKidABoard5 = kiosk("look", { items: kidABoard5, reviewed: [], flower: { progress: 0.62, before: 0.45, drops: 6, thirst: 0, bloom: false } });
 // The growth flower's states (2026-12-08 growth-flower ticket): seed, growing, thirsty, wilted, full bloom.
-const flowerCard = (flower: NonNullable<AdventurePreparationScreenProps["flower"]>) => kiosk("look", { items: ilaBoard5, reviewed: [], flower });
+const flowerCard = (flower: NonNullable<AdventurePreparationScreenProps["flower"]>) => kiosk("look", { items: kidABoard5, reviewed: [], flower });
 export const S16FlowerFirstBoard = flowerCard({ progress: 0.3, before: 0, drops: 6, thirst: 0, bloom: false });
 export const S17FlowerThirsty = flowerCard({ progress: 0.7, before: 0.7, drops: 0, thirst: 1, bloom: false });
 export const S18FlowerWilted = flowerCard({ progress: 1, before: 1, drops: 0, thirst: 2, bloom: true });
 export const S19FlowerFullBloom = flowerCard({ progress: 1, before: 0.9, drops: 6, thirst: 0, bloom: true });
-export const S12ReportCardTray = kiosk("build", { items: ilaBoard5 });
+export const S12ReportCardTray = kiosk("build", { items: kidABoard5 });
+
+// REL-03 (2026-12-10): her subject's door while its next board builds. Pictures only: flower, right words, a castle that
+// fills on real server steps, the moon to rest, and the house button her doors draw over every waiting screen. Invented data.
+const waitStatus = (phase: string, ready: number, total: number): GenerationStatus => ({
+  phase, updatedAt: "story", nodes: Array.from({ length: total }, (_, index) => ({ nodeId: `n${index}`, status: index < ready ? "ready" : "preparing" })),
+});
+const waitDoors: SubjectDoor[] = [{ domain: "spelling", ready: true, building: false, testDate: null, current: true }];
+const waitingDoor = (status: GenerationStatus, blocked = false): Story => ({
+  render: () => (
+    <Frame size="kiosk">
+      <div style={{ position: "relative", width: "100%", height: "100%", transform: "translateZ(0)" }}>
+        <SubjectDoorsGate childId="story-kid" subjects={waitDoors} inGame={false} waiting completedStops={4} companion={null}
+          refreshPacket={async () => null} sendEvent={noop}>
+          <BoardBuildingWait childId="story-kid" status={status} blocked={blocked} onReady={async () => ({})} onRest={noop}
+            flower={{ progress: 0.55, before: 0.55, drops: 0, thirst: 0, bloom: false }} rightWords={["lantern", "harbor", "pebble", "meadow", "candle"]} />
+        </SubjectDoorsGate>
+      </div>
+    </Frame>
+  ),
+});
+export const S20WaitingDoorPlanning = waitingDoor(waitStatus("targeted_planning", 0, 0));
+export const S21WaitingDoorBuildingHalf = waitingDoor(waitStatus("board_generating", 2, 4));
+export const S22WaitingDoorAlmostReady = waitingDoor(waitStatus("board_generating", 4, 4));
+export const S23WaitingDoorBlocked = waitingDoor(waitStatus("needs_attention", 1, 4), true);
+// REL-03 review: the preparation screen under her doors' house button, to check it never covers her leftmost word card.
+export const S24PreparationWithHouseButton: Story = {
+  render: () => (
+    <Frame size="kiosk">
+      <div style={{ position: "relative", width: "100%", height: "100%", transform: "translateZ(0)" }}>
+        <SubjectDoorsGate childId="story-kid" subjects={waitDoors} inGame={false} waiting completedStops={4} companion={null}
+          refreshPacket={async () => null} sendEvent={noop}>
+          <AdventurePreparationScreen {...screenFor("build", { elliSlot: undefined })} />
+        </SubjectDoorsGate>
+      </div>
+    </Frame>
+  ),
+};

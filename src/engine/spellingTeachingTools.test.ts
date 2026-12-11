@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChildChart } from "../profiles/childChart";
 import { buildAssignmentPlanningPacket, hydrateNativeLearningProgram, type AssignmentPlanningPacket, type AssignmentSourceExtraction } from "./assignmentPlanner";
 import { plannerToolDefinitions } from "./plannerToolLoop";
-import { strictBudget } from "./plannerTransport";
+import { offeredValues, strictBudget } from "./plannerTransport";
 import { spellingTeachingToolkit } from "./spellingTeachingTools";
 
 function packet(): AssignmentPlanningPacket {
@@ -54,9 +54,9 @@ describe("spelling Teaching tools", () => {
     expect(budget.optional).toBeLessThanOrEqual(24);
     expect(budget.unions).toBeLessThanOrEqual(16);
     const add = JSON.stringify(definitions.find(tool => tool.name === "add_activity"));
-    for (const word of words(p)) expect(add).toContain(`"${word}"`);
+    expect(offeredValues(JSON.parse(add).input_schema.properties.words.items)).toEqual(expect.arrayContaining(words(p)));
     expect(add).toContain("word-radar:hidden_word_recall");
-    expect(JSON.stringify(definitions.find(tool => tool.name === "predict"))).toContain('"obs-1"');
+    expect(offeredValues((definitions.find(tool => tool.name === "predict")!.input_schema as any).properties.evidence_ids.items)).toContain("obs-1");
     for (const bookkeeping of ["planId", "version", "activityNodeId", "portals", "edges", "inputMode", "showTimer", "finalCheck", "evidenceType"]) expect(JSON.stringify(definitions)).not.toContain(`"${bookkeeping}"`);
   });
 
@@ -188,7 +188,7 @@ describe("spelling Teaching tools", () => {
       evaluations: Array.from({ length: 50 }, (_, i) => ({ evaluationId: `history-eval-${i}` })) } } };
     const forms = (p: AssignmentPlanningPacket) => plannerToolDefinitions(spellingTeachingToolkit(p).tools);
     const predict = forms(large).find(tool => tool.name === "predict")!;
-    const offered: string[] = (predict.input_schema as any).properties.evidence_ids.items.enum;
+    const offered: string[] = offeredValues((predict.input_schema as any).properties.evidence_ids.items)!;
     expect(offered).toEqual(expect.arrayContaining(["obs-1", "obs-2"]));
     expect(offered.filter(id => id.startsWith("history-"))).toEqual([]);
     expect(JSON.stringify(forms(large))).toBe(JSON.stringify(forms(small)));

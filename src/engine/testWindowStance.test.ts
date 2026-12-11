@@ -13,8 +13,9 @@ describe("the next-board tutor knows what a test ahead means", () => {
   });
   it("reaches the spelling and the math next-board question", () => {
     const source = readFileSync(resolve(__dirname, "learningCycleRuntime.ts"), "utf8");
-    const prompts = source.split("You're ${chart.identity.displayName}'s tutor.").slice(1);
-    expect(prompts).toHaveLength(2);
-    for (const prompt of prompts) expect(prompt.slice(0, 1200)).toContain("${TEST_WINDOW}");
+    // REL-01: both subjects ask through the one tutor opening; each goal line carries the test window.
+    const prompts = source.split("openingFor(\"").slice(1);
+    expect(prompts.map(prompt => prompt.slice(0, 5))).toEqual(["math\"", "spell"]);
+    for (const prompt of prompts) expect(prompt.slice(0, 400)).toContain("${TEST_WINDOW}");
   });
 });

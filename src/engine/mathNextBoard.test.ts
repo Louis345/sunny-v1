@@ -12,7 +12,7 @@ import { currentBoardInstance, successorResumeAction } from "./learningBoardInst
 import { getLearningCycle, isRetryablePlannerBlock, transitionLearningCycle } from "./learningCycleRepository";
 import * as runtime from "./learningCycleRuntime";
 import type { ToolLoopRequest } from "./plannerToolLoop";
-import { offeredValues } from "./plannerTransport";
+import { openingOf, plannerCanSee, readDoorRequest } from "../scripts/fixtures/plannerDoorRequest";
 import type { SpellingGameClient } from "./spellingGameBuilder";
 
 // Human-caught 2026-11-08 on Saori: Reina finished all 4 stops of her first math board (hw-math-c63fde7a,
@@ -62,32 +62,37 @@ const OLD_FORM_DECISION = { status: "revised", reason: "Parity on her own missed
   nextInstruments: [{ nodeId: "parity-drill", title: "Parity Drill", academicTarget: "Parity", mechanic: "generated-game", theme: "Rafting", openingPurpose: "Practice", creatorPrompt: "Build a parity game",
     items: [{ id: "n1", prompt: "3 + 4. Even or odd?", lineage: { sourceEvidenceIds: ["lab"], exposure: "unseen", measurementRole: "practice" }, response: { mode: "selection", options: [{ id: "even", label: "Even", correct: false }, { id: "odd", label: "Odd", correct: true }] } }] }] };
 
-/** The next-board Planner, as a robot: the shared tools when offered, the old single form otherwise. */
+/** The next-board Planner, as a robot: the shared tools when offered (REL-01: through the four doors, looking up her
+ * history ids first), the old single form otherwise. */
 function nextBoardRobot(options: { raftFromPlayedGame?: boolean } = {}) {
   const requests: any[] = [];
   const stream = vi.fn((request: any) => {
     requests.push(structuredClone(request));
-    const names: string[] = (request.tools ?? []).map((tool: any) => tool.name);
-    const turn = (request.messages ?? []).filter((row: any) => row.role === "assistant").length;
+    const conv = readDoorRequest(request);
+    const names = conv.names;
+    const send = (calls: Array<{ name: string; input: unknown }>) => message(`next-${requests.length}`, request.model, calls.map(call => conv.call(call.name, call.input)));
     const reply = () => {
       if (!names.includes("decide")) return message(`old-${requests.length}`, request.model, [{ name: "decide_learning_cycle_progression", input: OLD_FORM_DECISION }]);
-      const evaluations: string[] = offeredValues(request.tools.find((tool: any) => tool.name === "decide").input_schema.properties.prediction_evaluation_ids.items) ?? [];
+      const looks = conv.lookFirst();
+      if (looks.length) return message(`next-${requests.length}`, request.model, looks);
+      const evaluations: string[] = conv.offered("decide", "prediction_evaluation_ids");
       // When Quest is offered, every step says whether it is the encounter.
-      const none = request.tools.find((tool: any) => tool.name === "add_step").input_schema.properties.encounter ? { encounter: "none" } : {};
-      const playedGame = offeredValues(request.tools.find((tool: any) => tool.name === "add_step").input_schema.properties.build_from)?.[0];
+      const none = conv.properties("add_step")?.encounter ? { encounter: "none" } : {};
+      const playedGame = conv.offered("add_step", "build_from")[0];
       const raftFrom = options.raftFromPlayedGame && playedGame ? { build_from: playedGame } : {};
-      if (turn === 0) return message(`next-${requests.length}`, request.model, [
+      if (conv.turn === 0) return send([
         { name: "decide", input: { status: "revised", reason: "She missed the parity check on her own.", progression_action: "generate_support", preserve: ["Lantern story"], change: ["Aim a game at odd plus even."], test_next: ["p1 on her own"], next_evidence_required: ["p1 on her own"],
           prediction_evaluation_ids: evaluations.slice(0, 1), revised_hypothesis: "",
-          experiment: { trying: "A game aimed at odd plus even.", why: "She wrote even for 7 + 6.", conclusion_on_last: "First experiment.", experience_bet: { plays_every_stop: 0.7, comes_back: 0.6, why: "She finished her last boards." } } } },
+          experiment: { trying: "A game aimed at odd plus even.", why: "She wrote even for 7 + 6.", conclusion_on_last: "First experiment.", experience_bet: { plays_every_stop: 0.7, comes_back: 0.6, why: "She finished her last boards." } },
+          school_test_forecast: { min: 0.5, max: 0.8, why: "She missed the parity check on her own." } } },
         { name: "add_step", input: { built_in: "generated-game", problems: ["p1", "p3"], title: "Parity Raft", purpose: "Practice odd plus even.", story: "A raft that floats only on odd sums.", picture: "A raft on a river", check_first: false, focus: "odd plus even is odd", ...none, ...raftFrom } },
         { name: "add_reward", input: { title: "Treasure Break", story: "A chest glows at the river bend.", picture: "A glowing chest" } },
         { name: "add_step", input: { built_in: "generated-game", problems: ["p1"], title: "Lantern Check", purpose: "Check p1 on her own.", story: "The last lantern.", picture: "A lantern", check_first: true, ...none } },
       ]);
-      const answers = (request.messages.at(-1).content as any[]).filter(block => block.type === "tool_result" && !block.is_error).map(block => JSON.parse(block.content));
-      if (answers.some(row => row?.board_as_served)) return message(`next-${requests.length}`, request.model, [{ name: "finish_board", input: { title: "Parity River", endpoint_label: "Finish", single_path_reason: "One path." } }]);
+      const answers = conv.results;
+      if (answers.some(row => row?.board_as_served)) return send([{ name: "finish_board", input: { title: "Parity River", endpoint_label: "Finish", single_path_reason: "One path." } }]);
       const ids = answers.filter(row => row?.step_id).map(row => row.step_id as string);
-      return message(`next-${requests.length}`, request.model, [
+      return send([
         { name: "set_order", input: { opening: ids, closing: [] } },
         { name: "finish_board", input: { title: "Parity River", endpoint_label: "Finish", single_path_reason: "One path." } },
       ]);
@@ -128,18 +133,20 @@ describe("Reina's math next board (one next-board toolkit for both subjects)", (
     expect(latest.decisionHistory.at(-1)?.reason).not.toBe("planner_decision_invalid:board_definition_missing");
     expect(decided).not.toBeInstanceOf(Error);
     expect(latest.lifecycle).toBe("baseline_generating");
-    // The same tool names as spelling's next board, minus math's stated exception (the spelling lesson page).
+    // The same actions as spelling's next board, minus math's stated exception (the spelling lesson page), behind the
+    // four tools (REL-01).
     expect(robot.requests[0].model).toBe("claude-opus-5-5");
-    expect(robot.requests[0].tools.map((tool: any) => tool.name)).toEqual(["decide", "add_step", "add_reward", "read_record", "read_board_wording", "ask_parents", "set_daily_goal", "add_problem", "remove_step", "set_order", "add_choice", "note_game", "finish_board"]);
-    const addStep = robot.requests[0].tools.find((tool: any) => tool.name === "add_step").input_schema;
-    expect(addStep.properties.built_in.enum).toEqual(["generated-game"]);
-    // Her worksheet problems are named in the field; problems the Planner writes add ids as it writes, with no cap
+    expect(robot.requests[0].tools.map((tool: any) => tool.name)).toEqual(["look", "decide", "build", "finish"]);
+    const conv = readDoorRequest(robot.requests[0]);
+    expect([...conv.names].sort()).toEqual(["decide", "add_step", "add_reward", "read_record", "read_board_wording", "ask_parents", "set_daily_goal", "add_problem", "remove_step", "set_order", "add_choice", "note_game", "finish_board", "allowed_values"].sort());
+    const addStep = conv.schema("add_step");
+    expect(conv.offered("add_step", "built_in")).toEqual(["generated-game"]);
+    // Her worksheet problems are named in the opening; problems the Planner writes add ids as it writes, with no cap
     // (owner 2026-11-11), so the field is text checked in code, not an enum.
     expect(addStep.properties.problems.items.enum).toBeUndefined();
-    expect(JSON.stringify(addStep.properties.problems)).toContain("p1");
-    // Her goal, her school test and her own record per problem, beside the Planner's journal.
-    const content = robot.requests[0].messages[0].content;
-    const prompt: string = typeof content === "string" ? content : content.map((block: any) => block.text ?? "").join("");
+    expect(conv.offered("add_step", "problems")).toContain("p1");
+    // Her goal, her school test and her own record per problem (one look away), beside the Planner's journal.
+    const prompt = plannerCanSee(robot.requests[0], f.rootDir);
     expect(prompt).toContain("tutor. You've taught for twenty years");
     // Owner 2026-12-02 (Reina at 80%, "not challenged"): the goal goes past the test once her test work is solid.
     expect(prompt).toContain("she keeps growing: once these come easy and her test work is solid, she works on harder ones that stretch her");
@@ -185,19 +192,18 @@ describe("Reina's math next board (one next-board toolkit for both subjects)", (
     const f = await playedMathCycle();
     const robot = nextBoardRobot();
     await runtime.advanceCanonicalCycleFromEvidence({ childId, homeworkId: f.homeworkId, client: robot.client, draw: plainDraw }, f.opts).catch(() => undefined);
-    const content = robot.requests[0].messages[0].content;
-    const prompt: string = typeof content === "string" ? content : content.map((block: any) => block.text ?? "").join("");
-    expect(prompt).toMatch(/^You're Lab-child's tutor\. You've taught for twenty years/);
+    const prompt = plannerCanSee(robot.requests[0], f.rootDir);
+    expect(openingOf(robot.requests[0])).toMatch(/^You're Lab-child's tutor\. You've taught for twenty years/);
     expect(prompt).not.toMatch(/1\. decide: first read_back|Unless you await calibration|Games on the menu|before anything else|cite the ids|Cite the ids/);
     expect(prompt).toContain("Every answer she gave on this assignment, oldest first (date, problem, her answer, right or missed, on her own or with help):");
     expect(prompt).toMatch(/- \d{4}-\d{2}-\d{2} p1 "7 \+ 6\. Is the sum even or odd\?": "even" missed, on her own/);
-    expect(prompt).toMatch(/ask_parents/);
-    const tools = robot.requests[0].tools;
-    expect(tools.map((tool: any) => tool.name)).toContain("ask_parents");
-    const decide = tools.find((tool: any) => tool.name === "decide").input_schema;
+    expect(JSON.stringify(robot.requests[0].tools)).toMatch(/ask_parents/);
+    const conv = readDoorRequest(robot.requests[0]);
+    expect(conv.names).toContain("ask_parents");
+    const decide = conv.schema("decide");
     expect([...decide.required].sort()).toEqual(["progression_action", "reason", "status"]);
     // Owner 2026-11-23: "AI is not going to tell us to do work." The parent note is for what it sees or asks, not homework for them.
-    expect(tools.find((tool: any) => tool.name === "ask_parents").description).not.toMatch(/try at home/);
+    expect(robot.requests[0].tools.find((tool: any) => tool.name === "decide").description).not.toMatch(/try at home/);
   });
 
   it("lets an operator retry a math cycle already blocked on board_definition_missing, through the shared tools", async () => {
@@ -216,7 +222,7 @@ describe("Reina's math next board (one next-board toolkit for both subjects)", (
     const decided = await runtime.advanceCanonicalCycleFromEvidence({ childId, homeworkId: f.homeworkId, client: robot.client, draw: plainDraw }, f.opts);
     expect(decided.decisionHistory.at(-1)?.eventType).toBe("theory_decided");
     expect(decided.lifecycle).toBe("baseline_generating");
-    expect(robot.requests[0].tools[0].name).toBe("decide");
+    expect(readDoorRequest(robot.requests[0]).names).toContain("decide");
   });
   // 2026-11-23, Ila's board 13 on Saori: the decision hit the old total error cap after one parallel turn of three
   // refused add_problem calls and the cycle blocked on tools_unfinished:cap_errors. Neither the owner replan (not from
@@ -269,7 +275,7 @@ describe("a game she played comes back with new problems (the library, step 1)",
     const raftPlan = decided.nodes.find(node => node.title === "Parity Raft")!;
     expect(raftPlan.buildFrom).toBeTruthy();
     // The tutor sees what bringing it back costs, as a fact.
-    expect(JSON.stringify(robot.requests[0].messages[0].content)).toContain("no build cost");
+    expect(plannerCanSee(robot.requests[0], f.rootDir)).toContain("no build cost");
     vi.spyOn(canvas, "verifyPreparingBoardCanvas").mockResolvedValue(undefined);
     const log = vi.spyOn(console, "log");
     const builder = recordedBuilder();
@@ -310,7 +316,7 @@ describe("a game she played comes back with new problems (the library, step 1)",
     const f = await playedMathCycle(BAKED);
     const robot = nextBoardRobot({ raftFromPlayedGame: true });
     await runtime.advanceCanonicalCycleFromEvidence({ childId, homeworkId: f.homeworkId, client: robot.client, draw: plainDraw }, f.opts);
-    expect(JSON.stringify(robot.requests[0].messages[0].content)).toContain("a full build");
+    expect(plannerCanSee(robot.requests[0], f.rootDir)).toContain("a full build");
     vi.spyOn(canvas, "verifyPreparingBoardCanvas").mockResolvedValue(undefined);
     const builder = recordedBuilder();
     await prepareSuccessorBoard({ childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, f.opts);

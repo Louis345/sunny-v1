@@ -13,7 +13,7 @@ import { prepareSuccessorBoard } from "./canonicalProgressionGenerator";
 import { FROZEN_RECORD_SECTIONS, LIVE_RECORD_SECTIONS } from "../profiles/childEvidence";
 import * as runtime from "./learningCycleRuntime";
 import type { ToolLoopRequest } from "./plannerToolLoop";
-import { offeredValues } from "./plannerTransport";
+import { plannerCanSee, readDoorRequest } from "../scripts/fixtures/plannerDoorRequest";
 import type { SpellingGameClient } from "./spellingGameBuilder";
 
 // The Planner's thinking loop (docs/specs/child-knowledge-store.md stages 1-2; owner + Saori 2026-11-22). Human-caught:
@@ -68,22 +68,26 @@ async function ilaShapedRounding() {
   return { opts, homeworkId };
 }
 
-/** The next-board Planner as a robot: its decide input is given per test; it always builds a one-step board. */
+/** The next-board Planner as a robot: its decide input is given per test; it always builds a one-step board. It calls
+ * through the four tools and looks up her history ids first, as the model does (REL-01). */
 function robot(decideInput: (request: any) => Record<string, unknown>) {
   const requests: any[] = [];
   const stream = vi.fn((request: any) => {
     requests.push(structuredClone(request));
-    const turn = (request.messages ?? []).filter((row: any) => row.role === "assistant").length;
-    const none = request.tools.find((tool: any) => tool.name === "add_step").input_schema.properties.encounter ? { encounter: "none" } : {};
+    const conv = readDoorRequest(request);
+    const none = conv.properties("add_step")?.encounter ? { encounter: "none" } : {};
+    const send = (calls: Array<{ name: string; input: unknown }>) => message(`next-${requests.length}`, request.model, calls.map(call => conv.call(call.name, call.input)));
     const reply = () => {
-      if (turn === 0) return message(`next-${requests.length}`, request.model, [
+      const looks = conv.lookFirst();
+      if (looks.length) return message(`next-${requests.length}`, request.model, looks);
+      if (conv.turn === 0) return send([
         { name: "decide", input: decideInput(request) },
         { name: "add_step", input: { built_in: "generated-game", problems: ["r1", "r3"], title: "Two Houses", purpose: "Tell her two explanations apart.", story: "Snowballs choose a house.", picture: "Two houses", check_first: false, focus: "which whole hundred is nearer", ...none } },
       ]);
-      const answers = (request.messages.at(-1).content as any[]).filter(block => block.type === "tool_result" && !block.is_error).map(block => JSON.parse(block.content));
-      if (answers.some(row => row?.board_as_served)) return message(`next-${requests.length}`, request.model, [{ name: "finish_board", input: { title: "Two Houses", endpoint_label: "Finish", single_path_reason: "One path." } }]);
+      const answers = conv.results;
+      if (answers.some(row => row?.board_as_served)) return send([{ name: "finish_board", input: { title: "Two Houses", endpoint_label: "Finish", single_path_reason: "One path." } }]);
       const ids = answers.filter(row => row?.step_id).map(row => row.step_id as string);
-      return message(`next-${requests.length}`, request.model, [
+      return send([
         { name: "set_order", input: { opening: ids, closing: [] } },
         { name: "finish_board", input: { title: "Two Houses", endpoint_label: "Finish", single_path_reason: "One path." } },
       ]);
@@ -94,16 +98,16 @@ function robot(decideInput: (request: any) => Record<string, unknown>) {
 }
 
 const baseDecision = (request: any) => ({ status: "revised", reason: "Every rounding answer missed.", progression_action: "generate_support", preserve: [], change: ["Meaning first."], test_next: ["r2 on her own"], next_evidence_required: ["r2 on her own"],
-  prediction_evaluation_ids: (offeredValues(request.tools.find((tool: any) => tool.name === "decide").input_schema.properties.prediction_evaluation_ids.items) ?? []).slice(0, 1), revised_hypothesis: "",
-  experiment: { trying: "Two houses: is 247 nearer 200 or 300, before any digits.", why: "60, 300, 200 on her own.", conclusion_on_last: "First experiment.", experience_bet: { plays_every_stop: 0.7, comes_back: 0.6, why: "She finished her last boards." } } });
-const promptOf = (request: any): string => { const content = request.messages[0].content; return typeof content === "string" ? content : content.map((block: any) => block.text ?? "").join(""); };
+  prediction_evaluation_ids: readDoorRequest(request).offered("decide", "prediction_evaluation_ids").slice(0, 1), revised_hypothesis: "",
+  experiment: { trying: "Two houses: is 247 nearer 200 or 300, before any digits.", why: "60, 300, 200 on her own.", conclusion_on_last: "First experiment.", experience_bet: { plays_every_stop: 0.7, comes_back: 0.6, why: "She finished her last boards." } },
+  school_test_forecast: { min: 0.3, max: 0.6, why: "Every rounding answer missed." } });
 
 describe("the Planner sees her evidence and writes its experiment before each board", () => {
   it("B1: her words, help-dependence and her actual wrong answers reach the next-board question, with ids to cite", async () => {
     const f = await ilaShapedRounding();
     const planner = robot(baseDecision);
     await runtime.advanceCanonicalCycleFromEvidence({ childId, homeworkId: f.homeworkId, client: planner.client, draw: plainDraw }, f.opts);
-    const prompt = promptOf(planner.requests[0]);
+    const prompt = plannerCanSee(planner.requests[0], f.opts.rootDir);
     expect(prompt).toContain(`[said:ci-concept]`);
     expect(prompt).toContain(`"I don't understand the concept."`);
     expect(prompt).toMatch(/"Round 652 to the nearest hundred\." → "60" \(on her own\) \[ans-[0-9a-f]{8}\]/);
@@ -114,10 +118,10 @@ describe("the Planner sees her evidence and writes its experiment before each bo
     const f = await ilaShapedRounding();
     const planner = robot(baseDecision);
     await runtime.advanceCanonicalCycleFromEvidence({ childId, homeworkId: f.homeworkId, client: planner.client, draw: plainDraw }, f.opts);
-    const prompt = promptOf(planner.requests[0]);
+    const prompt = plannerCanSee(planner.requests[0], f.opts.rootDir);
     expect(prompt).toContain("Your experiments, and what reality said");
     expect(prompt).not.toContain("Your theory going into this board");
-    const decide = planner.requests[0].tools.find((tool: any) => tool.name === "decide").input_schema.properties;
+    const decide = readDoorRequest(planner.requests[0]).properties("decide")!;
     expect(decide.read_back).toBeUndefined();
     expect(decide.self_review).toBeUndefined();
     expect(Object.keys(decide.experiment.properties)).toEqual(["trying", "why", "conclusion_on_last", "experience_bet"]);
@@ -133,21 +137,22 @@ describe("the Planner sees her evidence and writes its experiment before each bo
     fs.writeFileSync(path.join(resolveChildContextDir(childId, f.opts), "teaching_notes.md"), "## 2026-11-22 Parent\nMeaning first worked: about 10 or about 20?\n");
     const planner = robot(baseDecision);
     await runtime.advanceCanonicalCycleFromEvidence({ childId, homeworkId: f.homeworkId, client: planner.client, draw: plainDraw }, f.opts);
-    const prompt = promptOf(planner.requests[0]);
+    const prompt = plannerCanSee(planner.requests[0], f.opts.rootDir);
     expect(prompt).toContain("[note:2026-11-22:1] 2026-11-22, Parent:");
     expect(prompt.indexOf("Every answer she gave on this assignment")).toBeGreaterThan(-1);
-    expect(prompt.indexOf("Teaching notes from outside Sunny")).toBeLessThan(prompt.indexOf("Every answer she gave on this assignment"));
+    // REL-01: her parents' notes are in the one-page opening; her answers are one look away, after it.
+    expect(prompt.indexOf("Notes from her parents and tutors")).toBeLessThan(prompt.indexOf("Every answer she gave on this assignment"));
   });
 
   it("the whole record is reachable on demand, and the Planner can reread the exact words its board showed her", async () => {
     const f = await ilaShapedRounding();
     const planner = robot(baseDecision);
     await runtime.advanceCanonicalCycleFromEvidence({ childId, homeworkId: f.homeworkId, client: planner.client, draw: plainDraw }, f.opts);
-    const tools = planner.requests[0].tools;
-    const sections: string[] = tools.find((tool: any) => tool.name === "read_record").input_schema.properties.section.enum;
+    const conv = readDoorRequest(planner.requests[0]);
+    const sections: string[] = conv.offered("read_record", "section");
     expect([...sections].sort()).toEqual([...FROZEN_RECORD_SECTIONS, ...LIVE_RECORD_SECTIONS].sort());
-    expect(tools.map((tool: any) => tool.name)).toContain("read_board_wording");
-    const prompt = promptOf(planner.requests[0]);
+    expect(conv.names).toContain("read_board_wording");
+    const prompt = plannerCanSee(planner.requests[0], f.opts.rootDir);
     expect(prompt).toContain("read_board_wording");
     expect(prompt).toContain("read_board_wording shows the exact words your last board said to her.");
     // Board 1 as she met it: the Planner's own story and aim, and the words inside the built game.
