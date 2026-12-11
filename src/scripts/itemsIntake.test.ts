@@ -13,6 +13,7 @@ import type { ToolLoopRequest } from "../engine/plannerToolLoop";
 import { getChildChart } from "../profiles/childChart";
 import { buildChildExperiencePacket } from "../profiles/childExperiencePacket";
 import { boardFinishedForCall } from "../server/bossDropAward";
+import { readDoorRequest } from "./fixtures/plannerDoorRequest";
 
 // One pipeline for every subject (owner, 2026-11-08): a math worksheet goes through spelling's shape. The
 // Planner records the problems and plans her first board with tools, Sunny builds each stop's game, and the
@@ -79,7 +80,9 @@ describe("math intake through the one pipeline", () => {
     expect(requests).toHaveLength(1);
     // Law 16: the reward break is on every stage's menu, math included.
     // Owner 2026-12-01: her record opens through the same door as every later board.
-    expect(requests[0]!.tools.map(tool => tool.name)).toEqual(["record_items", "add_problem", "add_stop", "add_reward", "set_daily_goal", "finish_intake", "read_record", "read_board_wording", "ask_parents"]);
+    // REL-01: the same instruments, behind the four tools (math intake has no allowed-value lists of her history).
+    expect(requests[0]!.tools.map(tool => tool.name)).toEqual(["look", "decide", "build", "finish"]);
+    expect([...readDoorRequest(requests[0]).names].sort()).toEqual(["record_items", "add_problem", "add_stop", "add_reward", "set_daily_goal", "finish_intake", "read_record", "read_board_wording", "ask_parents", "allowed_values"].sort());
     const cycle = getLearningCycle(childId, homeworkId, { rootDir: f.rootDir })!;
     expect(cycle.domain).toBe("math");
     expect(cycle.boards).toHaveLength(1);

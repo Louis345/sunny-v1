@@ -3,6 +3,7 @@ import { z } from "zod";
 import { expandJourneySequence, journeyExecutions } from "../shared/adventureBoardDefinition";
 import { assignmentPlannerAllowedEvidenceIds, hydrateNativeLearningProgram, type AssignmentPlanningPacket } from "./assignmentPlanner";
 import type { PlannerTool } from "./plannerToolLoop";
+import { listed } from "./plannerDoors";
 import { finishJourneySequence, journeyOrderTools, removeFromJourney, type JourneyOrderState } from "./journeyTools";
 import { plannerMenu, rewardBreakTool, stageChoices } from "./plannerMenu";
 import { dailyGoalTool, type DailyGoalOrder } from "./dailyGoals";
@@ -26,7 +27,7 @@ export type TeachingState = JourneyOrderState & {
 type Result = { ok: true; result: unknown } | { ok: false; error: string };
 
 const text = (description: string) => z.string().min(1).describe(description);
-const enumOf = (values: readonly string[], fallback: string) => z.enum((values.length ? values : [fallback]) as [string, ...string[]]);
+const enumOf = (values: readonly string[], fallback: string, what: string, description: string) => listed(values, what, description, { fallback });
 const repeated = (values: readonly string[]) => values.find((value, index) => values.indexOf(value) !== index);
 /** The one menu (Law 16) lives in plannerMenu.ts; the old name stays for its callers. */
 export const spellingActivityMenu = plannerMenu;
@@ -36,7 +37,7 @@ type ExplainerInput = { title: string; story: string; picture: string };
 
 /** The one page-writing tool, for the Teaching board and the next board. Its teaching content is too large
  * for the API's strict grammar alongside the other tools (live compile check 2026-10-24), so it stays
- * unlocked and its handler checks it. */
+ * unlocked (REL-01: as its own tool beside the four strict ones) and its handler checks it. */
 export function explainerPageTool<State>(input: { grade: unknown; word: z.ZodType<string>; look: Record<string, z.ZodType<string>>; returns: string; run: (state: State, page: ExplainerPage, given: ExplainerInput) => Result }): PlannerTool<State> {
   const { word } = input;
   return { name: "add_explainer", strict: false, description: `Add a Visual Explainer that teaches a spelling pattern with chunked words and one check question at the end. It is always instruction. She is in grade ${input.grade ?? "school"} and Elli reads it with her. Returns its ${input.returns}.`,
@@ -83,7 +84,7 @@ export function spellingTeachingToolkit(packet: AssignmentPlanningPacket) {
   const evidence = assignmentPlannerAllowedEvidenceIds(packet).filter(id => thisHomework.has(id));
   const idPrefix = `act-${packet.sourceDocument.fileHash.slice(0, 6)}`;
 
-  const word = enumOf(assigned, "none").describe("One of her assigned words.");
+  const word = enumOf(assigned, "none", "her assigned words", "One of her assigned words.");
   // What she meets at this stop: the story Elli can tell as it opens, and what its picture on the map shows.
   const look = { story: text("What this stop is in her world: one or two sentences Elli can tell her as it opens."), picture: text("What this stop's picture on her map shows, for the illustrator.") };
   const lookOf = (input: { story: string; picture: string }) => ({ theme: input.story, thumbnailPrompt: input.picture });
@@ -93,7 +94,7 @@ export function spellingTeachingToolkit(packet: AssignmentPlanningPacket) {
     confidence: z.number().min(0).max(1),
     reason: text("Why you expect this, in one sentence."), uncertainty: text("What you are unsure of, in one sentence."),
     support_criteria: text("What result would support your theory."), revise_criteria: text("What result would make you revise it."), falsify_criteria: text("What result would show it is wrong."),
-    evidence_ids: z.array(enumOf(evidence, "none")).min(1).describe("The supplied observation IDs this prediction rests on."),
+    evidence_ids: z.array(enumOf(evidence, "none", "the supplied observation ids", "One supplied observation id.")).min(1).describe("The supplied observation IDs this prediction rests on."),
     max_delay_days: z.number().min(0).describe("How many days after this board the prediction still applies."),
   }).strict();
 
@@ -109,7 +110,7 @@ export function spellingTeachingToolkit(packet: AssignmentPlanningPacket) {
 
   const tools: PlannerTool<TeachingState>[] = [
     { name: "add_activity", description: "Add one activity with the words it practices or checks. Returns its activity_id; then call predict for it. A fresh_checkpoint is the only independent measurement and must use word-radar:hidden_word_recall.",
-      schema: z.object({ activity: enumOf(choices, "word-radar:hidden_word_recall").describe("Which tested activity, and its mode."), role: z.enum(["instruction", "practice", "fresh_checkpoint"]), words: z.array(word).min(1), title: text("The short name she sees under the portal: 2 to 4 words, like a game title."), ...look }).strict(),
+      schema: z.object({ activity: enumOf(choices, "word-radar:hidden_word_recall", "the tested activities", "Which tested activity, and its mode."), role: z.enum(["instruction", "practice", "fresh_checkpoint"]), words: z.array(word).min(1), title: text("The short name she sees under the portal: 2 to 4 words, like a game title."), ...look }).strict(),
       run: (state, input) => {
         const allowed = roles(input.activity);
         if (!allowed.includes(input.role)) return { ok: false, error: input.role === "fresh_checkpoint" ? "only word-radar:hidden_word_recall can be a fresh_checkpoint" : `${input.activity} can only be ${allowed.join(" or ")}` };

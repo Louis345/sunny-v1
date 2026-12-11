@@ -7,6 +7,7 @@ import type { ChildChart } from "../profiles/childChart";
 import { linearJourneyFixture } from "../scripts/fixtures/authoredJourney";
 import { seedSpellingLab } from "../scripts/fixtures/spellingEvidenceFirst";
 import { plainDraw, successorToolReply } from "../scripts/fixtures/successorToolConversation";
+import { readDoorRequest } from "../scripts/fixtures/plannerDoorRequest";
 import { runItemsIntake } from "../scripts/itemsIntake";
 import { buildNodeLaunchAction } from "../shared/homeworkNodeRouting";
 import { resolveChildContextDir } from "../utils/contextRoot";
@@ -136,7 +137,7 @@ describe("one Planner menu for every stage and subject", () => {
 
   it("gives the Teaching board the whole menu minus exactly its stated exceptions", () => {
     const addActivity = spellingTeachingToolkit(teachingPacket()).tools.find(tool => tool.name === "add_activity")!;
-    const offered = (addActivity.schema as any).shape.activity.options;
+    const offered = offeredValues((plannerToolDefinitions([addActivity])[0].input_schema as any).properties.activity);
     const removed = STAGE_EXCEPTIONS.teaching.map(row => row.remove);
     expect(menu.choices).toEqual(expect.arrayContaining(removed));
     expect(offered).toEqual(menu.choices.filter(id => !removed.includes(id)));
@@ -161,7 +162,7 @@ describe("one Planner menu for every stage and subject", () => {
     expect(mathTools).toContain("add_reward");
     // Its games are the whole menu minus its built-in-games exception: the game built for her problems.
     const addStep = spellingSuccessorToolkit(mathSuccessorFacts()).tools.find(tool => tool.name === "add_step")!;
-    expect((addStep.schema as any).shape.built_in.options).toEqual(stageChoices(menu, "math-successor"));
+    expect(offeredValues((plannerToolDefinitions([addStep])[0].input_schema as any).properties.built_in)).toEqual(stageChoices(menu, "math-successor"));
     expect(stageChoices(menu, "math-successor")).toEqual(menu.choices.filter(id => id === "generated-game"));
     expect(Object.keys((addStep.schema as any).shape)).toEqual(expect.arrayContaining(["problems", "check_first", "focus"]));
   });
@@ -311,7 +312,7 @@ describe("a reward break reaches her published board", () => {
   it("flows from add_reward through the decision to a bound mystery node on a published next board, with no provider build", async () => {
     const f = spellingFixture(), opts = { rootDir: f.rootDir };
     await runtime.advanceCanonicalCycleFromEvidence(f.request, opts);
-    expect(f.requests[0].tools.map((tool: any) => tool.name)).toContain("add_reward");
+    expect(readDoorRequest(f.requests[0]).names).toContain("add_reward");
     vi.spyOn(canvas, "verifyPreparingBoardCanvas").mockResolvedValue(undefined);
     const generateHtml = vi.fn(async () => "<html></html>");
     const after = await prepareSuccessorBoard({ childId, homeworkId, generateHtml, generateArtwork: async () => "/generated/world.jpeg", validate: async () => ({ passed: true, failures: [] }) }, opts);
@@ -373,7 +374,7 @@ document.getElementById("box").onchange = event => { window.fireAttemptEvent({ t
     const gameClient: SpellingGameClient = { messages: { stream: (request: any) => { built.push(request);
       return { finalMessage: async () => ({ content: [{ type: "text", text: GOOD }], usage: { input_tokens: 10, output_tokens: 10 }, stop_reason: "end_turn" }) as never }; } } } as never;
     const { homeworkId: mathHomework } = await runItemsIntake({ childId: mathChild, sourceFile, rootDir }, { send, draw: plainDraw, gameClient });
-    expect(requests[0]!.tools.map(tool => tool.name)).toContain("add_reward");
+    expect(readDoorRequest(requests[0]).names).toContain("add_reward");
     const cycle = getLearningCycle(mathChild, mathHomework, { rootDir })!;
     expect(cycle.boards![0]!.publishedAt).not.toBeNull();
     expect(cycle.nodes.map(node => node.role)).toEqual(["baseline", "mystery", "baseline"]);

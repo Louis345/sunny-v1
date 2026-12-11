@@ -14,6 +14,7 @@ import {resolveAdaptiveMathDraftDir} from './adaptiveMathDiscovery';
 import {resolveChildContextDir} from '../utils/contextRoot';
 import * as runtime from './learningCycleRuntime';
 import * as canvas from './adventureBoardCanvas';
+import {readDoorRequest} from '../scripts/fixtures/plannerDoorRequest';
 
 // Owner, 2026-11-05: spelling Quest and Boss use her own list words. Quest is the primer, Boss the final
 // check before the graded test. Until today the spelling Planner was never offered either, so a child
@@ -89,9 +90,9 @@ it('runs a spelling cycle through Quest and Boss to the graded test',async()=>{
  // Quest: offered because her first check had a fresh word right, and marked on exactly one step.
  f.plan('generate_quest','quest');
  await runtime.advanceCanonicalCycleFromEvidence(f.request,f.opts);
- const tools=f.requests[0].tools;
- expect(tools.find((tool:any)=>tool.name==='decide').input_schema.properties.progression_action.enum).toEqual(['generate_support','generate_quest','collect_more_evidence']);
- expect(tools.find((tool:any)=>tool.name==='add_step').input_schema.properties.encounter.enum).toEqual(['none','quest']);
+ const conv=readDoorRequest(f.requests[0]);
+ expect(conv.offered('decide','progression_action')).toEqual(['generate_support','generate_quest','collect_more_evidence']);
+ expect(conv.properties('add_step')!.encounter.enum).toEqual(['none','quest']);
  const quest=await f.build();
  expect(quest.lifecycle).toBe('quest_ready');
  const questNode=quest.nodes.find(row=>currentBoardInstance(quest).nodeIds.includes(row.nodeId))!;
@@ -114,7 +115,7 @@ it('runs a spelling cycle through Quest and Boss to the graded test',async()=>{
  f.requests.length=0;
  f.plan('generate_boss','boss');
  await runtime.advanceCanonicalCycleFromEvidence(f.request,f.opts);
- expect(f.requests[0].tools.find((tool:any)=>tool.name==='decide').input_schema.properties.progression_action.enum).toEqual(['generate_boss','generate_support','await_calibration']);
+ expect(readDoorRequest(f.requests[0]).offered('decide','progression_action')).toEqual(['generate_boss','generate_support','await_calibration']);
  const boss=await f.build();
  expect(boss.lifecycle).toBe('boss_ready');
  const bossNode=boss.nodes.find(row=>currentBoardInstance(boss).nodeIds.includes(row.nodeId))!;
@@ -130,7 +131,7 @@ it('runs a spelling cycle through Quest and Boss to the graded test',async()=>{
  f.requests.length=0;
  f.plan('await_calibration');
  const done=await runtime.advanceCanonicalCycleFromEvidence(f.request,f.opts);
- expect(f.requests[0].tools.find((tool:any)=>tool.name==='decide').input_schema.properties.progression_action.enum).toEqual(expect.arrayContaining(['generate_support','generate_quest','generate_boss','await_calibration']));
+ expect(readDoorRequest(f.requests[0]).offered('decide','progression_action')).toEqual(expect.arrayContaining(['generate_support','generate_quest','generate_boss','await_calibration']));
  expect(done.lifecycle).toBe('awaiting_calibration');
 });
 
@@ -172,6 +173,6 @@ it('offers Quest to the Planner with no evidence gate, even when no fresh answer
  expect(runtime.recordCanonicalNodeCompletion({childId,homeworkId,nodeId:'radar-check',sessionId:'thin',result:{completed:true,accuracy:0,timeSpent_ms:100,targetResults:radar.map(item=>({target:item.id,correct:false,attemptedValue:'zzz'}))}},f.opts)!.lifecycle).toBe('baseline_evaluating');
  f.plan('generate_quest','quest');
  await runtime.advanceCanonicalCycleFromEvidence(f.request,f.opts);
- expect(f.requests[0].tools.find((tool:any)=>tool.name==='decide').input_schema.properties.progression_action.enum).toContain('generate_quest');
+ expect(readDoorRequest(f.requests[0]).offered('decide','progression_action')).toContain('generate_quest');
  expect((await f.build()).lifecycle).toBe('quest_ready');
 });

@@ -197,9 +197,12 @@ export function strictBudget(tools: Array<{ input_schema: unknown; strict?: bool
 }
 /** A pick-list too long for the strict grammar lists its values in its description after this label (2026-11-10). */
 export const VALID_VALUES = 'Valid values:';
+/** REL-01: a pick-list that grows with her history lists its values after this label; it stays behind look, never in the opening. */
+export const HISTORY_VALUES = 'History values:';
 /** The values a pick-list field offers: its enum, or the values its description lists. Fixtures read offers with it. */
 export function offeredValues(field: { enum?: unknown; description?: unknown } | undefined): string[] | undefined {
   if (Array.isArray(field?.enum)) return field.enum as string[];
-  const at = typeof field?.description === 'string' ? field.description.lastIndexOf(VALID_VALUES) : -1;
-  return at < 0 ? undefined : JSON.parse((field!.description as string).slice(at + VALID_VALUES.length)) as string[];
+  const description = typeof field?.description === 'string' ? field.description : '';
+  const label = [VALID_VALUES, HISTORY_VALUES].find(row => description.includes(row));
+  return label ? JSON.parse(description.slice(description.lastIndexOf(label) + label.length)) as string[] : undefined;
 }

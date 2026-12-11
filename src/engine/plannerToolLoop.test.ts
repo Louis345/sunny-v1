@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
 import { strictBudget } from "./plannerTransport";
@@ -120,6 +120,7 @@ describe("planner tool loop", () => {
     const result = await runPlannerToolLoop<State>({ label: "test", prompt: "FACTS", model: "claude-sonnet-5", maxTokens: 1000, tools: [...tools, loose], state: { added: [], finished: false }, finished: state => state.finished, send: script.send });
     expect(result.state.added).toEqual(["sign", "know"]);
     const sent = script.requests[0].tools;
+    // REL-01: an unlocked instrument is offered as its own tool, so the four doors stay strict.
     expect(sent.find((tool: any) => tool.name === "note").strict).toBeUndefined();
     expect(sent.filter((tool: any) => tool.name !== "note").every((tool: any) => tool.strict === true)).toBe(true);
   });
