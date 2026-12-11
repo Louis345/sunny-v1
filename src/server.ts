@@ -11,7 +11,7 @@ import cors from "cors";
 import path from "path";
 import { createServer } from "http";
 import { WebSocketServer } from "ws";
-import { setupRoutes } from "./server/routes";
+import { runStartupRecovery, setupRoutes } from "./server/routes";
 import { handleWsConnection } from "./server/ws-handler";
 import { openKioskCharts } from "./chart/kioskLifecycle";
 import { endActiveVoiceSessions } from "./server/voice-session-registry";
@@ -83,6 +83,9 @@ httpServer.listen(PORT, () => {
   } catch (error) {
     console.error(" 🎮 [startup-check] [failed] reason=", error instanceof Error ? error.message : String(error));
   }
+  // Paid builds and decisions wait until startup is ready; they never run during boot (REL-04).
+  try { runStartupRecovery(); }
+  catch (error) { console.error(" 🎮 [startup-recovery] [failed] reason=", error instanceof Error ? error.message : String(error)); }
   console.log(`  📡 WebSocket at ws://localhost:${PORT}/ws\n`);
 
   if (serveStatic) {

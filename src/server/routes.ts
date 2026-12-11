@@ -159,6 +159,12 @@ function childCyclesDir(childId: string, folder: string): string | undefined {
   catch (error) { console.error(` 🎮 [startup-recovery] [skipped] child=${childId}`, error); return undefined; }
 }
 
+/** Boot only loads and checks; outstanding builds and decisions start here, once the startup check is done (REL-04). */
+export function runStartupRecovery(): void {
+  console.log(" 🎮 [startup-recovery] [start] after=startup-check");
+  resumeAdaptiveMathWorkers(); resumeSuccessorBoards();
+}
+
 /** Resume each outstanding successor decision or preparation once after restart; checkpoints prevent repeat paid calls. */
 export function resumeSuccessorBoards(options: { force?: boolean } = {}): void {
   if (process.env.VITEST && !options.force) return;
@@ -846,7 +852,6 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
   setupKioskHealthRoutes(app);
   setupOriginalSpellingParentRoutes(app, isValidRegistryChildId, undefined, runtime.forecastSpelling);
   setImmediate(() => {
-    resumeAdaptiveMathWorkers(); resumeSuccessorBoards();
     // BUGS.md W7 (a): a missing approved companion body is logged at startup; it never blocks.
     if (!process.env.VITEST) checkCompanionBodies();
   });

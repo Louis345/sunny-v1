@@ -20,6 +20,25 @@ export function homeDoorVisible(subjects: SubjectDoor[], inGame: boolean): boole
   return hallwayDoors(subjects).length >= 2 && !inGame;
 }
 
+/** The house button is drawn: on her map with two or more subjects, and on every waiting screen (REL-03). */
+export function houseButtonDrawn(subjects: SubjectDoor[], inGame: boolean, waiting: boolean): boolean {
+  return homeDoorVisible(subjects, inGame) || (waiting && hallwayDoors(subjects).length >= 1);
+}
+
+/**
+ * Her doors' flags from what the kiosk really draws (REL-03 review). A game counts only while its launch is open and the
+ * session is not finished; a leftover result card (`postActivity`) with no open launch draws nothing, so it is ignored.
+ */
+export function subjectDoorFlags(facts: {
+  subjects: SubjectDoor[]; launch: unknown | null; postActivity: unknown | null; finished: boolean;
+  directDiscovery: boolean; preparationScreen: boolean; boardHeld: boolean;
+}): { inGame: boolean; waiting: boolean; houseButton: boolean } {
+  const gameDrawn = facts.launch != null && !facts.finished;
+  const inGame = facts.directDiscovery || gameDrawn;
+  const waiting = !gameDrawn && (facts.preparationScreen || (!facts.directDiscovery && facts.boardHeld));
+  return { inGame, waiting, houseButton: houseButtonDrawn(facts.subjects, inGame, waiting) };
+}
+
 export type SubjectDoorEvent = Record<string, unknown> & { action: "shown" | "chosen" | "home" | "refused" | "renderer" };
 
 /** Stars she has already seen light, per child, day and subject: a lit star pops in once, when she first comes back. */
@@ -43,6 +62,9 @@ type Props = {
   subjects: SubjectDoor[];
   /** A game is open on her board: the home door hides (she leaves a game through the game). */
   inGame: boolean;
+  /** A waiting screen (her next board is being built) is what she sees: the house button is always on it, even with one
+   * subject and whatever the game flags say (REL-03). */
+  waiting?: boolean;
   /** Stops completed on the board on screen, for "stops done this visit" when she goes home. */
   completedStops: number;
   companion: HallwayCompanion | null;
@@ -66,9 +88,11 @@ type Opening = { domain: DoorDomain; nonce: number };
  * Her subject doors (owner, 2026-12-01). Two or more subjects with a board: the hallway first, then the board she
  * picks; one subject: straight to her map, as before. The server alone decides whether a door opens.
  */
-export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, companion, refreshPacket, sendEvent, onHallwayChange, getMouthLevel, onDoorOpening, surpriseRoom, onSurpriseChestOpened, children }: Props) {
+export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, refreshPacket, sendEvent, onHallwayChange, getMouthLevel, onDoorOpening, surpriseRoom, onSurpriseChestOpened, children }: Props) {
   const doors = useMemo(() => hallwayDoors(subjects), [subjects]);
-  const hasHallway = doors.length >= 2;
+  // One subject has no hallway, except once she walked out of a waiting screen: then her one door waits there (REL-03).
+  const [waitedOut, setWaitedOut] = useState(false);
+  const hasHallway = doors.length >= 2 || (waitedOut && doors.length >= 1);
   const [view, setView] = useState<"hallway" | "board">(hasHallway ? "hallway" : "board");
   const [opening, setOpening] = useState<Opening | null>(null);
   const [refused, setRefused] = useState<Opening | null>(null);
@@ -177,9 +201,10 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
     const stopsDone = Math.max(0, completedStops - entryStops.current);
     console.log(` 🎮 [subject-door] [home] child=${childId} from=${current ?? "none"} stopsDone=${stopsDone}`);
     sendRef.current({ action: "home", ...(current ? { from: current } : {}), stopsDone });
+    if (waiting) { setWaitedOut(true); console.log(` 🎮 [subject-door] [home] [from-waiting] child=${childId} doors=${doors.length}`); }
     setReturningFrom(current);
     setView("hallway");
-  }, [childId, completedStops, current]);
+  }, [childId, completedStops, current, waiting, doors.length]);
 
   // Her arches, her gems and the grand door: the server counts and decides; the hallway shows and celebrates.
   const day = surpriseRoom?.day ?? new Date().toLocaleDateString("en-CA");
@@ -272,7 +297,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, completedStops, co
   return (
     <>
       {children}
-      {homeDoorVisible(subjects, inGame) ? <HomeDoorButton onClick={goHome} /> : null}
+      {houseButtonDrawn(subjects, inGame, waiting) ? <HomeDoorButton onClick={goHome} /> : null}
       {revealMs !== null ? (
         <>
           <style>{"@keyframes sd-board-reveal{from{opacity:1}to{opacity:0}}"}</style>
