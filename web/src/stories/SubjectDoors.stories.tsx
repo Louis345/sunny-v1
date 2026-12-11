@@ -70,8 +70,8 @@ const meta: Meta<Args> = {
 };
 export default meta;
 
-export const IlaWithElli: StoryObj<Args> = {};
-export const ReinaWithMatilda: StoryObj<Args> = { args: { child: "reina" } };
+export const KidAWithCompanion: StoryObj<Args> = {};
+export const KidBWithCompanion: StoryObj<Args> = { args: { child: "reina" } };
 export const MathStillBuilding: StoryObj<Args> = { args: { subjects: "spelling+math building" } };
 export const AllFourSubjects: StoryObj<Args> = { args: { subjects: "all four" } };
 export const StarsEarning: StoryObj<Args> = { args: { stars: "earning" } };

@@ -4,7 +4,7 @@ import { PostActivityEngagementOverlay } from "../components/PostActivityEngagem
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../components/NodeTreasureChest";
 import { CallProgressBadge } from "../components/CallProgressBadge";
 
-/** The end of a stop after Ila's 11/7 session: the chest alone, center stage, then straight back to the map (2026-11-10). */
+/** The end of a stop after a child's session: the chest alone, center stage, then straight back to the map (2026-11-10). */
 const meta: Meta<typeof PostActivityEngagementOverlay> = {
   title: "Reward Encounters/Treasure Stage",
   component: PostActivityEngagementOverlay,

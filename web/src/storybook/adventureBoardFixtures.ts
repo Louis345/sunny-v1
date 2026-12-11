@@ -471,7 +471,7 @@ export const denseSpellingBoard: AdventureBoardJson = {
   },
   plannerRationale: {
     agencyDesign:
-      "Reina sees a compact route with one visible evidence path and modal choices at Mystery, Quest, and Boss.",
+      "Kit sees a compact route with one visible evidence path and modal choices at Mystery, Quest, and Boss.",
     evidenceDesign:
       "Baseline nodes measure spelling construction, verification, and optional read-aloud reinforcement before generated transfer.",
     layoutChoice:
@@ -652,8 +652,8 @@ function denseThumbnailFor(node: AdventureBoardJson["nodes"][number]): string | 
   return undefined;
 }
 
-export const reinaMay24ActiveSessionPlanSnapshot: ActiveSessionPlanBoardSnapshot = {
-  planId: "assignment-plan-reina-9e9fe934",
+export const kidBMay24ActiveSessionPlanSnapshot: ActiveSessionPlanBoardSnapshot = {
+  planId: "assignment-plan-kidb-9e9fe934",
   childId: "reina",
   domain: "spelling",
   nodePlan: [
@@ -727,7 +727,7 @@ export const reinaMay24ActiveSessionPlanSnapshot: ActiveSessionPlanBoardSnapshot
   ],
 };
 
-function reinaCurrentHomeworkLabel(node: ActiveSessionPlanBoardNodeSnapshot): string | undefined {
+function kidBCurrentHomeworkLabel(node: ActiveSessionPlanBoardNodeSnapshot): string | undefined {
   if (node.id === "baseline_silent_letters_spelling") return "Silent Letters";
   if (node.id === "baseline_high_frequency_recognition") return "High Frequency";
   if (node.id === "baseline_spelling_diagnostic") return "Spell Check";
@@ -737,7 +737,7 @@ function reinaCurrentHomeworkLabel(node: ActiveSessionPlanBoardNodeSnapshot): st
   return undefined;
 }
 
-function reinaCurrentHomeworkThumbnail(node: ActiveSessionPlanBoardNodeSnapshot): string | undefined {
+function kidBCurrentHomeworkThumbnail(node: ActiveSessionPlanBoardNodeSnapshot): string | undefined {
   if (node.activityId === "word-radar") return fullExperienceArt.wordRadar;
   if (node.activityId === "spell-check") return fullExperienceArt.spellCheck;
   if (node.activityId === "mystery") return fullExperienceArt.mystery;
@@ -746,13 +746,13 @@ function reinaCurrentHomeworkThumbnail(node: ActiveSessionPlanBoardNodeSnapshot)
   return undefined;
 }
 
-export const reinaMay24PlannerAdventureBoard: AdventureBoardJson = {
+export const kidBMay24PlannerAdventureBoard: AdventureBoardJson = {
   schemaVersion: 1,
-  boardId: "storybook-reina-current-homework",
-  planId: reinaMay24ActiveSessionPlanSnapshot.planId,
+  boardId: "storybook-kid-b-current-homework",
+  planId: kidBMay24ActiveSessionPlanSnapshot.planId,
   childId: "reina",
   domain: "spelling",
-  title: "Reina Current Homework",
+  title: "Kit Current Homework",
   theme: {
     ...theme,
     background: {
@@ -814,9 +814,9 @@ export const reinaMay24PlannerAdventureBoard: AdventureBoardJson = {
       target: {
         laneId: "silent_letters",
         skill: "spell_from_memory",
-        words: reinaMay24ActiveSessionPlanSnapshot.nodePlan[0]?.targets ?? [],
+        words: kidBMay24ActiveSessionPlanSnapshot.nodePlan[0]?.targets ?? [],
       },
-      wordRadarConfig: reinaMay24ActiveSessionPlanSnapshot.nodePlan[0]?.wordRadarConfig,
+      wordRadarConfig: kidBMay24ActiveSessionPlanSnapshot.nodePlan[0]?.wordRadarConfig,
       action: { type: "launch-activity", payloadId: "baseline_silent_letters_spelling" },
     },
     {
@@ -833,7 +833,7 @@ export const reinaMay24PlannerAdventureBoard: AdventureBoardJson = {
       target: {
         laneId: "silent_letters",
         skill: "spell_from_memory",
-        words: reinaMay24ActiveSessionPlanSnapshot.nodePlan[2]?.targets ?? [],
+        words: kidBMay24ActiveSessionPlanSnapshot.nodePlan[2]?.targets ?? [],
       },
       action: { type: "launch-activity", payloadId: "baseline_spelling_diagnostic" },
     },
@@ -851,9 +851,9 @@ export const reinaMay24PlannerAdventureBoard: AdventureBoardJson = {
       target: {
         laneId: "high_frequency_words",
         skill: "read_fluently",
-        words: reinaMay24ActiveSessionPlanSnapshot.nodePlan[1]?.targets ?? [],
+        words: kidBMay24ActiveSessionPlanSnapshot.nodePlan[1]?.targets ?? [],
       },
-      wordRadarConfig: reinaMay24ActiveSessionPlanSnapshot.nodePlan[1]?.wordRadarConfig,
+      wordRadarConfig: kidBMay24ActiveSessionPlanSnapshot.nodePlan[1]?.wordRadarConfig,
       action: { type: "launch-activity", payloadId: "baseline_high_frequency_recognition" },
     },
     {
@@ -869,7 +869,7 @@ export const reinaMay24PlannerAdventureBoard: AdventureBoardJson = {
       target: {
         laneId: "silent_letters",
         skill: "reward_recovery",
-        words: reinaMay24ActiveSessionPlanSnapshot.nodePlan[3]?.targets ?? [],
+        words: kidBMay24ActiveSessionPlanSnapshot.nodePlan[3]?.targets ?? [],
       },
     },
     {
@@ -902,7 +902,7 @@ export const reinaMay24PlannerAdventureBoard: AdventureBoardJson = {
       target: {
         laneId: "silent_letters",
         skill: "reward_recovery",
-        words: reinaMay24ActiveSessionPlanSnapshot.nodePlan[3]?.targets ?? [],
+        words: kidBMay24ActiveSessionPlanSnapshot.nodePlan[3]?.targets ?? [],
       },
       choiceSetId: "mystery-options",
       action: { type: "open-choice-set", payloadId: "mystery-options" },
@@ -921,7 +921,7 @@ export const reinaMay24PlannerAdventureBoard: AdventureBoardJson = {
       target: {
         laneId: "silent_letters",
         skill: "generated_transfer",
-        words: reinaMay24ActiveSessionPlanSnapshot.nodePlan[4]?.targets ?? [],
+        words: kidBMay24ActiveSessionPlanSnapshot.nodePlan[4]?.targets ?? [],
       },
       lock: {
         reason: "preparing",
@@ -1050,21 +1050,21 @@ export const reinaMay24PlannerAdventureBoard: AdventureBoardJson = {
   ],
 };
 
-reinaMay24ActiveSessionPlanSnapshot.adventureBoard = reinaMay24PlannerAdventureBoard;
+kidBMay24ActiveSessionPlanSnapshot.adventureBoard = kidBMay24PlannerAdventureBoard;
 
-export const reinaCurrentHomeworkBoard = resolveAdventureBoardForActiveSessionPlan({
+export const kidBCurrentHomeworkBoard = resolveAdventureBoardForActiveSessionPlan({
   // Storybook is a frozen visual fixture. It must never read a live child's
   // active plan because runtime changes would make tests nondeterministic and
   // could expose child data in build artifacts.
-  plan: reinaMay24ActiveSessionPlanSnapshot,
-  boardId: "storybook-reina-current-homework-debug-fallback",
-  title: "Reina Current Homework",
-  theme: reinaMay24PlannerAdventureBoard.theme,
-  layout: reinaMay24PlannerAdventureBoard.layout,
-  plannerRationale: reinaMay24PlannerAdventureBoard.plannerRationale,
-  companion: reinaMay24PlannerAdventureBoard.companion,
-  labelForNode: reinaCurrentHomeworkLabel,
-  thumbnailForNode: reinaCurrentHomeworkThumbnail,
+  plan: kidBMay24ActiveSessionPlanSnapshot,
+  boardId: "storybook-kid-b-current-homework-debug-fallback",
+  title: "Kit Current Homework",
+  theme: kidBMay24PlannerAdventureBoard.theme,
+  layout: kidBMay24PlannerAdventureBoard.layout,
+  plannerRationale: kidBMay24PlannerAdventureBoard.plannerRationale,
+  companion: kidBMay24PlannerAdventureBoard.companion,
+  labelForNode: kidBCurrentHomeworkLabel,
+  thumbnailForNode: kidBCurrentHomeworkThumbnail,
 });
 
 export const grokFullExperienceBoard: AdventureBoardJson = {
