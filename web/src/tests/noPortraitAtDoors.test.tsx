@@ -1,0 +1,69 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SubjectDoorsGate } from "../components/SubjectDoors/SubjectDoorsGate";
+import type { SubjectDoor } from "../../../src/shared/subjectDoor";
+
+// DOOR-01 (human-caught, kiosk 2026-12-12): at the subject doors an empty companion portrait sat in the corner.
+// Why the human caught it: she sees the corner of the screen; an empty ring there is obvious.
+// Why logs did not: nothing logged whether the portrait was drawn at the doors, only the hallway and its renderer.
+// Why the lab missed it: the doors were tested alone; nothing checked what App draws beside them. App kept the portrait
+// mounted and hid it with a flag (`companionInScene`) that only covers the 3D hallway.
+// Owner rule: once she is at the doors there is no portrait at all; it belongs on the board and in activities.
+const app = readFileSync(resolve(process.cwd(), "src/App.tsx"), "utf8");
+const layerJsx = app.slice(app.lastIndexOf("\n", app.indexOf("<CompanionLayerWithCare\n")) - 200, app.indexOf("</CompanionCareProvider>"));
+
+const ready = (domain: SubjectDoor["domain"], current = false): SubjectDoor => ({ domain, ready: true, building: false, testDate: null, current });
+
+beforeEach(() => { vi.spyOn(console, "log").mockImplementation(() => {}); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe("DOOR-01: no companion portrait at the subject doors", { timeout: 10_000 }, () => {
+  it("(a) renders no companion layer while her doors are shown", () => {
+    // The layer is not mounted at all at the doors (not hidden, not transparent).
+    expect(layerJsx).toMatch(/subjectHallway\.shown \? null : \(\s*<CompanionLayerWithCare\b/);
+    // One rule: the old 3D-only hiding flag is gone from the portrait.
+    expect(app).not.toContain("subjectHallway.companionInScene");
+  });
+
+  it("(a) the flat hallway never put her in the scene, so the old flag left the portrait up", () => {
+    // jsdom has no WebGL: the hallway draws flat, the gate reports shown=true, companionInScene=false.
+    const onHallwayChange = vi.fn();
+    vi.stubGlobal("fetch", vi.fn());
+    render(
+      <SubjectDoorsGate childId="kid-a" subjects={[ready("spelling", true), ready("math")]} inGame={false} completedStops={0}
+        companion={null} refreshPacket={async () => null} sendEvent={() => {}} onHallwayChange={onHallwayChange}>
+        <div>her map</div>
+      </SubjectDoorsGate>,
+    );
+    expect(onHallwayChange).toHaveBeenLastCalledWith(true, false);
+  });
+
+  it("(b) the board and activities keep the same portrait rule", () => {
+    expect(layerJsx).toContain('mode={companionPortraitMode ? "portrait" : "full"}');
+    expect(layerJsx).toContain("toggledOff={homeworkSessionFinished || orbCompanionInScene}");
+    expect(app).toMatch(/const companionPortraitMode =\s*preparationScreenActive \|\|\s*boardMapCompanionCompact \|\|\s*karaokeReadingActive \|\|\s*diagFlowGameOpen != null \|\|\s*plannerBoardLaunch != null \|\|/);
+  });
+
+  it("(c) opening a door tells App the doors are gone, so the portrait comes back without a reload", async () => {
+    const onHallwayChange = vi.fn();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, domain: "math", switched: true }) }));
+    render(
+      <SubjectDoorsGate childId="kid-a" subjects={[ready("spelling", true), ready("math")]} inGame={false} completedStops={0}
+        companion={null} refreshPacket={async () => null} sendEvent={() => {}} onHallwayChange={onHallwayChange}>
+        <div>her map</div>
+      </SubjectDoorsGate>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "math door" }));
+    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 5000 });
+    expect(onHallwayChange).toHaveBeenLastCalledWith(false, false);
+    // App re-renders the layer from that same state; the portrait has no other gate at the doors.
+    expect(app).toContain("onHallwayChange={handleSubjectHallwayChange}");
+  });
+
+  it("(d) logs when the doors take the portrait away, and when it comes back", () => {
+    expect(app).toContain("console.log(` 🎮 [companion-portrait] [hidden] [subject-doors]");
+    expect(app).toContain("console.log(` 🎮 [companion-portrait] [shown] [left-doors]");
+  });
+});

@@ -959,6 +959,14 @@ function App() {
     if (subjectHallway.shown && voiceSessionActive) { hallwayPresenceRef.current = true; setCompanionPresence("summoned"); }
     else if (!subjectHallway.shown && hallwayPresenceRef.current) { hallwayPresenceRef.current = false; setCompanionPresence("collapsed"); }
   }, [subjectHallway.shown, voiceSessionActive, setCompanionPresence]);
+  // DOOR-01: the portrait is not rendered while her doors are shown; say so each time the doors take it or give it back.
+  const portraitAtDoorsRef = useRef(false);
+  useEffect(() => {
+    if (subjectHallway.shown === portraitAtDoorsRef.current) return;
+    portraitAtDoorsRef.current = subjectHallway.shown;
+    if (subjectHallway.shown) console.log(` 🎮 [companion-portrait] [hidden] [subject-doors] child=${activeProfileChildId ?? "none"}`);
+    else console.log(` 🎮 [companion-portrait] [shown] [left-doors] child=${activeProfileChildId ?? "none"}`);
+  }, [subjectHallway.shown, activeProfileChildId]);
   const screenReportKey = JSON.stringify(kioskScreenReport({
     packet: plannerBoardPacket,
     packetLoading: plannerBoardPacketState.loading,
@@ -2657,10 +2665,12 @@ function App() {
           />
         </div>
       ) : null}
+      {/* DOOR-01: at her doors there is no portrait at all; she talks to her companion directly there. */}
+      {subjectHallway.shown ? null : (
       <CompanionLayerWithCare
         childId={activeProfileChildId}
         companion={effectiveCompanion}
-        toggledOff={homeworkSessionFinished || subjectHallway.companionInScene || orbCompanionInScene}
+        toggledOff={homeworkSessionFinished || orbCompanionInScene}
         mode={companionPortraitMode ? "portrait" : "full"}
         idlePose={homeworkBoardMode ? "flank" : "center"}
         karaokeActive={
@@ -2693,6 +2703,7 @@ function App() {
             : undefined
         }
       />
+      )}
       </CompanionCareProvider>
       {sidekickEntry && sidekickSpecies && !homeworkSessionFinished && !creatureDenOpen && !subjectHallway.shown ? (
         <SidekickBuddy
