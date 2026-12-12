@@ -113,3 +113,14 @@ it('with a stall limit, cuts a stream that goes silent and says why',async()=>{
   expect(err.mock.calls.map(c=>String(c[0])).find(l=>l.includes('[failed]'))).toContain('events=0');
  }finally{vi.useRealTimers();err.mockRestore();log.mockRestore();}
 });
+it('asks for summarized thinking only when the caller opts in, so other callers are unchanged',async()=>{
+ const log=vi.spyOn(console,'log').mockImplementation(()=>{});
+ try{
+  const finalMessage=async()=>({content:[]}),stream=vi.fn((_args:unknown,_options?:unknown)=>({finalMessage}));
+  await requestPlannerMessage({messages:{stream}} as never,params,{thinkingDisplay:'summarized'});
+  expect(stream.mock.calls[0]?.[0]).toMatchObject({thinking:{type:'adaptive',display:'summarized'},output_config:{effort:'high'}});
+  await requestPlannerMessage({messages:{stream}} as never,params);
+  expect(stream.mock.calls[1]?.[0]).not.toHaveProperty('thinking');
+  await requestPlannerMessage({messages:{stream}} as never,{...params,model:'claude-sonnet-4-5'},{thinkingDisplay:'summarized'}).catch(()=>{});
+ }finally{log.mockRestore();}
+});
