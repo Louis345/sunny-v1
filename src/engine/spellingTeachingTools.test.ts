@@ -46,7 +46,7 @@ describe("spelling Teaching tools", () => {
   it("offers only small strict tools with pick-lists built from her assignment and evidence", () => {
     const { p, kit } = session();
     const definitions = plannerToolDefinitions(kit.tools);
-    expect(definitions.map(tool => tool.name).sort()).toEqual(["add_activity", "add_choice", "add_explainer", "add_reward", "finish_board", "predict", "remove_activity", "request_capability", "set_daily_goal", "set_order"]);
+    expect(definitions.map(tool => tool.name).sort()).toEqual(["add_activity", "add_choice", "add_explainer", "add_reward", "finish_board", "predict", "remove_activity", "request_capability", "set_daily_goal", "set_order", "set_test_plan"]);
     // Only the explainer's large teaching content is unlocked (too big for the strict grammar).
     expect(definitions.filter(tool => !(tool as { strict?: boolean }).strict).map(tool => tool.name)).toEqual(["add_explainer"]);
     const budget = strictBudget(definitions.filter(tool => (tool as { strict?: boolean }).strict));

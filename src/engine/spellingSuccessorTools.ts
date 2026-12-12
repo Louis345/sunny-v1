@@ -13,7 +13,7 @@ import { VALID_VALUES } from "./plannerTransport";
 import { deriveNativeActivity } from "./assignmentPlanner";
 import { explainerPageTool } from "./spellingTeachingTools";
 import { rewardBreakTool } from "./plannerMenu";
-import { dailyGoalTool, type DailyGoalOrder } from "./dailyGoals";
+import { dailyGoalTool, testPlanTool, type DailyGoalOrder } from "./dailyGoals";
 import type { LearningCycleMathItem, PlannerExperiment, PlannerReadBack } from "./learningCycleRepository";
 import { LIVE_RECORD_SECTIONS, readChildEvidenceSection, type LiveRecordSection } from "../profiles/childEvidence";
 import { boardWording } from "./boardWording";
@@ -442,7 +442,7 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
       return { ok: true, result: { step_id: id, words: 0, role: "reward" } };
     } })] : []),
     ...recordDoorTools<SuccessorState>(facts),
-    ...(facts.dailyGoal ? [dailyGoalTool<SuccessorState>()] : []),
+    ...(facts.dailyGoal ? [dailyGoalTool<SuccessorState>(), testPlanTool<SuccessorState>()] : []),
     ...(writeProblems ? [tool({ name: "add_problem", description: "Write a new problem for her, harder or different from her worksheet, to push her past what she has done. Give the arithmetic that produces its answer: Sunny computes the answer from it and scores her against that, so a wrong key can never mark her wrong. Returns the problem's id for add_step; it counts as unseen.",
       schema: z.object({ based_on: z.string().min(1).describe("The recorded problem this one grows from: an id from Her recorded problems in the question (a step id names a stop, not a problem)."), prompt: text("The problem exactly as she will see it, with every number she needs."),
         answer_expression: z.string().min(1).max(200).describe("Numbers and + - * / ( ) only, giving the answer, for example 298 + 171 - 402."),

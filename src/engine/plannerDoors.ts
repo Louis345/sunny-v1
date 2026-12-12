@@ -15,7 +15,7 @@ export const DOORS: readonly Door[] = ["look", "decide", "build", "finish"];
 export { HISTORY_VALUES };
 
 const DOOR_OF: Record<string, Door> = {
-  decide: "decide", predict: "decide", set_daily_goal: "decide", note_game: "decide", ask_parents: "decide", claim_how_she_learns: "decide",
+  decide: "decide", predict: "decide", set_daily_goal: "decide", set_test_plan: "decide", note_game: "decide", ask_parents: "decide", claim_how_she_learns: "decide",
   request_capability: "decide", record_words: "decide", record_items: "decide", choose_discovery: "decide",
 };
 /** Which door an instrument sits behind: reading is look, finishing is finish, the decision's parts are decide, the rest builds. */
@@ -27,7 +27,7 @@ Use when: the opening summary does not answer something you need for this board:
 Do not use: to reread what the opening already gives you; to page through a whole section just in case; more than once for the same page.
 Returns: { section, total, offset, rows }, or { section, value } for a single fact. Every row carries its date and source.
 Errors: transient: record_unavailable (retry once, then plan without it). validation: unknown_section (lists the valid sections; pick one, do not retry the same name), out_of_range (offset past the end; the total is given). permission: not_permitted (her record is read-only; stop that line).`,
-  decide: `Does: Records your decision for this board: status, the reason in one or two sentences, your forecast (what score you expect and on what), the daily goal, and optionally notes for her parents and your verdict on any game she played. Calling an action again replaces what it saved.
+  decide: `Does: Records your decision for this board: status, the reason in one or two sentences, your forecast (what score you expect and on what), the daily goal and your plan to the test, and optionally notes for her parents and your verdict on any game she played. Calling an action again replaces what it saved.
 Use when: first, after reading what you need, before build; again if what you learn while building changes the plan.
 Do not use: to write the board's stops (that is build); to leave notes unrelated to her learning.
 Returns: { saved: true, missing: [...] } for the decision: the fields still needed before finish. Other actions return what they saved.

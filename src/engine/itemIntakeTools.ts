@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { AssignmentPlanningPacket } from "./assignmentPlanner";
 import type { LearningCycleMathItem } from "./learningCycleRepository";
 import { plannerMenu, rewardBreakTool } from "./plannerMenu";
-import { dailyGoalTool, type DailyGoalOrder } from "./dailyGoals";
+import { dailyGoalTool, testPlanTool, type DailyGoalOrder } from "./dailyGoals";
 import { toolFor, type PlannerTool } from "./plannerToolLoop";
 
 /**
@@ -140,7 +140,7 @@ export function itemIntakeToolkit(packet: AssignmentPlanningPacket) {
       state.finished = undefined;
       return { ok: true, result: { stop_id: id } };
     } })] : []),
-    dailyGoalTool<ItemIntakeState>(),
+    dailyGoalTool<ItemIntakeState>(), testPlanTool<ItemIntakeState>(),
     tool({ name: "finish_intake", description: "Finish when the problems are recorded and her first board has its stops. Sunny replies accepted, or says what to fix.",
       schema: z.object({ title: text("The assignment's title."), theory: text("Your theory of where she is with this work.") }).strict(),
       run: (state, input) => {
