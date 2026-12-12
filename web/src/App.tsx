@@ -2425,7 +2425,7 @@ function App() {
           />
           {/* The bonus experiment's one web hook (docs/tickets/bonus-node-ticket.md); off unless the server enables it. */}
           {adventureChildId ? (
-            <BonusLayer childId={adventureChildId} ready={locallyCompletedPlannerNodeIds.length > 0 && !plannerBoardLaunch && !postActivityEngagement}
+            <BonusLayer childId={adventureChildId} ready={locallyCompletedPlannerNodeIds.length > 0 && !plannerBoardLaunch && !postActivityEngagement && !rewardBreakPick}
               onCompanion={onBonusCompanion} />
           ) : null}
           {rewardBreakPick && adventureChildId ? (

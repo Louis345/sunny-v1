@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BonusLayer } from "../bonus/BonusLayer";
+import { BonusLayer, forgetBonusSessions } from "../bonus/BonusLayer";
+
+afterEach(forgetBonusSessions); // each case is a fresh session (the once-per-session state lives outside the layer)
 
 /**
  * Lab invariant (AGENTS.md "every child-facing screen has a visible way out"): a human caught a child stuck

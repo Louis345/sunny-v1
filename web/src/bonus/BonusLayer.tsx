@@ -14,6 +14,16 @@ const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [$
 const POLL_MS = 4000;
 const MAX_POLLS = 150; // ten minutes of waiting for the tutor, then stop asking (Law 2)
 
+/**
+ * Once per session, outside the component (BONUS-01): going to her doors and back draws the layer again, and that must
+ * not beam or announce the star a second time, nor bring it back after her one check. Keyed by child and day, like the
+ * surprise room in SubjectDoorsGate.
+ */
+const bonusSessions = new Map<string, "beamed" | "resting">();
+const sessionKey = (childId: string) => `${childId}:${new Date().toLocaleDateString("en-CA")}`;
+/** Tests start each case from a fresh session. */
+export function forgetBonusSessions(): void { bonusSessions.clear(); }
+
 type RevealApi = { play: (data: unknown) => Promise<void>; destroy: () => void };
 async function playCurtain(data: unknown): Promise<void> {
   const host = document.createElement("div");
@@ -32,9 +42,10 @@ async function playCurtain(data: unknown): Promise<void> {
 
 export function BonusLayer({ childId, ready, onCompanion }: { childId: string; ready: boolean; onCompanion: (moment: CompanionMoment) => void }) {
   const [view, setView] = useState<BonusView | null>(null);
-  const [stage, setStage] = useState<Stage>("hidden");
-  const beamed = useRef(false);
+  const [stage, setStage] = useState<Stage>(() => (bonusSessions.get(sessionKey(childId)) === "beamed" ? "star" : "hidden"));
   const polls = useRef(0);
+  const readyNow = useRef(ready);
+  readyNow.current = ready;
 
   const refresh = useCallback(async (): Promise<BonusView | null> => {
     try {
@@ -50,18 +61,22 @@ export function BonusLayer({ childId, ready, onCompanion }: { childId: string; r
 
   // After her first finished stop, with the board showing: the beam drops the star (once per session).
   useEffect(() => {
-    if (!ready || beamed.current) return;
+    if (!ready) return;
+    const session = bonusSessions.get(sessionKey(childId));
+    if (session === "resting") return;
+    if (session === "beamed") { void refresh(); return; } // already landed this session: just show it, no beam
     let cancelled = false;
     void refresh().then((next) => {
-      if (cancelled || !next || !shouldOpenCurtains(next, beamed.current)) return;
-      beamed.current = true;
+      const key = sessionKey(childId);
+      if (cancelled || !next || !shouldOpenCurtains(next, bonusSessions.has(key))) return;
+      bonusSessions.set(key, "beamed");
       const data = curtainData(next, "reveal");
       log("star", `beamed phase=${next.phase} meter=${data.filled}/${data.total}`);
       onCompanion({ moment: "star", prize: data.prizeName, filled: data.filled, total: data.total });
       setStage("star");
     }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [beam] [failed]", error));
     return () => { cancelled = true; };
-  }, [ready, refresh, onCompanion]);
+  }, [childId, ready, refresh, onCompanion]);
 
   // The star lives on the map only (BONUS-01): off the map it waits, unbeamed, for her to come back.
   const onMap = stage === "star" && ready;
@@ -91,6 +106,7 @@ export function BonusLayer({ childId, ready, onCompanion }: { childId: string; r
   const tapStar = useCallback(async () => {
     const next = (await refresh()) ?? view;
     if (!next) return;
+    if (!readyNow.current) { log("star", "[tap-ignored-off-map]"); return; } // a stop opened while the tap loaded
     const data = curtainData(next, "reveal");
     log("curtain", `before-work ${data.filled}/${data.total}`);
     setStage("curtain");
@@ -109,9 +125,10 @@ export function BonusLayer({ childId, ready, onCompanion }: { childId: string; r
   // tutor's lesson waits for her next session; the star comes back then.
   const afterCheck = useCallback(async () => {
     await refresh();
+    bonusSessions.set(sessionKey(childId), "resting");
     log("check", "finished; bonus rests until next session");
     setStage("hidden");
-  }, [refresh]);
+  }, [childId, refresh]);
 
   // After the lesson: the curtains again, one more bar lit (or the finale on the last bar).
   const finishLesson = useCallback(async (right: number, total: number) => {
