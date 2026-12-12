@@ -29,6 +29,11 @@ export type RewardItem = {
   /** A goal item (owner, 2026-12-02, reward-goals model): she sees it from the start, unlocks it by her own work
    * (the surprise room), then saves up and buys it. Never dropped by a chest. */
   goal?: true;
+  /** A bonus-round prize (CHESS-01, owner 2026-12-12): only the bonus tutor's unlock grants it. Never dropped by a
+   * chest, never offered before she owns it. */
+  prize?: true;
+  /** A game that takes over the whole call screen instead of the call's game tray (owner, 2026-12-09: chess). */
+  fullScreen?: boolean;
 };
 
 /** A ledger row: a reward item, or one held back (awaiting a grown-up's try-on) that is never sold or dropped. */
@@ -44,6 +49,7 @@ export const LEDGER_ITEMS: readonly LedgerItem[] = [
   { id: "game:asteroid", kind: "game", name: "Asteroid", icon: "🚀", rarity: "rare", gameId: "asteroid" },
   { id: "game:space-frogger", kind: "game", name: "Space Frogger", icon: "🐸", rarity: "epic", gameId: "space-frogger" },
   { id: "game:space-invaders", kind: "game", name: "Space Invaders", icon: "👾", rarity: "legendary", gameId: "space-invaders" },
+  { id: "game:chess", kind: "game", name: "Chess", icon: "♟️", rarity: "legendary", gameId: "chess", prize: true, fullScreen: true },
   { id: "outfit:cat-ears", kind: "outfit", name: "Cat Ears", icon: "🐱", rarity: "common", wardrobeItemId: "cat-ears", price: 40 },
   { id: "outfit:royal-crown", kind: "outfit", name: "Royal Crown", icon: "👑", rarity: "common", wardrobeItemId: "royal-crown", price: 50 },
   { id: "outfit:star-halo", kind: "outfit", name: "Star Halo", icon: "✨", rarity: "rare", wardrobeItemId: "star-halo", price: 60 },

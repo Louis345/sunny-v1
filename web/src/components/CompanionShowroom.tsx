@@ -8051,7 +8051,7 @@ export function CompanionShowroom({
           callGames.playing ? (
             <CallGamePlayer game={callGames.playing} childId={talkChildId} companionName={current?.name ?? "Sunny"}
               childName={resolveShowroomChildDisplayName(childName, talkChildId) ?? "friend"}
-              onBack={() => setCallGames(state => ({ ...state, playing: null }))} />
+              onBack={() => setCallGames(state => ({ ...state, playing: null }))} onFinished={closeCallGames} />
           ) : callGames.open ? (
             <CallGamesPanel ownedRewardIds={callGames.owned} onClose={closeCallGames}
               onPlay={(game) => setCallGames(state => ({ ...state, playing: game }))} />
