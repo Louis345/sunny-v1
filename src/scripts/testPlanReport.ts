@@ -14,36 +14,50 @@ import { openChart } from "../chart/db";
 import { getLearningCycle, type LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 import { testPlanReport } from "../engine/testPlan";
 import { resolveChildContextDir } from "../utils/contextRoot";
+import { familyDay } from "../utils/familyCalendar";
 
 const value = (flag: string) => { const index = process.argv.indexOf(flag); return index >= 0 ? process.argv[index + 1]?.trim() : undefined; };
 
 /** A graded score for an assignment from her chart: a teacher-marked school test, as right / total. */
 export function gradedScoreFromChart(rows: Array<{ type: string; payload: string }>, homeworkId: string): { testDate: string; score: number } | null {
   for (const row of [...rows].reverse()) {
-    const payload = JSON.parse(row.payload) as Record<string, unknown>;
+    let payload: Record<string, unknown>;
+    try { payload = JSON.parse(row.payload) as Record<string, unknown>; }
+    catch { console.error(` 🎮 [test-plan] [report] [row-unreadable] homework=${homeworkId} type=${row.type}`); continue; }
     if (payload.assignmentId !== homeworkId) continue;
     if (row.type === "school_test.recorded" && Array.isArray(payload.results) && payload.results.length) {
       const results = payload.results as Array<{ correct?: boolean }>;
       return { testDate: String(payload.testDate), score: results.filter(result => result.correct === true).length / results.length };
     }
+    // The teacher's own score when she wrote one (review 2026-12-11: items marked partial are not zero).
+    const teacher = payload.score as { points?: number; max?: number } | undefined;
+    const date = String((payload as { testDate?: unknown }).testDate ?? "");
+    if (row.type === "graded_test.recorded" && teacher && Number(teacher.max) > 0 && /^\d{4}-\d{2}-\d{2}/.test(date)) return { testDate: date.slice(0, 10), score: Number(teacher.points) / Number(teacher.max) };
     if (row.type === "graded_test.recorded" && Array.isArray(payload.items) && payload.items.length) {
       const items = payload.items as Array<{ teacherMark?: string; points?: number }>;
       const total = items.reduce((sum, item) => sum + (item.points ?? 1), 0);
       const right = items.filter(item => item.teacherMark === "right").reduce((sum, item) => sum + (item.points ?? 1), 0);
-      const date = String((payload as { testDate?: unknown }).testDate ?? "");
       if (total > 0 && /^\d{4}-\d{2}-\d{2}/.test(date)) return { testDate: date.slice(0, 10), score: right / total };
     }
   }
   return null;
 }
 
-/** S1 and S2 for one week: decisions after the first plan that came with a plan; planned days that have a goal. */
+/**
+ * S1 and S2 for one week (review 2026-12-11: measured against the days and decisions that matter). Once a plan exists
+ * the test date was known, so S1 counts the next-board decisions from the first plan until test day and how many came
+ * with a plan; S2 counts every day from the first plan to the day before the test and how many had a goal on her door.
+ */
 export function trialMeasures(cycle: Pick<LearningCycleRecordV2, "decisionHistory" | "testPlans" | "dailyGoals">) {
   const plans = cycle.testPlans ?? [];
-  const decisions = cycle.decisionHistory.filter(row => row.eventType === "theory_decided");
-  const plannedDays = plans.flatMap(plan => plan.days.map(day => day.day));
+  if (!plans.length) return { testDate: null, decisions: 0, decisionsWithPlan: 0, days: 0, daysWithGoal: 0 };
+  const testDate = plans.at(-1)!.testDate, first = plans.find(plan => plan.testDate === testDate)!;
+  const decisions = cycle.decisionHistory.filter(row => row.eventType === "theory_decided" && row.createdAt >= first.lockedAt && familyDay(row.createdAt) < testDate);
+  const decisionsWithPlan = plans.filter(plan => plan.testDate === testDate && plan.stage === "next-board").length;
   const goalDays = new Set((cycle.dailyGoals ?? []).map(goal => goal.day));
-  return { decisions: decisions.length, plans: plans.length, plannedDays: plannedDays.length, plannedDaysWithGoal: plannedDays.filter(day => goalDays.has(day)).length };
+  const days: string[] = [];
+  for (let day = familyDay(first.lockedAt); day < testDate && days.length < 60; day = new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) days.push(day);
+  return { testDate, decisions: decisions.length, decisionsWithPlan, days: days.length, daysWithGoal: days.filter(day => goalDays.has(day)).length };
 }
 
 function main(): void {
@@ -65,7 +79,7 @@ function main(): void {
     const measures = trialMeasures(cycle);
     const graded = scoreArg !== undefined && only === homeworkId ? { testDate: cycle.testPlans.at(-1)!.testDate, score: Number(scoreArg) } : gradedScoreFromChart(chartRows, homeworkId);
     const scored = graded ? testPlanReport(cycle, graded) : [];
-    console.log(` 🎮 [test-plan] [report] [${graded ? "scored" : "awaiting-grade"}] child=${childId} homework=${homeworkId} plans=${measures.plans} decisions=${measures.decisions} plannedDays=${measures.plannedDays} withGoal=${measures.plannedDaysWithGoal}`);
+    console.log(` 🎮 [test-plan] [report] [${graded ? "scored" : "awaiting-grade"}] child=${childId} homework=${homeworkId} testDate=${measures.testDate} S1=${measures.decisionsWithPlan}/${measures.decisions} S2=${measures.daysWithGoal}/${measures.days}`);
     console.log(JSON.stringify({ homeworkId, title: cycle.assignment.title, measures, graded, plans: cycle.testPlans, scored }, null, 2));
   }
 }

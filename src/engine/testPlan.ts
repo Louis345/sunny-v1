@@ -13,13 +13,13 @@ export type TestPlanOrder = NonNullable<DailyGoalOrder["plan"]>;
 export type TestPlan = TestPlanOrder & { planId: string; stage: string; lockedAt: string; why: string };
 export const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Why a plan cannot be kept as given, or null when it fits: a test after today, days between today and the test. */
+/** Why a plan cannot be kept at all, or null: a test after today, days before the test, each once (the tool checks these first). */
 function planProblem(plan: TestPlanOrder, today: string): string | null {
   if (!ISO_DAY.test(plan.testDate) || plan.testDate <= today) return `test_not_after_today:${plan.testDate}`;
   if (plan.testScore.min > plan.testScore.max) return "score_range_reversed";
   const seen = new Set<string>();
   for (const row of plan.days) {
-    if (!ISO_DAY.test(row.day) || row.day <= today) return `day_not_after_today:${row.day}`;
+    if (!ISO_DAY.test(row.day)) return `day_not_a_date:${row.day}`;
     if (row.day >= plan.testDate) return `day_not_before_test:${row.day}`;
     if (seen.has(row.day)) return `day_repeated:${row.day}`;
     seen.add(row.day);
@@ -29,20 +29,28 @@ function planProblem(plan: TestPlanOrder, today: string): string | null {
 
 /** Today's goal and, when the order carries a plan that fits, the plan and one goal per planned day. */
 export function goalsFromOrder(input: { childId: string; homeworkId: string; goalId: string; domain: string; stage: string; order: DailyGoalOrder; at: string }): { goals: DailyGoal[]; plan: TestPlan | null } {
-  const { plan: given, ...today } = input.order;
-  const goals = [dailyGoalRecord({ goalId: input.goalId, domain: input.domain, stage: input.stage, order: today, at: input.at })];
+  const { plan: given, ...todayOrder } = input.order;
+  const goals = [dailyGoalRecord({ goalId: input.goalId, domain: input.domain, stage: input.stage, order: todayOrder, at: input.at })];
   if (!given) return { goals, plan: null };
   const problem = planProblem(given, familyDay(input.at));
   if (problem) {
     console.log(` 🎮 [test-plan] [dropped] child=${input.childId} homework=${input.homeworkId} reason=${problem}`);
     return { goals, plan: null };
   }
-  const plan: TestPlan = { planId: `${input.goalId}:plan`, stage: input.stage, lockedAt: input.at, why: input.order.why, ...structuredClone(given) };
-  for (const row of [...given.days].sort((a, b) => a.day.localeCompare(b.day))) {
+  // A day already past when it is locked (a replay after midnight, a clock across time zones) is dropped; the rest stands.
+  const today = familyDay(input.at);
+  for (const row of given.days.filter(row => row.day <= today)) console.log(` 🎮 [test-plan] [day-dropped] child=${input.childId} homework=${input.homeworkId} day=${row.day} reason=not_after_today`);
+  const plan: TestPlan = { planId: `${input.goalId}:plan`, stage: input.stage, lockedAt: input.at, why: input.order.why, ...structuredClone(given),
+    days: structuredClone(given.days.filter(row => row.day > today)) };
+  for (const row of [...plan.days].sort((a, b) => a.day.localeCompare(b.day))) {
     goals.push(dailyGoalRecord({ goalId: `${input.goalId}:day:${row.day}`, domain: input.domain, stage: input.stage, order: { reps: row.reps, why: row.focus }, at: input.at, day: row.day }));
   }
-  console.log(` 🎮 [test-plan] [locked] child=${input.childId} homework=${input.homeworkId} testDate=${plan.testDate} repsToPass=${plan.repsToPass} score=${plan.testScore.min}-${plan.testScore.max} days=${plan.days.length}`);
   return { goals, plan };
+}
+
+/** Said once the plan is saved on her record. */
+export function logTestPlan(childId: string, homeworkId: string, plan: TestPlan): void {
+  console.log(` 🎮 [test-plan] [locked] child=${childId} homework=${homeworkId} testDate=${plan.testDate} repsToPass=${plan.repsToPass} score=${plan.testScore.min}-${plan.testScore.max} days=${plan.days.length}`);
 }
 
 /** A plan as the goal tool saves it (a saved decision read back); anything else reads as none. */
@@ -62,10 +70,18 @@ function repsAfter(plan: Pick<TestPlan, "lockedAt" | "testDate">, observations: 
   return observations.filter(row => isOwnRep(row) && Date.parse(row.observedAt) >= locked && familyDay(row.observedAt) < plan.testDate).length;
 }
 
-/** The plan her door shows today: the latest one whose test is today or later, with her own reps since it was locked. */
+/**
+ * The path her door shows today, for the latest plan whose test is today or later. Every board may re-issue the plan,
+ * so the path only moves forward (review 2026-12-11): her reps count from the first plan for that test, and the need is
+ * the reps she had before the latest plan plus what the latest plan says she still needs.
+ */
 export function testPlanProgress(cycle: { testPlans?: TestPlan[]; observations: LearningObservation[] }, today: string): { testDate: string; repsToPass: number; reps: number } | null {
-  const plan = [...(cycle.testPlans ?? [])].reverse().find(row => row.testDate >= today);
-  return plan ? { testDate: plan.testDate, repsToPass: plan.repsToPass, reps: repsAfter(plan, cycle.observations) } : null;
+  const latest = [...(cycle.testPlans ?? [])].reverse().find(row => row.testDate >= today);
+  if (!latest) return null;
+  const first = (cycle.testPlans ?? []).find(row => row.testDate === latest.testDate)!;
+  const reps = repsAfter(first, cycle.observations);
+  const before = reps - repsAfter(latest, cycle.observations);
+  return { testDate: latest.testDate, repsToPass: before + latest.repsToPass, reps };
 }
 
 type ForecastRow = { modelId: string; lockedAt?: string; expectedMetric: { min: number; max: number } };
