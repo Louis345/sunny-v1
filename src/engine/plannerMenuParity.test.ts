@@ -102,6 +102,8 @@ describe("one Planner menu for every stage and subject", () => {
       const goal = tools.find(tool => tool.name === "set_daily_goal");
       expect(goal, stage).toBeTruthy();
       expect(Object.keys((goal!.schema as any).shape), stage).toEqual(["reps", "why"]);
+      // Plan to the test (ticket 2026-12-11-plan-to-the-test): every stage that sets a goal can give its plan with it.
+      expect(tools.find(tool => tool.name === "set_test_plan"), stage).toBeTruthy();
     }
   });
 

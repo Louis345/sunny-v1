@@ -98,9 +98,51 @@ export function SubjectHallway(props: SubjectHallwayProps) {
     // Drawn flat from the start (no WebGL here, or this kiosk already measured too slow): say so once per visit.
     if (renderer === "flat") onRendererRef.current("flat", measuredFlat ?? 0, MAX_QUALITY_LEVEL);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (renderer === "3d") return <Hallway3D {...props} onSlow={fallBack} />;
-  return <FlatHallway {...props} />;
+  return (
+    <>
+      {renderer === "3d" ? <Hallway3D {...props} onSlow={fallBack} /> : <FlatHallway {...props} />}
+      <TestPaths doors={props.doors} />
+    </>
+  );
 }
+
+/**
+ * Her path to each school test (ticket docs/tickets/2026-12-11-plan-to-the-test.md): the subject's picture, a path that
+ * fills with her own reps since the Planner's plan, and a flag at the reps it says she needs. A picture, not text; the
+ * small count is for her parent. Drawn over both hallways; a subject with no plan has no path.
+ */
+function TestPaths({ doors }: { doors: SubjectDoor[] }) {
+  const planned = doors.filter((door) => door.testPlan && door.testPlan.repsToPass > 0);
+  if (!planned.length) return null;
+  return (
+    <div className="sd-paths" aria-hidden="true">
+      <style>{PATH_CSS}</style>
+      {planned.map((door) => {
+        const plan = door.testPlan!, share = Math.min(1, Math.max(0, plan.reps) / plan.repsToPass);
+        return (
+          <div key={door.domain} className="sd-path" data-testid={`test-path-${door.domain}`} data-reps={String(plan.reps)} data-need={String(plan.repsToPass)}
+            data-reached={String(plan.reps >= plan.repsToPass)} style={{ ["--sd-c" as string]: DOOR_LOOK[door.domain].color }}>
+            <img className="sd-path-icon" src={doorArtUrl(door.domain)} alt="" draggable={false} />
+            <span className="sd-path-track"><span className="sd-path-fill" style={{ width: `${Math.round(share * 100)}%` }} /></span>
+            <span className="sd-path-flag">🏁</span>
+            <span className="sd-path-count">{Math.min(plan.reps, plan.repsToPass)}/{plan.repsToPass}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const PATH_CSS = `
+.sd-paths{position:fixed;left:50%;bottom:3vmin;transform:translateX(-50%);z-index:40;display:flex;flex-direction:column;gap:1.4vmin;pointer-events:none}
+.sd-path{display:flex;align-items:center;gap:1.6vmin;background:rgba(255,250,240,.85);border-radius:4vmin;padding:1vmin 2vmin;box-shadow:0 .6vmin 1.6vmin rgba(90,50,20,.25)}
+.sd-path-icon{width:6vmin;height:6vmin;border-radius:50%;background:#fffaf0}
+.sd-path-track{position:relative;width:44vmin;height:2.6vmin;border-radius:2vmin;background:rgba(120,80,40,.18);overflow:hidden}
+.sd-path-fill{position:absolute;left:0;top:0;bottom:0;border-radius:2vmin;background:var(--sd-c);transition:width 1.2s ease-out}
+.sd-path[data-reached="true"] .sd-path-fill{background:linear-gradient(90deg,#ffd34d,#ffb347)}
+.sd-path-flag{font-size:4.4vmin;line-height:1}
+.sd-path-count{font:600 2vmin system-ui,sans-serif;color:rgba(90,50,20,.6)}
+`;
 
 function Hallway3D(props: SubjectHallwayProps & { onSlow: (fps: number, level: number) => void }) {
   const mount = useRef<HTMLDivElement | null>(null);

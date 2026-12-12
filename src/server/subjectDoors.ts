@@ -13,6 +13,7 @@ import { getChildChart, type ChildChart } from "../profiles/childChart";
 import { boardBeingBuilt } from "./session-triggers";
 import type { SubjectDoor, SurpriseRoom } from "../shared/subjectDoor";
 import { goalToday, repsToday, repsTowardGoal } from "../engine/dailyGoals";
+import { testPlanProgress } from "../engine/testPlan";
 import { familyDay } from "../utils/familyCalendar";
 import { grantNodeChest } from "../engine/companionCareEngine";
 import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
@@ -69,7 +70,8 @@ export function subjectDoorsFromChart(chart: DoorChart): SubjectDoor[] {
     // Her star arch: the Planner's goal for this subject today (none set: no arch) and her own right answers today.
     const goal = cycle ? goalToday(cycle, today) : null;
     return [{ domain, ready, building, testDate: lane.testDate ?? null, current: chart.homework?.selectedDomain === domain,
-      goal: goal ? { reps: goal.reps, why: goal.why } : null, repsToday: !cycle ? 0 : (goal ? repsTowardGoal(cycle, goal) : repsToday(cycle, domain, today)).length }];
+      goal: goal ? { reps: goal.reps, why: goal.why } : null, repsToday: !cycle ? 0 : (goal ? repsTowardGoal(cycle, goal) : repsToday(cycle, domain, today)).length,
+      testPlan: cycle ? testPlanProgress(cycle, today) : null }];
   });
 }
 
