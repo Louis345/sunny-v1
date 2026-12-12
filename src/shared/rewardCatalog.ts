@@ -46,7 +46,7 @@ const CHESTS: RewardRarity[] = ["common", "rare", "epic", "legendary"];
 
 /** Items a chest of this rarity can drop now: ones she does not own, no rarer than the chest, in season. */
 export function eligibleDrops(chest: RewardRarity, ownedIds: readonly string[], nowIso: string): RewardItem[] {
-  return REWARD_CATALOG.filter(item => !item.goal && !ownedIds.includes(item.id) && RANK[item.rarity] <= RANK[chest] && inSeason(item, nowIso));
+  return REWARD_CATALOG.filter(item => !item.goal && !item.prize && !ownedIds.includes(item.id) && RANK[item.rarity] <= RANK[chest] && inSeason(item, nowIso));
 }
 
 /** The chance one chest drops this item now, before any pity bonus. */

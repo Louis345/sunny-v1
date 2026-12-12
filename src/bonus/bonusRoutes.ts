@@ -10,7 +10,7 @@ import { appendBonusEvent, bonusDir, lessonPath, readBonusEvents, readBonusState
 import { lessonContractProblems, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type TutorAsk, type TutorDelivery } from "./bonusTutor";
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
 import { grantBonusPrize, prizeGameInstalled } from "./bonusPrize";
-import { allTransferChecks, answerTransferItem, finishFocusLesson, nextFocusLessonId, numbersSeen, startTransferCheck, urgentBrief } from "./bonusFocus";
+import { allTransferChecks, answerTransferItem, finishFocusLesson, focusPrizeEarned, nextFocusLessonId, numbersSeen, startTransferCheck, urgentBrief } from "./bonusFocus";
 import { getChildChart } from "../profiles/childChart";
 import { getLearningCycle } from "../engine/learningCycleRepository";
 
@@ -362,7 +362,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     res.json({ ok: true });
   });
 
-  /** An urgent lesson fills one bar of the focus meter whatever the score; the prize is granted once on the last bar. */
+  /** An urgent lesson fills one bar of the focus meter whatever the score; the first finished one grants the prize, once (CHESS-01). */
   function finishUrgent(childId: string, state: BonusState, bonusId: string, body: { right?: number; total?: number }, res: Response) {
     const focus = state.focus!;
     const before = meterView(focus.meter!);
@@ -395,7 +395,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     writeBonusState(after, root);
     appendBonusEvent(childId, { type: "bonus_finished", bonusId, focus: "urgent", homeworkId: focus.homeworkId, ownScore: score, meter }, root);
     console.log(` 🎮 [bonus] [lesson] [finished] child=${childId} bonus=${bonusId} focus=urgent meter=${meter.filled}/${meter.total}`);
-    const unlocked = meter.unlocked && !before.unlocked && settlePrize(childId, next.meter!.prizeId, { focus: "urgent" });
+    const unlocked = focusPrizeEarned(next.meter) && settlePrize(childId, next.meter.prizeId, { focus: "urgent" });
     return res.json({ before, meter: { ...meter, unlocked }, unlocked });
   }
 
@@ -428,11 +428,15 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     return true;
   }
 
-  /** A full meter whose prize was waiting for its game: grant it now, once, with the unlock ceremony still owed. */
+  /**
+   * An earned prize that was waiting for its game: grant it now, once, with the unlock ceremony still owed. Earned means
+   * a full experiment meter, or a focus with a finished urgent lesson (CHESS-01).
+   */
   function grantWaitingPrize(childId: string, state: BonusState): BonusState {
-    const meters = [state.focus?.meter, state.cycle, ...(state.pastFocuses ?? []).map((row) => row.meter)];
+    const focusMeters = [state.focus?.meter, ...(state.pastFocuses ?? []).map((row) => row.meter)].filter(focusPrizeEarned);
+    const meters = [...focusMeters, ...(state.cycle && meterView(state.cycle).unlocked ? [state.cycle] : [])];
     for (const meter of meters) {
-      if (!meter || !meterView(meter).unlocked || state.prizes?.[meter.prizeId] || !prizeReady(meter.prizeId)) continue;
+      if (state.prizes?.[meter.prizeId] || !prizeReady(meter.prizeId)) continue;
       try {
         deps.grantPrize(childId, meter.prizeId);
       } catch (error) {
