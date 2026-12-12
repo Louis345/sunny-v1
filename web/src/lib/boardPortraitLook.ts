@@ -5,7 +5,8 @@ import { chartLookFor, type PostWearing, type ServerWallet } from "./wardrobeWal
 /** Sent by the closet whenever a child saves a look, so the board portrait redraws in it (BUGS.md 2026-11-12). */
 export const WARDROBE_LOOK_CHANGED_EVENT = "sunny:wardrobe-look-changed";
 
-/** Sent by the board portrait with the look it draws, by name, so Elli can be told what she is wearing (W8). */
+/** Sent with the look resolved for drawing her (board portrait or 3D hallway), by name, so Elli can be told what she is
+ * wearing (W8). Sent here, where the look is resolved, so every room that draws her reports it (DOOR-01). */
 export const COMPANION_LOOK_SHOWN_EVENT = "sunny:companion-look-shown";
 
 /** A look by its store names; "" for her own clothes or no accessory. */
@@ -37,9 +38,14 @@ export async function loadBoardPortraitLook(input: {
     wallet = await input.fetchWallet(input.childId);
   } catch (error: unknown) {
     console.error(` 🎮 [board-portrait] [look] [wallet-unavailable] child=${input.childId} companion=${input.companionId} drawing=own-model`, error);
-    return { modelUrl: input.defaultModelUrl, look: NO_LOOK };
+    return reportLookShown({ modelUrl: input.defaultModelUrl, look: NO_LOOK });
   }
   const result = planCompanionLook({ companionId: input.companionId, vrmUrl: input.defaultModelUrl, wearing: chartLookFor({ ...input, wallet }) });
   console.log(` 🎮 [board-portrait] [look] [resolved] child=${input.childId} companion=${input.companionId} outfit=${result.look.outfitId} accessory=${result.look.accessoryId} model=${result.modelUrl}`);
+  return reportLookShown(result);
+}
+
+function reportLookShown(result: BoardPortraitLook): BoardPortraitLook {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(COMPANION_LOOK_SHOWN_EVENT, { detail: companionLookNames(result.look) }));
   return result;
 }
