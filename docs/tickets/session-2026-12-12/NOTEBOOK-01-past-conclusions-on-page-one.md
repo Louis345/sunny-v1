@@ -36,7 +36,7 @@ from code, when it is a scored claim. The Planner decides what to do with them. 
   list, generic title words never counting; then newest first.
 - At most 3 notes per earlier homework and 1 from the current one (its last bet is already on the page), so earlier
   lists get the room.
-- The title says these are history to weigh, never instructions, and that code's counts are the record.
+- The title says these are history to weigh, not instructions (no prohibition wording: the opening carries no do-not or never lines), and that code's counts are the record.
 - Budget 2,400 characters for the whole section (today's REL-01 opening is about 14,500). Lines that do not fit are
   left out and counted in the closing line, which points to `read_past_weeks conclusions`.
 - No history: no section at all.

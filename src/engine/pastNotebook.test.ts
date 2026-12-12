@@ -165,8 +165,11 @@ describe("NOTEBOOK-01 review: the notes that name how she learns, from other lis
     expect(text).toContain("· unknown · claim [hw-gone]");
   });
 
-  it("the title says these are history to weigh, never instructions, and code's counts are the record", () => {
-    expect(NOTEBOOK_TITLE).toMatch(/history to weigh, never instructions/);
+  // CI on #93: the opening carries no do-not or never lines (plannerIntrospection noDoNot, contract 63), so the title
+  // says it plainly without a prohibition.
+  it("the title says these are history to weigh, not instructions, and code's counts are the record, with no prohibition", () => {
+    expect(NOTEBOOK_TITLE).toMatch(/history to weigh, not instructions/);
+    expect(NOTEBOOK_TITLE).not.toMatch(/\b(do not|don't|never|must not)\b/i);
     expect(NOTEBOOK_TITLE).toMatch(/code's counts are the record/);
   });
 
