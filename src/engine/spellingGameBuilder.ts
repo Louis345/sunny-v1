@@ -15,6 +15,7 @@ import { chromium } from "playwright";
 import { collectGameLayout, layoutCoverageProblems } from "../shared/layoutCoverage";
 import { captureGame } from "./prebuiltBoard";
 import { childCycles, encounterHistory, gameTrackRecord } from "./gameTrackRecord";
+import { boardOwningNode } from "./learningBoardInstances";
 import {
   getLearningCycle,
   transitionLearningCycle,
@@ -30,7 +31,8 @@ import {
  * contract, keeps the game off the internet, and requires every word to open through `openSpellingItem`
  * so each answer binds to her frozen item. Everything else about the game is the model's.
  */
-export type SpellingGameClient = { messages: { stream: (request: Anthropic.Messages.MessageStreamParams) => { finalMessage: () => Promise<Anthropic.Messages.Message> } } };
+export type SpellingGameClient = { messages: { stream: (request: Anthropic.Messages.MessageStreamParams) => {
+  finalMessage: () => Promise<Anthropic.Messages.Message>; abort?: () => void; on?: (event: "streamEvent", listener: () => void) => unknown } } };
 
 /** The builder for every generated game except a Quest or Boss; swap it with SUNNY_SPELLING_GAME_MODEL (see AGENTS.md). */
 export const spellingGameModel = () => process.env.SUNNY_SPELLING_GAME_MODEL?.trim() || "claude-sonnet-5-5";
@@ -260,19 +262,26 @@ export function spellingGameProblems(html: string): string[] {
   ];
 }
 
-/** The sizes every built game is rendered at: her kiosk's real screen, and the size this check used before GAME-01. */
-const CHECK_SIZES = [KIOSK_SCREEN, { width: 1470, height: 956 }] as const;
 /** Less of her screen than this and the game goes back through its repair round (GAME-01: a 900×650 page used 43%). */
 export const MIN_SCREEN_FILL = 0.75;
 const GAME_ORIGIN = "http://sunny-game.local";
 const CONTRACT_FILE = path.resolve(__dirname, "../../web/public/games/_contract.js");
-/** Runs in the page: the box around everything the game paints, clipped to the window, as a share of the window. */
-const FILL_PROBE = `(() => { const vw = innerWidth, vh = innerHeight; let x0 = vw, y0 = vh, x1 = 0, y1 = 0;
-  for (const el of [document.body, ...document.body.querySelectorAll("*")].slice(0, 4000)) {
-    const style = getComputedStyle(el); if (style.display === "none" || style.visibility === "hidden") continue;
-    const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
-    const a = Math.max(0, r.left), b = Math.max(0, r.top), c = Math.min(vw, r.right), d = Math.min(vh, r.bottom);
-    if (c <= a || d <= b) continue; x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d); }
+/** Runs in the page: the box around what the game paints (text, pictures, controls, and any background unlike the
+ * page's), as a share of the window. The page and plain containers do not count: a centred 900×650 stage in a
+ * full-height body is 43%. A picture or gradient behind the whole page paints every pixel, so it counts as full. */
+const FILL_PROBE = `(() => { const vw = innerWidth, vh = innerHeight, clear = c => !c || c === "transparent" || /rgba\\([^)]*,\\s*0\\)$/.test(c);
+  const pageStyles = [document.documentElement, document.body].map(el => getComputedStyle(el));
+  if (pageStyles.some(s => s.backgroundImage && s.backgroundImage !== "none")) return { fill: 1, width: vw, height: vh };
+  const backdrop = clear(pageStyles[1].backgroundColor) ? pageStyles[0].backgroundColor : pageStyles[1].backgroundColor;
+  let x0 = vw, y0 = vh, x1 = 0, y1 = 0;
+  const add = r => { const a = Math.max(0, r.left), b = Math.max(0, r.top), c = Math.min(vw, r.right), d = Math.min(vh, r.bottom);
+    if (c - a >= 2 && d - b >= 2) { x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d); } };
+  for (const el of [...document.body.querySelectorAll("*")].slice(0, 4000)) {
+    const s = getComputedStyle(el); if (s.display === "none" || s.visibility === "hidden" || Number(s.opacity) === 0) continue;
+    const painted = /^(canvas|svg|img|video|button|input|select|textarea|progress)$/i.test(el.tagName)
+      || (s.backgroundImage && s.backgroundImage !== "none") || (!clear(s.backgroundColor) && s.backgroundColor !== backdrop);
+    if (painted) add(el.getBoundingClientRect());
+    for (const node of el.childNodes) if (node.nodeType === 3 && node.textContent.trim()) { const range = document.createRange(); range.selectNodeContents(node); add(range.getBoundingClientRect()); } }
   return x1 > x0 && y1 > y0 ? { fill: ((x1 - x0) * (y1 - y0)) / (vw * vh), width: Math.round(x1 - x0), height: Math.round(y1 - y0) } : { fill: 0, width: 0, height: 0 }; })()`;
 /** Runs before the game: counts each problem the game opens through Sunny's contract, so the check knows it reached one. */
 const OPENED_PROBE = `for (const name of ["openItem", "openSpellingItem"]) { let fn;
@@ -288,11 +297,10 @@ export type GameScreenshot = { label: string; file: string };
 export type GameLayoutCheck = { problems: string[]; screenshots: GameScreenshot[]; fill?: number };
 
 /**
- * S40 + GAME-01: render the built game with Sunny's contract and this time's problems, at her kiosk's real size
- * (1470×923) and at 1470×956, and list any text that hides a control or a `data-sunny-key` piece and any size where the
- * game uses too little of the screen. With `shotDir`, it also keeps what she will see at the kiosk size: the first
- * screen, and her first problem when a few taps reach it. A check that cannot run logs and returns nothing: it never
- * holds back a board.
+ * S40 + GAME-01: render the built game with Sunny's contract and this time's problems at her kiosk's real size
+ * (1470×923), and list any text that hides a control or a `data-sunny-key` piece, and a game that uses too little of
+ * the screen. With `shotDir`, it also keeps what she will see: the first screen, and her first problem when a few taps
+ * reach it. A check that cannot run logs and returns no `fill`: it never holds back a board.
  */
 export async function gameLayoutCheck(html: string, input: { params?: Record<string, string>; shotDir?: string } = {}): Promise<GameLayoutCheck> {
   if (process.env.SUNNY_GAME_LAYOUT_CHECK === "off" || !html) return { problems: [], screenshots: [] };
@@ -301,34 +309,24 @@ export async function gameLayoutCheck(html: string, input: { params?: Record<str
   try {
     browser = await chromium.launch({ headless: true });
     const contract = fs.existsSync(CONTRACT_FILE) ? fs.readFileSync(CONTRACT_FILE, "utf8") : "";
-    const query = new URLSearchParams({ ...input.params, preview: "true" }).toString();
-    const problems = new Set<string>(), screenshots: GameScreenshot[] = [];
-    let kioskFill: number | undefined, controls = 0, covered = 0;
-    for (const size of CHECK_SIZES) {
-      const page = await browser.newPage({ viewport: size });
-      await page.route(`${GAME_ORIGIN}/**`, route => {
-        const pathname = new URL(route.request().url()).pathname;
-        if (pathname === "/games/_contract.js") return route.fulfill({ contentType: "application/javascript", body: contract });
-        if (pathname === "/game.html") return route.fulfill({ contentType: "text/html", body: withSunnyContract(html) });
-        return route.fulfill({ status: 404, body: "" });
-      });
-      await page.addInitScript(OPENED_PROBE);
-      await page.goto(`${GAME_ORIGIN}/game.html?${query}`, { waitUntil: "load", timeout: 15_000 });
-      await page.waitForTimeout(1_000);
-      // Saori runs Sunny under tsx, which wraps named functions in __name(...); the page needs that helper (11/22).
-      await page.evaluate("globalThis.__name = globalThis.__name || ((target) => target)");
-      const layout = await page.evaluate(collectGameLayout);
-      for (const problem of layoutCoverageProblems(layout.covered)) problems.add(problem);
-      controls = Math.max(controls, layout.controls.length); covered = Math.max(covered, layout.covered.length);
-      const fill = await page.evaluate(FILL_PROBE) as { fill: number; width: number; height: number };
-      if (size === KIOSK_SCREEN) kioskFill = fill.fill;
-      // One line is enough: her kiosk size is measured first.
-      if (fill.fill < MIN_SCREEN_FILL && ![...problems].some(row => row.startsWith("it uses only"))) problems.add(`it uses only ${Math.round(fill.fill * 100)}% of her ${size.width}×${size.height} screen: everything it shows sits in ${fill.width}×${fill.height} pixels and the rest is empty. Make the page fill the whole window (100vw × 100vh) and grow with it`);
-      if (size === KIOSK_SCREEN && input.shotDir) screenshots.push(...await shootScreens(page, input.shotDir));
-      await page.close();
-    }
-    console.log(` 🎮 [spelling-game] [layout] [checked] controls=${controls} covered=${covered} fill=${kioskFill === undefined ? "unknown" : Math.round(kioskFill * 100)}% screenshots=${screenshots.length} ms=${Date.now() - started}`);
-    return { problems: [...problems], screenshots, ...(kioskFill === undefined ? {} : { fill: kioskFill }) };
+    const page = await browser.newPage({ viewport: KIOSK_SCREEN });
+    await page.route(`${GAME_ORIGIN}/**`, route => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname === "/games/_contract.js") return route.fulfill({ contentType: "application/javascript", body: contract });
+      if (pathname === "/game.html") return route.fulfill({ contentType: "text/html", body: withSunnyContract(html) });
+      return route.fulfill({ status: 404, body: "" });
+    });
+    await page.addInitScript(OPENED_PROBE);
+    await page.goto(`${GAME_ORIGIN}/game.html?${new URLSearchParams({ ...input.params, preview: "true" })}`, { waitUntil: "load", timeout: 15_000 });
+    await page.waitForTimeout(1_000);
+    // Saori runs Sunny under tsx, which wraps named functions in __name(...); the page needs that helper (11/22).
+    await page.evaluate("globalThis.__name = globalThis.__name || ((target) => target)");
+    const layout = await page.evaluate(collectGameLayout);
+    const fill = await page.evaluate(FILL_PROBE) as { fill: number; width: number; height: number };
+    const problems = [...layoutCoverageProblems(layout.covered), ...(fill.fill < MIN_SCREEN_FILL ? [`it uses only ${Math.round(fill.fill * 100)}% of her ${KIOSK_SCREEN.width}×${KIOSK_SCREEN.height} screen: everything it shows sits in ${fill.width}×${fill.height} pixels and the rest is empty. Make the page fill the whole window (100vw × 100vh) and grow with it`] : [])];
+    const screenshots = input.shotDir ? await shootScreens(page, input.shotDir) : [];
+    console.log(` 🎮 [spelling-game] [layout] [checked] controls=${layout.controls.length} covered=${layout.covered.length} fill=${Math.round(fill.fill * 100)}% screenshots=${screenshots.length} ms=${Date.now() - started}`);
+    return { problems, screenshots, fill: fill.fill };
   } catch (error) {
     console.error(` 🎮 [spelling-game] [layout] [check-failed] ${error instanceof Error ? error.message : String(error)}`);
     return { problems: [], screenshots: [] };
@@ -338,7 +336,8 @@ export async function gameLayoutCheck(html: string, input: { params?: Record<str
 }
 
 /** What she sees first, and her first problem when at most MAX_TAPS taps on a Start or Next reach it. Saved once per
- * game (the folder is named by the game), so a restart shows the builder the same pictures and replays its receipt. */
+ * game (the folder is named by the game). A restart whose look request differs (a changed brief or fill) is refused by
+ * the receipt check and keeps the passing game; it is never bought twice. */
 async function shootScreens(page: import("playwright").Page, dir: string): Promise<GameScreenshot[]> {
   const first = path.join(dir, "first-screen.png"), problem = path.join(dir, "problem-screen.png");
   const label = { first: "Screenshot 1: the first thing she sees.", problem: "Screenshot 2: her first problem, after Sunny tapped through the opening." };
@@ -360,30 +359,37 @@ async function shootScreens(page: import("playwright").Page, dir: string): Promi
   return [{ label: label.first, file: first }];
 }
 
-/** S40: the layout problems alone (see gameLayoutCheck). */
-export async function gameLayoutProblems(html: string): Promise<string[]> {
-  return (await gameLayoutCheck(html)).problems;
-}
-
 /** Code's part of every game: Sunny's contract, and nothing reachable outside the page. */
 export function withSunnyContract(html: string): string {
   const head = `${GAME_CSP}${CONTRACT_TAG}`;
   return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, match => `${match}${head}`) : `${head}${html}`;
 }
 
-/** A call that has not answered by `ms` fails, so a slow optional step never holds a board longer than its bound. */
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
-  if (!(ms > 0)) return work;
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`timeout_after_${ms}ms`)), ms);
-    work.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
+type StreamBounds = { timeoutMs: number; stallMs: number };
+/** A bounded call: past `timeoutMs`, or with no stream event for `stallMs`, the stream is aborted (so it stops
+ * generating and billing) and the call fails, so an optional step never holds a board longer than its bound. */
+function boundedMessage(stream: ReturnType<SpellingGameClient["messages"]["stream"]>, bounds?: StreamBounds): Promise<Anthropic.Messages.Message> {
+  if (!bounds) return stream.finalMessage();
+  return new Promise((resolve, reject) => {
+    let done = false, quiet: ReturnType<typeof setTimeout> | undefined;
+    const finish = (error?: Error, message?: Anthropic.Messages.Message) => {
+      if (done) return;
+      done = true; clearTimeout(deadline); clearTimeout(quiet);
+      if (!error) return resolve(message!);
+      try { stream.abort?.(); } catch (abortError) { console.error(" 🎮 [game-builder] [stream] [abort-failed]", abortError); }
+      reject(error);
+    };
+    const deadline = setTimeout(() => finish(new Error(`timeout_after_${bounds.timeoutMs}ms`)), bounds.timeoutMs);
+    const heard = () => { clearTimeout(quiet); quiet = setTimeout(() => finish(new Error(`stalled_no_stream_event_for_${bounds.stallMs}ms`)), bounds.stallMs); };
+    heard(); stream.on?.("streamEvent", heard);
+    stream.finalMessage().then(message => finish(undefined, message), error => finish(error instanceof Error ? error : new Error(String(error))));
   });
 }
 
-async function ask(client: SpellingGameClient, draftDir: string, stage: string, messages: Anthropic.Messages.MessageParam[], model: string, timeoutMs = 0) {
+async function ask(client: SpellingGameClient, draftDir: string, stage: string, messages: Anthropic.Messages.MessageParam[], model: string, bounds?: StreamBounds) {
   const request = requestForModel({ model, max_tokens: MAX_OUTPUT, output_config: { effort: "high" }, messages } as Anthropic.Messages.MessageStreamParams);
   // A receipt per call: a restart replays what was received and never buys the same game twice.
-  const message = await runMathProviderStage({ draftDir, stage, model, request, execute: () => withTimeout(client.messages.stream(request).finalMessage(), timeoutMs) });
+  const message = await runMathProviderStage({ draftDir, stage, model, request, execute: () => boundedMessage(client.messages.stream(request), bounds) });
   const text = message.content.flatMap(block => block.type === "text" ? [block.text] : []).join("\n");
   return { text, html: extractHtml(text), inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0, stop: message.stop_reason };
 }
@@ -444,20 +450,25 @@ export async function prepareGeneratedSpellingGame(input: {
   // A reply that cost nothing came from a recorded game (the free demo, a prebuilt kit), not a model build.
   const builtBy = outputTokens > 0 ? "model" : "recorded";
   let html = game.html;
+  // Her board builds its stops one after another while she waits: all its looks share one time budget (PR #91 review).
+  const boardKey = `${rootDir}|${cycle.childId}|${cycle.homeworkId}|${boardOwningNode(cycle, node.nodeId)?.boardId ?? "none"}`;
+  const budgetLeft = (Number(process.env.SUNNY_GAME_LOOK_BOARD_BUDGET_MS) || 6 * 60_000) - (lookSpentMs.get(boardKey) ?? 0);
   const skip = process.env.SUNNY_GAME_SELF_LOOK === "off" ? "off" : cycle.domain === "spelling" ? "spelling" : builtBy !== "model" ? "recorded_game"
-    : !layout.screenshots.length ? "no_screenshot" : "";
+    : !layout.screenshots.length ? "no_screenshot" : budgetLeft <= 0 ? "board_budget" : "";
   if (skip) console.log(` 🎮 [game-builder] [self-look] [skipped] node=${node.nodeId} reason=${skip}`);
   else {
+    const lookStarted = Date.now();
     const look = await lookAtOwnGame({ client, draftDir: input.draftDir, model, prompt, html, layout, domain: cycle.domain, nodeId: node.nodeId, params,
-      brief: audienceBrief(getChildChart(cycle.childId, { rootDir })) });
+      brief: audienceBrief(getChildChart(cycle.childId, { rootDir })), timeoutMs: Math.min(Number(process.env.SUNNY_GAME_LOOK_TIMEOUT_MS) || 3 * 60_000, budgetLeft) });
+    lookSpentMs.set(boardKey, (lookSpentMs.get(boardKey) ?? 0) + Date.now() - lookStarted);
     html = look.html; inputTokens += look.inputTokens; outputTokens += look.outputTokens;
   }
   captureGame(node.nodeId, html);
   return bindGameFile({ cycle, node, html: withSunnyContract(html), creatorPromptHash: sha256(prompt), elapsedMs: Date.now() - started, inputTokens, outputTokens, builtBy }, opts);
 }
 
-/** How long the builder's one look may take before the passing game is kept (GAME-01). */
-const lookTimeoutMs = () => Number(process.env.SUNNY_GAME_LOOK_TIMEOUT_MS) || 8 * 60_000;
+/** Time each board has spent on looks in this process (a restart starts its budget again). */
+const lookSpentMs = new Map<string, number>();
 const LEARNING_STYLE: Record<string, string> = { visual_kinesthetic: "with pictures and movement", auditory: "by listening", mixed: "with a mix of pictures, sound and movement" };
 
 /**
@@ -490,7 +501,7 @@ export function audienceBrief(chart: ChildChart): string {
  * passes the same code checks and its layout is no worse; any failure keeps the passing game.
  */
 async function lookAtOwnGame(input: { client: SpellingGameClient; draftDir: string; model: string; prompt: string; html: string; layout: GameLayoutCheck;
-  domain: string; nodeId: string; params: Record<string, string>; brief: string }): Promise<{ html: string; inputTokens: number; outputTokens: number }> {
+  domain: string; nodeId: string; params: Record<string, string>; brief: string; timeoutMs: number }): Promise<{ html: string; inputTokens: number; outputTokens: number }> {
   const log = (result: string, saw: string, reason = "") => console.log(` 🎮 [game-builder] [self-look] [${result}] node=${input.nodeId}${reason ? ` reason=${reason.replace(/\s+/g, " ").slice(0, 160)}` : ""} saw="${saw.replace(/\s+/g, " ").slice(0, 300)}"`);
   const fill = input.layout.fill === undefined ? "" : ` Measured: the game's content uses ${Math.round(input.layout.fill * 100)}% of her screen.`;
   const lookAsk = `Sunny rendered your game in a browser at her kiosk's real screen size, ${KIOSK_SCREEN.width}×${KIOSK_SCREEN.height}, with this time's problems, exactly as she will see it.${fill}
@@ -508,9 +519,14 @@ This is your only look.`;
   try {
     const content: Anthropic.Messages.ContentBlockParam[] = [{ type: "text", text: lookAsk }, ...input.layout.screenshots.flatMap(shot => [{ type: "text" as const, text: shot.label },
       { type: "image" as const, source: { type: "base64" as const, media_type: "image/png" as const, data: fs.readFileSync(shot.file).toString("base64") } }])];
-    reply = await ask(input.client, input.draftDir, "generated-game-look", [{ role: "user", content: input.prompt }, { role: "assistant", content: input.html }, { role: "user", content }], input.model, lookTimeoutMs());
+    reply = await ask(input.client, input.draftDir, "generated-game-look", [{ role: "user", content: input.prompt }, { role: "assistant", content: input.html }, { role: "user", content }],
+      input.model, { timeoutMs: input.timeoutMs, stallMs: Number(process.env.SUNNY_GAME_LOOK_STALL_MS) || 60_000 });
   } catch (error) {
-    log("kept-original", "", error instanceof Error ? error.message : String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    const uncertain = /^provider_outcome_uncertain:(\S+?\.json):\s*(.*)$/s.exec(message);
+    log("kept-original", "", uncertain ? `outcome_uncertain: ${uncertain[2]}` : message);
+    // An aborted or cut-off stream may have been billed for what it generated before it stopped; its receipt says so.
+    if (uncertain) console.log(` 🎮 [game-builder] [self-look] [cost-uncertain] node=${input.nodeId} recorded_tokens=0 receipt=${uncertain[1]}`);
     return { html: input.html, inputTokens: 0, outputTokens: 0 };
   }
   const cost = { inputTokens: reply.inputTokens, outputTokens: reply.outputTokens };
@@ -522,7 +538,11 @@ This is your only look.`;
     const broken = gameProblems(reply.html, input.domain);
     if (broken.length) { log("kept-original", saw, `revision_broke_contract: ${broken[0]}`); return { html: input.html, ...cost }; }
     const after = await gameLayoutCheck(reply.html, { params: input.params });
-    if (after.problems.length > input.layout.problems.length) { log("kept-original", saw, `revision_layout_worse: ${after.problems[0]}`); return { html: input.html, ...cost }; }
+    // A revision the check could not render is unknown, not better; "worse" counts problems and screen fill.
+    const worse = after.fill === undefined ? "revision_not_checked"
+      : after.problems.length > input.layout.problems.length || after.fill < (input.layout.fill ?? 0) - 0.02
+        ? `revision_layout_worse: fill ${Math.round(after.fill * 100)}% vs ${Math.round((input.layout.fill ?? 0) * 100)}%, problems ${after.problems.length} vs ${input.layout.problems.length}` : "";
+    if (worse) { log("kept-original", saw, worse); return { html: input.html, ...cost }; }
     log("revised", saw);
     return { html: reply.html, ...cost };
   }
