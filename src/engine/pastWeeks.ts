@@ -51,7 +51,8 @@ export type PastWeek = {
   bonded?: string[];
 };
 /** claims: her cross-week claims as code scored them when the question was asked, and the week being planned. */
-export type PastWeeksArchive = { version: 1; childId: string; weeks: PastWeek[]; claims?: { planning: string; rows: LearnerHypothesisView[]; asOfSequence?: number } };
+/** pageOneNotes: read by code that puts her notes on page one (NOTEBOOK-01); an archive frozen before that has none and replays without them. */
+export type PastWeeksArchive = { version: 1; childId: string; weeks: PastWeek[]; claims?: { planning: string; rows: LearnerHypothesisView[]; asOfSequence?: number }; pageOneNotes?: true };
 
 const SCHOOL = new Set(["graded_work", "delayed_reassessment"]);
 const HELP: Record<string, Help> = { unassisted: "on her own", assisted: "with help", unknown: "help not recorded" };
@@ -145,7 +146,7 @@ export function readPastWeeks(childId: string, opts: { rootDir?: string; homewor
   const bonded = readBonds(id);
   if (bonded) for (const week of weeks) { const lines = predictionHistoryLines(bonded, week.homeworkId); if (lines.length) week.bonded = lines; }
   console.log(` 🎮 [past-weeks] [read] [ok] child=${id} weeks=${weeks.length} excluded=${[...skip].join(",") || "none"} claims=${claims ? claims.rows.length : "unavailable"}`);
-  return { version: 1, childId: id, weeks, ...(claims ? { claims } : {}) };
+  return { version: 1, childId: id, weeks, ...(claims ? { claims } : {}), pageOneNotes: true };
 }
 
 /** Her claims from her chart database, scored by code now. No chart, no claims: the tools stay as they were. */
@@ -269,6 +270,66 @@ export function pastConclusions(archive: PastWeeksArchive) {
     ...(d.experiment ? { experiment: d.experiment } : { selfReview: d.selfReview ?? "no self-review recorded with this decision" }), change: d.change,
     evidence: d.targets.length ? `her first tries on its ${noun(week)} on her own: before ${ofTotal(d.before)} -> after ${ofTotal(d.after)}: ${direction(d.before, d.after)}` : "no board was built from this decision" })))
     .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/**
+ * NOTEBOOK-01 (owner, 2026-12-12: "the tutor's notebook, in the simplest form"): the Planner's own earlier conclusions
+ * about her, on page one of every decision. Code selects; nothing is summarized by an AI. A note is a decision's
+ * conclusion on the last board (else its self-review's why and what it kept, else its reason), or a claim code scored.
+ * Order: same subject, then lists sharing a word or an operation sign with this one, then newest; at most 3 per list;
+ * cut at the budget, with the count left out. The Planner decides what to do with them.
+ */
+export const NOTEBOOK_TITLE = "What you concluded about her before (your own notes; code picked them: same subject first, then lists sharing a word with this one, then newest; at most 3 per list):";
+/** Today's REL-01 opening is about 14,500 characters; this keeps the notebook a short section of it. */
+export const NOTEBOOK_BUDGET_CHARS = 2_400;
+const NOTEBOOK_PER_LIST = 3, NOTEBOOK_NOTE_CHARS = 280;
+const STOP = new Set(["the", "and", "for", "with", "from", "what", "how", "many", "each", "her", "she", "words", "word", "week", "problem", "problems", "list"]);
+const tokens = (texts: readonly string[]) => new Set(texts.join(" ").toLowerCase().match(/\p{L}{3,}|[÷×+−]/gu)?.filter(token => !STOP.has(token)) ?? []);
+const clipNote = (text: string) => { const flat = text.replace(/\s+/g, " ").trim(); return flat.length > NOTEBOOK_NOTE_CHARS ? `${flat.slice(0, NOTEBOOK_NOTE_CHARS - 1)}…` : flat; };
+const conclusionOf = (d: PastWeekDecision) => d.experiment?.conclusionOnLast?.trim() ? d.experiment.conclusionOnLast
+  : d.selfReview ? `${d.selfReview.why}${d.selfReview.whatIKeep ? ` Kept: ${d.selfReview.whatIKeep}` : ""}` : d.reason;
+
+type NotebookInput = { childId: string; stage: string; subject: string; title?: string; targets: readonly string[]; archive?: PastWeeksArchive; current?: PastWeek };
+/** Never stops a question: a reader failure leaves the page without the notebook, logged. */
+export function pastNotebook(input: NotebookInput): string {
+  try { return notebookOf(input); } catch (error) {
+    console.error(` 🎮 [planner-notebook] [failed] child=${input.childId} stage=${input.stage} reason=${error instanceof Error ? error.message : String(error)}`);
+    return "";
+  }
+}
+
+/** A new list's first question (intake, Teaching board): the notebook and a blank line on top, or nothing. */
+export function notebookFirst(packet: { childId: string; capturedHomework: { title?: string; words?: readonly string[] } }, subject: string, stage: string, archive?: PastWeeksArchive): string {
+  const text = pastNotebook({ childId: packet.childId, stage, subject, title: packet.capturedHomework.title, targets: packet.capturedHomework.words ?? [], archive });
+  return text ? `${text}\n\n` : "";
+}
+
+function notebookOf(input: NotebookInput): string {
+  const archive = input.archive?.pageOneNotes ? input.archive : undefined;
+  const mine = tokens([...input.targets, input.title ?? ""]);
+  const weeks = [...(input.current ? [input.current] : []), ...(archive?.weeks ?? [])];
+  const shares = (week: PastWeek) => [...tokens([week.title, ...week.targets.map(row => row.text)])].some(token => mine.has(token));
+  const label = (week: PastWeek) => `"${week.title.length > 60 ? `${week.title.slice(0, 59)}…` : week.title}" [${week.homeworkId}]${week === input.current ? " (this list)" : ""}`;
+  type Note = { week: string; same: boolean; shared: boolean; date: string; line: string };
+  const all: Note[] = [
+    ...weeks.flatMap(week => week.decisions.filter(d => conclusionOf(d).trim()).map(d => ({ week: week.homeworkId, same: week.domain === input.subject, shared: shares(week), date: d.at,
+      line: `- ${day(d.at)} · ${week.domain} · ${label(week)} · "${clipNote(conclusionOf(d))}"${d.targets.length && d.after.total ? ` · after it, her first tries on her own: ${ofTotal(d.before)} -> ${ofTotal(d.after)} (${direction(d.before, d.after)})` : ""}` }))),
+    ...(archive?.claims?.rows ?? []).map(row => { const week = weeks.find(w => w.homeworkId === row.formedInAssignmentId); const domain = week?.domain ?? "spelling";
+      return { week: `claim:${row.hypothesisId}`, same: domain === input.subject, shared: week ? shares(week) : false, date: row.madeAt,
+        line: `- ${day(row.madeAt)} · ${domain} · claim [${row.formedInAssignmentId}] · "${clipNote(row.claim)}" · code's score: ${row.status}, ${row.evidence.right} of ${row.evidence.total}` }; }),
+  ].sort((a, b) => Number(b.same) - Number(a.same) || Number(b.shared) - Number(a.shared) || b.date.localeCompare(a.date) || a.line.localeCompare(b.line));
+  const perList = new Map<string, number>(), shown: string[] = [];
+  let size = NOTEBOOK_TITLE.length + 90; // room for the closing line
+  for (const note of all) {
+    const taken = perList.get(note.week) ?? 0;
+    if (taken >= NOTEBOOK_PER_LIST) continue;
+    if (size + note.line.length + 1 > NOTEBOOK_BUDGET_CHARS) break;
+    perList.set(note.week, taken + 1); shown.push(note.line); size += note.line.length + 1;
+  }
+  const left = all.length - shown.length;
+  const text = shown.length ? [NOTEBOOK_TITLE, ...shown, ...(left ? [`${left} more of your notes are not shown: read_past_weeks conclusions.`] : [])].join("\n") : "";
+  console.log(` 🎮 [planner-notebook] [${shown.length ? "included" : "none"}] child=${input.childId} stage=${input.stage} notes=${shown.length} chars=${text.length}`);
+  return text;
 }
 
 /** The one short line a question carries; empty when she has no earlier week. */

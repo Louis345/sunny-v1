@@ -18,7 +18,7 @@ import { providerTurnSender } from "../engine/plannerToolProvider";
 import { writeActiveSessionPlan } from "../engine/sessionPlanFromChart";
 import type { SpellingGameClient } from "../engine/spellingGameBuilder";
 import { getChildChart } from "../profiles/childChart";
-import { pastWeeksForDraft, pastWeeksLine, readPastWeeks, type PastWeeksArchive } from "../engine/pastWeeks";
+import { notebookFirst, pastWeeksForDraft, pastWeeksLine, readPastWeeks, type PastWeeksArchive } from "../engine/pastWeeks";
 import type { HomeworkSources } from "../engine/schoolTestObjective";
 
 /**
@@ -45,7 +45,7 @@ async function planItemIntake(packet: AssignmentPlanningPacket, homeworkId: stri
   // weeks in the question, everything else behind read_record. An intake begun before the door replays without it.
   const past = door?.pastWeeks.weeks.length ? door.pastWeeks : undefined;
   const loop = await runPlannerToolLoop({
-    label: "math-intake", prompt: `${buildItemIntakePrompt(packet)}${door ? `\n${door.notes}` : ""}${past ? `\n${pastWeeksLine(past)}` : ""}`, system: ASSIGNMENT_PLANNER_PERSONA,
+    label: "math-intake", prompt: `${notebookFirst(packet, "math", "math-intake", past)}${buildItemIntakePrompt(packet)}${door ? `\n${door.notes}` : ""}${past ? `\n${pastWeeksLine(past)}` : ""}`, system: ASSIGNMENT_PLANNER_PERSONA,
     content: prompt => assignmentPlannerContent(packet.sourceDocument, prompt),
     model, maxTokens: 16000, tools: door ? [...kit.tools, ...recordDoorTools<ItemIntakeState>({ pastWeeks: door.pastWeeks, record: { learning_history: door.learningHistory },
       childEvidence: { childId: packet.childId, homeworkId, asOf: new Date().toISOString(), rootDir: door.rootDir } })] : kit.tools, state: kit.initialState(), finished: kit.finished,
