@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cleanAnswer, curtainData, shouldOpenCurtains, starAction, type BonusView } from "./bonusFlow";
+import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, shouldPlayPrizeCeremony, starAction, type BonusView } from "./bonusFlow";
 
 /**
  * The bonus experiment on top of her board (docs/tickets/bonus-node-ticket.md), in the owner's order (2026-12-09):
@@ -78,6 +78,22 @@ export function BonusLayer({ childId, sessionId = null, ready, onCompanion }: { 
     return () => { cancelled = true; };
   }, [childId, sessionId, ready, refresh, onCompanion]);
 
+  // A prize granted late (its game arrived after her meter filled) plays its unlock once, on her board (BONUS-02 review).
+  const ceremonyPlaying = useRef(false);
+  useEffect(() => {
+    if (!shouldPlayPrizeCeremony(view, { onBoard: ready, playing: ceremonyPlaying.current }) || !view) return;
+    ceremonyPlaying.current = true;
+    const data = curtainData({ ...view, meter: view.meter ? { ...view.meter, unlocked: true } : view.meter }, "unlock");
+    log("prize", `late-unlock ${view.prizeCeremonyId ?? ""}`);
+    onCompanion({ moment: "unlock", prize: data.prizeName, filled: data.filled, total: data.total });
+    void playCurtain(data)
+      .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [prize] [curtain-failed]", error))
+      .then(() => fetch(`/api/bonus/${encodeURIComponent(childId)}/ceremony-shown`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: view.prizeCeremonyId }) }))
+      .then(() => refresh())
+      .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [prize] [ack-failed]", error))
+      .finally(() => { ceremonyPlaying.current = false; });
+  }, [view, ready, childId, onCompanion, refresh]);
+
   // The star lives on the map only (BONUS-01): off the map it waits, unbeamed, for her to come back.
   const onMap = stage === "star" && ready;
   useEffect(() => {
@@ -146,8 +162,10 @@ export function BonusLayer({ childId, sessionId = null, ready, onCompanion }: { 
     } catch (error) {
       console.error(" 🎮 [bonus-layer] [finish] [failed]", error);
     }
-    await refresh();
-    setStage("hidden");
+    // An urgent lesson is followed by its code-made transfer check (BONUS-02), shown like any blind check.
+    const after = afterLessonStage(await refresh());
+    log("lesson", `finished; next=${after}`);
+    setStage(after);
   }, [childId, view, refresh, onCompanion]);
 
   if (!view?.enabled) return null;
@@ -194,7 +212,7 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
 
   // Each answer is saved the moment she taps done, so leaving halfway loses nothing.
   const submit = useCallback(async () => {
-    if (!item || sending) return;
+    if (!item || sending || !canSubmitAnswer(view, answer)) return;
     setSending(true);
     let finished = false;
     try {
@@ -217,7 +235,7 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
     const next = later >= 0 ? later : nextOpen(items, done.current, 0);
     if (finished || next < 0) { onDone(); return; }
     setIndex(next);
-  }, [answer, childId, index, item, items, onDone, sending, view.checkpoint, view.skill]);
+  }, [answer, childId, index, item, items, onDone, sending, view]);
 
   if (!item) return null;
   const key = (k: string) => setAnswer((a) => (k === "⌫" ? a.slice(0, -1) : cleanAnswer(a + k)));
@@ -305,6 +323,13 @@ function BonusLesson({ childId, bonusId, url, onComplete }: { childId: string; b
       if (event.source !== frame.current?.contentWindow) return;
       const data = event.data as { type?: string; id?: unknown; text?: unknown; right?: unknown; total?: unknown } | null;
       if (data?.type === "bonus_say" && typeof data.text === "string") { say(data.id, data.text); return; }
+      const practice = practiceAnswer(data, bonusId);
+      if (practice) {
+        // Saved as practice from the bonus tutor (BONUS-02), never as a check.
+        void fetch(`/api/bonus/${encodeURIComponent(childId)}/practice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(practice) })
+          .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [practice] [failed]", error));
+        return;
+      }
       if (!data || data.type !== "bonus_complete" || done.current) return;
       done.current = true;
       log("lesson", `complete ${String(data.right)}/${String(data.total)}`);

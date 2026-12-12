@@ -7,6 +7,11 @@ export type BonusView = {
   items?: { id: string; prompt: string; transfer: "near" | "far" }[];
   /** Items of the due check she already answered (saved one by one); she resumes at the first one not here. */
   answered?: string[];
+  /** BONUS-02: this check is the code-made transfer check after an urgent lesson. */
+  transferCheck?: boolean;
+  /** A prize granted late whose unlock ceremony has not played yet. */
+  prizeCeremony?: boolean;
+  prizeCeremonyId?: string;
   bonusId?: string;
   lessonUrl?: string;
   meter?: { filled: number; total: number; unlocked: boolean };
@@ -46,6 +51,35 @@ export function starAction(view: BonusView | null): "check" | "wait" | "lesson" 
   if (view.phase === "building") return "wait";
   if (view.phase === "ready") return "lesson";
   return "none";
+}
+
+/** After a lesson's curtains (BONUS-02): straight into the transfer check when one is due, else the bonus rests. */
+export function afterLessonStage(view: BonusView | null): "check" | "hidden" {
+  // Only the urgent transfer check: an experiment check due after a lesson still waits for her next session.
+  return view?.enabled && view.phase === "check" && view.transferCheck && view.items ? "check" : "hidden";
+}
+
+/** A prize granted late (its game was installed after her meter filled) plays its unlock once, on her board. */
+export function shouldPlayPrizeCeremony(view: BonusView | null, at: { onBoard: boolean; playing: boolean }): boolean {
+  return Boolean(view?.enabled && view.prizeCeremony && at.onBoard && !at.playing);
+}
+
+/** On the transfer check an empty ✓ is ignored (her first real try is the one that counts); the blind check is unchanged. */
+export function canSubmitAnswer(view: BonusView | null, answer: string): boolean {
+  return !(view?.transferCheck && !answer.trim());
+}
+
+/** A lesson's bonus_answer message, as the practice record the server saves (BONUS-02); anything else is null. */
+export function practiceAnswer(data: unknown, bonusId: string): { bonusId: string; correct: boolean; prompt?: string; response?: string; itemId?: string } | null {
+  const msg = data as { type?: unknown; correct?: unknown; prompt?: unknown; response?: unknown; itemId?: unknown } | null;
+  if (!msg || msg.type !== "bonus_answer" || typeof msg.correct !== "boolean") return null;
+  const text = (value: unknown) => (typeof value === "string" ? value : typeof value === "number" ? String(value) : undefined);
+  const out: { bonusId: string; correct: boolean; prompt?: string; response?: string; itemId?: string } = { bonusId, correct: msg.correct };
+  for (const key of ["prompt", "response", "itemId"] as const) {
+    const value = text(msg[key]);
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
 }
 
 /** Only digits count as an answer; spaces, commas and a dollar sign are allowed while she types. */

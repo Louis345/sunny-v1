@@ -1,5 +1,6 @@
 import { BLIND_CHECKPOINTS, BLIND_CHECK_SKILLS, type BlindCheckSkill, type BlindCheckpoint } from "./blindCheck";
 import { meterView, type BonusCycle } from "./bonusCycle";
+import { focusPhase, type BonusFocus, type PastFocus } from "./bonusFocus";
 
 /**
  * What the bonus shows her right now (bonus-node ticket). Pure: state + clock in, one phase out.
@@ -49,10 +50,17 @@ export type BonusState = {
   bonuses: BonusRecord[];
   partial?: PartialCheck | null;
   blockedSessions?: number;
+  /** BONUS-02: an urgent focus pauses the experiment above without touching it; absent or null = the experiment runs. */
+  focus?: BonusFocus | null;
+  pastFocuses?: PastFocus[];
+  /** One row per prize ever granted, across every meter, so no prize is granted or celebrated twice (BONUS-02 review).
+   * ceremonyAt null = granted late (its game was installed after the meter filled); the unlock still has to play. */
+  prizes?: Record<string, { grantedAt: string; ceremonyAt: string | null }>;
 };
 
 export type BonusPhase =
   | { phase: "check"; checkpoint: BlindCheckpoint; skill: BlindCheckSkill }
+  | { phase: "transfer-check"; checkId: string }
   | { phase: "needs-tutor" }
   | { phase: "ready"; bonusId: string }
   | { phase: "waiting"; nextAt: string }
@@ -81,6 +89,7 @@ function dueCheck(state: BonusState, now: Date): { checkpoint: BlindCheckpoint; 
 }
 
 export function bonusPhase(state: BonusState, now: Date): BonusPhase {
+  if (state.focus) return focusPhase(state.focus, now);
   const check = dueCheck(state, now);
   if (check) return { phase: "check", ...check };
   if (!state.cycle || !state.plan) return { phase: "needs-tutor" };
