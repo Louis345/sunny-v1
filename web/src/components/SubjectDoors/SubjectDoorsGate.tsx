@@ -70,8 +70,8 @@ type Props = {
   companion: HallwayCompanion | null;
   refreshPacket: () => Promise<unknown>;
   sendEvent: (event: SubjectDoorEvent) => void;
-  /** The hallway is on screen, and whether her companion stands in it (3D) or not (flat picture doors). */
-  onHallwayChange?: (shown: boolean, companionInScene: boolean) => void;
+  /** The hallway is on screen (App draws no companion portrait then, DOOR-01). */
+  onHallwayChange?: (shown: boolean) => void;
   getMouthLevel?: () => number;
   /** A door is opening (the server said ok): the announcer's door line starts. */
   onDoorOpening?: (domain: DoorDomain) => void;
@@ -109,11 +109,10 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
   const showHallway = hasHallway && view === "hallway";
   const doorKey = doors.map((door) => `${door.domain}:${door.ready ? "ready" : "building"}`).join(",");
 
-  const [renderer, setRenderer] = useState<"3d" | "flat" | null>(null);
-  useEffect(() => { onHallwayChange?.(showHallway, showHallway && renderer !== "flat"); }, [onHallwayChange, showHallway, renderer]);
+  useEffect(() => { onHallwayChange?.(showHallway); }, [onHallwayChange, showHallway]);
   const onHallwayChangeRef = useRef(onHallwayChange);
   onHallwayChangeRef.current = onHallwayChange;
-  useEffect(() => () => onHallwayChangeRef.current?.(false, false), []);
+  useEffect(() => () => onHallwayChangeRef.current?.(false), []);
   useEffect(() => {
     if (!showHallway) return;
     shownAt.current = Date.now();
@@ -264,7 +263,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
         returningFrom={returningFrom}
         onDoorTap={tapDoor}
         onOpened={flightDone}
-        onRenderer={(drawn, fps, level) => { setRenderer(drawn); sendRef.current({ action: "renderer", renderer: drawn, fps, level }); }}
+        onRenderer={(drawn, fps, level) => { sendRef.current({ action: "renderer", renderer: drawn, fps, level }); }}
         getMouthLevel={getMouthLevel}
       />
       {room.chest ? (

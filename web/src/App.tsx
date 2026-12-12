@@ -686,9 +686,9 @@ function App() {
   const [selectedChildName, setSelectedChildName] = useState<string | null>(null);
   // Her subject doors (2026-12-01): the hallway is on screen, and whether her companion stands in it (3D).
   const [orbCompanionInScene, setOrbCompanionInScene] = useState(false);
-  const [subjectHallway, setSubjectHallway] = useState<{ shown: boolean; companionInScene: boolean }>({ shown: false, companionInScene: false });
-  const handleSubjectHallwayChange = useCallback((shown: boolean, companionInScene: boolean) => {
-    setSubjectHallway((prev) => (prev.shown === shown && prev.companionInScene === companionInScene ? prev : { shown, companionInScene }));
+  const [subjectHallway, setSubjectHallway] = useState<{ shown: boolean }>({ shown: false });
+  const handleSubjectHallwayChange = useCallback((shown: boolean) => {
+    setSubjectHallway((prev) => (prev.shown === shown ? prev : { shown }));
   }, []);
   const [loadingSafetyReleased, setLoadingSafetyReleased] = useState(false);
   const autoStartedAdventureVoiceRef = useRef<string | null>(null);
@@ -959,6 +959,14 @@ function App() {
     if (subjectHallway.shown && voiceSessionActive) { hallwayPresenceRef.current = true; setCompanionPresence("summoned"); }
     else if (!subjectHallway.shown && hallwayPresenceRef.current) { hallwayPresenceRef.current = false; setCompanionPresence("collapsed"); }
   }, [subjectHallway.shown, voiceSessionActive, setCompanionPresence]);
+  // DOOR-01: the portrait is not rendered while her doors are shown; say so each time the doors take it or give it back.
+  const portraitAtDoorsRef = useRef(false);
+  useEffect(() => {
+    if (subjectHallway.shown === portraitAtDoorsRef.current) return;
+    portraitAtDoorsRef.current = subjectHallway.shown;
+    if (subjectHallway.shown) console.log(` 🎮 [companion-portrait] [hidden] [subject-doors] child=${activeProfileChildId ?? "none"}`);
+    else console.log(` 🎮 [companion-portrait] [mounted] [doors-gone] child=${activeProfileChildId ?? "none"}`);
+  }, [subjectHallway.shown, activeProfileChildId]);
   const screenReportKey = JSON.stringify(kioskScreenReport({
     packet: plannerBoardPacket,
     packetLoading: plannerBoardPacketState.loading,
@@ -2657,10 +2665,12 @@ function App() {
           />
         </div>
       ) : null}
+      {/* DOOR-01: at her doors there is no portrait at all; she talks to her companion directly there. */}
+      {subjectHallway.shown ? null : (
       <CompanionLayerWithCare
         childId={activeProfileChildId}
         companion={effectiveCompanion}
-        toggledOff={homeworkSessionFinished || subjectHallway.companionInScene || orbCompanionInScene}
+        toggledOff={homeworkSessionFinished || orbCompanionInScene}
         mode={companionPortraitMode ? "portrait" : "full"}
         idlePose={homeworkBoardMode ? "flank" : "center"}
         karaokeActive={
@@ -2693,6 +2703,7 @@ function App() {
             : undefined
         }
       />
+      )}
       </CompanionCareProvider>
       {sidekickEntry && sidekickSpecies && !homeworkSessionFinished && !creatureDenOpen && !subjectHallway.shown ? (
         <SidekickBuddy
