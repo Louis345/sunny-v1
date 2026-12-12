@@ -7,7 +7,7 @@ import { createLearningCycle, getLearningCycle, lockDailyGoal, type LearningObse
 import { getChildChart } from "../profiles/childChart";
 import { seedSpellingLab } from "../scripts/fixtures/spellingEvidenceFirst";
 import { resolveChildContextDir } from "../utils/contextRoot";
-import { openSurpriseRoom, subjectDoorsFromChart, surpriseRoomFromChart } from "./subjectDoors";
+import { subjectDoorsFromChart } from "./subjectDoors";
 
 // Subject doors, step 2 (owner, 2026-12-01). Each door's star arch shows today's reps against the goal the Planner set
 // for that subject today; with no goal there is no arch (code never invents a number). When every subject with a goal
@@ -63,35 +63,4 @@ describe("her door's star arch", () => {
   });
 });
 
-describe("the surprise room", () => {
-  it("stays shut until every subject with a goal today is full", () => {
-    const { rootDir, subject } = lab();
-    subject("spelling", "hw-spell", [right("s1")]);
-    subject("math", "hw-math", [right("m1"), right("m2")]);
-    expect(openSurpriseRoom(CHILD, { rootDir })).toEqual({ ok: false, reason: "no_goals" });
-    lockDailyGoal(CHILD, "hw-spell", { reps: 2, why: "w" }, "teaching", { rootDir });
-    lockDailyGoal(CHILD, "hw-math", { reps: 2, why: "w" }, "math-intake", { rootDir });
-    expect(surpriseRoomFromChart(getChildChart(CHILD, { rootDir }))).toEqual({ day: "2026-12-01", ready: false, opened: false });
-    expect(openSurpriseRoom(CHILD, { rootDir })).toEqual({ ok: false, reason: "goals_not_full" });
-  });
-
-  it("opens once a day with a chest from her loot table and its receipt; a second open gives nothing more", () => {
-    const { rootDir, subject } = lab();
-    subject("spelling", "hw-spell", [right("s1"), right("s2")]);
-    subject("math", "hw-math", [right("m1")]);
-    // Math has no goal today, so it is not asked of her.
-    lockDailyGoal(CHILD, "hw-spell", { reps: 2, why: "w" }, "teaching", { rootDir });
-    const coinsBefore = getChildChart(CHILD, { rootDir }).companionCare.plan.economy.coins;
-    const log = vi.spyOn(console, "log");
-    const first = openSurpriseRoom(CHILD, { rootDir, roll: () => 0.5 });
-    expect(first).toMatchObject({ ok: true, granted: true, chest: { homeworkId: "subject-doors:2026-12-01", nodeId: "surprise-room" } });
-    const plan = getChildChart(CHILD, { rootDir }).companionCare.plan;
-    expect(plan.economy.coins).toBe(coinsBefore + (first as { chest: { coins: number } }).chest.coins);
-    expect(plan.economy.nodeChests?.filter(row => row.nodeId === "surprise-room")).toHaveLength(1);
-    expect(log.mock.calls.flat().join("\n")).toMatch(/ 🎮 \[subject-door\] \[surprise\] \[opened\] child=lab-child day=2026-12-01/);
-    expect(surpriseRoomFromChart(getChildChart(CHILD, { rootDir }))).toEqual({ day: "2026-12-01", ready: true, opened: true });
-    const second = openSurpriseRoom(CHILD, { rootDir, roll: () => 0.1 });
-    expect(second).toMatchObject({ ok: true, granted: false });
-    expect(getChildChart(CHILD, { rootDir }).companionCare.plan.economy.coins).toBe(plan.economy.coins);
-  });
-});
+// The grand door now follows the one bar to the tests, not today's goals: see oneBarDoor.test.ts (REPS-01).

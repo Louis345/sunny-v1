@@ -37,13 +37,7 @@ export class HallwaySfx {
   creak(): void { this.run("creak", (tone, noise) => { tone(75, 118, "sawtooth", 0, 0.9, 0.05); noise(0, 0.85, 0.08, 300, 1200); }); }
   thud(): void { this.run("thud", (tone) => tone(130, 60, "sine", 0, 0.22, 0.2)); }
   whoosh(up: boolean): void { this.run("whoosh", (_tone, noise) => noise(0, 1.1, 0.16, up ? 300 : 3000, up ? 4000 : 300)); }
-  /** A star lights on her arch: each one a step higher. */
-  chime(k: number): void {
-    const m = [76, 79, 81, 84, 86, 88, 91][Math.min(6, Math.max(0, k))];
-    this.run("chime", (tone) => { tone(hz(m), null, "triangle", 0, 0.9, 0.12); tone(hz(m + 12), null, "sine", 0.06, 0.6, 0.05);
-      for (let i = 0; i < 4; i++) tone(hz(96 + Math.floor(Math.random() * 8)), null, "sine", 0.04 + i * 0.04, 0.25, 0.025); });
-  }
-  /** A door's arch is full: it turns gold. */
+  /** A section of her one bar is full (and the surprise room's present opens). */
   goldChord(): void {
     this.run("gold", (tone) => { [60, 64, 67, 72, 76].forEach((m, i) => tone(hz(m), null, "triangle", i * 0.02, 1.8, 0.065)); tone(hz(48), null, "sine", 0, 1.5, 0.12);
       [84, 88, 91, 96, 100].forEach((m, i) => tone(hz(m), null, "sine", 0.15 + i * 0.06, 0.5, 0.05)); });

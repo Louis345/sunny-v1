@@ -2,8 +2,8 @@
  * Plan to the test (ticket docs/tickets/2026-12-11-plan-to-the-test.md). With a goal, the Planner may give its plan to
  * the school test: how many of her own right answers she needs to pass, the score it expects, and each day's reps. The
  * plan is a bet locked on her record; every planned day becomes that day's goal (an arch on her door, so nothing lapses
- * overnight); her door shows her own reps since the plan against what it said she needs; after the graded test the plan
- * is scored from her record. A plan never holds back a board: one that does not fit the calendar is logged and dropped.
+ * overnight); her one bar shows her own reps on this homework against what the latest plan says she needs (REPS-01);
+ * after the graded test the plan is scored from her record. A plan never holds back a board: one that does not fit the calendar is logged and dropped.
  */
 import { familyDay } from "../utils/familyCalendar";
 import { dailyGoalRecord, isOwnRep, type DailyGoal, type DailyGoalOrder } from "./dailyGoals";
@@ -64,24 +64,20 @@ export function testPlanOf(value: unknown): TestPlanOrder | undefined {
   return { testDate: row.testDate, repsToPass: Number(row.repsToPass), testScore: { min: score.min, max: score.max }, days };
 }
 
-/** Her own reps after a plan was locked and before its test day: what the plan said she needs, counted. */
-function repsAfter(plan: Pick<TestPlan, "lockedAt" | "testDate">, observations: LearningObservation[]): number {
-  const locked = Date.parse(plan.lockedAt);
-  return observations.filter(row => isOwnRep(row) && Date.parse(row.observedAt) >= locked && familyDay(row.observedAt) < plan.testDate).length;
+/** Her own reps on this homework (the cycle began when it arrived) before the test day: what a plan's reps to pass counts. */
+function repsBefore(testDate: string, observations: LearningObservation[]): number {
+  return observations.filter(row => isOwnRep(row) && familyDay(row.observedAt) < testDate).length;
 }
 
 /**
- * The path her door shows today, for the latest plan whose test is today or later. Every board may re-issue the plan,
- * so the path only moves forward (review 2026-12-11): her reps count from the first plan for that test, and the need is
- * the reps she had before the latest plan plus what the latest plan says she still needs.
+ * Her section of the one bar today, for the latest plan whose test is today or later (REPS-01, owner 2026-12-12): every
+ * right-on-her-own rep since the homework arrived counts, against the latest plan's reps to pass. A later plan may ask
+ * for fewer, so the bar may move backwards: the fraction is shown honestly.
  */
 export function testPlanProgress(cycle: { testPlans?: TestPlan[]; observations: LearningObservation[] }, today: string): { testDate: string; repsToPass: number; reps: number } | null {
   const latest = [...(cycle.testPlans ?? [])].reverse().find(row => row.testDate >= today);
   if (!latest) return null;
-  const first = (cycle.testPlans ?? []).find(row => row.testDate === latest.testDate)!;
-  const reps = repsAfter(first, cycle.observations);
-  const before = reps - repsAfter(latest, cycle.observations);
-  return { testDate: latest.testDate, repsToPass: before + latest.repsToPass, reps };
+  return { testDate: latest.testDate, repsToPass: latest.repsToPass, reps: repsBefore(latest.testDate, cycle.observations) };
 }
 
 type ForecastRow = { modelId: string; lockedAt?: string; expectedMetric: { min: number; max: number } };
@@ -90,7 +86,7 @@ const round = (value: number) => Math.round(value * 1000) / 1000;
 /** Every plan for a graded test, scored from her record: reps reached vs reps to pass, the score vs its range and vs code's baseline. */
 export function testPlanReport(cycle: { testPlans?: TestPlan[]; observations: LearningObservation[]; schoolForecasts?: ForecastRow[] }, graded: { testDate: string; score: number }) {
   return (cycle.testPlans ?? []).filter(plan => plan.testDate === graded.testDate).map(plan => {
-    const repsReached = repsAfter(plan, cycle.observations);
+    const repsReached = repsBefore(plan.testDate, cycle.observations);
     const inRange = graded.score >= plan.testScore.min && graded.score <= plan.testScore.max;
     const baselineRow = (cycle.schoolForecasts ?? []).filter(row => row.modelId === "code-baseline-v1" && Boolean(row.lockedAt) && familyDay(row.lockedAt!) < graded.testDate).at(-1);
     const baseline = baselineRow ? baselineRow.expectedMetric.min : null;

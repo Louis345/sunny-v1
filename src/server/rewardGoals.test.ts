@@ -110,7 +110,8 @@ describe("the surprise room unlocks the next goal item", () => {
   const fullDay = (rootDir: string, subject: ReturnType<typeof lab>["subject"], day: string, n: number) => {
     vi.setSystemTime(new Date(`${day}T18:00:00.000Z`));
     subject("spelling", `hw-spell-${n}`, [right(`a${n}`, `${day}T18:00:00.000Z`), right(`b${n}`, `${day}T18:00:00.000Z`)]);
-    lockDailyGoal(CHILD, `hw-spell-${n}`, { reps: 2, why: "w" }, "teaching", { rootDir });
+    // REPS-01: the door follows the one bar, so each full day is a full test plan.
+    lockDailyGoal(CHILD, `hw-spell-${n}`, { reps: 2, why: "w", plan: { testDate: "2030-01-01", repsToPass: 2, testScore: { min: 0.5, max: 0.9 }, days: [] } }, "teaching", { rootDir });
   };
 
   it("Sakura Kimono, Wave Kimono, then the three hair pieces, one per full day, then only the chest; saved and logged", () => {
