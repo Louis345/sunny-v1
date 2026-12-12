@@ -1165,9 +1165,7 @@ export async function askPlanner(
     // question keeps its saved prompt (a restart replays its turns), so only a new question reads them.
     const notebook=fs.existsSync(path.join(draftDir,`${decisionStage}-tools.question.json`))
       ?(console.log(` 🎮 [planner-notebook] [frozen-question] child=${cycle.childId} stage=${decisionStage}`),"")
-      :(()=>{try{const current=pastWeekOf(cycle,{rootDir:opts.rootDir,homework:chart.homework as HomeworkSources});
-        return pastNotebook({childId:cycle.childId,stage:decisionStage,subject:cycle.domain,title:cycle.assignment.title,targets:[...cycle.assignment.targets,...current.targets.map(row=>row.text)],archive:pastWeeks,current});}
-      catch(error){console.error(` 🎮 [planner-notebook] [failed] child=${cycle.childId} stage=${decisionStage} reason=${error instanceof Error?error.message:String(error)}`);return "";}})();
+      :pastNotebook({childId:cycle.childId,stage:decisionStage,subject:cycle.domain,targets:cycle.assignment.targets,archive:pastWeeks,current:()=>pastWeekOf(cycle,{rootDir:opts.rootDir,homework:chart.homework as HomeworkSources})});
     /** The one-page opening for either subject, from the same facts the tools check against. */
     const openingFor=(subject:"spelling"|"math",facts:SuccessorFacts,goal:string,rules:string[])=>tutorOpening({cycle,now,childName:chart.identity.displayName,subject,goal,notebook,
       schoolTest:{line:schoolTestLine(schoolTest),daysLeft:schoolTest?.daysLeft??null},menu:(facts.activities??[]).map(row=>row.id),allowedActions:facts.allowedActions,

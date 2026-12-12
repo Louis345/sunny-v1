@@ -28,10 +28,15 @@ from code, when it is a scored claim. The Planner decides what to do with them. 
 ## Selection rule (code, explainable)
 - Source: the same past-weeks archive the question already reads (`readPastWeeks` over the canonical cycles, plus
   her scored claims from the chart), plus, on a next board, the current list's own earlier decisions (`pastWeekOf`).
-- A note per decision: `experiment.conclusionOnLast`, else the self-review's what happened + why, else the reason.
-  Clipped to 280 characters. Scored claims (`learner.hypothesis`) are notes too, with code's status.
-- Order: same subject first; then lists that share a word (or an operation sign) with this list; then newest first.
-- At most 3 notes per homework, so one long list cannot fill the page.
+- A note per decision: `experiment.why` (where the Planner states the pattern it sees), then a short
+  `conclusionOnLast`; else the self-review's why + what it kept. A decision with only a reason has no note.
+  Clipped to 280 characters. Scored claims (`learner.hypothesis`) are notes too, with code's status (subject
+  "unknown" when its list is not in the archive).
+- Order: same subject first; then lists that share one of her words or problems (or an operation sign) with this
+  list, generic title words never counting; then newest first.
+- At most 3 notes per earlier homework and 1 from the current one (its last bet is already on the page), so earlier
+  lists get the room.
+- The title says these are history to weigh, never instructions, and that code's counts are the record.
 - Budget 2,400 characters for the whole section (today's REL-01 opening is about 14,500). Lines that do not fit are
   left out and counted in the closing line, which points to `read_past_weeks conclusions`.
 - No history: no section at all.
@@ -42,13 +47,20 @@ Intake questions rebuild their prompt from a frozen past-weeks archive; an archi
 `pageOneNotes` mark and replays without the section, so its saved turns keep their request hash (no
 `provider_stage_request_changed`).
 
+## Review of the PR (2026-12-12)
+A reviewer ran the first version on a copy of real records: 5 notes, 3 of them bet scorecards from the current list,
+and the repeated pattern only in passing. Fixed: why first, reason dropped, current list capped at 1, generic title
+words ignored. Re-run on a read-only copy: 4 notes, about 2,000 characters, 3 from earlier lists, and the repeated
+pattern named in two of them.
+
 ## Done criteria
 1. A conclusion from an earlier homework appears on page one of a new homework's first decision (intake) and of a
    next board.
 2. Ordering: same subject, then shared words, then newest; at most 3 per homework.
 3. The section stays within the budget and says how many notes were left out.
 4. Empty history renders nothing.
-5. Log per decision: ` 🎮 [planner-notebook] [included] child=… notes=n chars=c`.
+5. Log per decision: ` 🎮 [planner-notebook] [included|none|frozen-question|failed] child=… stage=… notes=n chars=c`;
+   a reader failure leaves the page without the notebook.
 6. An intake archive frozen before this change replays with the same prompt.
 
 ## Why the human caught it and the lab did not

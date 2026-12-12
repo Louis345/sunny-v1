@@ -99,9 +99,9 @@ it("the next-board question carries the same line and tool, with the archive fro
   const question = promptOf(requests[0]);
   expect(question).toContain(pastWeeksLine(readPastWeeks(PAST_WEEKS_CHILD, { rootDir, excludeHomeworkIds: [homeworkId] })));
   expect(question).toContain(`${WEEK1} "Week 8 words: -ant and -ent"`);
-  // NOTEBOOK-01: the next board opens with her earlier lists' conclusions, same subject first.
+  // NOTEBOOK-01: the next board opens with her earlier lists' conclusions; a reason alone is not one.
   expect(question).toContain(`[${WEEK1}] · "Seeing the word first let her copy it`);
-  expect(question.indexOf(`[${WEEK1}] ·`)).toBeLessThan(question.indexOf(`[${WEEK2}] ·`));
+  expect(question).not.toContain(`[${WEEK2}] ·`);
   expect(readDoorRequest(requests[0]).names).toContain("read_past_weeks");
   const frozen = fs.readdirSync(path.join(rootDir, "src/context", PAST_WEEKS_CHILD, "homework/cycles/.planner", homeworkId), { recursive: true }).map(String).find(file => file.endsWith("-tools.question.json"))!;
   const saved = JSON.parse(fs.readFileSync(path.join(rootDir, "src/context", PAST_WEEKS_CHILD, "homework/cycles/.planner", homeworkId, frozen), "utf8"));
@@ -159,9 +159,9 @@ it("week 3's first math board: the math intake question carries the line and rea
   const { runItemsIntake } = await import("../scripts/itemsIntake");
   await runItemsIntake({ childId: PAST_WEEKS_CHILD, sourceFile, rootDir }, { send, draw: plainDraw, gameClient: game }).catch(() => undefined);
   expect(promptOf(sent[0])).toContain(`Her earlier weeks (2 on record, newest first): ${WEEK2} "Subtraction with regrouping"`);
-  // NOTEBOOK-01: a new math list's first decision opens with the earlier math list's conclusion, before spelling's.
-  expect(promptOf(sent[0]).indexOf(`[${WEEK2}] · "She subtracts the smaller digit`)).toBeGreaterThan(-1);
-  expect(promptOf(sent[0]).indexOf(`[${WEEK2}] ·`)).toBeLessThan(promptOf(sent[0]).indexOf(`[${WEEK1}] ·`));
+  // NOTEBOOK-01: a new math list's first decision opens with her earlier conclusions, across subjects.
+  expect(promptOf(sent[0]).startsWith("What you concluded about her before")).toBe(true);
+  expect(promptOf(sent[0])).toContain(`[${WEEK1}] · "Seeing the word first let her copy it`);
   expect(readDoorRequest(sent[0]).names).toContain("read_past_weeks");
   const [search] = results(sent[1]);
   expect(search.value.targets.map((row: { target: string }) => row.target)).toEqual([`p2 "Subtract 165 from 400."`]);

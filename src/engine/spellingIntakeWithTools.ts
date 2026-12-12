@@ -7,7 +7,7 @@ import { drawJourney } from "./directMathExperience";
 import { runPlannerToolLoop, type ToolLoopRequest } from "./plannerToolLoop";
 import { providerTurnSender } from "./plannerToolProvider";
 import { spellingDiscoveryToolkit } from "./spellingDiscoveryTools";
-import { notebookFirst, pastWeeksLine, pastWeeksTool, type PastWeeksArchive } from "./pastWeeks";
+import { pastNotebook, pastWeeksLine, pastWeeksTool, type PastWeeksArchive } from "./pastWeeks";
 import type Anthropic from "@anthropic-ai/sdk";
 
 export function buildSpellingIntakeToolPrompt(packet: AssignmentPlanningPacket): string {
@@ -38,7 +38,7 @@ export async function planSpellingIntakeWithTools(packet: AssignmentPlanningPack
   const kit = spellingDiscoveryToolkit(packet);
   const past = opts.pastWeeks?.weeks.length ? opts.pastWeeks : undefined;
   const loop = await runPlannerToolLoop({
-    label: "spelling-intake", prompt: `${notebookFirst(packet, "spelling", "spelling-intake", past)}${buildSpellingIntakeToolPrompt(packet)}${past ? `\n${pastWeeksLine(past)}` : ""}`, system: ASSIGNMENT_PLANNER_PERSONA,
+    label: "spelling-intake", prompt: `${pastNotebook({ childId: packet.childId, stage: "spelling-intake", subject: "spelling", targets: packet.capturedHomework.words, archive: past })}${buildSpellingIntakeToolPrompt(packet)}${past ? `\n${pastWeeksLine(past)}` : ""}`, system: ASSIGNMENT_PLANNER_PERSONA,
     content: prompt => assignmentPlannerContent(packet.sourceDocument, prompt),
     model, maxTokens: 16000, tools: past ? [...kit.tools, pastWeeksTool(past), ...(past.claims?.asOfSequence !== undefined ? [queryRecordTool(past.childId, past.claims.asOfSequence)] : [])] : kit.tools, state: kit.initialState(), finished: kit.finished,
     send: opts.send ?? providerTurnSender({ label: "spelling-intake", stagePrefix: "spelling-intake-tools", draftDir: opts.draftDir }),
