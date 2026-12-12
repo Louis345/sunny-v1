@@ -44,8 +44,10 @@ layer with `ready` fixed to true and never flipped it to false after the beam.
   so coming back shows it again without re-beaming. One log line when the star is hidden because she left the map.
 - App.tsx, one line: `ready` also needs `!rewardBreakPick`.
 - The once-per-session state ("beamed", then "resting" after her finished check) lives in a module-level map keyed by
-  child and local day, like the surprise room in SubjectDoorsGate, so it survives the layer being drawn again.
-  "Session" here means that child's day on this page; a page reload starts fresh, as before.
+  child and her voice session id (`state.voiceSessionId` from `useSession`, set from the server's session id when a
+  session starts), so it survives the layer being drawn again. The kiosk page is not reloaded between sessions, so a
+  day key would have kept her second session of the day from getting the star; with the session id her next session
+  beams the star again. App.tsx passes `sessionId={state.voiceSessionId}` on the same BonusLayer line.
 - `tapStar` ignores a tap whose refresh finishes after she left the map (` 🎮 [bonus-layer] [star] [tap-ignored-off-map]`).
 - The curtain, check, waiting and lesson flows she chose by tapping the star are otherwise unchanged.
 
@@ -59,5 +61,6 @@ layer with `ready` fixed to true and never flipped it to false after the beam.
 | e | Tapping the star still opens the curtain/check flow | `BonusWayOut.test.tsx` (existing check and lesson tests) |
 | d2 | Going to the doors and back (layer drawn again) shows the star with no second beam or announcement | `BonusStarOnlyOnMap.test.tsx` "going to her doors and back" |
 | d3 | After her finished check, the bonus rests for the session even when the layer is drawn again | `BonusStarOnlyOnMap.test.tsx` "rests for the session" |
+| d4 | A new session on the same page (no reload) beams the star again after the last session's check rested | `BonusStarOnlyOnMap.test.tsx` "a new session on the same page" |
 | e2 | A tap that loses the race to a stop opening never opens the curtain over the activity | `BonusStarOnlyOnMap.test.tsx` "loses the race" |
 | f | Log line when the star is hidden because she left the map: ` 🎮 [bonus-layer] [star] [hidden-off-map]` | `BonusStarOnlyOnMap.test.tsx` asserts the console line |

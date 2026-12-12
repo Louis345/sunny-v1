@@ -80,6 +80,23 @@ describe("the bonus star shows only on the board map", () => {
     expect(onCompanion.mock.calls.filter(([m]) => m.moment === "star")).toHaveLength(1);
   });
 
+  it("a new session on the same page (no reload) beams the star again after the last session's check rested", async () => {
+    stubBonus({ phase: "check", checkpoint: "day0", skill: "rounding", items });
+    const onCompanion = vi.fn();
+    const view = render(<BonusLayer childId="map-child-e" sessionId="session-1" ready onCompanion={onCompanion} />);
+    const star = await screen.findByRole("button", { name: "Bonus" });
+    await act(async () => { fireEvent.click(star); });
+    await screen.findByText("Round 46 to the nearest ten.");
+    fireEvent.click(screen.getByRole("button", { name: "4" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
+    await waitFor(() => expect(screen.queryByText("Round 46 to the nearest ten.")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Bonus" })).toBeNull(); // session 1 rests
+
+    view.rerender(<BonusLayer childId="map-child-e" sessionId="session-2" ready onCompanion={onCompanion} />); // her next session
+    await screen.findByRole("button", { name: "Bonus" });
+    expect(onCompanion.mock.calls.filter(([m]) => m.moment === "star")).toHaveLength(2);
+  });
+
   it("a tap that loses the race to a stop opening never opens the curtain over the activity", async () => {
     const plain = stubBonus({ phase: "check", checkpoint: "day0", skill: "rounding", items });
     const impl = plain.getMockImplementation()!;
