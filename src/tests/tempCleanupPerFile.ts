@@ -11,3 +11,5 @@ afterAll(() => { removeTempDirsMadeSince(os.tmpdir(), before, expect.getState().
 // S40: the built-game layout check launches a browser; tests that build games with fake replies skip it unless a test
 // turns it on (spellingGameBuilder.test.ts does, with a real browser).
 process.env.SUNNY_GAME_LAYOUT_CHECK ??= "off";
+// GAME-01: the builder's one look at its own game is a model call; tests with recorded builders turn it on themselves.
+process.env.SUNNY_GAME_SELF_LOOK ??= "off";
