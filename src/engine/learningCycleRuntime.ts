@@ -9,7 +9,7 @@ import { readyOnPaperSection, type PaperReadinessCall } from "./readyOnPaper";
 import { plannerDecisionView, plannerObservationView } from "./plannerEvidenceView";
 import { successorMenuFacts } from "./plannerMenu";
 import { schoolTestFacts, schoolTestLine, SPELLING_TEST_CONDITIONS, type HomeworkSources } from "./schoolTestObjective";
-import { pastWeeksLine, readPastWeeks } from "./pastWeeks";
+import { pastNotebook, pastWeekOf, pastWeeksLine, readPastWeeks } from "./pastWeeks";
 import { handoffSection } from "./sessionHandoff";
 import { scorecardSection, timeRecord } from "./sessionScorecard";
 import { observationNode } from "./observationNode";
@@ -1161,8 +1161,13 @@ export async function askPlanner(
     const now=new Date();
     const due=dueForReview(itemStatusRows(cycle,now),{now,daysLeft:schoolTest?.daysLeft??null});
     const eligibilityLine=`${encounterGate?"Baseline Quest eligibility (runtime truth boundary, not a mastery judgment):":"Fresh independent evidence so far (a fact for your decision, not a gate; Quest is your call):"} ${JSON.stringify(baselineEligibility)}`;
+    // NOTEBOOK-01 (owner 2026-12-12): her earlier conclusions, this list's and every earlier list's, on page one. A frozen
+    // question keeps its saved prompt (a restart replays its turns), so only a new question reads them.
+    const notebook=fs.existsSync(path.join(draftDir,`${decisionStage}-tools.question.json`))
+      ?(console.log(` 🎮 [planner-notebook] [frozen-question] child=${cycle.childId} stage=${decisionStage}`),"")
+      :pastNotebook({childId:cycle.childId,stage:decisionStage,subject:cycle.domain,targets:cycle.assignment.targets,archive:pastWeeks,current:()=>pastWeekOf(cycle,{rootDir:opts.rootDir,homework:chart.homework as HomeworkSources})});
     /** The one-page opening for either subject, from the same facts the tools check against. */
-    const openingFor=(subject:"spelling"|"math",facts:SuccessorFacts,goal:string,rules:string[])=>tutorOpening({cycle,now,childName:chart.identity.displayName,subject,goal,
+    const openingFor=(subject:"spelling"|"math",facts:SuccessorFacts,goal:string,rules:string[])=>tutorOpening({cycle,now,childName:chart.identity.displayName,subject,goal,notebook,
       schoolTest:{line:schoolTestLine(schoolTest),daysLeft:schoolTest?.daysLeft??null},menu:(facts.activities??[]).map(row=>row.id),allowedActions:facts.allowedActions,
       child:{demographics:chart.demographics,childVoice:chart.childVoice},notes:teachingNotes.map(note=>`[${note.id}] ${note.date}, ${note.source}: ${note.text.replace(/\n+/g," / ")}`),
       // Stops Sunny failed to deliver stay on the page (owner 2026-11-11), so the Planner never reads them as hers.
