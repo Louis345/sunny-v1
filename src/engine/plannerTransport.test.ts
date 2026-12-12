@@ -79,3 +79,37 @@ it('logs how long a streamed Planner turn waits for its first event, apart from 
   expect(received).toContain('first_event_ms=1500');
  }finally{vi.useRealTimers();log.mockRestore();}
 });
+
+// BONUS-02: a long answer that is still streaming must not be cut by a fixed wall clock (the bonus tutor died at 300006 ms).
+it('with a stall limit, keeps a stream that is still sending events past the old wall clock',async()=>{
+ vi.useFakeTimers({now:0});
+ const log=vi.spyOn(console,'log').mockImplementation(()=>{});
+ // The real AbortSignal.timeout ignores fake timers; this one follows them, so a wall-clock cut would show.
+ const timeout=vi.spyOn(AbortSignal,'timeout').mockImplementation((ms:number)=>{const c=new AbortController();setTimeout(()=>c.abort(Error('Request was aborted.')),ms);return c.signal;});
+ try{
+  let emit:(event:{type:string})=>void=()=>{};let signal:AbortSignal|undefined;
+  const finalMessage=()=>new Promise((resolve,reject)=>{
+   signal!.addEventListener('abort',()=>reject(signal!.reason ?? Error('aborted')));
+   let ticks=0;
+   const tick=()=>{ticks++;emit({type:'content_block_delta'});if(ticks<40)setTimeout(tick,10000);else resolve({id:'m1',stop_reason:'tool_use',content:[],usage:{input_tokens:1,output_tokens:2}});};
+   setTimeout(tick,10000);
+  });
+  const stream=vi.fn((_args:unknown,options:{signal:AbortSignal})=>{signal=options.signal;return {on:(name:string,handler:(event:{type:string})=>void)=>{if(name==='streamEvent')emit=handler;},finalMessage};});
+  const settled=requestPlannerMessage({messages:{stream}} as never,params,{stallTimeout:60000}).catch((error:unknown)=>error);
+  await vi.advanceTimersByTimeAsync(400000);
+  expect(await settled).toMatchObject({id:'m1'});
+ }finally{vi.useRealTimers();log.mockRestore();timeout.mockRestore();}
+});
+it('with a stall limit, cuts a stream that goes silent and says why',async()=>{
+ vi.useFakeTimers({now:0});
+ const err=vi.spyOn(console,'error').mockImplementation(()=>{});const log=vi.spyOn(console,'log').mockImplementation(()=>{});
+ try{
+  let signal:AbortSignal|undefined;
+  const finalMessage=()=>new Promise((_resolve,reject)=>{signal!.addEventListener('abort',()=>reject(signal!.reason));});
+  const stream=vi.fn((_args:unknown,options:{signal:AbortSignal})=>{signal=options.signal;return {on:()=>{},finalMessage};});
+  const caught=requestPlannerMessage({messages:{stream}} as never,params,{stallTimeout:60000}).catch((error:unknown)=>error);
+  await vi.advanceTimersByTimeAsync(61000);
+  expect(String(await caught)).toContain('planner_stream_stalled');
+  expect(err.mock.calls.map(c=>String(c[0])).find(l=>l.includes('[failed]'))).toContain('events=0');
+ }finally{vi.useRealTimers();err.mockRestore();log.mockRestore();}
+});

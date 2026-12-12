@@ -13,6 +13,7 @@ const ALLOWED = new Set([
   "web/src/App.tsx",
   "web/src/tests/bonusFlow.test.ts",
   "web/src/tests/BonusWayOut.test.tsx",
+  "web/src/tests/BonusStarOnlyOnMap.test.tsx",
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {

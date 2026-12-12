@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanAnswer, curtainData, shouldOpenCurtains, starAction } from "../bonus/bonusFlow";
+import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, shouldPlayPrizeCeremony, starAction } from "../bonus/bonusFlow";
 
 const prize = { id: "game:chess", name: "Chess", previewVideo: "/bonus/curtain/prize/chess-demo.webm", poster: "/bonus/curtain/prize/chess-poster.jpg" };
 
@@ -31,5 +31,42 @@ describe("bonus flow", () => {
   it("keeps only digits", () => {
     expect(cleanAnswer(" $1,200 ")).toBe("1200");
     expect(cleanAnswer("abc")).toBe("");
+  });
+});
+
+describe("practiceAnswer (BONUS-02)", () => {
+  it("turns a lesson's bonus_answer into a practice record for this lesson", () => {
+    expect(practiceAnswer({ type: "bonus_answer", correct: false, prompt: "Round 47", response: "40", itemId: "i1" }, "u1-1"))
+      .toEqual({ bonusId: "u1-1", correct: false, prompt: "Round 47", response: "40", itemId: "i1" });
+    expect(practiceAnswer({ type: "bonus_answer", correct: true, prompt: "x" }, "b1")).toEqual({ bonusId: "b1", correct: true, prompt: "x" });
+  });
+  it("ignores anything else", () => {
+    expect(practiceAnswer({ type: "bonus_complete", right: 1, total: 2 }, "b1")).toBeNull();
+    expect(practiceAnswer({ type: "bonus_answer", prompt: "no verdict" }, "b1")).toBeNull();
+    expect(practiceAnswer(null, "b1")).toBeNull();
+  });
+});
+
+describe("afterLessonStage (BONUS-02)", () => {
+  it("goes straight to the transfer check when one is due after the lesson, else rests", () => {
+    expect(afterLessonStage({ enabled: true, phase: "check", transferCheck: true, checkpoint: "t1-1", skill: "division-rules", items: [] })).toBe("check");
+    expect(afterLessonStage({ enabled: true, phase: "check", checkpoint: "day7", skill: "rounding", items: [] })).toBe("hidden");
+    expect(afterLessonStage({ enabled: true, phase: "ready" })).toBe("hidden");
+    expect(afterLessonStage(null)).toBe("hidden");
+  });
+});
+
+describe("prize ceremony and empty answers (BONUS-02 review)", () => {
+  it("plays a late prize ceremony once, only on her board", () => {
+    const view = { enabled: true, phase: "complete" as const, prizeCeremony: true };
+    expect(shouldPlayPrizeCeremony(view, { onBoard: true, playing: false })).toBe(true);
+    expect(shouldPlayPrizeCeremony(view, { onBoard: false, playing: false })).toBe(false);
+    expect(shouldPlayPrizeCeremony(view, { onBoard: true, playing: true })).toBe(false);
+    expect(shouldPlayPrizeCeremony({ enabled: true, phase: "complete" }, { onBoard: true, playing: false })).toBe(false);
+  });
+  it("ignores an empty ✓ on the transfer check", () => {
+    expect(canSubmitAnswer({ enabled: true, phase: "check", transferCheck: true }, "")).toBe(false);
+    expect(canSubmitAnswer({ enabled: true, phase: "check", transferCheck: true }, "0")).toBe(true);
+    expect(canSubmitAnswer({ enabled: true, phase: "check" }, "")).toBe(true); // the experiment's check is unchanged
   });
 });

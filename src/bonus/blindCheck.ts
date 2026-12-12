@@ -131,8 +131,70 @@ export function generateBlindCheck(input: { childId: string; skill: BlindCheckSk
   };
 }
 
-export function gradeBlindAnswer(item: BlindCheckItem, response: string): boolean {
+export function gradeBlindAnswer(item: Pick<BlindCheckItem, "answer">, response: string): boolean {
   const cleaned = response.replace(/[$,\s]/g, "");
   if (!/^-?\d+$/.test(cleaned)) return false;
   return Number(cleaned) === item.answer;
+}
+
+// ---- BONUS-02: transfer checks after an urgent lesson. Written by code, never by a tutor; numbers she has never seen. ----
+
+export const TRANSFER_SKILLS = ["division-rules"] as const;
+export type TransferSkill = (typeof TRANSFER_SKILLS)[number];
+export type TransferRule = "n/n" | "n/1" | "0/n" | "n/?=n" | "huge n/n" | "0/huge";
+export type TransferItem = { id: string; skill: TransferSkill; rule: TransferRule; transfer: "near" | "far"; prompt: string; answer: number };
+
+/** Large numbers for the rule at scale (owner, 12/12: the rule must hold for a million too). Answers stay 0 or 1. */
+const HUGE = [1000000, 2000000, 3000000, 5000000, 10000000, 100000, 250000, 500000, 750000, 600000, 90000, 20000, 75000, 8000, 5000, 4000];
+const SHARES = ["bags", "boxes", "plates", "baskets", "jars"];
+const withCommas = (n: number) => n.toLocaleString("en-US");
+
+export function isTransferSkill(value: unknown): value is TransferSkill {
+  return typeof value === "string" && (TRANSFER_SKILLS as readonly string[]).includes(value);
+}
+
+/**
+ * Six items, one per rule: n÷n, n÷1, 0÷n (in words), n÷?=n, a huge n÷n, and 0÷huge. Every number above 1 is one she
+ * has never seen (seenNumbers), and none repeats inside the check. Same seed, same items.
+ */
+export function generateTransferCheck(input: { seed: string; checkId: string; skill: TransferSkill; seenNumbers: ReadonlySet<number> }): TransferItem[] {
+  const rand = makeRandom(hashSeed(input.seed));
+  const used = new Set<number>();
+  const open = (n: number) => !input.seenNumbers.has(n) && !used.has(n);
+  // A few seeded draws, then every number in the range in order, then the next wider range (all bounded).
+  const fresh = (...ranges: Array<[number, number]>) => {
+    for (const [min, max] of ranges) {
+      for (let i = 0; i < 200; i++) {
+        const n = rand(min, max);
+        if (open(n)) { used.add(n); return n; }
+      }
+      for (let n = min; n <= max; n++) if (open(n)) { used.add(n); return n; }
+    }
+    throw new Error(`transfer_check_draw_exhausted ranges=${ranges.map(([a, b]) => `${a}-${b}`).join(",")}`);
+  };
+  const freshHuge = () => {
+    const pool = HUGE.filter(open);
+    if (pool.length) {
+      const n = pool[rand(0, pool.length - 1)]!;
+      used.add(n);
+      return n;
+    }
+    for (let k = 2; k <= 999; k++) if (open(k * 1000)) { used.add(k * 1000); return k * 1000; }
+    throw new Error("transfer_check_huge_exhausted");
+  };
+  const a = fresh([2, 99], [100, 999], [1000, 9999]);
+  const b = fresh([11, 999], [1000, 9999]);
+  const c = fresh([2, 30], [31, 99], [100, 999], [1000, 9999]);
+  const d = fresh([11, 999], [1000, 9999]);
+  const h1 = freshHuge();
+  const h2 = freshHuge();
+  const drafts: Array<Omit<TransferItem, "id" | "skill">> = [
+    { rule: "n/n", transfer: "near", prompt: `${a} ÷ ${a} = ?`, answer: 1 },
+    { rule: "n/1", transfer: "near", prompt: `${b} ÷ 1 = ?`, answer: b },
+    { rule: "0/n", transfer: "far", prompt: `There are 0 muffins to share into ${c} ${SHARES[rand(0, SHARES.length - 1)]}. How many muffins go in each one?`, answer: 0 },
+    { rule: "n/?=n", transfer: "near", prompt: `${d} ÷ ? = ${d}`, answer: 1 },
+    { rule: "huge n/n", transfer: "near", prompt: `${withCommas(h1)} ÷ ${withCommas(h1)} = ?`, answer: 1 },
+    { rule: "0/huge", transfer: "near", prompt: `0 ÷ ${withCommas(h2)} = ?`, answer: 0 },
+  ];
+  return drafts.map((draft, index) => ({ id: `${input.skill}:${input.checkId}:${index + 1}`, skill: input.skill, ...draft }));
 }

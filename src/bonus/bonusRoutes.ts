@@ -6,11 +6,13 @@ import Anthropic from "@anthropic-ai/sdk";
 import { generateBlindCheck, gradeBlindAnswer, type BlindCheckSkill } from "./blindCheck";
 import { finishBonus, meterView, startBonusCycle } from "./bonusCycle";
 import { bonusEnabledFor, bonusPhase, type BonusState, type CheckRecord } from "./bonusPhase";
-import { appendBonusEvent, bonusDir, lessonPath, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
-import { lessonContractProblems, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type TutorDelivery } from "./bonusTutor";
+import { appendBonusEvent, bonusDir, lessonPath, readBonusEvents, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
+import { lessonContractProblems, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type TutorAsk, type TutorDelivery } from "./bonusTutor";
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
-import { grantBonusPrize } from "./bonusPrize";
+import { grantBonusPrize, prizeGameInstalled } from "./bonusPrize";
+import { allTransferChecks, answerTransferItem, finishFocusLesson, nextFocusLessonId, numbersSeen, startTransferCheck, urgentBrief } from "./bonusFocus";
 import { getChildChart } from "../profiles/childChart";
+import { getLearningCycle } from "../engine/learningCycleRepository";
 
 /**
  * The bonus routes (bonus-node ticket). Everything the bonus needs goes through here; it never edits a
@@ -21,8 +23,12 @@ export type BonusRouteDeps = {
   env?: Partial<Record<string, string | undefined>>;
   now: () => Date;
   loadChart: (childId: string) => Record<string, unknown>;
-  deliver: (input: { skill: BlindCheckSkill; folder: ReturnType<typeof tutorFolder>; firstBonus: boolean; repairNotes?: string[] }) => Promise<TutorDelivery>;
+  deliver: (input: TutorAsk) => Promise<TutorDelivery>;
+  /** BONUS-02: her homework's learning cycle, through the existing repository (no new store). */
+  loadCycle?: (childId: string, homeworkId: string) => unknown;
   grantPrize: (childId: string, prizeId: string) => void;
+  /** Whether the prize's game is installed; a full meter waits until it is (BONUS-02 review). Missing = installed. */
+  prizeReady?: (prizeId: string) => boolean;
   /** Her companion's ElevenLabs voice for a lesson line; never a browser voice (owner rule 2026-12-09). */
   speak?: (childId: string, text: string) => Promise<Buffer>;
 };
@@ -60,8 +66,10 @@ export function defaultBonusDeps(): BonusRouteDeps {
   return {
     now: () => new Date(),
     loadChart: (childId) => getChildChart(childId) as unknown as Record<string, unknown>,
+    loadCycle: (childId, homeworkId) => getLearningCycle(childId, homeworkId),
     deliver: (input) => runTutor({ client, ...input }),
     grantPrize: grantBonusPrize,
+    prizeReady: prizeGameInstalled,
     speak: (childId, text) => speakWithElevenLabs(childId, text),
   };
 }
@@ -106,21 +114,44 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
   const root = deps.contextRoot;
   const enabled = (childId: string) => bonusEnabledFor(childId, deps.env ?? process.env);
 
+  /** Which ask a build or a not-ready belongs to: the experiment, or one urgent focus (BONUS-02). */
+  const askKey = (state: BonusState) => (state.focus ? `focus:${state.focus.homeworkId}:${state.focus.setAt}` : "experiment");
+  const isNotReady = (childId: string, state: BonusState) => notReady.get(childId) === askKey(state);
+
   async function build(childId: string): Promise<void> {
     const state = readBonusState(childId, root);
-    const firstBonus = !state.cycle;
+    const focus = state.focus ?? null;
+    const firstBonus = focus ? !focus.meter : !state.cycle;
     const taught = state.cycle?.taughtSkill ?? TAUGHT_SKILL;
     let chart: Record<string, unknown> = {};
     try { chart = deps.loadChart(childId); }
     catch (error) { console.warn(` 🎮 [bonus] [tutor] [chart-unavailable] child=${childId} ${error instanceof Error ? error.message : String(error)}`); }
-    const folder = tutorFolder({
-      chart, skill: taught, day0: day0Summary(state, taught),
-      ownHistory: state.bonuses.map((row) => ({ bonusId: row.bonusId, bet: row.bet ?? { plan: "", why: "", expectedScore: 0 }, finished: Boolean(row.finishedAt), ...(row.score ? { ownScore: row.score } : {}) })),
-    });
+    let ask: TutorAsk;
+    if (focus) {
+      let cycle: unknown = null;
+      try { cycle = deps.loadCycle?.(childId, focus.homeworkId) ?? null; }
+      catch (error) { console.warn(` 🎮 [bonus] [tutor] [homework-unavailable] child=${childId} homework=${focus.homeworkId} ${error instanceof Error ? error.message : String(error)}`); }
+      ask = { urgent: urgentBrief({ homeworkId: focus.homeworkId, why: focus.why, chart, cycle: cycle as Parameters<typeof urgentBrief>[0]["cycle"] }), firstBonus };
+    } else {
+      const folder = tutorFolder({
+        chart, skill: taught, day0: day0Summary(state, taught),
+        ownHistory: state.bonuses.map((row) => ({ bonusId: row.bonusId, bet: row.bet ?? { plan: "", why: "", expectedScore: 0 }, finished: Boolean(row.finishedAt), ...(row.score ? { ownScore: row.score } : {}) })),
+      });
+      ask = { skill: taught, folder, firstBonus };
+    }
     let repairNotes: string[] | undefined;
+    let callError: string | undefined;
     let costUsd = 0;
+    // Law 2: at most MAX_BUILD_ATTEMPTS calls in all, whether a call failed or its page was rejected.
     for (let attempt = 1; attempt <= MAX_BUILD_ATTEMPTS; attempt++) {
-      const delivery = await deps.deliver({ skill: taught, folder, firstBonus, ...(repairNotes ? { repairNotes } : {}) });
+      let delivery: TutorDelivery;
+      try { delivery = await deps.deliver({ ...ask, ...(repairNotes ? { repairNotes } : {}) }); }
+      catch (error) {
+        callError = error instanceof Error ? error.message : String(error);
+        console.warn(` 🎮 [bonus] [tutor] [call-failed] child=${childId} attempt=${attempt}/${MAX_BUILD_ATTEMPTS} ${callError}`);
+        continue;
+      }
+      callError = undefined;
       costUsd += tutorCostUsd(delivery.usage, deps.env ?? process.env);
       const problems = lessonContractProblems(delivery.lessonHtml);
       if (problems.length) {
@@ -130,12 +161,13 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       }
       const now = deps.now().toISOString();
       const fresh = readBonusState(childId, root);
+      if (focus) {
+        saveFocusLesson(childId, fresh, focus.setAt, delivery, { now, costUsd, attempt });
+        return;
+      }
       let next: BonusState = fresh;
       if (!fresh.cycle) {
-        const planned = delivery.plan!.plannedBonuses;
-        const raw = delivery.plan!.spacingDays.slice(0, planned).map((d) => Math.max(0, Math.min(30, Math.round(d))));
-        while (raw.length < planned) raw.push(raw[raw.length - 1] ?? 0);
-        const spacingDays = [...raw].sort((a, b) => a - b);
+        const { planned, spacingDays } = normalizedPlan(delivery);
         next = {
           ...fresh,
           cycle: startBonusCycle({ childId, taughtSkill: TAUGHT_SKILL, controlSkill: CONTROL_SKILL, plannedBonuses: planned, prizeId: BONUS_PRIZE.id, startedAt: now }),
@@ -147,19 +179,49 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       next = { ...next, bonuses: [...next.bonuses, { bonusId, builtAt: now, startedAt: null, finishedAt: null, costUsd, bet: delivery.bet }] };
       writeBonusState(next, root);
       appendBonusEvent(childId, { type: "bonus_built", bonusId, attempts: attempt, costUsd, bet: delivery.bet, ...(firstBonus ? { plan: next.plan } : {}) }, root);
+      console.log(` 🎮 [bonus] [tutor] [ready] child=${childId} bonus=${bonusId}`);
       notReady.delete(childId);
       return;
     }
-    throw new Error(`bonus_tutor_page_unusable ${repairNotes?.join("; ") ?? ""}`);
+    throw new Error(callError ?? `bonus_tutor_page_unusable ${repairNotes?.join("; ") ?? ""}`);
   }
 
-  function kick(childId: string): void {
-    if (building.has(childId) || notReady.has(childId)) return;
-    console.log(` 🎮 [bonus] [tutor] [building] child=${childId}`);
+  /** The tutor's lesson count and days, clamped to what the meter supports. */
+  function normalizedPlan(delivery: TutorDelivery): { planned: number; spacingDays: number[] } {
+    const planned = delivery.plan!.plannedBonuses;
+    const raw = delivery.plan!.spacingDays.slice(0, planned).map((d) => Math.max(0, Math.min(30, Math.round(d))));
+    while (raw.length < planned) raw.push(raw[raw.length - 1] ?? 0);
+    return { planned, spacingDays: [...raw].sort((a, b) => a - b) };
+  }
+
+  /** An urgent lesson goes into the focus record only; the experiment's cycle, plan and lessons are never touched. */
+  function saveFocusLesson(childId: string, fresh: BonusState, setAt: string, delivery: TutorDelivery, info: { now: string; costUsd: number; attempt: number }): void {
+    if (!fresh.focus || fresh.focus.setAt !== setAt) {
+      console.warn(` 🎮 [bonus] [tutor] [discarded] child=${childId} reason=focus_changed_while_building`);
+      return;
+    }
+    let focus = fresh.focus;
+    if (!focus.meter) {
+      const { planned, spacingDays } = normalizedPlan(delivery);
+      focus = { ...focus, meter: { plannedBonuses: planned, prizeId: BONUS_PRIZE.id, startedAt: info.now, spacingDays, finished: [] } };
+    }
+    const bonusId = nextFocusLessonId(fresh);
+    writeLesson(childId, bonusId, delivery.lessonHtml, root);
+    focus = { ...focus, lessons: [...focus.lessons, { bonusId, builtAt: info.now, startedAt: null, finishedAt: null, costUsd: info.costUsd, bet: delivery.bet }] };
+    writeBonusState({ ...fresh, focus }, root);
+    appendBonusEvent(childId, { type: "bonus_built", bonusId, focus: "urgent", homeworkId: focus.homeworkId, attempts: info.attempt, costUsd: info.costUsd, bet: delivery.bet, meter: focus.meter }, root);
+    console.log(` 🎮 [bonus] [tutor] [ready] child=${childId} bonus=${bonusId} focus=urgent homework=${focus.homeworkId}`);
+    notReady.delete(childId);
+  }
+
+  function kick(childId: string, state: BonusState): void {
+    if (building.has(childId) || isNotReady(childId, state)) return;
+    const key = askKey(state);
+    console.log(` 🎮 [bonus] [tutor] [building] child=${childId}${state.focus ? ` focus=urgent homework=${state.focus.homeworkId}` : ""}`);
     const job = build(childId)
       .catch((error: unknown) => {
         const reason = error instanceof Error ? error.message : String(error);
-        notReady.set(childId, reason);
+        notReady.set(childId, key);
         console.error(` 🎮 [bonus] [tutor] [not-ready] child=${childId} ${reason}`);
         try { appendBonusEvent(childId, { type: "bonus_not_ready", reason }, root); }
         catch (logError) { console.error(" 🎮 [bonus] [event] [failed]", logError); }
@@ -169,20 +231,28 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
   }
 
   function view(childId: string) {
-    const state = readBonusState(childId, root);
-    const meter = state.cycle ? meterView(state.cycle) : { filled: 0, total: state.plan?.plannedBonuses ?? 0, unlocked: false };
-    const base = { enabled: true, meter, prize: BONUS_PRIZE };
+    const state = grantWaitingPrize(childId, readBonusState(childId, root));
+    const owed = Object.entries(state.prizes ?? {}).find(([, row]) => !row.ceremonyAt)?.[0];
+    const meter = state.focus
+      ? (state.focus.meter ? meterView(state.focus.meter) : { filled: 0, total: 0, unlocked: false })
+      : state.cycle ? meterView(state.cycle) : { filled: 0, total: state.plan?.plannedBonuses ?? 0, unlocked: false };
+    const base = { enabled: true, meter, prize: BONUS_PRIZE, ...(owed ? { prizeCeremony: true, prizeCeremonyId: owed } : {}) };
     if (building.has(childId)) return { ...base, phase: "building" as const };
     const phase = bonusPhase(state, deps.now());
     if (phase.phase === "needs-tutor") {
-      if (notReady.has(childId)) return { ...base, phase: "not-ready" as const };
-      kick(childId);
+      if (isNotReady(childId, state)) return { ...base, phase: "not-ready" as const };
+      kick(childId, state);
       return { ...base, phase: "building" as const };
     }
     if (phase.phase === "check") {
       const check = generateBlindCheck({ childId, skill: phase.skill, checkpoint: phase.checkpoint });
       const partial = state.partial?.checkpoint === phase.checkpoint && state.partial.skill === phase.skill ? state.partial : null;
       return { ...base, ...phase, items: check.items.map(({ id, prompt, transfer }) => ({ id, prompt, transfer })), answered: partial?.answers.map((a) => a.itemId) ?? [] };
+    }
+    if (phase.phase === "transfer-check") {
+      // Shown and answered exactly like a blind check; the answers stay on the server.
+      const record = state.focus!.transferChecks!.find((row) => row.checkId === phase.checkId)!;
+      return { ...base, phase: "check" as const, transferCheck: true, checkpoint: record.checkId, skill: record.skill, items: record.items.map(({ id, prompt, transfer }) => ({ id, prompt, transfer })), answered: record.answers.map((a) => a.itemId) };
     }
     if (phase.phase === "ready") return { ...base, ...phase, lessonUrl: `/api/bonus/${childId}/lesson/${phase.bonusId}` };
     return { ...base, ...phase };
@@ -204,6 +274,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (!childId || !enabled(childId)) return res.status(404).json({ error: "bonus_off" });
     const body = (req.body ?? {}) as { checkpoint?: string; skill?: string; itemId?: string; response?: string };
     const state = readBonusState(childId, root);
+    if (state.focus) return answerTransfer(childId, state, body, res);
     const phase = bonusPhase(state, deps.now());
     if (phase.phase !== "check" || phase.checkpoint !== body.checkpoint || phase.skill !== body.skill) {
       return res.status(409).json({ error: "bonus_check_not_due", due: phase });
@@ -237,6 +308,15 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (!childId || !enabled(childId)) return res.status(404).json({ error: "bonus_off" });
     const bonusId = String((req.body ?? {}).bonusId ?? "");
     const state = readBonusState(childId, root);
+    const focusRow = state.focus?.lessons.find((b) => b.bonusId === bonusId);
+    if (state.focus && focusRow) {
+      if (!focusRow.startedAt) {
+        const lessons = state.focus.lessons.map((b) => (b.bonusId === bonusId ? { ...b, startedAt: deps.now().toISOString() } : b));
+        writeBonusState({ ...state, focus: { ...state.focus, lessons } }, root);
+        appendBonusEvent(childId, { type: "bonus_started", bonusId, focus: "urgent", homeworkId: state.focus.homeworkId }, root);
+      }
+      return res.json({ ok: true });
+    }
     const row = state.bonuses.find((b) => b.bonusId === bonusId);
     if (!row) return res.status(404).json({ error: "bonus_missing" });
     if (!row.startedAt) {
@@ -251,6 +331,8 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (!childId || !enabled(childId)) return res.status(404).json({ error: "bonus_off" });
     const body = (req.body ?? {}) as { bonusId?: string; right?: number; total?: number };
     const state = readBonusState(childId, root);
+    const focusRow = state.focus?.lessons.find((b) => b.bonusId === body.bonusId);
+    if (state.focus?.meter && focusRow) return finishUrgent(childId, state, focusRow.bonusId, body, res);
     const row = state.bonuses.find((b) => b.bonusId === body.bonusId);
     if (!row || !state.cycle) return res.status(404).json({ error: "bonus_missing" });
     const before = meterView(state.cycle);
@@ -261,15 +343,150 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     const meter = meterView(cycle);
     writeBonusState({ ...state, cycle, bonuses: state.bonuses.map((b) => (b.bonusId === row.bonusId ? { ...b, startedAt: b.startedAt ?? now, finishedAt: now, score } : b)) }, root);
     appendBonusEvent(childId, { type: "bonus_finished", bonusId: row.bonusId, ownScore: score, meter }, root);
-    if (meter.unlocked && !before.unlocked) {
+    const unlocked = meter.unlocked && !before.unlocked && settlePrize(childId, cycle.prizeId);
+    res.json({ before, meter: { ...meter, unlocked }, unlocked });
+  });
+
+  // The page played a late prize's unlock ceremony: it is never owed again.
+  app.post("/api/bonus/:childId/ceremony-shown", (req: Request, res: Response) => {
+    const childId = childParam(req);
+    if (!childId || !enabled(childId)) return res.status(404).json({ error: "bonus_off" });
+    const prizeId = String((req.body ?? {}).prizeId ?? "");
+    const state = readBonusState(childId, root);
+    const row = state.prizes?.[prizeId];
+    if (!row) return res.status(404).json({ error: "bonus_prize_not_granted" });
+    if (!row.ceremonyAt) {
+      writeBonusState({ ...state, prizes: { ...state.prizes, [prizeId]: { ...row, ceremonyAt: deps.now().toISOString() } } }, root);
+      appendBonusEvent(childId, { type: "prize_ceremony_shown", prizeId }, root);
+    }
+    res.json({ ok: true });
+  });
+
+  /** An urgent lesson fills one bar of the focus meter whatever the score; the prize is granted once on the last bar. */
+  function finishUrgent(childId: string, state: BonusState, bonusId: string, body: { right?: number; total?: number }, res: Response) {
+    const focus = state.focus!;
+    const before = meterView(focus.meter!);
+    if (focus.lessons.find((b) => b.bonusId === bonusId)?.finishedAt) return res.json({ before, meter: before, unlocked: before.unlocked });
+    const now = deps.now().toISOString();
+    const score = { right: Math.max(0, Number(body.right) || 0), total: Math.max(0, Number(body.total) || 0) };
+    const next = finishFocusLesson(focus, { bonusId, finishedAt: now, score });
+    const meter = meterView(next.meter!);
+    let after: BonusState = { ...state, focus: next };
+    if (next.transferSkill) {
+      let cycle: unknown = null;
+      try { cycle = deps.loadCycle?.(childId, focus.homeworkId) ?? null; }
+      catch (error) { console.warn(` 🎮 [bonus] [transfer-check] [homework-unavailable] child=${childId} ${error instanceof Error ? error.message : String(error)}`); }
       try {
-        deps.grantPrize(childId, cycle.prizeId);
-        appendBonusEvent(childId, { type: "prize_granted", prizeId: cycle.prizeId }, root);
+        // Everything she has met: her homework record, earlier checks, these urgent lessons and her practice answers in them.
+        const lessonIds = new Set(next.lessons.map((row) => row.bonusId));
+        const lessons = [...lessonIds].map((id) => { const file = lessonPath(childId, id, root); return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : ""; });
+        const practice = readBonusEvents(childId, root)
+          .filter((e) => e.type === "practice_answer" && typeof e.bonusId === "string" && lessonIds.has(e.bonusId))
+          .map((e) => ({ prompt: typeof e.prompt === "string" ? e.prompt : undefined, response: typeof e.response === "string" ? e.response : undefined }));
+        const seen = numbersSeen({ cycle: cycle as Parameters<typeof numbersSeen>[0]["cycle"], earlierChecks: allTransferChecks(after), lessons, practice });
+        after = startTransferCheck(after, bonusId, seen, new Date(now));
+        const made = after.focus?.transferChecks?.find((row) => row.afterBonusId === bonusId);
+        if (made) console.log(` 🎮 [bonus] [transfer-check] [ready] child=${childId} check=${made.checkId} maker=bonus-tutor items=${made.items.length} seen_numbers=${seen.size}`);
       } catch (error) {
-        console.error(` 🎮 [bonus] [prize] [grant-failed] child=${childId}`, error);
+        // No check is better than a check on numbers she has seen; the lesson still counts.
+        console.error(` 🎮 [bonus] [transfer-check] [not-made] child=${childId}`, error);
       }
     }
-    res.json({ before, meter, unlocked: meter.unlocked });
+    writeBonusState(after, root);
+    appendBonusEvent(childId, { type: "bonus_finished", bonusId, focus: "urgent", homeworkId: focus.homeworkId, ownScore: score, meter }, root);
+    console.log(` 🎮 [bonus] [lesson] [finished] child=${childId} bonus=${bonusId} focus=urgent meter=${meter.filled}/${meter.total}`);
+    const unlocked = meter.unlocked && !before.unlocked && settlePrize(childId, next.meter!.prizeId, { focus: "urgent" });
+    return res.json({ before, meter: { ...meter, unlocked }, unlocked });
+  }
+
+  const prizeReady = (prizeId: string) => (deps.prizeReady ? deps.prizeReady(prizeId) : true);
+
+  /**
+   * A meter just filled. The prize is granted (and its unlock plays) only once across every meter, and only when its
+   * game is installed; otherwise it waits, and view() grants it later with a ceremony owed. Returns: unlock plays now.
+   */
+  function settlePrize(childId: string, prizeId: string, extra: Record<string, unknown> = {}): boolean {
+    const state = readBonusState(childId, root);
+    if (state.prizes?.[prizeId]) {
+      console.log(` 🎮 [bonus] [prize] [already-granted] prize=${prizeId} child=${childId}`);
+      return false;
+    }
+    if (!prizeReady(prizeId)) {
+      console.log(` 🎮 [bonus] [prize] [waiting] prize=${prizeId} reason=game_not_installed child=${childId}`);
+      appendBonusEvent(childId, { type: "prize_waiting", prizeId, reason: "game_not_installed", ...extra }, root);
+      return false;
+    }
+    try {
+      deps.grantPrize(childId, prizeId);
+    } catch (error) {
+      console.error(` 🎮 [bonus] [prize] [grant-failed] child=${childId}`, error);
+      return false;
+    }
+    const now = deps.now().toISOString();
+    writeBonusState({ ...state, prizes: { ...(state.prizes ?? {}), [prizeId]: { grantedAt: now, ceremonyAt: now } } }, root);
+    appendBonusEvent(childId, { type: "prize_granted", prizeId, ...extra }, root);
+    return true;
+  }
+
+  /** A full meter whose prize was waiting for its game: grant it now, once, with the unlock ceremony still owed. */
+  function grantWaitingPrize(childId: string, state: BonusState): BonusState {
+    const meters = [state.focus?.meter, state.cycle, ...(state.pastFocuses ?? []).map((row) => row.meter)];
+    for (const meter of meters) {
+      if (!meter || !meterView(meter).unlocked || state.prizes?.[meter.prizeId] || !prizeReady(meter.prizeId)) continue;
+      try {
+        deps.grantPrize(childId, meter.prizeId);
+      } catch (error) {
+        console.error(` 🎮 [bonus] [prize] [grant-failed] child=${childId}`, error);
+        continue;
+      }
+      state = { ...state, prizes: { ...(state.prizes ?? {}), [meter.prizeId]: { grantedAt: deps.now().toISOString(), ceremonyAt: null } } };
+      writeBonusState(state, root);
+      appendBonusEvent(childId, { type: "prize_granted", prizeId: meter.prizeId, late: true }, root);
+      console.log(` 🎮 [bonus] [prize] [granted-late] prize=${meter.prizeId} child=${childId}`);
+    }
+    return state;
+  }
+
+  /** One answer on the transfer check after an urgent lesson: saved as she gives it, first try only. */
+  function answerTransfer(childId: string, state: BonusState, body: { checkpoint?: string; skill?: string; itemId?: string; response?: string }, res: Response) {
+    const pending = state.focus?.transferChecks?.find((row) => !row.gradedAt);
+    if (!pending || pending.checkId !== body.checkpoint || pending.skill !== body.skill) return res.status(409).json({ error: "bonus_check_not_due", due: bonusPhase(state, deps.now()) });
+    // An empty ✓ is not her answer: ignored, so her first real try still counts.
+    if (!String(body.response ?? "").trim()) return res.status(400).json({ error: "bonus_check_empty_answer" });
+    const out = answerTransferItem(state, { checkId: pending.checkId, itemId: String(body.itemId ?? ""), response: String(body.response ?? "") }, deps.now());
+    if (!out.ok) return res.status(out.error === "transfer_check_bad_item" ? 400 : 409).json({ error: out.error });
+    writeBonusState(out.state, root);
+    const { record } = out;
+    console.log(` 🎮 [bonus] [transfer-check] [answer-saved] child=${childId} check=${record.checkId} ${record.answers.length}/${record.items.length}`);
+    if (!out.finished) return res.json({ saved: true, finished: false, answered: record.answers.length, total: record.items.length });
+    appendBonusEvent(childId, {
+      type: "transfer_check_graded", maker: record.maker, homeworkId: record.homeworkId, checkId: record.checkId, afterBonusId: record.afterBonusId,
+      skill: record.skill, right: record.right, total: record.total, provenance: "independent_transfer_check", answers: record.answers,
+    }, root);
+    console.log(` 🎮 [bonus] [transfer-check] [graded] child=${childId} maker=${record.maker} right=${record.right}/${record.total}`);
+    return res.json({ saved: true, finished: true, right: record.right, total: record.total });
+  }
+
+  // A practice answer from a lesson (BONUS-02): saved as practice from the bonus tutor, never as a check or evidence.
+  app.post("/api/bonus/:childId/practice", (req: Request, res: Response) => {
+    const childId = childParam(req);
+    if (!childId || !enabled(childId)) return res.status(404).json({ error: "bonus_off" });
+    const body = (req.body ?? {}) as { bonusId?: unknown; correct?: unknown; prompt?: unknown; response?: unknown; itemId?: unknown };
+    if (typeof body.bonusId !== "string" || typeof body.correct !== "boolean") return res.status(400).json({ error: "bonus_practice_bad_answer" });
+    const state = readBonusState(childId, root);
+    const urgent = state.focus?.lessons.some((b) => b.bonusId === body.bonusId) ? state.focus : null;
+    const text = (value: unknown) => (typeof value === "string" ? value.slice(0, 300) : undefined);
+    try {
+      appendBonusEvent(childId, {
+        type: "practice_answer", provenance: "practice", source: "bonus-tutor", bonusId: body.bonusId, correct: body.correct,
+        prompt: text(body.prompt), response: text(body.response), itemId: text(body.itemId),
+        ...(urgent ? { focus: "urgent", homeworkId: urgent.homeworkId } : {}),
+      }, root);
+      res.json({ saved: true });
+    } catch (error) {
+      console.error(` 🎮 [bonus] [practice] [failed] child=${childId}`, error);
+      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+    }
   });
 
   app.get("/api/bonus/:childId/lesson/:bonusId", (req: Request, res: Response) => {
