@@ -11,6 +11,7 @@ const range = z.strictObject({ min: probability, max: probability }).refine(e =>
 const strings = z.array(text).max(1000).refine(a => new Set(a).size === a.length);
 const uniqueWords = z.array(word).min(1).max(1000).refine(a => new Set(a).size === a.length);
 const aid = { assignmentId: text };
+const lessonCode = z.string().regex(/^\d{1,2}\.\d{1,2}$/);
 export const teachingProgram = z.strictObject({title:text,cards:z.array(z.strictObject({word,instruction:text})).min(1).max(100).refine(a=>new Set(a.map(c=>c.word)).size===a.length)});
 export const schemas = {
     'stimulus.played': z.strictObject({...aid,sessionId:text,itemId:text,playbackId:text,speechRates:z.array(z.number().min(0.7).max(1.2)).min(1).max(100).nullable(),delivered:z.boolean()}),
@@ -36,18 +37,30 @@ export const schemas = {
     // Owner 2026-12-02: every graded test of any subject, with the teacher's marks, the help given and her notes, and
     // an AI reading of the paper kept beside the teacher's mark. The paper is a document; the original stays on Saori.
     'document.ingested': z.strictObject({ documentId: text, kind: z.enum(['graded_test', 'homework', 'report_card', 'iep', 'newsletter', 'conference', 'other']),
-        subject: text.nullable(), documentDate: date.nullable(), author: text.nullable(), fileHash: hash, fileName: text, keptAt: text, pages: z.number().int().min(1).max(500) }),
+        subject: text.nullable(), documentDate: date.nullable(), author: text.nullable(), fileHash: hash, fileName: text, keptAt: text, pages: z.number().int().min(1).max(500),
+        parentNote: text.optional(),
+        // Where the child came from (school-paper sorter): her name on the paper, a parent's check, or a newsletter's file name.
+        childFrom: z.enum(['name_on_paper', 'parent_checked', 'file_name']).optional() }),
     'graded_test.recorded': z.strictObject({ testId: text, assignmentId: text.nullable(), subject: text, title: text, testDate: date, documentId: text,
         score: z.strictObject({ points: z.number().min(0), max: z.number().positive(), markedBy: z.literal('teacher') }).refine(s => s.points <= s.max, 'points <= max').nullable(),
         accommodations: z.array(text).max(50),
         items: z.array(z.strictObject({ n: text, skill: text.nullable(), prompt: text.nullable(), points: z.number().min(0).nullable(),
             response: z.string().max(4096).nullable(), key: z.string().max(4096).nullable(),
             teacherMark: z.enum(['right', 'wrong', 'partial', 'unmarked']),
+            // Stable skill codes (owner 2026-12-08): the Go Math lesson and the state standard, beside the free-text skill.
+            lesson: lessonCode.nullable().optional(), standard: text.nullable().optional(),
             help: z.array(z.strictObject({ kind: z.enum(['prompted', 'told_to_redo', 'visual', 'reminders', 'broke_into_steps', 'read_aloud', 'other']), text })).max(20),
             ownWork: z.boolean() }).refine(item => !(item.ownWork && item.help.length > 0), 'an answer the teacher helped with is never her own work'))
             .min(1).max(200).refine(items => new Set(items.map(i => i.n)).size === items.length, 'unique item numbers') }),
     'teacher.note': z.strictObject({ noteId: text, documentId: text, testId: text.nullable(), item: text.nullable(), text,
         kind: z.enum(['intervention', 'observation', 'praise', 'other']), skill: text.nullable() }),
+    // The school-paper sorter (owner 2026-12-08): every page's full text, each question of a non-test paper with its
+    // skill codes, and each date a paper announces. An AI reading of the paper; the original stays on Saori.
+    'document.page_read': z.strictObject({ documentId: text, fileHash: hash, page: z.number().int().min(1).max(500), text: z.string().max(100000), modelId: text }),
+    'paper.question': z.strictObject({ documentId: text, n: text, page: z.number().int().min(1).max(500).nullable(), prompt: z.string().max(4096).nullable(),
+        response: z.string().max(4096).nullable(), key: z.string().max(4096).nullable(), skill: text.nullable(), lesson: lessonCode.nullable(), standard: text.nullable(),
+        readerMark: z.enum(['right', 'wrong', 'partial', 'unclear']), modelId: text }),
+    'school.date_noted': z.strictObject({ documentId: text, date, what: text, subject: text.nullable(), modelId: text }),
     'paper.read': z.strictObject({ testId: text, item: text, readerMark: z.enum(['right', 'wrong', 'partial', 'unclear']),
         teacherMark: z.enum(['right', 'wrong', 'partial', 'unmarked']), disagrees: z.boolean(), reason: text, modelId: text })
         .refine(r => r.disagrees === (r.readerMark !== r.teacherMark), 'disagrees matches the two marks'),
@@ -130,6 +143,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'child.fact_learned': ['system'], 'child.fact_retracted': ['parent'],
     'correction.recorded': ['parent', 'system'],
     'document.ingested': ['parent'], 'graded_test.recorded': ['parent'], 'teacher.note': ['parent'], 'paper.read': ['system'],
+    'document.page_read': ['system'], 'paper.question': ['system'], 'school.date_noted': ['system'],
     'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
     'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
     'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner'],
@@ -192,6 +206,15 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
             break;
         case 'paper.read':
             key = [p.testId, p.item];
+            break;
+        case 'document.page_read':
+            key = [p.fileHash, p.page];
+            break;
+        case 'paper.question':
+            key = [p.documentId, p.n];
+            break;
+        case 'school.date_noted':
+            key = [p.documentId, p.date, p.what];
             break;
         case 'session.started':
         case 'session.ended':

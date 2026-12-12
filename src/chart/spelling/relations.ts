@@ -71,6 +71,10 @@ export function validateRelations(db: ChartDatabase, e: EventInput): void {
         if (!cited('document.ingested', row => row.payload.documentId === p.documentId)) fail('graded_test_document');
         return;
     }
+    if (e.type === 'document.page_read' || e.type === 'paper.question' || e.type === 'school.date_noted') {
+        if (!cited('document.ingested', row => row.payload.documentId === p.documentId && (e.type !== 'document.page_read' || row.payload.fileHash === p.fileHash))) fail('paper_row_document');
+        return;
+    }
     if (e.type === 'teacher.note') {
         if (!cited('document.ingested', row => row.payload.documentId === p.documentId)) fail('teacher_note_document');
         if (p.testId !== null && !cited('graded_test.recorded', row => row.payload.testId === p.testId)) fail('teacher_note_test');

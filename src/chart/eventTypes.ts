@@ -8,7 +8,7 @@ export const EVENT_TYPES = [
   'engagement.observed', 'engagement.prediction', 'engagement.evaluated',
   'learner.hypothesis', 'learner.hypothesis_evaluated', 'readiness.forecast',
   'school_test.recorded', 'forecast.evaluated', 'prediction.locked', 'prediction.scored', 'correction.recorded', 'child.fact_learned', 'child.fact_retracted',
-  'document.ingested', 'graded_test.recorded', 'teacher.note', 'paper.read',
+  'document.ingested', 'graded_test.recorded', 'teacher.note', 'paper.read', 'document.page_read', 'paper.question', 'school.date_noted',
   'ai_usage.recorded', 'voice_usage.recorded', 'planner.decision_recorded', 'reward.recorded',
   'math.answer_observed', 'teaching.source',
   'game.created', 'game.placed', 'game.judged', 'game.retired',

@@ -49,6 +49,22 @@ export const STORAGE_POLICY: StorageRule[] = [
     removable: (_rel, topLevel) => topLevel,
     why: "lab, certification and demo runs never live on the kiosk; only the kiosk browser profile stays",
   },
+  {
+    name: "paper-sorter-backups",
+    root: "home",
+    folder: "SunnyData/backups",
+    keepDays: 30,
+    removable: (rel, topLevel) => topLevel && rel.startsWith("paper-sorter-"),
+    why: "the school-paper sorter copies a child's chart before each write; the nightly records backup keeps the long history",
+  },
+  {
+    name: "paper-sorter-logs",
+    root: "home",
+    folder: "SunnyData/paper-sorter-logs",
+    keepDays: 30,
+    removable: (rel, topLevel) => topLevel && rel.endsWith(".log"),
+    why: "the sorter's run logs diagnose this month's filing; what it filed is in the chart, record-changes.log and the daily summaries, kept forever",
+  },
 ];
 
 const MAX_DEPTH = 12;
