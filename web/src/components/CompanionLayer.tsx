@@ -18,7 +18,7 @@ import type {
   CompanionEventPayload,
 } from "../../../src/shared/companionTypes";
 import { loadCompanionVrm } from "../utils/loadCompanionVrm";
-import { COMPANION_LOOK_SHOWN_EVENT, WARDROBE_LOOK_CHANGED_EVENT, companionLookNames, loadBoardPortraitLook, type BoardPortraitLook } from "../lib/boardPortraitLook";
+import { WARDROBE_LOOK_CHANGED_EVENT, loadBoardPortraitLook, type BoardPortraitLook } from "../lib/boardPortraitLook";
 import { postChartWearing } from "../lib/wardrobeWallet";
 import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin } from "../lib/dressCompanion";
 import { CompanionMotor } from "../companion/CompanionMotor";
@@ -205,9 +205,8 @@ export function CompanionLayer({
       })
         .then((look) => {
           if (!current) return;
+          // loadBoardPortraitLook tells the screen report what she is drawn wearing (W8, DOOR-01).
           setPortraitLook({ ...look, companionId });
-          // Tell the screen report what she is drawn wearing, so Elli can be told (2026-11-15, W8).
-          window.dispatchEvent(new CustomEvent(COMPANION_LOOK_SHOWN_EVENT, { detail: companionLookNames(look.look) }));
         })
         .catch((error: unknown) => {
           console.error(" 🎮 [board-portrait] [look] [failed] drawing=own-model", error);
