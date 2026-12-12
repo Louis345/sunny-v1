@@ -80,13 +80,13 @@ describe("a plan gives every day until the test its own arch", () => {
     expect(mathDoor().goal).toEqual({ reps: 10, why: "How many groups: circle, then count." });
   });
 
-  it("shows on her door how many of her own reps the plan says she needs, counting only reps after it was locked", () => {
+  it("shows on her door how many of her own reps the plan says she needs, counting every rep since the homework arrived (REPS-01)", () => {
     const { rootDir, answers, mathDoor } = lab();
     lockDailyGoal(CHILD, "hw-math", order, "math-intake", { rootDir });
     answers([right("before", "2030-04-05T22:00:00.000Z"), right("fri", "2030-04-05T23:45:00.000Z"), right("sat-1", "2030-04-06T14:10:00.000Z"),
       right("sat-helped", "2030-04-06T14:11:00.000Z", { assistance: { status: "assisted", scaffolds: ["companion_help"] } })]);
     vi.setSystemTime(new Date("2030-04-06T15:00:00.000Z"));
-    expect(mathDoor().testPlan).toEqual({ testDate: "2030-04-08", repsToPass: 30, reps: 2 });
+    expect(mathDoor().testPlan).toEqual({ testDate: "2030-04-08", repsToPass: 30, reps: 3 });
   });
 
   it("drops a plan that does not fit the calendar, keeps tonight's goal, and says so", () => {
@@ -130,7 +130,7 @@ describe("the trial's report reads graded scores from her chart and counts the m
 
 // Review 2026-12-11 (must-fix): fixes found by the reviewer before the first deploy.
 describe("review fixes", () => {
-  it("keeps her path moving forward when a later board re-issues the plan", () => {
+  it("targets the latest plan's reps to pass when a later board re-issues the plan (REPS-01: the plan's number is the total)", () => {
     const { rootDir, answers, mathDoor } = lab();
     lockDailyGoal(CHILD, "hw-math", order, "math-intake", { rootDir });
     answers([right("fri-1", "2030-04-05T23:40:00.000Z"), right("sat-1", "2030-04-06T14:00:00.000Z"), right("sat-2", "2030-04-06T14:05:00.000Z")]);
@@ -139,8 +139,8 @@ describe("review fixes", () => {
     lockDailyGoal(CHILD, "hw-math", { ...order, plan: { ...plan, repsToPass: 20, days: [{ day: "2030-04-07", reps: 12, focus: "Fact families." }] } }, "teaching", { rootDir });
     answers([right("fri-1", "2030-04-05T23:40:00.000Z"), right("sat-1", "2030-04-06T14:00:00.000Z"), right("sat-2", "2030-04-06T14:05:00.000Z"), right("sat-3", "2030-04-06T15:10:00.000Z")]);
     vi.setSystemTime(new Date("2030-04-06T15:20:00.000Z"));
-    // Her 3 reps before the new plan still count; the need is those 3 plus the new plan's 20.
-    expect(mathDoor().testPlan).toEqual({ testDate: "2030-04-08", repsToPass: 23, reps: 4 });
+    // Every rep on this homework counts; the need is the latest plan's 20 (owner 2026-12-12: the bar may move backwards).
+    expect(mathDoor().testPlan).toEqual({ testDate: "2030-04-08", repsToPass: 20, reps: 4 });
   });
 
   it("sits behind the decide door, with the daily goal", async () => {

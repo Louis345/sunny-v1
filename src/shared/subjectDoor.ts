@@ -4,8 +4,26 @@ import type { HomeworkDomain } from "../context/schemas/learningProfile";
  * goal is the Planner's goal for that subject today (none: no arch); repsToday her own right answers today. */
 export type SubjectDoor = { domain: HomeworkDomain; ready: boolean; building: boolean; testDate: string | null; current: boolean;
   goal?: { reps: number; why: string } | null; repsToday?: number;
-  /** The Planner's plan to the test (ticket 2026-12-11-plan-to-the-test): her own reps since it was locked against the reps it says she needs. */
+  /** The Planner's latest plan to the test: her own reps on this homework against the reps that plan says she needs (REPS-01). */
   testPlan?: { testDate: string; repsToPass: number; reps: number } | null };
 
-/** The grand door's surprise room today: ready when every subject with a goal today is full; opened once a family day. */
+/** The grand door's surprise room today: ready when her one bar is full (REPS-01); opened once a family day. */
 export type SurpriseRoom = { day: string; ready: boolean; opened: boolean };
+
+/** One section of her one bar to the tests (REPS-01): her own reps against its latest plan's reps to pass. */
+export type BarSection = { domain: HomeworkDomain; reps: number; need: number; full: boolean };
+
+/**
+ * Her one bar (owner, 2026-12-12): a section per subject with a current test plan, in door order. One rule, in one
+ * place: the big door opens only when every section is full, and with no section there is no bar and no open.
+ */
+export function barSections(doors: SubjectDoor[]): BarSection[] {
+  return doors.flatMap((door) => door.testPlan && door.testPlan.repsToPass > 0
+    ? [{ domain: door.domain, reps: Math.max(0, door.testPlan.reps), need: door.testPlan.repsToPass, full: door.testPlan.reps >= door.testPlan.repsToPass }] : []);
+}
+
+/** The whole bar is full: at least one section, and every section full. */
+export const barFull = (sections: BarSection[]): boolean => sections.length > 0 && sections.every((section) => section.full);
+
+/** For logs (never her screen): "math:12/30,spelling:3/10" or "none". */
+export const barLog = (sections: BarSection[]): string => sections.map((s) => `${s.domain}:${s.reps}/${s.need}`).join(",") || "none";

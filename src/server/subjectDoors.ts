@@ -11,7 +11,7 @@ import { listBoardInstances } from "../engine/learningBoardInstances";
 import { getMathGenerationStatus } from "../engine/adaptiveMathDiscovery";
 import { getChildChart, type ChildChart } from "../profiles/childChart";
 import { boardBeingBuilt } from "./session-triggers";
-import type { SubjectDoor, SurpriseRoom } from "../shared/subjectDoor";
+import { barFull, barLog, barSections, type SubjectDoor, type SurpriseRoom } from "../shared/subjectDoor";
 import { goalToday, repsToday, repsTowardGoal } from "../engine/dailyGoals";
 import { testPlanProgress } from "../engine/testPlan";
 import { familyDay } from "../utils/familyCalendar";
@@ -79,30 +79,30 @@ export function subjectDoorsFromChart(chart: DoorChart): SubjectDoor[] {
 const surpriseKey = (day: string) => ({ homeworkId: `subject-doors:${day}`, nodeId: "surprise-room" });
 type SurpriseChart = DoorChart & Pick<ChildChart, "companionCare">;
 
-/** Today's surprise room: ready when every subject with a goal today is full (at least one goal), opened once a day. */
+/** Today's surprise room: ready when her one bar to the tests is full (REPS-01; daily goals no longer open it), opened once a day. */
 export function surpriseRoomFromChart(chart: SurpriseChart, doors = subjectDoorsFromChart(chart)): SurpriseRoom {
-  const day = familyDay(new Date()), key = surpriseKey(day), withGoal = doors.filter((door) => door.goal);
-  const ready = withGoal.length > 0 && withGoal.every((door) => (door.repsToday ?? 0) >= door.goal!.reps);
+  const day = familyDay(new Date()), key = surpriseKey(day);
+  const ready = barFull(barSections(doors));
   const opened = (chart.companionCare.plan.economy.nodeChests ?? []).some((chest) => chest.homeworkId === key.homeworkId && chest.nodeId === key.nodeId);
   return { day, ready, opened };
 }
 
 export type SurpriseRoomResult =
   | { ok: true; granted: boolean; chest: NodeChest; balance: number; unlocked?: { itemId: string; name: string } }
-  | { ok: false; reason: "no_goals" | "goals_not_full" };
+  | { ok: false; reason: "no_bar" | "bar_not_full" };
 
 /**
- * The grand door opens (owner, 2026-12-01): once a family day, when every subject with a goal today is full. She gets a
+ * The grand door opens (owner, 2026-12-01; REPS-01 2026-12-12): once a family day, when her one bar is full. She gets a
  * chest from the existing loot table (coins, call seconds, maybe a collection item; its earn rates, epic or better), saved
  * with its receipt. A second open that day pays nothing more and shows the same chest.
  */
 export function openSurpriseRoom(childId: string, opts: { rootDir?: string; roll?: () => number } = {}): SurpriseRoomResult {
   const chart = getChildChart(childId, opts.rootDir ? { rootDir: opts.rootDir } : undefined);
   const doors = subjectDoorsFromChart(chart), room = surpriseRoomFromChart(chart, doors);
-  const goals = doors.filter((door) => door.goal).map((door) => `${door.domain}:${door.repsToday ?? 0}/${door.goal!.reps}`).join(",") || "none";
+  const sections = barSections(doors), bar = barLog(sections);
   if (!room.ready) {
-    const reason = goals === "none" ? "no_goals" as const : "goals_not_full" as const;
-    console.log(` 🎮 [subject-door] [surprise] [shut] child=${chart.childId} day=${room.day} reason=${reason} goals=${goals}`);
+    const reason = sections.length ? "bar_not_full" as const : "no_bar" as const;
+    console.log(` 🎮 [subject-door] [door] [shut] child=${chart.childId} day=${room.day} reason=${reason} sections=${bar}`);
     return { ok: false, reason };
   }
   const opened = grantNodeChest(chart.companionCare.plan, { ...surpriseKey(room.day), kind: "epic", nowIso: new Date().toISOString(), roll: opts.roll });
@@ -118,7 +118,8 @@ export function openSurpriseRoom(childId: string, opts: { rootDir?: string; roll
   const unlocked = nextGoal ? { itemId: nextGoal, name: REWARD_CATALOG.find((item) => item.id === nextGoal)?.name ?? nextGoal } : undefined;
   if (unlocked) console.log(` 🎮 [subject-door] [surprise] [unlocked] child=${chart.childId} item=${unlocked.itemId} day=${room.day}`);
   const chest = opened.chest;
-  console.log(` 🎮 [subject-door] [surprise] [${opened.granted ? "opened" : "already-opened"}] child=${chart.childId} day=${room.day} goals=${goals} rarity=${chest.rarity} coins=${chest.coins} callSeconds=${chest.callSeconds ?? 0} bonus=${chest.bonus ? (chest.bonus.kind === "item" ? chest.bonus.itemId : `${chest.bonus.minutes}min`) : "none"}`);
+  if (opened.granted) console.log(` 🎮 [subject-door] [door] [opened] child=${chart.childId} day=${room.day} reason=bar_full sections=${bar}`);
+  console.log(` 🎮 [subject-door] [surprise] [${opened.granted ? "opened" : "already-opened"}] child=${chart.childId} day=${room.day} sections=${bar} rarity=${chest.rarity} coins=${chest.coins} callSeconds=${chest.callSeconds ?? 0} bonus=${chest.bonus ? (chest.bonus.kind === "item" ? chest.bonus.itemId : `${chest.bonus.minutes}min`) : "none"}`);
   return { ok: true, granted: opened.granted, chest, balance: plan.economy.coins, ...(unlocked ? { unlocked } : {}) };
 }
 
@@ -174,6 +175,7 @@ export function subjectDoorEventRecord(event: Record<string, unknown>): { action
     words: event.via === "voice" ? short(event.words) : undefined, stopsDone: count(event.stopsDone), reason: short(event.reason, 60),
     renderer: event.renderer === "3d" || event.renderer === "flat" ? event.renderer : undefined, fps: count(event.fps),
     level: typeof event.level === "number" && Number.isInteger(event.level) && event.level >= 0 && event.level <= 3 ? event.level : undefined,
+    bar: action === "shown" ? short(event.bar, 160) : undefined,
   };
   const fields = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== undefined));
   if (action === "renderer") {
@@ -186,6 +188,7 @@ export function subjectDoorEventRecord(event: Record<string, unknown>): { action
     fields.order !== undefined ? `order=${fields.order}` : "", fields.msToChoose !== undefined ? `ms=${fields.msToChoose}` : "",
     fields.stopsDone !== undefined ? `stopsDone=${fields.stopsDone}` : "", fields.reason ? `reason=${fields.reason}` : "",
     fields.renderer ? `renderer=${fields.renderer}` : "", fields.fps !== undefined ? `fps=${fields.fps}` : "",
+    fields.bar ? `bar=${fields.bar}` : "",
   ].filter(Boolean).join(" ");
   return { action, fields, logLine: detail };
 }
