@@ -7,6 +7,8 @@ export type BonusView = {
   items?: { id: string; prompt: string; transfer: "near" | "far" }[];
   /** Items of the due check she already answered (saved one by one); she resumes at the first one not here. */
   answered?: string[];
+  /** BONUS-02: this check is the code-made transfer check after an urgent lesson. */
+  transferCheck?: boolean;
   bonusId?: string;
   lessonUrl?: string;
   meter?: { filled: number; total: number; unlocked: boolean };
@@ -46,6 +48,12 @@ export function starAction(view: BonusView | null): "check" | "wait" | "lesson" 
   if (view.phase === "building") return "wait";
   if (view.phase === "ready") return "lesson";
   return "none";
+}
+
+/** After a lesson's curtains (BONUS-02): straight into the transfer check when one is due, else the bonus rests. */
+export function afterLessonStage(view: BonusView | null): "check" | "hidden" {
+  // Only the urgent transfer check: an experiment check due after a lesson still waits for her next session.
+  return view?.enabled && view.phase === "check" && view.transferCheck && view.items ? "check" : "hidden";
 }
 
 /** A lesson's bonus_answer message, as the practice record the server saves (BONUS-02); anything else is null. */

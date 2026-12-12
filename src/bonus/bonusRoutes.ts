@@ -10,7 +10,7 @@ import { appendBonusEvent, bonusDir, lessonPath, readBonusState, writeBonusState
 import { lessonContractProblems, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type TutorAsk, type TutorDelivery } from "./bonusTutor";
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
 import { grantBonusPrize } from "./bonusPrize";
-import { finishFocusLesson, nextFocusLessonId, urgentBrief } from "./bonusFocus";
+import { allTransferChecks, answerTransferItem, finishFocusLesson, nextFocusLessonId, numbersSeen, startTransferCheck, urgentBrief } from "./bonusFocus";
 import { getChildChart } from "../profiles/childChart";
 import { getLearningCycle } from "../engine/learningCycleRepository";
 
@@ -245,6 +245,11 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       const partial = state.partial?.checkpoint === phase.checkpoint && state.partial.skill === phase.skill ? state.partial : null;
       return { ...base, ...phase, items: check.items.map(({ id, prompt, transfer }) => ({ id, prompt, transfer })), answered: partial?.answers.map((a) => a.itemId) ?? [] };
     }
+    if (phase.phase === "transfer-check") {
+      // Shown and answered exactly like a blind check; the answers stay on the server.
+      const record = state.focus!.transferChecks!.find((row) => row.checkId === phase.checkId)!;
+      return { ...base, phase: "check" as const, transferCheck: true, checkpoint: record.checkId, skill: record.skill, items: record.items.map(({ id, prompt, transfer }) => ({ id, prompt, transfer })), answered: record.answers.map((a) => a.itemId) };
+    }
     if (phase.phase === "ready") return { ...base, ...phase, lessonUrl: `/api/bonus/${childId}/lesson/${phase.bonusId}` };
     return { ...base, ...phase };
   }
@@ -265,6 +270,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (!childId || !enabled(childId)) return res.status(404).json({ error: "bonus_off" });
     const body = (req.body ?? {}) as { checkpoint?: string; skill?: string; itemId?: string; response?: string };
     const state = readBonusState(childId, root);
+    if (state.focus) return answerTransfer(childId, state, body, res);
     const phase = bonusPhase(state, deps.now());
     if (phase.phase !== "check" || phase.checkpoint !== body.checkpoint || phase.skill !== body.skill) {
       return res.status(409).json({ error: "bonus_check_not_due", due: phase });
@@ -353,7 +359,22 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     const score = { right: Math.max(0, Number(body.right) || 0), total: Math.max(0, Number(body.total) || 0) };
     const next = finishFocusLesson(focus, { bonusId, finishedAt: now, score });
     const meter = meterView(next.meter!);
-    writeBonusState({ ...state, focus: next }, root);
+    let after: BonusState = { ...state, focus: next };
+    if (next.transferSkill) {
+      let cycle: unknown = null;
+      try { cycle = deps.loadCycle?.(childId, focus.homeworkId) ?? null; }
+      catch (error) { console.warn(` 🎮 [bonus] [transfer-check] [homework-unavailable] child=${childId} ${error instanceof Error ? error.message : String(error)}`); }
+      try {
+        const seen = numbersSeen({ cycle: cycle as Parameters<typeof numbersSeen>[0]["cycle"], earlierChecks: allTransferChecks(after) });
+        after = startTransferCheck(after, bonusId, seen, new Date(now));
+        const made = after.focus?.transferChecks?.find((row) => row.afterBonusId === bonusId);
+        if (made) console.log(` 🎮 [bonus] [transfer-check] [ready] child=${childId} check=${made.checkId} maker=bonus-tutor items=${made.items.length} seen_numbers=${seen.size}`);
+      } catch (error) {
+        // No check is better than a check on numbers she has seen; the lesson still counts.
+        console.error(` 🎮 [bonus] [transfer-check] [not-made] child=${childId}`, error);
+      }
+    }
+    writeBonusState(after, root);
     appendBonusEvent(childId, { type: "bonus_finished", bonusId, focus: "urgent", homeworkId: focus.homeworkId, ownScore: score, meter }, root);
     console.log(` 🎮 [bonus] [lesson] [finished] child=${childId} bonus=${bonusId} focus=urgent meter=${meter.filled}/${meter.total}`);
     if (meter.unlocked && !before.unlocked) {
@@ -365,6 +386,24 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       }
     }
     return res.json({ before, meter, unlocked: meter.unlocked });
+  }
+
+  /** One answer on the transfer check after an urgent lesson: saved as she gives it, first try only. */
+  function answerTransfer(childId: string, state: BonusState, body: { checkpoint?: string; skill?: string; itemId?: string; response?: string }, res: Response) {
+    const pending = state.focus?.transferChecks?.find((row) => !row.gradedAt);
+    if (!pending || pending.checkId !== body.checkpoint || pending.skill !== body.skill) return res.status(409).json({ error: "bonus_check_not_due", due: bonusPhase(state, deps.now()) });
+    const out = answerTransferItem(state, { checkId: pending.checkId, itemId: String(body.itemId ?? ""), response: String(body.response ?? "") }, deps.now());
+    if (!out.ok) return res.status(out.error === "transfer_check_bad_item" ? 400 : 409).json({ error: out.error });
+    writeBonusState(out.state, root);
+    const { record } = out;
+    console.log(` 🎮 [bonus] [transfer-check] [answer-saved] child=${childId} check=${record.checkId} ${record.answers.length}/${record.items.length}`);
+    if (!out.finished) return res.json({ saved: true, finished: false, answered: record.answers.length, total: record.items.length });
+    appendBonusEvent(childId, {
+      type: "transfer_check_graded", maker: record.maker, homeworkId: record.homeworkId, checkId: record.checkId, afterBonusId: record.afterBonusId,
+      skill: record.skill, right: record.right, total: record.total, provenance: "independent_transfer_check", answers: record.answers,
+    }, root);
+    console.log(` 🎮 [bonus] [transfer-check] [graded] child=${childId} maker=${record.maker} right=${record.right}/${record.total}`);
+    return res.json({ saved: true, finished: true, right: record.right, total: record.total });
   }
 
   // A practice answer from a lesson (BONUS-02): saved as practice from the bonus tutor, never as a check or evidence.

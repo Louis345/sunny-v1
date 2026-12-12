@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bonusPhase, type BonusState } from "./bonusPhase";
-import { clearFocus, setUrgentFocus, urgentBrief } from "./bonusFocus";
+import { clearFocus, numbersSeen, setUrgentFocus, urgentBrief } from "./bonusFocus";
 
 const now = new Date("2026-12-12T18:00:00.000Z");
 const day = 24 * 60 * 60 * 1000;
@@ -70,6 +70,32 @@ describe("bonusPhase while urgent", () => {
     expect(bonusPhase(state, new Date(now.getTime() + day))).toEqual({ phase: "needs-tutor" });
     const done = set({ meter: { plannedBonuses: 1, prizeId: "game:chess", startedAt: now.toISOString(), spacingDays: [0], finished }, lessons: [lesson] });
     expect(bonusPhase(done, now)).toEqual({ phase: "complete" });
+  });
+});
+
+describe("transfer check after an urgent lesson (BONUS-02)", () => {
+  it("is set with the focus only when a code-made check skill is named", () => {
+    const withCheck = setUrgentFocus(paused, { homeworkId: "hw-1", why: "w", setBy: "owner", transferSkill: "division-rules" }, now);
+    expect(withCheck.focus?.transferSkill).toBe("division-rules");
+    expect(setUrgentFocus(paused, { homeworkId: "hw-1", why: "w", setBy: "owner" }, now).focus?.transferSkill ?? null).toBeNull();
+  });
+
+  it("comes before the next lesson and before the finale", () => {
+    const base = setUrgentFocus({ ...paused, checks: [] }, { homeworkId: "hw-1", why: "w", setBy: "owner", transferSkill: "division-rules" }, now);
+    const finished = [{ bonusId: "u1-1", finishedAt: now.toISOString(), score: { right: 1, total: 1 } }];
+    const pending = { checkId: "t1-1", skill: "division-rules" as const, afterBonusId: "u1-1", homeworkId: "hw-1", maker: "bonus-tutor" as const, createdAt: now.toISOString(), items: [], answers: [], gradedAt: null };
+    const state: BonusState = { ...base, focus: { ...base.focus!, meter: { plannedBonuses: 1, prizeId: "game:chess", startedAt: now.toISOString(), spacingDays: [0], finished }, lessons: [{ bonusId: "u1-1", builtAt: now.toISOString(), startedAt: now.toISOString(), finishedAt: now.toISOString(), costUsd: 1 }], transferChecks: [pending] } };
+    expect(bonusPhase(state, now)).toEqual({ phase: "transfer-check", checkId: "t1-1" });
+    const graded = { ...state, focus: { ...state.focus!, transferChecks: [{ ...pending, gradedAt: now.toISOString(), right: 0, total: 0 }] } };
+    expect(bonusPhase(graded, now)).toEqual({ phase: "complete" });
+  });
+
+  it("knows every number she has seen: her answered items, the worksheet text, and earlier checks", () => {
+    const seen = numbersSeen({
+      cycle: { assignment: { rawText: "Solve 3,000,000 ÷ 3,000,000 and 8 ÷ 8." }, observations: [{ prompt: "4 ÷ 4 = ?", childResponse: "1" }, { prompt: "0 ÷ 4", childResponse: "0" }] },
+      earlierChecks: [{ items: [{ prompt: "45 ÷ 1 = ?" }] }],
+    });
+    expect([...seen].sort((a, b) => a - b)).toEqual([0, 1, 4, 8, 45, 3000000]);
   });
 });
 

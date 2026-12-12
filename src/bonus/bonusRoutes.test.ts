@@ -249,6 +249,45 @@ describe("bonus routes", () => {
       expect(readBonusState("demo-child", contextRoot).checks).toEqual([]);
     });
 
+    it("after the lesson, a code-made transfer check on never-seen numbers, saved one answer at a time, first try only, tagged by its maker", async () => {
+      const log = vi.spyOn(console, "log");
+      try {
+        const divisionCycle = { ...cycle, observations: [
+          { observationId: "o1", sourceId: "node-a", itemId: "i1", prompt: "4 ÷ 4 = ?", childResponse: "1", result: { correct: true }, provenance: "practice", observedAt: "2026-12-11T10:00:00.000Z" },
+          { observationId: "o2", sourceId: "node-a", itemId: "i2", prompt: "3 ÷ 3 = ?", childResponse: "5", result: { correct: false }, provenance: "independent_probe", observedAt: "2026-12-11T10:01:00.000Z" },
+        ] };
+        const ctx = start({ loadCycle: vi.fn(() => divisionCycle as never) });
+        writeBonusState(setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "test soon", setBy: "owner", transferSkill: "division-rules" }, new Date("2026-12-09T17:00:00.000Z")), ctx.contextRoot);
+        const ready = await settle(ctx.get);
+        const done = await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 3, total: 3 });
+        expect(done.body.meter.filled).toBe(1); // prize credit unchanged: the lesson fills the bar
+        const check = await ctx.get("/api/bonus/demo-child");
+        expect(check.body).toMatchObject({ phase: "check", checkpoint: "t1-1", skill: "division-rules", answered: [] });
+        expect(check.body.items).toHaveLength(6);
+        expect(JSON.stringify(check.body.items)).not.toContain("answer");
+        for (const item of check.body.items as Array<{ prompt: string }>) expect(item.prompt).not.toMatch(/(^|\D)[34] ÷/);
+
+        const items = check.body.items as Array<{ id: string }>;
+        const first = await ctx.post("/api/bonus/demo-child/answer", { checkpoint: "t1-1", skill: "division-rules", itemId: items[0]!.id, response: "1" });
+        expect(first.body).toMatchObject({ saved: true, finished: false });
+        const again = await ctx.post("/api/bonus/demo-child/answer", { checkpoint: "t1-1", skill: "division-rules", itemId: items[0]!.id, response: "5" });
+        expect(again.status).toBe(409); // first try only
+        expect((await ctx.get("/api/bonus/demo-child")).body.answered).toEqual([items[0]!.id]);
+        for (const item of items.slice(1)) await ctx.post("/api/bonus/demo-child/answer", { checkpoint: "t1-1", skill: "division-rules", itemId: item.id, response: "0" });
+
+        const state = readBonusState("demo-child", ctx.contextRoot);
+        const record = state.focus!.transferChecks![0]!;
+        expect(record).toMatchObject({ checkId: "t1-1", afterBonusId: "u1-1", homeworkId: "hw-math-demo", maker: "bonus-tutor", total: 6 });
+        expect(record.answers[0]).toMatchObject({ response: "1", correct: true, assistance: "unassisted", attempt: "first", maker: "bonus-tutor", homeworkId: "hw-math-demo", provenance: "independent_transfer_check" });
+        expect(state.checks).toEqual([]); // never mixed into the experiment's blind checks
+        const lines = log.mock.calls.map((c) => String(c[0]));
+        expect(lines.some((l) => new RegExp(`\\[bonus\\] \\[transfer-check\\] \\[graded\\] child=demo-child maker=bonus-tutor right=${record.right}/6`).test(l))).toBe(true);
+        const events = fs.readFileSync(path.join(ctx.contextRoot, "demo-child", "bonus", "events.ndjson"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+        expect(events.find((e) => e.type === "transfer_check_graded")).toMatchObject({ maker: "bonus-tutor", homeworkId: "hw-math-demo", checkId: "t1-1", right: record.right, total: 6 });
+        expect((await settle(ctx.get)).body.phase).toBe("ready"); // then the next urgent lesson
+      } finally { log.mockRestore(); }
+    });
+
     it("resumes the rounding flow exactly when the focus is cleared", async () => {
       const { get, contextRoot } = await focused();
       await settle(get);

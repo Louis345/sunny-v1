@@ -57,6 +57,7 @@ export type BonusState = {
 
 export type BonusPhase =
   | { phase: "check"; checkpoint: BlindCheckpoint; skill: BlindCheckSkill }
+  | { phase: "transfer-check"; checkId: string }
   | { phase: "needs-tutor" }
   | { phase: "ready"; bonusId: string }
   | { phase: "waiting"; nextAt: string }

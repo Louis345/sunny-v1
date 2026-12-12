@@ -1,10 +1,12 @@
 /**
  * npm run bonus:focus (BONUS-02): point the bonus tutor at her current homework's main misconception, or clear it.
- *   npm run bonus:focus -- --child <id> --homework <homeworkId> --reason "<why>" [--by <who>]
+ *   npm run bonus:focus -- --child <id> --homework <homeworkId> --reason "<why>" [--check division-rules] [--by <who>]
+ * --check names the code-made transfer check given after each urgent lesson (numbers she has never seen).
  *   npm run bonus:focus -- --child <id> --clear [--by <who>]
  * The paused experiment (cycle, plan, checks, lessons) is never touched; clearing resumes it as it was.
  */
 import { getLearningCycle } from "../engine/learningCycleRepository";
+import { TRANSFER_SKILLS, isTransferSkill } from "./blindCheck";
 import { clearFocus, setUrgentFocus } from "./bonusFocus";
 import { appendBonusEvent, readBonusState, writeBonusState } from "./bonusStore";
 
@@ -33,11 +35,14 @@ try {
     const homeworkId = arg("homework");
     const why = arg("reason");
     if (!homeworkId || !why) throw new Error("missing --homework or --reason");
+    const check = arg("check");
+    if (check !== undefined && !isTransferSkill(check)) throw new Error(`unknown --check ${check}; known: ${TRANSFER_SKILLS.join(", ")}`);
+    const transferSkill = check ?? null;
     // Read through the existing repository only to refuse a typo; the tutor reads the record again when it builds.
     if (!getLearningCycle(childId, homeworkId)) throw new Error(`no learning cycle for child=${childId} homework=${homeworkId}`);
-    writeBonusState(setUrgentFocus(state, { homeworkId, why, setBy: by }, now));
-    appendBonusEvent(childId, { type: "focus_set", mode: "urgent", homeworkId, why, by });
-    console.log(` 🎮 [bonus-focus] [set] child=${childId} mode=urgent homework=${homeworkId} by=${by}; experiment paused, not reset`);
+    writeBonusState(setUrgentFocus(state, { homeworkId, why, setBy: by, transferSkill }, now));
+    appendBonusEvent(childId, { type: "focus_set", mode: "urgent", homeworkId, why, by, transferSkill });
+    console.log(` 🎮 [bonus-focus] [set] child=${childId} mode=urgent homework=${homeworkId} check=${transferSkill ?? "none"} by=${by}; experiment paused, not reset`);
   }
 } catch (error) {
   console.error(` 🎮 [bonus-focus] [failed] ${error instanceof Error ? error.message : String(error)}`);

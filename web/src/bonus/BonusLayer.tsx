@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, starAction, type BonusView } from "./bonusFlow";
+import { afterLessonStage, cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, starAction, type BonusView } from "./bonusFlow";
 
 /**
  * The bonus experiment on top of her board (docs/tickets/bonus-node-ticket.md), in the owner's order (2026-12-09):
@@ -146,8 +146,10 @@ export function BonusLayer({ childId, sessionId = null, ready, onCompanion }: { 
     } catch (error) {
       console.error(" 🎮 [bonus-layer] [finish] [failed]", error);
     }
-    await refresh();
-    setStage("hidden");
+    // An urgent lesson is followed by its code-made transfer check (BONUS-02), shown like any blind check.
+    const after = afterLessonStage(await refresh());
+    log("lesson", `finished; next=${after}`);
+    setStage(after);
   }, [childId, view, refresh, onCompanion]);
 
   if (!view?.enabled) return null;

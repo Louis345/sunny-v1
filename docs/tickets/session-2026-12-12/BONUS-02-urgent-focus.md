@@ -46,7 +46,20 @@ writes a whole HTML page inside one tool call. At the ~100 tokens/s seen in the 
 | 9 | Practice answers are recorded with provenance `practice` and source `bonus-tutor` | `bonusRoutes.test.ts`, `bonusFlow.test.ts` |
 | 10 | With no focus, the rounding flow and its tests are unchanged | existing bonus tests |
 | 11 | Log lines: focus set/cleared, tutor building for focus, lesson ready, lesson finished | `bonusRoutes.test.ts`, CLI |
+| 12 | After each urgent lesson (when the focus names `--check division-rules`), code makes a 6-item transfer check: n÷n, n÷1, 0÷n in words, n÷?=n, a huge n÷n, 0÷huge | `blindCheck.test.ts` |
+| 13 | No number above 1 in the check is one she has seen (her items, her answers, the worksheet text, earlier checks) | `blindCheck.test.ts`, `bonusFocus.test.ts`, `bonusRoutes.test.ts` |
+| 14 | Shown and answered like the blind check (same screen, `/answer`), saved as she gives each answer, first try only | `bonusRoutes.test.ts`, `bonusFlow.test.ts` |
+| 15 | Each answer is tagged unassisted, first try, maker `bonus-tutor`, the homework id, provenance `independent_transfer_check`; graded log line `[bonus] [transfer-check] [graded] child=… maker=bonus-tutor right=x/y` | `bonusRoutes.test.ts` |
+| 16 | The prize bar is still credited when the lesson finishes, not by the check | `bonusRoutes.test.ts` |
+
+## Head-to-head transfer check (owner update, same day)
+The Planner and the bonus tutor each teach the same misconception, and each teacher's stop ends with a check on
+numbers the child has never seen. Results are tagged by the teacher who made the stop and compared over weeks.
+A rule only counts as learned when it holds on new numbers, including very large ones, not on the worksheet's numbers.
+
+Transfer answers are kept in the bonus record (`state.json` → `focus.transferChecks`, then `pastFocuses[].transferChecks`;
+one `transfer_check_graded` event per check in `events.ndjson`). They are not written to the learning cycle. The
+nearest canonical provenance is `independent_probe`, but adding them there is a separate decision.
 
 ## Not in scope
-No new checks for the child in urgent mode: results are read from the existing next-board quiet checks.
 No change to the Planner, the board, or the learning cycle record.

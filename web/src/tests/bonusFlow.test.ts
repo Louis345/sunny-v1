@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, starAction } from "../bonus/bonusFlow";
+import { afterLessonStage, cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, starAction } from "../bonus/bonusFlow";
 
 const prize = { id: "game:chess", name: "Chess", previewVideo: "/bonus/curtain/prize/chess-demo.webm", poster: "/bonus/curtain/prize/chess-poster.jpg" };
 
@@ -44,5 +44,14 @@ describe("practiceAnswer (BONUS-02)", () => {
     expect(practiceAnswer({ type: "bonus_complete", right: 1, total: 2 }, "b1")).toBeNull();
     expect(practiceAnswer({ type: "bonus_answer", prompt: "no verdict" }, "b1")).toBeNull();
     expect(practiceAnswer(null, "b1")).toBeNull();
+  });
+});
+
+describe("afterLessonStage (BONUS-02)", () => {
+  it("goes straight to the transfer check when one is due after the lesson, else rests", () => {
+    expect(afterLessonStage({ enabled: true, phase: "check", transferCheck: true, checkpoint: "t1-1", skill: "division-rules", items: [] })).toBe("check");
+    expect(afterLessonStage({ enabled: true, phase: "check", checkpoint: "day7", skill: "rounding", items: [] })).toBe("hidden");
+    expect(afterLessonStage({ enabled: true, phase: "ready" })).toBe("hidden");
+    expect(afterLessonStage(null)).toBe("hidden");
   });
 });

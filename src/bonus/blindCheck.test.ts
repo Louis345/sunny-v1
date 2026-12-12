@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLIND_CHECK_SKILLS, generateBlindCheck, gradeBlindAnswer } from "./blindCheck";
+import { BLIND_CHECK_SKILLS, generateBlindCheck, generateTransferCheck, gradeBlindAnswer } from "./blindCheck";
 
 /**
  * Blind checks are written by code, never by a tutor (bonus-node ticket AC13):
@@ -69,5 +69,42 @@ describe("gradeBlindAnswer", () => {
   it("rejects a wrong number and an empty answer", () => {
     expect(gradeBlindAnswer(item, String(item.answer + 1))).toBe(false);
     expect(gradeBlindAnswer(item, "")).toBe(false);
+  });
+});
+
+// BONUS-02: after an urgent lesson, code checks the RULE on numbers she has never seen, including very large ones.
+describe("division-rules transfer check", () => {
+  const base = { seed: "demo-child|hw-math-demo|t1-1", checkId: "t1-1", skill: "division-rules" as const };
+  const seen = new Set([4, 3, 11, 13, 2000000, 8000]);
+  const items = generateTransferCheck({ ...base, seenNumbers: seen });
+  const numbers = (prompt: string) => (prompt.match(/\d[\d,]*/g) ?? []).map((n) => Number(n.replace(/,/g, "")));
+
+  it("has six items covering n÷n, n÷1, 0÷n, n÷?=n and two huge numbers, each with the right answer", () => {
+    expect(items).toHaveLength(6);
+    expect(items.map((i) => i.rule)).toEqual(["n/n", "n/1", "0/n", "n/?=n", "huge n/n", "0/huge"]);
+    for (const item of items) {
+      const [a, b] = numbers(item.prompt).length >= 2 ? numbers(item.prompt) : [0, numbers(item.prompt)[0]];
+      if (item.rule === "n/n" || item.rule === "huge n/n" || item.rule === "n/?=n") expect(item.answer).toBe(1);
+      if (item.rule === "n/1") expect(item.answer).toBe(a);
+      if (item.rule === "0/n" || item.rule === "0/huge") expect(item.answer).toBe(0);
+      expect(String(item.answer).length).toBeLessThanOrEqual(6); // her answer pad takes six digits
+      expect(b).not.toBe(0);
+    }
+    expect(items.filter((i) => numbers(i.prompt).some((n) => n >= 1000)).length).toBeGreaterThanOrEqual(2);
+    expect(items.every((i) => i.id.startsWith("division-rules:t1-1:"))).toBe(true);
+  });
+
+  it("never uses a number she has already seen (other than 0 and 1)", () => {
+    for (const item of items) for (const n of numbers(item.prompt)) if (n > 1) expect(seen.has(n)).toBe(false);
+  });
+
+  it("is the same for the same seed and different for a new check", () => {
+    expect(generateTransferCheck({ ...base, seenNumbers: seen })).toEqual(items);
+    expect(generateTransferCheck({ ...base, seed: "demo-child|hw-math-demo|t1-2", checkId: "t1-2", seenNumbers: seen }).map((i) => i.prompt)).not.toEqual(items.map((i) => i.prompt));
+  });
+
+  it("grades with the same rule as the blind check", () => {
+    expect(gradeBlindAnswer(items[0]!, "1")).toBe(true);
+    expect(gradeBlindAnswer(items[0]!, String(numbers(items[0]!.prompt)[0]))).toBe(false);
   });
 });
