@@ -38,3 +38,40 @@ it("keeps the back button off the game, in its own bar", () => {
   }
   expect(button.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+// CHESS-01 (owner 2026-12-09): chess takes over the whole screen in a call, with the companion in 3D at the table, and
+// the call comes back when the game is done. A full-screen game is drawn on the page itself (not inside the call's
+// tray), and its finished game returns to the call on its own.
+const CHESS = { gameId: "chess", name: "Chess", icon: "♟️", file: "chess.html", fullScreen: true };
+
+it("opens a full-screen game over the whole call, outside the tray", () => {
+  const { container } = render(<div data-testid="tray"><CallGamePlayer game={CHESS} childId="demo-child" childName="Kid" companionName="Elli" onBack={vi.fn()} /></div>);
+  const frame = screen.getByTitle("Chess");
+  expect(container.contains(frame)).toBe(false);
+  let layer: HTMLElement | null = frame;
+  while (layer && layer.style.position !== "fixed") layer = layer.parentElement;
+  expect(layer?.style.inset).toBe("0px");
+  expect(screen.getByRole("button", { name: "Back to games" })).toBeTruthy();
+});
+
+it("returns to the call by itself when a full-screen game is finished", () => {
+  vi.useFakeTimers();
+  const onFinished = vi.fn();
+  render(<CallGamePlayer game={CHESS} childId="demo-child" childName="Kid" companionName="Elli" onBack={vi.fn()} onFinished={onFinished} />);
+  const frame = screen.getByTitle("Chess") as HTMLIFrameElement;
+  window.dispatchEvent(new MessageEvent("message", { data: { type: "game_complete", payload: {} }, source: frame.contentWindow }));
+  expect(onFinished).not.toHaveBeenCalled(); // her end screen shows first
+  vi.advanceTimersByTime(8000);
+  expect(onFinished).toHaveBeenCalledTimes(1);
+  vi.useRealTimers();
+});
+
+it("ignores a finished message from any other frame", () => {
+  vi.useFakeTimers();
+  const onFinished = vi.fn();
+  render(<CallGamePlayer game={CHESS} childId="demo-child" childName="Kid" companionName="Elli" onBack={vi.fn()} onFinished={onFinished} />);
+  window.dispatchEvent(new MessageEvent("message", { data: { type: "game_complete", payload: {} }, source: window }));
+  vi.advanceTimersByTime(8000);
+  expect(onFinished).not.toHaveBeenCalled();
+  vi.useRealTimers();
+});

@@ -14,6 +14,15 @@ describe("reward catalog", () => {
     expect(REWARD_CATALOG.some(item => item.kind === "outfit")).toBe(true);
   });
 
+  // CHESS-01 (owner, 2026-12-12): chess is the bonus-round prize, a real reward game that no chest ever drops.
+  it("lists chess as a registered prize game that no chest drops", () => {
+    expect(REWARD_CATALOG.find(item => item.id === "game:chess")).toMatchObject({ kind: "game", gameId: "chess", prize: true });
+    expect(REWARD_GAMES.chess?.url).toBe("/games/chess.html");
+    for (const chest of ["common", "rare", "epic", "legendary"] as const) {
+      expect(eligibleDrops(chest, [], NOW).map(item => item.id)).not.toContain("game:chess");
+    }
+  });
+
   it("drops only items she does not own, no rarer than the chest", () => {
     const fromRare = eligibleDrops("rare", [], NOW).map(item => item.rarity);
     expect(fromRare.length).toBeGreaterThan(0);

@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8f7bff"/>
+      <stop offset="0.55" stop-color="#ff9cc8"/>
+      <stop offset="1" stop-color="#ffd59a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.5">
+      <stop offset="0" stop-color="#fff7c2" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#fff7c2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cream" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.6" stop-color="#fff4e6"/>
+      <stop offset="1" stop-color="#e9d6c4"/>
+    </linearGradient>
+    <linearGradient id="purple" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a88dff"/>
+      <stop offset="1" stop-color="#5b3cc4"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe680"/>
+      <stop offset="1" stop-color="#f2a81d"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="16" y="16" width="480" height="480" rx="96"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <rect x="0" y="0" width="512" height="512" fill="url(#sky)"/>
+    <!-- sun rays -->
+    <g fill="#ffffff" opacity="0.16" transform="translate(256 210)">
+      <path d="M0 0 L-40 -260 L40 -260Z"/><path d="M0 0 L-40 -260 L40 -260Z" transform="rotate(30)"/><path d="M0 0 L-40 -260 L40 -260Z" transform="rotate(60)"/>
+      <path d="M0 0 L-40 -260 L40 -260Z" transform="rotate(90)"/><path d="M0 0 L-40 -260 L40 -260Z" transform="rotate(-30)"/><path d="M0 0 L-40 -260 L40 -260Z" transform="rotate(-60)"/>
+      <path d="M0 0 L-40 -260 L40 -260Z" transform="rotate(-90)"/>
+    </g>
+    <circle cx="256" cy="215" r="230" fill="url(#glow)"/>
+
+    <!-- board in perspective -->
+    <g transform="translate(256 360)">
+      <path d="M-150 -40 L150 -40 L230 130 L-230 130Z" fill="#8a4f2e"/>
+      <g>
+        <path d="M-140 -32 L-70 -32 L-88 10 L-170 10Z" fill="#fbe9c6"/><path d="M-70 -32 L0 -32 L0 10 L-88 10Z" fill="#63b98a"/>
+        <path d="M0 -32 L70 -32 L88 10 L0 10Z" fill="#fbe9c6"/><path d="M70 -32 L140 -32 L170 10 L88 10Z" fill="#63b98a"/>
+        <path d="M-170 10 L-88 10 L-110 64 L-206 64Z" fill="#63b98a"/><path d="M-88 10 L0 10 L0 64 L-110 64Z" fill="#fbe9c6"/>
+        <path d="M0 10 L88 10 L110 64 L0 64Z" fill="#63b98a"/><path d="M88 10 L170 10 L206 64 L110 64Z" fill="#fbe9c6"/>
+        <path d="M-206 64 L-110 64 L-130 120 L-240 120Z" fill="#fbe9c6"/><path d="M-110 64 L0 64 L0 120 L-130 120Z" fill="#63b98a"/>
+        <path d="M0 64 L110 64 L130 120 L0 120Z" fill="#fbe9c6"/><path d="M110 64 L206 64 L240 120 L130 120Z" fill="#63b98a"/>
+      </g>
+    </g>
+
+    <!-- purple knight friend (left, behind) -->
+    <g transform="translate(130 330)">
+      <ellipse cx="0" cy="58" rx="58" ry="14" fill="#000" opacity="0.18"/>
+      <path d="M-50 56 Q-52 40 -36 34 L36 34 Q52 40 50 56Z" fill="url(#purple)"/>
+      <rect x="-40" y="26" width="80" height="12" rx="6" fill="#ffd25a"/>
+      <path d="M-26 28 Q-30 -10 -16 -30 L26 -30 Q34 0 26 28Z" fill="url(#purple)"/>
+      <ellipse cx="0" cy="-52" rx="40" ry="44" fill="url(#purple)"/>
+      <ellipse cx="10" cy="-30" rx="30" ry="22" fill="#9b80ff"/>
+      <path d="M-24 -88 L-16 -118 L-4 -90Z" fill="#7c5ce0"/><path d="M12 -90 L22 -120 L30 -88Z" fill="#7c5ce0"/>
+      <g fill="#ffd25a"><circle cx="-38" cy="-80" r="10"/><circle cx="-44" cy="-60" r="10"/><circle cx="-44" cy="-40" r="9"/></g>
+      <ellipse cx="-12" cy="-58" rx="11" ry="13" fill="#fff"/><ellipse cx="14" cy="-58" rx="11" ry="13" fill="#fff"/>
+      <circle cx="-10" cy="-56" r="6.5" fill="#24173d"/><circle cx="16" cy="-56" r="6.5" fill="#24173d"/>
+      <circle cx="-8" cy="-59" r="2.2" fill="#fff"/><circle cx="18" cy="-59" r="2.2" fill="#fff"/>
+      <circle cx="6" cy="-28" r="3" fill="#24173d"/><circle cx="18" cy="-28" r="3" fill="#24173d"/>
+    </g>
+
+    <!-- cream king, the star -->
+    <g transform="translate(286 318)">
+      <ellipse cx="0" cy="84" rx="92" ry="20" fill="#000" opacity="0.2"/>
+      <path d="M-80 82 Q-84 60 -60 50 L60 50 Q84 60 80 82Z" fill="url(#cream)"/>
+      <rect x="-64" y="40" width="128" height="18" rx="9" fill="#ff8fae"/>
+      <path d="M-46 44 Q-40 -10 -30 -36 L30 -36 Q40 -10 46 44Z" fill="url(#cream)"/>
+      <rect x="-58" y="-48" width="116" height="20" rx="10" fill="url(#cream)"/>
+      <circle cx="0" cy="-98" r="58" fill="url(#cream)"/>
+      <!-- crown -->
+      <path d="M-50 -140 L-50 -176 L-28 -156 L0 -188 L28 -156 L50 -176 L50 -140Z" fill="url(#gold)" stroke="#d98c10" stroke-width="5" stroke-linejoin="round"/>
+      <circle cx="0" cy="-160" r="8" fill="#ff6f9a"/>
+      <rect x="-8" y="-236" width="16" height="52" rx="6" fill="url(#gold)" stroke="#d98c10" stroke-width="4"/>
+      <rect x="-24" y="-222" width="48" height="16" rx="6" fill="url(#gold)" stroke="#d98c10" stroke-width="4"/>
+      <!-- face -->
+      <ellipse cx="-22" cy="-100" rx="15" ry="18" fill="#fff" stroke="#e9d6c4" stroke-width="2"/>
+      <ellipse cx="22" cy="-100" rx="15" ry="18" fill="#fff" stroke="#e9d6c4" stroke-width="2"/>
+      <circle cx="-20" cy="-97" r="9.5" fill="#24173d"/><circle cx="24" cy="-97" r="9.5" fill="#24173d"/>
+      <circle cx="-17" cy="-101" r="3.4" fill="#fff"/><circle cx="27" cy="-101" r="3.4" fill="#fff"/>
+      <ellipse cx="-40" cy="-76" rx="10" ry="6" fill="#ff9db8" opacity="0.8"/><ellipse cx="40" cy="-76" rx="10" ry="6" fill="#ff9db8" opacity="0.8"/>
+      <path d="M-12 -74 Q0 -62 12 -74" fill="none" stroke="#24173d" stroke-width="5" stroke-linecap="round"/>
+    </g>
+
+    <!-- sparkles -->
+    <g fill="#fff">
+      <path d="M92 110 l7 18 18 7 -18 7 -7 18 -7 -18 -18 -7 18 -7Z"/>
+      <path d="M420 130 l5 13 13 5 -13 5 -5 13 -5 -13 -13 -5 13 -5Z"/>
+      <path d="M430 262 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4Z" opacity="0.85"/>
+      <path d="M70 250 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4Z" opacity="0.85"/>
+    </g>
+    <g fill="#ffe680"><circle cx="180" cy="90" r="6"/><circle cx="370" cy="70" r="5"/><circle cx="460" cy="200" r="4"/></g>
+  </g>
+  <!-- glossy gold frame -->
+  <rect x="16" y="16" width="480" height="480" rx="96" fill="none" stroke="url(#gold)" stroke-width="18"/>
+  <rect x="30" y="30" width="452" height="452" rx="84" fill="none" stroke="#fff" stroke-opacity="0.45" stroke-width="4"/>
+</svg>
