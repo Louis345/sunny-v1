@@ -44,7 +44,7 @@ import { withInitialBoard } from "./learningBoardInstances";
 import { runPlannerToolLoop } from "./plannerToolLoop";
 import { providerTurnSender } from "./plannerToolProvider";
 import { spellingTeachingToolkit } from "./spellingTeachingTools";
-import { pastWeeksLine, pastWeeksTool, type PastWeeksArchive } from "./pastWeeks";
+import { pastNotebook, pastWeeksLine, pastWeeksTool, type PastWeeksArchive } from "./pastWeeks";
 
 export type DirectActivity = {
   id: string;
@@ -2206,7 +2206,7 @@ async function askSpellingTeachingThroughTools(input:{client:Anthropic;model:str
   const kit=spellingTeachingToolkit(input.packet);
   const directory=input.rawResponseFile?path.dirname(input.rawResponseFile):undefined;
   const past=input.pastWeeks?.weeks.length?input.pastWeeks:undefined;
-  const loop=await runPlannerToolLoop({label:"spelling-teaching",prompt:`${spellingTeachingToolPrompt(input.packet)}${past?`\n${pastWeeksLine(past)}`:""}`,model:input.model,maxTokens:16000,
+  const loop=await runPlannerToolLoop({label:"spelling-teaching",prompt:`${pastNotebook({childId:input.packet.childId,stage:"spelling-teaching",subject:"spelling",targets:input.packet.capturedHomework.words,archive:past})}${spellingTeachingToolPrompt(input.packet)}${past?`\n${pastWeeksLine(past)}`:""}`,model:input.model,maxTokens:16000,
     tools:past?[...kit.tools,pastWeeksTool<Parameters<typeof kit.finished>[0]>(past)]:kit.tools,state:kit.initialState(),finished:kit.finished,
     send:providerTurnSender({label:"spelling-teaching",stagePrefix:"targeted-planner-tools",draftDir:directory,client:input.client})});
   // No finished board means nothing to publish: generation stays paused with this reason.
