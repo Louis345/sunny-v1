@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { afterLessonStage, cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, starAction, type BonusView } from "./bonusFlow";
+import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, shouldPlayPrizeCeremony, starAction, type BonusView } from "./bonusFlow";
 
 /**
  * The bonus experiment on top of her board (docs/tickets/bonus-node-ticket.md), in the owner's order (2026-12-09):
@@ -77,6 +77,22 @@ export function BonusLayer({ childId, sessionId = null, ready, onCompanion }: { 
     }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [beam] [failed]", error));
     return () => { cancelled = true; };
   }, [childId, sessionId, ready, refresh, onCompanion]);
+
+  // A prize granted late (its game arrived after her meter filled) plays its unlock once, on her board (BONUS-02 review).
+  const ceremonyPlaying = useRef(false);
+  useEffect(() => {
+    if (!shouldPlayPrizeCeremony(view, { onBoard: ready, playing: ceremonyPlaying.current }) || !view) return;
+    ceremonyPlaying.current = true;
+    const data = curtainData({ ...view, meter: view.meter ? { ...view.meter, unlocked: true } : view.meter }, "unlock");
+    log("prize", `late-unlock ${view.prizeCeremonyId ?? ""}`);
+    onCompanion({ moment: "unlock", prize: data.prizeName, filled: data.filled, total: data.total });
+    void playCurtain(data)
+      .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [prize] [curtain-failed]", error))
+      .then(() => fetch(`/api/bonus/${encodeURIComponent(childId)}/ceremony-shown`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: view.prizeCeremonyId }) }))
+      .then(() => refresh())
+      .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [prize] [ack-failed]", error))
+      .finally(() => { ceremonyPlaying.current = false; });
+  }, [view, ready, childId, onCompanion, refresh]);
 
   // The star lives on the map only (BONUS-01): off the map it waits, unbeamed, for her to come back.
   const onMap = stage === "star" && ready;
@@ -196,7 +212,7 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
 
   // Each answer is saved the moment she taps done, so leaving halfway loses nothing.
   const submit = useCallback(async () => {
-    if (!item || sending) return;
+    if (!item || sending || !canSubmitAnswer(view, answer)) return;
     setSending(true);
     let finished = false;
     try {
@@ -219,7 +235,7 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
     const next = later >= 0 ? later : nextOpen(items, done.current, 0);
     if (finished || next < 0) { onDone(); return; }
     setIndex(next);
-  }, [answer, childId, index, item, items, onDone, sending, view.checkpoint, view.skill]);
+  }, [answer, childId, index, item, items, onDone, sending, view]);
 
   if (!item) return null;
   const key = (k: string) => setAnswer((a) => (k === "⌫" ? a.slice(0, -1) : cleanAnswer(a + k)));

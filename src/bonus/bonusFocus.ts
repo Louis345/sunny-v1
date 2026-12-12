@@ -55,14 +55,33 @@ export function setUrgentFocus(state: BonusState, input: { homeworkId: string; w
 }
 
 /** Every number above in her record for this homework (prompts, her answers, the worksheet) and in earlier checks. */
-export function numbersSeen(input: { cycle: { assignment?: { rawText?: string }; observations?: Array<{ prompt?: string; childResponse?: string }> } | null; earlierChecks: Array<{ items: Array<{ prompt: string }> }> }): Set<number> {
+export function numbersSeen(input: {
+  cycle: { assignment?: { rawText?: string }; observations?: Array<{ prompt?: string; childResponse?: string }> } | null;
+  earlierChecks: Array<{ items: Array<{ prompt: string }> }>;
+  /** The urgent lessons' HTML: their text and scripts (where lesson items live), not styles or attribute values. */
+  lessons?: string[];
+  /** Her practice answers inside those lessons. */
+  practice?: Array<{ prompt?: string; response?: string }>;
+}): Set<number> {
+  // Scripts are kept whole (a "<" inside code must not eat numbers); the rest loses styles and tags with their attributes.
+  const lessonText = (html: string) => {
+    const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1] ?? "");
+    const body = html.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<[^>]*>/g, " ");
+    return [body, ...scripts].join(" ");
+  };
   const texts = [
     input.cycle?.assignment?.rawText ?? "",
     ...(input.cycle?.observations ?? []).flatMap((row) => [row.prompt ?? "", row.childResponse ?? ""]),
     ...input.earlierChecks.flatMap((check) => check.items.map((item) => item.prompt)),
+    ...(input.lessons ?? []).map(lessonText),
+    ...(input.practice ?? []).flatMap((row) => [row.prompt ?? "", row.response ?? ""]),
   ];
   const seen = new Set<number>();
-  for (const text of texts) for (const match of text.match(/\d[\d,]*/g) ?? []) seen.add(Number(match.replace(/,/g, "")));
+  // "1,000,000" is one number but "[63,84]" in a script is two: keep both readings (seeing too much is the safe side).
+  for (const text of texts) for (const match of text.match(/\d[\d,]*/g) ?? []) {
+    seen.add(Number(match.replace(/,/g, "")));
+    for (const part of match.split(",")) if (part) seen.add(Number(part));
+  }
   return seen;
 }
 

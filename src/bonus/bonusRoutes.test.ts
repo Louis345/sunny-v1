@@ -34,6 +34,7 @@ describe("bonus routes", () => {
         usage: { inputTokens: 1000, outputTokens: 2000 },
       })),
       grantPrize: vi.fn(),
+      prizeReady: () => true,
       ...overrides,
     };
     const app = express();
@@ -286,6 +287,69 @@ describe("bonus routes", () => {
         expect(events.find((e) => e.type === "transfer_check_graded")).toMatchObject({ maker: "bonus-tutor", homeworkId: "hw-math-demo", checkId: "t1-1", right: record.right, total: 6 });
         expect((await settle(ctx.get)).body.phase).toBe("ready"); // then the next urgent lesson
       } finally { log.mockRestore(); }
+    });
+
+    it("never asks a transfer item with a number from the lesson she just had", async () => {
+      const inLesson = Array.from({ length: 98 }, (_, i) => i + 2).filter((n) => n !== 57); // 2..99 except 57
+      const lessonHtml = `<html><body><script>const items=${JSON.stringify(inLesson)};parent.postMessage({ type: "bonus_complete", right: 1, total: 1 }, "*");</script></body></html>`;
+      const deliver = vi.fn(async () => ({ plan: { plannedBonuses: 3, spacingDays: [0, 0, 0] }, bet: { plan: "p", why: "w", expectedScore: 7 }, lessonHtml, usage: { inputTokens: 1, outputTokens: 1 } }));
+      const ctx = start({ deliver, loadCycle: vi.fn(() => cycle as never) });
+      writeBonusState(setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "w", setBy: "owner", transferSkill: "division-rules" }, new Date("2026-12-09T17:00:00.000Z")), ctx.contextRoot);
+      const ready = await settle(ctx.get);
+      await ctx.post("/api/bonus/demo-child/practice", { bonusId: ready.body.bonusId, correct: true, prompt: "practice", response: "57000" });
+      await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 1 });
+      const check = await ctx.get("/api/bonus/demo-child");
+      expect(check.body.items[0].prompt).toBe("57 ÷ 57 = ?");
+    });
+
+    it("ignores an empty answer on the transfer check", async () => {
+      const ctx = start({ loadCycle: vi.fn(() => cycle as never) });
+      writeBonusState(setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "w", setBy: "owner", transferSkill: "division-rules" }, new Date("2026-12-09T17:00:00.000Z")), ctx.contextRoot);
+      const ready = await settle(ctx.get);
+      await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 1 });
+      const check = await ctx.get("/api/bonus/demo-child");
+      const empty = await ctx.post("/api/bonus/demo-child/answer", { checkpoint: check.body.checkpoint, skill: check.body.skill, itemId: check.body.items[0].id, response: "  " });
+      expect(empty.status).toBe(400);
+      expect((await ctx.get("/api/bonus/demo-child")).body.answered).toEqual([]);
+    });
+
+    describe("prize waits until its game is installed", () => {
+      const oneLesson = vi.fn(async () => ({ plan: { plannedBonuses: 1, spacingDays: [0] }, bet: { plan: "p", why: "w", expectedScore: 7 }, lessonHtml: okLesson, usage: { inputTokens: 1, outputTokens: 1 } }));
+
+      it("fills the meter, grants nothing and logs waiting; later grants once and plays the ceremony once", async () => {
+        const log = vi.spyOn(console, "log");
+        try {
+          let installed = false;
+          const ctx = start({ deliver: oneLesson, prizeReady: () => installed });
+          writeBonusState(setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "w", setBy: "owner" }, new Date("2026-12-09T17:00:00.000Z")), ctx.contextRoot);
+          const ready = await settle(ctx.get);
+          const done = await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 1 });
+          expect(done.body).toMatchObject({ meter: { filled: 1, total: 1, unlocked: false }, unlocked: false });
+          expect(ctx.deps.grantPrize).not.toHaveBeenCalled();
+          expect(log.mock.calls.map((c) => String(c[0])).some((l) => l.includes("[bonus] [prize] [waiting] prize=game:chess reason=game_not_installed"))).toBe(true);
+          expect((await ctx.get("/api/bonus/demo-child")).body.prizeCeremony).toBeFalsy();
+
+          installed = true;
+          const later = await ctx.get("/api/bonus/demo-child");
+          expect(later.body).toMatchObject({ prizeCeremony: true, meter: { filled: 1, total: 1 } });
+          expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1);
+          await ctx.get("/api/bonus/demo-child");
+          expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1);
+          expect((await ctx.post("/api/bonus/demo-child/ceremony-shown", { prizeId: "game:chess" })).status).toBe(200);
+          expect((await ctx.get("/api/bonus/demo-child")).body.prizeCeremony).toBeFalsy();
+        } finally { log.mockRestore(); }
+      });
+
+      it("never plays the unlock twice for the same prize across the two meters", async () => {
+        const ctx = start({ deliver: oneLesson });
+        const state = setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "w", setBy: "owner" }, new Date("2026-12-09T17:00:00.000Z"));
+        writeBonusState({ ...state, prizes: { "game:chess": { grantedAt: "2026-12-01T00:00:00.000Z", ceremonyAt: "2026-12-01T00:00:00.000Z" } } }, ctx.contextRoot);
+        const ready = await settle(ctx.get);
+        const done = await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 1 });
+        expect(done.body.unlocked).toBe(false);
+        expect(ctx.deps.grantPrize).not.toHaveBeenCalled();
+        expect((await ctx.get("/api/bonus/demo-child")).body.prizeCeremony).toBeFalsy();
+      });
     });
 
     it("resumes the rounding flow exactly when the focus is cleared", async () => {

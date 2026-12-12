@@ -53,6 +53,9 @@ export type BonusState = {
   /** BONUS-02: an urgent focus pauses the experiment above without touching it; absent or null = the experiment runs. */
   focus?: BonusFocus | null;
   pastFocuses?: PastFocus[];
+  /** One row per prize ever granted, across every meter, so no prize is granted or celebrated twice (BONUS-02 review).
+   * ceremonyAt null = granted late (its game was installed after the meter filled); the unlock still has to play. */
+  prizes?: Record<string, { grantedAt: string; ceremonyAt: string | null }>;
 };
 
 export type BonusPhase =

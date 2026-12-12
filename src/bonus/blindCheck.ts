@@ -160,24 +160,32 @@ export function isTransferSkill(value: unknown): value is TransferSkill {
 export function generateTransferCheck(input: { seed: string; checkId: string; skill: TransferSkill; seenNumbers: ReadonlySet<number> }): TransferItem[] {
   const rand = makeRandom(hashSeed(input.seed));
   const used = new Set<number>();
-  const fresh = (min: number, max: number) => {
-    for (let i = 0; i < MAX_DRAWS; i++) {
-      const n = rand(min, max);
-      if (!input.seenNumbers.has(n) && !used.has(n)) { used.add(n); return n; }
+  const open = (n: number) => !input.seenNumbers.has(n) && !used.has(n);
+  // A few seeded draws, then every number in the range in order, then the next wider range (all bounded).
+  const fresh = (...ranges: Array<[number, number]>) => {
+    for (const [min, max] of ranges) {
+      for (let i = 0; i < 200; i++) {
+        const n = rand(min, max);
+        if (open(n)) { used.add(n); return n; }
+      }
+      for (let n = min; n <= max; n++) if (open(n)) { used.add(n); return n; }
     }
-    throw new Error(`transfer_check_draw_exhausted range=${min}-${max}`);
+    throw new Error(`transfer_check_draw_exhausted ranges=${ranges.map(([a, b]) => `${a}-${b}`).join(",")}`);
   };
   const freshHuge = () => {
-    const open = HUGE.filter((n) => !input.seenNumbers.has(n) && !used.has(n));
-    if (!open.length) throw new Error("transfer_check_huge_exhausted");
-    const n = open[rand(0, open.length - 1)]!;
-    used.add(n);
-    return n;
+    const pool = HUGE.filter(open);
+    if (pool.length) {
+      const n = pool[rand(0, pool.length - 1)]!;
+      used.add(n);
+      return n;
+    }
+    for (let k = 2; k <= 999; k++) if (open(k * 1000)) { used.add(k * 1000); return k * 1000; }
+    throw new Error("transfer_check_huge_exhausted");
   };
-  const a = fresh(2, 99);
-  const b = fresh(11, 999);
-  const c = fresh(2, 30);
-  const d = fresh(11, 999);
+  const a = fresh([2, 99], [100, 999], [1000, 9999]);
+  const b = fresh([11, 999], [1000, 9999]);
+  const c = fresh([2, 30], [31, 99], [100, 999], [1000, 9999]);
+  const d = fresh([11, 999], [1000, 9999]);
   const h1 = freshHuge();
   const h2 = freshHuge();
   const drafts: Array<Omit<TransferItem, "id" | "skill">> = [

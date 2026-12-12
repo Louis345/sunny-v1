@@ -98,6 +98,20 @@ describe("division-rules transfer check", () => {
     for (const item of items) for (const n of numbers(item.prompt)) if (n > 1) expect(seen.has(n)).toBe(false);
   });
 
+  it("picks the one number left when she has seen every other one (dense: fails if the seen guard is removed)", () => {
+    const dense = new Set(Array.from({ length: 98 }, (_, i) => i + 2).filter((n) => n !== 57)); // 2..99 except 57
+    const out = generateTransferCheck({ ...base, seenNumbers: dense });
+    expect(out[0]!.prompt).toBe("57 ÷ 57 = ?");
+    for (const item of out) for (const n of numbers(item.prompt)) if (n > 1) expect(dense.has(n)).toBe(false);
+  });
+
+  it("falls back to wider ranges instead of failing when every small number is seen", () => {
+    const all = new Set(Array.from({ length: 999 }, (_, i) => i + 1));
+    const out = generateTransferCheck({ ...base, seenNumbers: new Set([...all, 1000000, 2000000]) });
+    expect(out).toHaveLength(6);
+    for (const item of out) for (const n of numbers(item.prompt)) if (n > 1) expect(all.has(n) || n === 1000000 || n === 2000000).toBe(false);
+  });
+
   it("is the same for the same seed and different for a new check", () => {
     expect(generateTransferCheck({ ...base, seenNumbers: seen })).toEqual(items);
     expect(generateTransferCheck({ ...base, seed: "demo-child|hw-math-demo|t1-2", checkId: "t1-2", seenNumbers: seen }).map((i) => i.prompt)).not.toEqual(items.map((i) => i.prompt));

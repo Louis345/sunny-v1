@@ -34,6 +34,19 @@ export function appendBonusEvent(childId: string, event: Record<string, unknown>
   console.log(` 🎮 [bonus] [event] [recorded] child=${childId} type=${String(event.type)}`);
 }
 
+/** The bonus event log, oldest first; an unreadable line is skipped and logged, never fatal. */
+export function readBonusEvents(childId: string, contextRoot?: string): Array<Record<string, unknown>> {
+  const file = path.join(bonusDir(childId, contextRoot), "events.ndjson");
+  if (!fs.existsSync(file)) return [];
+  const out: Array<Record<string, unknown>> = [];
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    try { out.push(JSON.parse(line) as Record<string, unknown>); }
+    catch { console.warn(` 🎮 [bonus] [event] [unreadable-line] child=${childId}`); }
+  }
+  return out;
+}
+
 export function lessonPath(childId: string, bonusId: string, contextRoot?: string): string {
   if (!/^[a-z0-9-]+$/i.test(bonusId)) throw new Error(`bonus_lesson_bad_id ${bonusId}`);
   return path.join(bonusDir(childId, contextRoot), "lessons", `${bonusId}.html`);

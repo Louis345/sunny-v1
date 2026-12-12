@@ -9,6 +9,9 @@ export type BonusView = {
   answered?: string[];
   /** BONUS-02: this check is the code-made transfer check after an urgent lesson. */
   transferCheck?: boolean;
+  /** A prize granted late whose unlock ceremony has not played yet. */
+  prizeCeremony?: boolean;
+  prizeCeremonyId?: string;
   bonusId?: string;
   lessonUrl?: string;
   meter?: { filled: number; total: number; unlocked: boolean };
@@ -54,6 +57,16 @@ export function starAction(view: BonusView | null): "check" | "wait" | "lesson" 
 export function afterLessonStage(view: BonusView | null): "check" | "hidden" {
   // Only the urgent transfer check: an experiment check due after a lesson still waits for her next session.
   return view?.enabled && view.phase === "check" && view.transferCheck && view.items ? "check" : "hidden";
+}
+
+/** A prize granted late (its game was installed after her meter filled) plays its unlock once, on her board. */
+export function shouldPlayPrizeCeremony(view: BonusView | null, at: { onBoard: boolean; playing: boolean }): boolean {
+  return Boolean(view?.enabled && view.prizeCeremony && at.onBoard && !at.playing);
+}
+
+/** On the transfer check an empty ✓ is ignored (her first real try is the one that counts); the blind check is unchanged. */
+export function canSubmitAnswer(view: BonusView | null, answer: string): boolean {
+  return !(view?.transferCheck && !answer.trim());
 }
 
 /** A lesson's bonus_answer message, as the practice record the server saves (BONUS-02); anything else is null. */

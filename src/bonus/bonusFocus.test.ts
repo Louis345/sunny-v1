@@ -95,7 +95,17 @@ describe("transfer check after an urgent lesson (BONUS-02)", () => {
       cycle: { assignment: { rawText: "Solve 3,000,000 ÷ 3,000,000 and 8 ÷ 8." }, observations: [{ prompt: "4 ÷ 4 = ?", childResponse: "1" }, { prompt: "0 ÷ 4", childResponse: "0" }] },
       earlierChecks: [{ items: [{ prompt: "45 ÷ 1 = ?" }] }],
     });
-    expect([...seen].sort((a, b) => a - b)).toEqual([0, 1, 4, 8, 45, 3000000]);
+    expect([...seen].sort((a, b) => a - b)).toEqual([0, 1, 3, 4, 8, 45, 3000000]); // "3,000,000" also counts its parts: seeing too much is the safe side
+  });
+
+  it("also knows the numbers in the lesson she just had (its text and scripts, not its styles or attributes) and her practice answers", () => {
+    const seen = numbersSeen({
+      cycle: null, earlierChecks: [],
+      lessons: [`<html><head><style>.card{width:37px;margin:13px}</style></head><body><div data-step="41" style="top:29px">Try 52 ÷ 52</div><script>const items=[[63,63],[0,84]];</script></body></html>`],
+      practice: [{ prompt: "74 ÷ 1", response: "74" }, { prompt: "zero shared", response: "66" }],
+    });
+    for (const n of [52, 63, 84, 74, 66]) expect(seen.has(n)).toBe(true);
+    for (const n of [37, 13, 41, 29]) expect(seen.has(n)).toBe(false);
   });
 });
 

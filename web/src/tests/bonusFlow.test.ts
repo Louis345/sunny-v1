@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterLessonStage, cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, starAction } from "../bonus/bonusFlow";
+import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, shouldPlayPrizeCeremony, starAction } from "../bonus/bonusFlow";
 
 const prize = { id: "game:chess", name: "Chess", previewVideo: "/bonus/curtain/prize/chess-demo.webm", poster: "/bonus/curtain/prize/chess-poster.jpg" };
 
@@ -53,5 +53,20 @@ describe("afterLessonStage (BONUS-02)", () => {
     expect(afterLessonStage({ enabled: true, phase: "check", checkpoint: "day7", skill: "rounding", items: [] })).toBe("hidden");
     expect(afterLessonStage({ enabled: true, phase: "ready" })).toBe("hidden");
     expect(afterLessonStage(null)).toBe("hidden");
+  });
+});
+
+describe("prize ceremony and empty answers (BONUS-02 review)", () => {
+  it("plays a late prize ceremony once, only on her board", () => {
+    const view = { enabled: true, phase: "complete" as const, prizeCeremony: true };
+    expect(shouldPlayPrizeCeremony(view, { onBoard: true, playing: false })).toBe(true);
+    expect(shouldPlayPrizeCeremony(view, { onBoard: false, playing: false })).toBe(false);
+    expect(shouldPlayPrizeCeremony(view, { onBoard: true, playing: true })).toBe(false);
+    expect(shouldPlayPrizeCeremony({ enabled: true, phase: "complete" }, { onBoard: true, playing: false })).toBe(false);
+  });
+  it("ignores an empty ✓ on the transfer check", () => {
+    expect(canSubmitAnswer({ enabled: true, phase: "check", transferCheck: true }, "")).toBe(false);
+    expect(canSubmitAnswer({ enabled: true, phase: "check", transferCheck: true }, "0")).toBe(true);
+    expect(canSubmitAnswer({ enabled: true, phase: "check" }, "")).toBe(true); // the experiment's check is unchanged
   });
 });

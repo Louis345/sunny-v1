@@ -21,9 +21,10 @@ const usage = ' 🎮 [bonus-focus] [usage] npm run bonus:focus -- --child <id> -
 
 try {
   if (!childId) throw new Error("missing --child");
-  const state = readBonusState(childId);
+  // The state is read right before each write (after the slower homework lookup) so a server write in between is not lost.
   const now = new Date();
   if (process.argv.includes("--clear")) {
+    const state = readBonusState(childId);
     if (!state.focus) {
       console.log(` 🎮 [bonus-focus] [clear] [nothing-set] child=${childId}`);
     } else {
@@ -40,7 +41,7 @@ try {
     const transferSkill = check ?? null;
     // Read through the existing repository only to refuse a typo; the tutor reads the record again when it builds.
     if (!getLearningCycle(childId, homeworkId)) throw new Error(`no learning cycle for child=${childId} homework=${homeworkId}`);
-    writeBonusState(setUrgentFocus(state, { homeworkId, why, setBy: by, transferSkill }, now));
+    writeBonusState(setUrgentFocus(readBonusState(childId), { homeworkId, why, setBy: by, transferSkill }, now));
     appendBonusEvent(childId, { type: "focus_set", mode: "urgent", homeworkId, why, by, transferSkill });
     console.log(` 🎮 [bonus-focus] [set] child=${childId} mode=urgent homework=${homeworkId} check=${transferSkill ?? "none"} by=${by}; experiment paused, not reset`);
   }

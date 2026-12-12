@@ -1,6 +1,17 @@
 import { getChildChart } from "../profiles/childChart";
 import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
 import type { CompanionCarePlan } from "../shared/companionCareTypes";
+import { REWARD_GAMES } from "../shared/gameRegistry.generated";
+import { REWARD_CATALOG } from "../shared/rewardCatalog";
+
+/**
+ * The prize's game is installed when the reward catalog lists it and the game registry has that game (BONUS-02 review:
+ * chess is not installed yet, so its meter fills but the unlock waits).
+ */
+export function prizeGameInstalled(prizeId: string): boolean {
+  const item = REWARD_CATALOG.find((row) => row.id === prizeId) as { gameId?: string } | undefined;
+  return Boolean(item?.gameId && item.gameId in REWARD_GAMES);
+}
 
 /** Adds the prize to what she owns, once. Pure, so the "only once" rule has a test. */
 export function withPrize(plan: CompanionCarePlan, prizeId: string): { plan: CompanionCarePlan; granted: boolean } {

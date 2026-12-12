@@ -51,6 +51,11 @@ writes a whole HTML page inside one tool call. At the ~100 tokens/s seen in the 
 | 14 | Shown and answered like the blind check (same screen, `/answer`), saved as she gives each answer, first try only | `bonusRoutes.test.ts`, `bonusFlow.test.ts` |
 | 15 | Each answer is tagged unassisted, first try, maker `bonus-tutor`, the homework id, provenance `independent_transfer_check`; graded log line `[bonus] [transfer-check] [graded] child=… maker=bonus-tutor right=x/y` | `bonusRoutes.test.ts` |
 | 16 | The prize bar is still credited when the lesson finishes, not by the check | `bonusRoutes.test.ts` |
+| 17 | "Seen" also covers the urgent lessons' own HTML (text and scripts; not styles or attribute values) and her practice answers in them | `bonusFocus.test.ts`, `bonusRoutes.test.ts` |
+| 18 | The never-seen guard is proven with a dense seen set (every number 2..99 but one); the test fails with the guard removed | `blindCheck.test.ts` |
+| 19 | A full meter whose prize game is not installed (no reward-catalog entry with a registered game) grants nothing and logs `[bonus] [prize] [waiting] prize=… reason=game_not_installed`; once the game exists, the prize is granted once and the unlock plays once | `bonusRoutes.test.ts`, `bonusPrize.test.ts`, `bonusFlow.test.ts` |
+| 20 | The two meters never grant or celebrate the same prize twice (`state.prizes`) | `bonusRoutes.test.ts` |
+| 21 | An empty ✓ on the transfer check is ignored (her first real try counts) | `bonusRoutes.test.ts`, `bonusFlow.test.ts` |
 
 ## Head-to-head transfer check (owner update, same day)
 The Planner and the bonus tutor each teach the same misconception, and each teacher's stop ends with a check on
