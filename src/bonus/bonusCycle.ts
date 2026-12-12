@@ -27,13 +27,15 @@ export function startBonusCycle(input: Omit<BonusCycle, "finished">): BonusCycle
   return Object.freeze({ ...input, finished: Object.freeze([]) });
 }
 
-export function finishBonus(cycle: BonusCycle, finish: BonusFinish): BonusCycle {
+type Meter = Pick<BonusCycle, "plannedBonuses" | "finished">;
+
+export function finishBonus<T extends Meter>(cycle: T, finish: BonusFinish): T {
   if (cycle.finished.some((row) => row.bonusId === finish.bonusId)) return cycle;
   if (cycle.finished.length >= cycle.plannedBonuses) return cycle;
   return Object.freeze({ ...cycle, finished: Object.freeze([...cycle.finished, finish]) });
 }
 
-export function meterView(cycle: BonusCycle): { filled: number; total: number; unlocked: boolean } {
+export function meterView(cycle: Meter): { filled: number; total: number; unlocked: boolean } {
   const filled = Math.min(cycle.finished.length, cycle.plannedBonuses);
   return { filled, total: cycle.plannedBonuses, unlocked: filled >= cycle.plannedBonuses };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanAnswer, curtainData, shouldOpenCurtains, starAction } from "../bonus/bonusFlow";
+import { cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, starAction } from "../bonus/bonusFlow";
 
 const prize = { id: "game:chess", name: "Chess", previewVideo: "/bonus/curtain/prize/chess-demo.webm", poster: "/bonus/curtain/prize/chess-poster.jpg" };
 
@@ -31,5 +31,18 @@ describe("bonus flow", () => {
   it("keeps only digits", () => {
     expect(cleanAnswer(" $1,200 ")).toBe("1200");
     expect(cleanAnswer("abc")).toBe("");
+  });
+});
+
+describe("practiceAnswer (BONUS-02)", () => {
+  it("turns a lesson's bonus_answer into a practice record for this lesson", () => {
+    expect(practiceAnswer({ type: "bonus_answer", correct: false, prompt: "Round 47", response: "40", itemId: "i1" }, "u1-1"))
+      .toEqual({ bonusId: "u1-1", correct: false, prompt: "Round 47", response: "40", itemId: "i1" });
+    expect(practiceAnswer({ type: "bonus_answer", correct: true, prompt: "x" }, "b1")).toEqual({ bonusId: "b1", correct: true, prompt: "x" });
+  });
+  it("ignores anything else", () => {
+    expect(practiceAnswer({ type: "bonus_complete", right: 1, total: 2 }, "b1")).toBeNull();
+    expect(practiceAnswer({ type: "bonus_answer", prompt: "no verdict" }, "b1")).toBeNull();
+    expect(practiceAnswer(null, "b1")).toBeNull();
   });
 });

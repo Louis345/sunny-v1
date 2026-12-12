@@ -6,6 +6,8 @@ import type { AddressInfo } from "net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerBonusRoutes, type BonusRouteDeps } from "./bonusRoutes";
 import { generateBlindCheck } from "./blindCheck";
+import { clearFocus, setUrgentFocus } from "./bonusFocus";
+import { readBonusState, writeBonusState } from "./bonusStore";
 
 const okLesson = `<!doctype html><html><body><script>parent.postMessage({ type: "bonus_complete", right: 4, total: 5 }, "*");</script></body></html>`;
 
@@ -157,5 +159,101 @@ describe("bonus routes", () => {
     await post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 2, total: 5 });
     const events = fs.readFileSync(path.join(contextRoot, "demo-child", "bonus", "events.ndjson"), "utf8").trim().split("\n").map((l) => JSON.parse(l).type);
     expect(events).toEqual(["check_taken", "check_taken", "bonus_built", "bonus_finished"]);
+  });
+
+  it("retries a failed tutor call once (BONUS-02), then shows not ready", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      let calls = 0;
+      const flaky = vi.fn(async () => {
+        calls++;
+        if (calls === 1) throw new Error("planner_stream_stalled silent_ms=120000");
+        return { plan: { plannedBonuses: 3, spacingDays: [0, 0, 0] }, bet: { plan: "p", why: "w", expectedScore: 7 }, lessonHtml: okLesson, usage: { inputTokens: 1, outputTokens: 1 } };
+      });
+      const first = start({ deliver: flaky });
+      await answerDay0(first.post);
+      expect((await settle(first.get)).body.phase).toBe("ready");
+      expect(flaky).toHaveBeenCalledTimes(2);
+
+      const dead = vi.fn(async () => { throw new Error("Request was aborted."); });
+      const second = start({ deliver: dead });
+      await answerDay0(second.post);
+      expect((await settle(second.get)).body.phase).toBe("not-ready");
+      expect(dead).toHaveBeenCalledTimes(2);
+    } finally { err.mockRestore(); }
+  });
+
+  describe("urgent focus (BONUS-02)", () => {
+    const cycle = {
+      homeworkId: "hw-math-demo", domain: "math",
+      assignment: { title: "Chapter practice", targets: ["round to tens"] },
+      observations: [{ observationId: "o1", sourceId: "node-a", itemId: "i1", prompt: "Round 47 to the nearest ten", childResponse: "40", result: { correct: false }, provenance: "independent_probe", observedAt: "2026-12-11T10:00:00.000Z" }],
+      decisionHistory: [{ decisionId: "d1", reason: "rounds 5-9 down", createdAt: "2026-12-11T00:00:00.000Z" }],
+      nodes: [{ nodeId: "node-a", title: "Halfway Hop", focus: "rounds up from 5", state: "completed" }],
+    };
+
+    async function focused(overrides: Partial<BonusRouteDeps> = {}) {
+      const loadCycle = vi.fn(() => cycle as never);
+      const ctx = start({ loadCycle, ...overrides });
+      const state = setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "test soon", setBy: "owner" }, new Date("2026-12-09T17:00:00.000Z"));
+      writeBonusState(state, ctx.contextRoot);
+      return { ...ctx, loadCycle };
+    }
+
+    it("skips the blind checks and asks the tutor with her homework record", async () => {
+      const log = vi.spyOn(console, "log");
+      try {
+        const { get, deps, loadCycle } = await focused();
+        const ready = await settle(get);
+        expect(ready.body).toMatchObject({ phase: "ready", bonusId: "u1-1", meter: { filled: 0, total: 3 } });
+        expect(loadCycle).toHaveBeenCalledWith("demo-child", "hw-math-demo");
+        const ask = (deps.deliver as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+        expect(ask.urgent.wrongAnswers[0]).toMatchObject({ prompt: "Round 47 to the nearest ten", herAnswer: "40" });
+        expect(ask.urgent.why).toBe("test soon");
+        const lines = log.mock.calls.map((c) => String(c[0]));
+        expect(lines.some((l) => l.includes("[bonus] [tutor] [building] child=demo-child focus=urgent homework=hw-math-demo"))).toBe(true);
+        expect(lines.some((l) => l.includes("[bonus] [tutor] [ready] child=demo-child bonus=u1-1 focus=urgent"))).toBe(true);
+      } finally { log.mockRestore(); }
+    });
+
+    it("refuses a check answer while urgent: no extra checks for her", async () => {
+      const { post } = await focused();
+      const item = generateBlindCheck({ childId: "demo-child", skill: "rounding", checkpoint: "day0" }).items[0]!;
+      expect((await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: item.id, response: "1" })).status).toBe(409);
+    });
+
+    it("fills one bar per finished urgent lesson, grants the prize once, and leaves the experiment untouched", async () => {
+      const { get, post, deps, contextRoot } = await focused();
+      const before = readBonusState("demo-child", contextRoot);
+      for (let i = 1; i <= 3; i++) {
+        const ready = await settle(get);
+        expect(ready.body.phase).toBe("ready");
+        await post("/api/bonus/demo-child/start", { bonusId: ready.body.bonusId });
+        const done = await post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 4 });
+        expect(done.body.meter.filled).toBe(i);
+      }
+      expect((await get("/api/bonus/demo-child")).body).toMatchObject({ phase: "complete", meter: { filled: 3, total: 3, unlocked: true } });
+      expect(deps.grantPrize).toHaveBeenCalledTimes(1);
+      const after = readBonusState("demo-child", contextRoot);
+      expect({ cycle: after.cycle, plan: after.plan, checks: after.checks, bonuses: after.bonuses }).toEqual({ cycle: before.cycle, plan: before.plan, checks: before.checks, bonuses: before.bonuses });
+      expect(after.focus?.lessons.map((l) => l.bonusId)).toEqual(["u1-1", "u1-2", "u1-3"]);
+    });
+
+    it("records practice answers as practice from the bonus tutor, never as checks", async () => {
+      const { get, post, contextRoot } = await focused();
+      const ready = await settle(get);
+      const res = await post("/api/bonus/demo-child/practice", { bonusId: ready.body.bonusId, correct: false, prompt: "Round 47", response: "40", itemId: "i1" });
+      expect(res.status).toBe(200);
+      const events = fs.readFileSync(path.join(contextRoot, "demo-child", "bonus", "events.ndjson"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+      expect(events.find((e) => e.type === "practice_answer")).toMatchObject({ provenance: "practice", source: "bonus-tutor", bonusId: "u1-1", homeworkId: "hw-math-demo", correct: false, response: "40", itemId: "i1" });
+      expect(readBonusState("demo-child", contextRoot).checks).toEqual([]);
+    });
+
+    it("resumes the rounding flow exactly when the focus is cleared", async () => {
+      const { get, contextRoot } = await focused();
+      await settle(get);
+      writeBonusState(clearFocus(readBonusState("demo-child", contextRoot), "owner", new Date()), contextRoot);
+      expect((await get("/api/bonus/demo-child")).body).toMatchObject({ phase: "check", checkpoint: "day0", skill: "rounding", meter: { filled: 0, total: 0 } });
+    });
   });
 });

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { LESSON_CONTRACT, TUTOR_PROMPT, lessonContractProblems, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
+import { describe, expect, it, vi } from "vitest";
+import { LESSON_CONTRACT, TUTOR_PROMPT, TUTOR_STALL_MS, URGENT_CONTRACT, URGENT_PROMPT, lessonContractProblems, runTutor, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
 
 describe("tutor prompt", () => {
   it("is pinned: any added steering shows up as a failing test in review", () => {
@@ -79,5 +79,54 @@ describe("lessonContractProblems", () => {
   });
   it("rejects pages over the size limit", () => {
     expect(lessonContractProblems(ok + " ".repeat(600_000))).toContain("page is larger than 500000 characters");
+  });
+});
+
+describe("urgent focus tutor (BONUS-02)", () => {
+  it("pins the urgent prompt: the homework's main misconception, taught the most efficient way, its own call", () => {
+    expect(URGENT_PROMPT).toBe([
+      "You are a tutor. This is your student.",
+      "Urgent: she has a test on her current homework soon.",
+      "Goal: find the main misconception in her current homework from her wrong answers, and teach it the most efficient way possible so she can do it on her own.",
+      "You have her homework record. You decide everything: what the misconception is, how to teach it, how much, and how often the bonus comes back before the test.",
+      "Give her a few practice items taken from her homework.",
+      "Before you teach, write down your plan, why you chose it, and what score you expect.",
+    ].join("\n"));
+  });
+
+  it("asks for practice answers with what she answered, through bonus_answer", () => {
+    expect(URGENT_CONTRACT).toContain(LESSON_CONTRACT);
+    expect(URGENT_CONTRACT).toMatch(/bonus_answer[^\n]*response/);
+  });
+
+  const brief = { homework: { homeworkId: "hw-math-demo", recordFound: true }, why: "test soon", wrongAnswers: [{ itemId: "i1", prompt: "Round 47", herAnswer: "40" }], items: [], plannerLatest: null, stopFocus: [], tried: [], resultsByStop: {}, student: {} } as never;
+
+  it("sends the urgent brief and prompt, never the rounding skill goal", async () => {
+    const sent: Array<{ messages: Array<{ content: string }> }> = [];
+    const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "tool_use", name: "deliver_bonus", input: { cyclePlan: { plannedBonuses: 2, spacingDays: [0, 1] }, bet: { plan: "p", why: "w", expectedScore: 8 }, lessonHtml: "<html>bonus_complete postMessage(</html>" } }] };
+    const stream = vi.fn((request: (typeof sent)[number]) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const out = await runTutor({ client: { messages: { stream } } as never, urgent: brief, firstBonus: true });
+      expect(out.plan).toEqual({ plannedBonuses: 2, spacingDays: [0, 1] });
+      const text = sent[0]!.messages[0]!.content;
+      expect(text).toContain("Urgent: she has a test on her current homework soon.");
+      expect(text).toContain("\"herAnswer\":\"40\"");
+      expect(text).not.toContain("rounding whole numbers");
+    } finally { log.mockRestore(); }
+  });
+
+  it("is cut only when the stream goes silent, not at a fixed 300 s", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      let signal: AbortSignal | undefined;
+      const stream = vi.fn((_r: unknown, options: { signal: AbortSignal }) => { signal = options.signal; return { on: () => {}, finalMessage: () => new Promise((_res, rej) => signal!.addEventListener("abort", () => rej(signal!.reason))) }; });
+      const caught = runTutor({ client: { messages: { stream } } as never, urgent: brief, firstBonus: true }).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(TUTOR_STALL_MS + 1000);
+      expect(String(await caught)).toContain("planner_stream_stalled");
+      expect(TUTOR_STALL_MS).toBeLessThan(300000);
+    } finally { vi.useRealTimers(); log.mockRestore(); err.mockRestore(); }
   });
 });

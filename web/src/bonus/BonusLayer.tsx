@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cleanAnswer, curtainData, shouldOpenCurtains, starAction, type BonusView } from "./bonusFlow";
+import { cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, starAction, type BonusView } from "./bonusFlow";
 
 /**
  * The bonus experiment on top of her board (docs/tickets/bonus-node-ticket.md), in the owner's order (2026-12-09):
@@ -305,6 +305,13 @@ function BonusLesson({ childId, bonusId, url, onComplete }: { childId: string; b
       if (event.source !== frame.current?.contentWindow) return;
       const data = event.data as { type?: string; id?: unknown; text?: unknown; right?: unknown; total?: unknown } | null;
       if (data?.type === "bonus_say" && typeof data.text === "string") { say(data.id, data.text); return; }
+      const practice = practiceAnswer(data, bonusId);
+      if (practice) {
+        // Saved as practice from the bonus tutor (BONUS-02), never as a check.
+        void fetch(`/api/bonus/${encodeURIComponent(childId)}/practice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(practice) })
+          .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [practice] [failed]", error));
+        return;
+      }
       if (!data || data.type !== "bonus_complete" || done.current) return;
       done.current = true;
       log("lesson", `complete ${String(data.right)}/${String(data.total)}`);

@@ -1,6 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { requestPlannerMessage } from "../engine/plannerTransport";
 import type { BlindCheckSkill } from "./blindCheck";
+import type { UrgentBrief } from "./bonusFocus";
 
 /**
  * The bonus tutor: a second opinion on Opus 5.5 (bonus-node ticket). It gets one neutral goal and her whole
@@ -13,6 +14,16 @@ export const TUTOR_PROMPT = [
   "You are a tutor. This is your student.",
   "Goal: she can do {skill} on her own, and still can 30 days from now.",
   "You have her full record. You decide everything: what to teach, how, how much, and how often the bonus comes back.",
+  "Before you teach, write down your plan, why you chose it, and what score you expect.",
+].join("\n");
+
+/** BONUS-02: the owner's urgent ask, in his words ("teach it the most efficient way possible"). Pinned by a test. */
+export const URGENT_PROMPT = [
+  "You are a tutor. This is your student.",
+  "Urgent: she has a test on her current homework soon.",
+  "Goal: find the main misconception in her current homework from her wrong answers, and teach it the most efficient way possible so she can do it on her own.",
+  "You have her homework record. You decide everything: what the misconception is, how to teach it, how much, and how often the bonus comes back before the test.",
+  "Give her a few practice items taken from her homework.",
   "Before you teach, write down your plan, why you chose it, and what score you expect.",
 ].join("\n");
 
@@ -35,6 +46,18 @@ export const LESSON_CONTRACT = [
   "- Speaking: never use speechSynthesis or any built-in browser voice (the page is rejected if it does). To say something aloud, call parent.postMessage({ type: \"bonus_say\", id: <unique string>, text: <what to say> }, \"*\"). Sunny speaks it in her companion's real voice and, when it has finished, posts back to your window { type: \"bonus_said\", id } (with failed: true if it could not play). Lines are spoken one at a time in the order sent.",
   "- Her companion is outside the page and hears about your bonus separately; the page cannot talk to her.",
 ].join("\n");
+
+/** Urgent lessons also report each practice answer with what she answered; they are saved as practice, never as checks. */
+export const URGENT_CONTRACT = [
+  LESSON_CONTRACT,
+  "- In this lesson, after each practice answer call parent.postMessage({ type: \"bonus_answer\", correct: <boolean>, prompt: <short string>, response: <what she answered>, itemId: <the homework item id when it is one> }, \"*\").",
+].join("\n");
+
+/**
+ * How long the tutor's stream may be silent before it is cut (BONUS-02). The old fixed 300 s wall clock killed a lesson
+ * that was still being written (12/12: aborted at 300006 ms); a page plus its thinking can take longer than that.
+ */
+export const TUTOR_STALL_MS = 120000;
 
 const PLANNER_THINKING = /(theory|hypothes|prediction|rationale|journal|planner|decisiontrace|forecast|assumption|engagement|experiment|^bets?$|bet$)/i;
 const MAX_ARRAY = 40;
@@ -136,21 +159,19 @@ function deliverTool(firstBonus: boolean): Anthropic.Messages.Tool {
   };
 }
 
-export async function runTutor(input: {
-  client: Anthropic;
-  skill: BlindCheckSkill;
-  folder: ReturnType<typeof tutorFolder>;
-  firstBonus: boolean;
-  repairNotes?: string[];
-}): Promise<TutorDelivery> {
+/** What the tutor is asked: the experiment's skill with her folder, or (BONUS-02) an urgent homework brief. */
+export type TutorAsk = { firstBonus: boolean; repairNotes?: string[] } & (
+  | { skill: BlindCheckSkill; folder: ReturnType<typeof tutorFolder>; urgent?: undefined }
+  | { urgent: UrgentBrief; skill?: undefined; folder?: undefined }
+);
+
+export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise<TutorDelivery> {
   const tool = deliverTool(input.firstBonus);
+  const ask = input.urgent
+    ? [URGENT_PROMPT, "", URGENT_CONTRACT, "", "Her current homework record (JSON):", JSON.stringify(input.urgent)]
+    : [tutorPrompt(SKILL_LABELS[input.skill]), "", LESSON_CONTRACT, "", "Her record (JSON):", JSON.stringify(input.folder)];
   const user = [
-    tutorPrompt(SKILL_LABELS[input.skill]),
-    "",
-    LESSON_CONTRACT,
-    "",
-    "Her record (JSON):",
-    JSON.stringify(input.folder),
+    ...ask,
     ...(input.repairNotes?.length ? ["", "Your last page could not run because: " + input.repairNotes.join("; ")] : []),
     "",
     "Deliver this bonus with the deliver_bonus tool.",
@@ -161,7 +182,7 @@ export async function runTutor(input: {
     tools: [tool],
     tool_choice: { type: "tool", name: tool.name },
     messages: [{ role: "user", content: user }],
-  });
+  }, { stallTimeout: TUTOR_STALL_MS });
   const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
   if (!block || block.type !== "tool_use") throw new Error(`bonus_tutor_no_delivery stop=${message.stop_reason}`);
   const raw = block.input as { cyclePlan?: { plannedBonuses: number; spacingDays: number[] }; bet: TutorDelivery["bet"]; lessonHtml: string };
