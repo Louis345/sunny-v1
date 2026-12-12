@@ -63,6 +63,12 @@ export function BonusLayer({ childId, ready, onCompanion }: { childId: string; r
     return () => { cancelled = true; };
   }, [ready, refresh, onCompanion]);
 
+  // The star lives on the map only (BONUS-01): off the map it waits, unbeamed, for her to come back.
+  const onMap = stage === "star" && ready;
+  useEffect(() => {
+    if (stage === "star" && !ready) log("star", "[hidden-off-map]");
+  }, [stage, ready]);
+
   // While the tutor builds her bonus, check every few seconds (bounded).
   useEffect(() => {
     if (view?.phase !== "building" || stage === "hidden") return;
@@ -130,7 +136,7 @@ export function BonusLayer({ childId, ready, onCompanion }: { childId: string; r
   if (!view?.enabled) return null;
   return (
     <>
-      {stage === "star" ? <BonusStar onTap={() => void tapStar()} dim={view.phase === "building"} /> : null}
+      {onMap ? <BonusStar onTap={() => void tapStar()} dim={view.phase === "building"} /> : null}
       {stage === "check" && view.phase === "check" && view.items ? (
         <><BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onDone={() => void afterCheck()} /><WayOut onLeave={leave} /></>
       ) : null}
