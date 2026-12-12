@@ -41,7 +41,7 @@ Either way the rule "hide it with a flag that only covers the 3D hallway" is the
 ## Fix (one rule, one place)
 `App.tsx`: the companion layer is not rendered while her doors are shown (`subjectHallway.shown`). The
 `subjectHallway.companionInScene` term leaves `toggledOff` (the new rule covers it). One log line when the doors take
-the portrait away: ` 🎮 [companion-portrait] [hidden] [subject-doors]` (and `[shown] [left-doors]` on the way out).
+the portrait away: ` 🎮 [companion-portrait] [hidden] [subject-doors]` (and `[mounted] [doors-gone]` when the doors go away, including at session end). Her look is reported where it is resolved (`loadBoardPortraitLook`), so the 3D hallway reports it too and the screen report never says `look=unknown` at the doors; the 3D-only `companionInScene` flag is deleted from App and the doors gate.
 
 Lines that change: the `CompanionLayerWithCare` render becomes conditional; `toggledOff` loses one term; one small
 effect logs the change. Nothing else in the board, activities, or portrait component changes.
@@ -53,3 +53,4 @@ effect logs the change. Nothing else in the board, activities, or portrait compo
 | b | The portrait still renders on the board and in activities exactly as before (same mode rule, same props) | `noPortraitAtDoors.test.tsx` "the board and activities keep the same portrait rule"; existing `boardPortraitLook`, `portraitCorner`, `SidekickFloatsOnTop` tests stay green |
 | c | Leaving the doors into a subject shows the portrait again without a page reload | `noPortraitAtDoors.test.tsx` "opening a door tells App the doors are gone, so the portrait comes back" |
 | d | A log line when the doors hide the portrait, Law 5 format | `noPortraitAtDoors.test.tsx` "logs when the doors take the portrait away" |
+| e | At the doors the screen report still says what her companion wears (never `look=unknown` when the 3D hallway draws her) | `web/src/tests/hallwayReportsLook.test.tsx`; `noPortraitAtDoors.test.tsx` "her look is reported from one place" |

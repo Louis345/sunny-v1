@@ -686,9 +686,9 @@ function App() {
   const [selectedChildName, setSelectedChildName] = useState<string | null>(null);
   // Her subject doors (2026-12-01): the hallway is on screen, and whether her companion stands in it (3D).
   const [orbCompanionInScene, setOrbCompanionInScene] = useState(false);
-  const [subjectHallway, setSubjectHallway] = useState<{ shown: boolean; companionInScene: boolean }>({ shown: false, companionInScene: false });
-  const handleSubjectHallwayChange = useCallback((shown: boolean, companionInScene: boolean) => {
-    setSubjectHallway((prev) => (prev.shown === shown && prev.companionInScene === companionInScene ? prev : { shown, companionInScene }));
+  const [subjectHallway, setSubjectHallway] = useState<{ shown: boolean }>({ shown: false });
+  const handleSubjectHallwayChange = useCallback((shown: boolean) => {
+    setSubjectHallway((prev) => (prev.shown === shown ? prev : { shown }));
   }, []);
   const [loadingSafetyReleased, setLoadingSafetyReleased] = useState(false);
   const autoStartedAdventureVoiceRef = useRef<string | null>(null);
@@ -965,7 +965,7 @@ function App() {
     if (subjectHallway.shown === portraitAtDoorsRef.current) return;
     portraitAtDoorsRef.current = subjectHallway.shown;
     if (subjectHallway.shown) console.log(` 🎮 [companion-portrait] [hidden] [subject-doors] child=${activeProfileChildId ?? "none"}`);
-    else console.log(` 🎮 [companion-portrait] [shown] [left-doors] child=${activeProfileChildId ?? "none"}`);
+    else console.log(` 🎮 [companion-portrait] [mounted] [doors-gone] child=${activeProfileChildId ?? "none"}`);
   }, [subjectHallway.shown, activeProfileChildId]);
   const screenReportKey = JSON.stringify(kioskScreenReport({
     packet: plannerBoardPacket,

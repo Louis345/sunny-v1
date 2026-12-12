@@ -27,8 +27,8 @@ describe("DOOR-01: no companion portrait at the subject doors", { timeout: 10_00
     expect(app).not.toContain("subjectHallway.companionInScene");
   });
 
-  it("(a) the flat hallway never put her in the scene, so the old flag left the portrait up", () => {
-    // jsdom has no WebGL: the hallway draws flat, the gate reports shown=true, companionInScene=false.
+  it("(a) the doors gate reports only whether her doors are shown; the 3D-only flag is gone", () => {
+    // The old flag (companionInScene) was false for the flat hallway, so the portrait stayed up there.
     const onHallwayChange = vi.fn();
     vi.stubGlobal("fetch", vi.fn());
     render(
@@ -37,7 +37,8 @@ describe("DOOR-01: no companion portrait at the subject doors", { timeout: 10_00
         <div>her map</div>
       </SubjectDoorsGate>,
     );
-    expect(onHallwayChange).toHaveBeenLastCalledWith(true, false);
+    expect(onHallwayChange).toHaveBeenLastCalledWith(true);
+    expect(app).not.toContain("companionInScene");
   });
 
   it("(b) the board and activities keep the same portrait rule", () => {
@@ -57,13 +58,21 @@ describe("DOOR-01: no companion portrait at the subject doors", { timeout: 10_00
     );
     fireEvent.click(screen.getByRole("button", { name: "math door" }));
     await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 5000 });
-    expect(onHallwayChange).toHaveBeenLastCalledWith(false, false);
+    expect(onHallwayChange).toHaveBeenLastCalledWith(false);
     // App re-renders the layer from that same state; the portrait has no other gate at the doors.
     expect(app).toContain("onHallwayChange={handleSubjectHallwayChange}");
   });
 
   it("(d) logs when the doors take the portrait away, and when it comes back", () => {
     expect(app).toContain("console.log(` 🎮 [companion-portrait] [hidden] [subject-doors]");
-    expect(app).toContain("console.log(` 🎮 [companion-portrait] [shown] [left-doors]");
+    // Mounted, not "shown": at session end the gate unmounts too, and the finished session keeps the portrait off.
+    expect(app).toContain("console.log(` 🎮 [companion-portrait] [mounted] [doors-gone]");
+  });
+
+  it("her look is reported from one place, where it is resolved, so the doors (no portrait) still report it", () => {
+    const layer = readFileSync(resolve(process.cwd(), "src/components/CompanionLayer.tsx"), "utf8");
+    const lib = readFileSync(resolve(process.cwd(), "src/lib/boardPortraitLook.ts"), "utf8");
+    expect(layer).not.toContain("new CustomEvent(COMPANION_LOOK_SHOWN_EVENT");
+    expect(lib.match(/new CustomEvent\(COMPANION_LOOK_SHOWN_EVENT/g)).toHaveLength(1);
   });
 });
