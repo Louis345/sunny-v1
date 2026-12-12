@@ -82,7 +82,7 @@ describe("math intake through the one pipeline", () => {
     // Owner 2026-12-01: her record opens through the same door as every later board.
     // REL-01: the same instruments, behind the four tools (math intake has no allowed-value lists of her history).
     expect(requests[0]!.tools.map(tool => tool.name)).toEqual(["look", "decide", "build", "finish"]);
-    expect([...readDoorRequest(requests[0]).names].sort()).toEqual(["record_items", "add_problem", "add_stop", "add_reward", "set_daily_goal", "finish_intake", "read_record", "read_board_wording", "ask_parents", "allowed_values"].sort());
+    expect([...readDoorRequest(requests[0]).names].sort()).toEqual(["record_items", "add_problem", "add_stop", "add_reward", "set_daily_goal", "set_test_plan", "finish_intake", "read_record", "read_board_wording", "ask_parents", "allowed_values"].sort());
     const cycle = getLearningCycle(childId, homeworkId, { rootDir: f.rootDir })!;
     expect(cycle.domain).toBe("math");
     expect(cycle.boards).toHaveLength(1);

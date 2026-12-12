@@ -2,6 +2,7 @@ import { childCycles, normalizeGameVerdict, shelfFrom, verdictTrackRecord, type 
 import { compressRequestCopies, plannerDecisionProvenance, recordPlannerDecisionProvenance } from "./plannerProvenance";
 import { ANSWER_SHOWN, answerShown, logAnswerShown } from "./answerInWording";
 import type { DailyGoalOrder } from "./dailyGoals";
+import { testPlanOf } from "./testPlan";
 import {isDeepStrictEqual} from "node:util";
 import type { SchoolForecast } from "./schoolForecast";
 import { readyOnPaperSection, type PaperReadinessCall } from "./readyOnPaper";
@@ -788,7 +789,10 @@ export function parseCanonicalProgressionDecision(value: unknown): CanonicalProg
 /** A goal as the goal tool saves it; anything else reads as none. */
 function dailyGoalOf(value: unknown): DailyGoalOrder | undefined {
   const row = value && typeof value === "object" ? value as Record<string, unknown> : null;
-  return row && Number.isInteger(row.reps) && Number(row.reps) >= 1 && typeof row.why === "string" && row.why.trim() ? { reps: Number(row.reps), why: row.why.trim() } : undefined;
+  if (!(row && Number.isInteger(row.reps) && Number(row.reps) >= 1 && typeof row.why === "string" && row.why.trim())) return undefined;
+  // A plan to the test rides with the goal (ticket 2026-12-11-plan-to-the-test); one that does not read is left off.
+  const plan = testPlanOf(row.plan);
+  return { reps: Number(row.reps), why: row.why.trim(), ...(plan ? { plan } : {}) };
 }
 
 /** A saved self-review with all four of its fields; anything else reads as none (decisions before contract 56). */

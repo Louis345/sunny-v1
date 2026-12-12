@@ -43,6 +43,7 @@
     "sunny:homework:upload": "npx tsx src/scripts/uploadGradedHomework.ts",
     "sunny:homework:test-date": "npx tsx src/scripts/setHomeworkTestDate.ts",
     "sunny:forecast:lock": "npx tsx src/scripts/lockSchoolForecast.ts",
+    "sunny:test-plan:report": "npx tsx src/scripts/testPlanReport.ts",
     "sunny:ready": "npx tsx src/scripts/readyOnPaperReport.ts",
     "sunny:predictions": "npx tsx src/scripts/predictionHistory.ts",
     "sunny:ledger:backfill": "npx tsx src/scripts/backfillSessionLedger.ts",

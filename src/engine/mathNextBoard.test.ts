@@ -138,7 +138,7 @@ describe("Reina's math next board (one next-board toolkit for both subjects)", (
     expect(robot.requests[0].model).toBe("claude-opus-5-5");
     expect(robot.requests[0].tools.map((tool: any) => tool.name)).toEqual(["look", "decide", "build", "finish"]);
     const conv = readDoorRequest(robot.requests[0]);
-    expect([...conv.names].sort()).toEqual(["decide", "add_step", "add_reward", "read_record", "read_board_wording", "ask_parents", "set_daily_goal", "add_problem", "remove_step", "set_order", "add_choice", "note_game", "finish_board", "allowed_values"].sort());
+    expect([...conv.names].sort()).toEqual(["decide", "add_step", "add_reward", "read_record", "read_board_wording", "ask_parents", "set_daily_goal", "set_test_plan", "add_problem", "remove_step", "set_order", "add_choice", "note_game", "finish_board", "allowed_values"].sort());
     const addStep = conv.schema("add_step");
     expect(conv.offered("add_step", "built_in")).toEqual(["generated-game"]);
     // Her worksheet problems are named in the opening; problems the Planner writes add ids as it writes, with no cap
