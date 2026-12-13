@@ -12,16 +12,19 @@ import { openingOf, readDoorRequest } from "../scripts/fixtures/plannerDoorReque
 import { runItemsIntake } from "../scripts/itemsIntake";
 import { recordGradedTest } from "../scripts/recordGradedTest";
 import { familyDay } from "../utils/familyCalendar";
+import { cycleTrackRecordRows } from "./forecastTrackRecord";
 import { getLearningCycle } from "./learningCycleRepository";
+import { returnedWorkCalibrationId } from "./longitudinalLearning";
 import * as runtime from "./learningCycleRuntime";
 import type { ToolLoopRequest } from "./plannerToolLoop";
 import type { SpellingGameClient } from "./spellingGameBuilder";
+import * as trackRecordModule from "../chart/spelling/trackRecord";
 import { FORECAST_TRACK_RECORD_BUDGET_CHARS, trackRecordSection as renderTrackRecord, type TrackRecordRow } from "../chart/spelling/trackRecord";
 import { longHistoryCycle } from "../scripts/fixtures/longHistory";
 import { OPENING_BUDGET_CHARS, tutorOpening } from "./tutorOpening";
 
 // TRACK-01 (owner, 2026-12-13; ticket docs/tickets/session-2026-12-13/TRACK-01-track-record-on-page-one.md). On every
-// scored school test the forecasts were far below her real score, in every confidence band, and the gap did not shrink.
+// scored school test was compared with its forecast one at a time, and no forecaster was shown the comparison.
 // Why a human caught it: he put the forecasts beside the graded papers by hand. Why the logs did not: each forecast is
 // scored alone (a ` 🎮 [school-forecast] [scored]` line, a bond row per word) and nothing ever lines the scores up as a
 // series. Why the lab missed it: every forecast test checks one forecast against one test; none checks that the next
@@ -251,7 +254,7 @@ describe("TRACK-01 at implement: budget, frozen questions, the log", () => {
 // ---------------------------------------------------------------------------------------------------------------
 const words = ["lumo", "brisk", "tavel", "orrin"];
 const at = "2026-10-03T12:00:00.000Z";
-function spellingWeeks(db: ChartDatabase, weeks: number, school: (id: string) => Record<string, unknown> = () => ({})) {
+function spellingWeeks(db: ChartDatabase, weeks: number, school: (id: string) => Record<string, unknown> = () => ({}), beforeSchool?: (id: string, fact: (type: any, payload: any) => unknown) => void) {
   const fact = (type: any, payload: any, cites: string[] = []) => recordFact(db, type, payload, { occurred_at: at, cites });
   const answer = (assignmentId: string, word: string, instrument: string, sessionId: string) => {
     const p = fact("item.presented", { assignmentId, sessionId, itemId: `${sessionId}:${word}`, word, acceptedForms: [word], instrument, role: "measure", protocolVersion: 1, shown: { lettersVisible: false, hint: false, companionHelp: false } });
@@ -266,6 +269,7 @@ function spellingWeeks(db: ChartDatabase, weeks: number, school: (id: string) =>
     const recall = words.map(word => answer(id, word, "recall_check", `${id}-recall`));
     // Each week the forecaster says 40% per word; she gets every word right on the paper: 40% vs 100%, -60 points.
     fact("readiness.forecast", { assignmentId: id, probabilities: words.map(word => ({ word, pCorrect: 0.4 })), uncertainty: "lab", missingEvidence: [], responseIds: recall.map(r => r.event_id) }, recall.map(r => r.event_id));
+    beforeSchool?.(id, fact);
     fact("school_test.recorded", { assignmentId: id, testDate: "2026-10-09", photoHash: "b".repeat(64), results: words.map(word => ({ word, correct: true, writtenResponse: word })), ...school(id) });
   }
   const next = "lab-week-next";
@@ -304,3 +308,59 @@ describe("TRACK-01: the spelling forecaster packet carries its own series", () =
     });
   });
 });
+
+// Review of the TRACK-01 PR (2026-12-13): the guards a reader would otherwise have to trust.
+describe("TRACK-01 review: the spelling bond, coverage, the baseline and failures", () => {
+  it("the Planner's per-word school forecasts count only school_test_correct locks, and a word with no lock is named as coverage, not dropped", () => {
+    withChart(db => {
+      const lock = (id: string, word: string, chance: number, modelId: string, metric = "school_test_correct", day = "2026-10-05") => ({ assignmentId: id, predictionId: `${id}:${word}:${modelId}:${metric}:${day}`, word, metric,
+        expected: { min: chance, max: chance }, confidence: null, predictedErrors: [], rationale: null, horizon: null, modelId, lockedAt: `${day}T12:00:00.000Z` });
+      const next = spellingWeeks(db, 1, () => ({}), (id, fact) => {
+        // Three of four words forecast by the Planner (two locks on "lumo"), code's baseline on the same three, and a
+        // recall prediction of another metric that must not be read as a school forecast.
+        for (const [word, chance] of [["lumo", 0.2], ["brisk", 0.5], ["tavel", 0.5]] as const) {
+          fact("prediction.locked", lock(id, word, chance, "claude-lab"));
+          fact("prediction.locked", lock(id, word, 0.5, "code-baseline-v1"));
+        }
+        fact("prediction.locked", lock(id, "lumo", 0.5, "claude-lab", "school_test_correct", "2026-10-06"));
+        fact("prediction.locked", lock(id, "orrin", 0.99, "claude-lab", "unassisted_recall_accuracy"));
+      });
+      const summary = summaryOf(buildPlannerPacket(exportEvents(db), next));
+      const row = summary.split("\n").find(line => line.includes("your school_test_forecast")) ?? "";
+      expect(row, summary).toContain("forecast 50%");
+      expect(row).toContain("her score on the 3 of 4 tested words it covered 100%");
+      expect(row).toContain("error -50 pts");
+      expect(row).toContain("code baseline 50%, error -50 pts");
+      expect(row).toContain("latest lock 2026-10-06");
+      expect(row).toContain("2 locks in all");
+    });
+  });
+
+  it("a spelling test plan shows no whole-test baseline made from one word's chance", () => {
+    const cycle = { childId: "test-child", homeworkId: "hw-lab-spelling", domain: "spelling", observations: [],
+      evidenceSources: [{ sourceId: "graded:lab", type: "graded_work", fileFingerprint: "f".repeat(64), sourceFile: "lab.pdf", provenance: "caregiver", capturedAt: "2026-10-10T00:00:00.000Z", testDate: "2026-10-09",
+        assignmentLink: { homeworkId: "hw-lab-spelling", method: "explicit_selection", confidence: 1, confirmedBy: "caregiver" }, status: "confirmed" }],
+      calibrations: [{ calibrationId: returnedWorkCalibrationId("graded:lab", "hw-lab-spelling"), gradedAt: "2026-10-09T12:00:00.000Z", score: 1, status: "inconclusive", gradedItems: [] }],
+      schoolForecasts: [{ predictionId: "b1", modelId: "code-baseline-v1", constructId: "spelling:lumo", expectedMetric: { key: "school_test_correct", min: 0.25, max: 0.25 }, createdAt: "2026-10-05T12:00:00.000Z", lockedAt: "2026-10-05T12:00:00.000Z" }],
+      testPlans: [{ planId: "p1", stage: "next-board", lockedAt: "2026-10-05T12:00:00.000Z", why: "lab", testDate: "2026-10-09", repsToPass: 8, testScore: { min: 0.6, max: 0.8 }, days: [] }] } as never;
+    const plan = cycleTrackRecordRows(cycle).find(row => row.kind === "test_plan");
+    expect(plan).toBeDefined();
+    expect(plan!.baseline).toBeNull();
+  });
+
+  it("the spelling forecaster's packet says its track record is unavailable instead of failing the stage", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const broken = new Proxy([], { get: (target, key) => key === "filter" || key === Symbol.iterator ? () => { throw new Error("lab reader broke"); } : Reflect.get(target, key) }) as never;
+    const { packetTrackRecord } = trackRecordModule;
+    expect(packetTrackRecord(broken)).toEqual({ rows: [], summary: "Track record unavailable: lab reader broke" });
+    expect(error.mock.calls.map(call => String(call[0]))).toContain(" 🎮 [forecast-track-record] [packet] [failed] reason=lab reader broke");
+  });
+
+  it("every row is one look away: read_record forecast_track_record in the frozen next-board question", async () => {
+    const lab = await buildMathLab();
+    const rel = (fs.readdirSync(lab.rootDir, { recursive: true }) as string[]).map(String).find(name => name.endsWith("tools.question.json") && name.includes(lab.second))!;
+    const record = (JSON.parse(fs.readFileSync(path.join(lab.rootDir, rel), "utf8")) as { facts: { record: Record<string, unknown> } }).facts.record;
+    expect((record.forecast_track_record as TrackRecordRow[]).map(row => [row.homeworkId, row.kind])).toEqual([[lab.first, "school_test_forecast"], [lab.first, "test_plan"]]);
+  });
+});
+

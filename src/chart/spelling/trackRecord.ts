@@ -23,6 +23,8 @@ export type TrackRecordRow = {
   forecast: { min: number; max: number }; lockedAt: string | null; locks: number;
   score: number; baseline: number | null; accommodations: string[];
   plan?: { repsToPass: number; repsReached: number };
+  /** Spelling: how many tested words the forecast covered; the score and baseline are on those words. Absent = the whole paper. */
+  coverage?: { forecast: number; tested: number };
 };
 
 const points = (share: number) => Math.round(share * 100);
@@ -45,7 +47,8 @@ export function trackRecordLine(row: TrackRecordRow): string {
   const conditions = row.accommodations.length ? `; test taken with: ${row.accommodations.join(', ')}` : '; accommodations: none recorded';
   const baseline = row.baseline === null ? '' : `; code baseline ${points(row.baseline)}%, error ${signed(signedError({ min: row.baseline, max: row.baseline }, row.score))} pts`;
   const plan = row.plan ? `${row.plan.repsToPass} reps to pass, she reached ${row.plan.repsReached} before the test; ` : '';
-  return `- ${row.subject} ${row.homeworkId}, test ${row.testDate}, ${KIND_LABEL[row.kind]}: ${plan}forecast ${range(row.forecast)} (${lock}); her score ${points(row.score)}% (${inside} the forecast); error ${signed(signedError(row.forecast, row.score))} pts${baseline}${conditions}`;
+  const covered = row.coverage && row.coverage.forecast < row.coverage.tested ? ` on the ${row.coverage.forecast} of ${row.coverage.tested} tested words it covered` : '';
+  return `- ${row.subject} ${row.homeworkId}, test ${row.testDate}, ${KIND_LABEL[row.kind]}: ${plan}forecast ${range(row.forecast)} (${lock}); her score${covered} ${points(row.score)}% (${inside} the forecast); error ${signed(signedError(row.forecast, row.score))} pts${baseline}${conditions}`;
 }
 
 const byTest = (a: TrackRecordRow, b: TrackRecordRow) => a.testDate.localeCompare(b.testDate) || a.homeworkId.localeCompare(b.homeworkId) || a.kind.localeCompare(b.kind);
@@ -67,24 +70,31 @@ export function chartTrackRecordRows(events: readonly ChartEvent[], through = In
   return facts.filter(e => e.type === 'school_test.recorded').flatMap(e => {
     const school = e.payload as Payloads['school_test.recorded'];
     const id = school.assignmentId, accommodations = [...(school.accommodations ?? [])];
+    // One score per paper: her marks on the words a forecast covered, from the school test row itself.
+    const right = new Map(school.results.map(result => [result.word, result.correct]));
+    const share = (words: readonly string[]) => words.filter(word => right.get(word)).length / words.length;
+    const coverage = (words: readonly string[]) => ({ forecast: words.length, tested: school.results.length });
     const rows: TrackRecordRow[] = [];
     const day = evaluateForecast(facts, id);
     if (day.rows.length) {
-      const mean = (key: 'pCorrect' | 'actual') => day.rows.reduce((sum, row) => sum + row[key], 0) / day.rows.length;
+      const words = day.rows.map(row => row.word), p = day.rows.reduce((sum, row) => sum + row.pCorrect, 0) / words.length;
       const made = facts.find(f => f.type === 'readiness.forecast' && f.payload.assignmentId === id);
-      rows.push({ subject: 'spelling', kind: 'readiness_forecast', homeworkId: id, testDate: school.testDate, forecast: { min: mean('pCorrect'), max: mean('pCorrect') },
-        lockedAt: made?.recorded_at ?? null, locks: 1, score: mean('actual'), baseline: null, accommodations });
+      rows.push({ subject: 'spelling', kind: 'readiness_forecast', homeworkId: id, testDate: school.testDate, forecast: { min: p, max: p },
+        lockedAt: made?.recorded_at ?? null, locks: 1, score: share(words), baseline: null, accommodations, coverage: coverage(words) });
     }
     const bond = scoreLockedPredictions(facts, id);
     if (bond?.rows.length) {
       const isBase = (modelId: string | null) => String(modelId ?? '').startsWith('code-baseline');
       const forecasts = (row: (typeof bond.rows)[number], base: boolean) => row.predictions.filter(p => p.metric === 'school_test_correct' && isBase(p.modelId) === base);
-      const planner = bond.rows.map(row => forecasts(row, false).at(-1)), baseline = bond.rows.map(row => forecasts(row, true).at(-1));
-      if (planner.every(Boolean)) {
-        const n = bond.rows.length, mean = (list: typeof planner, key: 'min' | 'max') => list.reduce((total, p) => total + p!.expected[key], 0) / n;
-        rows.push({ subject: 'spelling', kind: 'school_test_forecast', homeworkId: id, testDate: school.testDate, forecast: { min: mean(planner, 'min'), max: mean(planner, 'max') },
-          lockedAt: planner.map(p => p!.lockedAt).sort().at(-1) ?? null, locks: new Set(bond.rows.flatMap(row => forecasts(row, false).map(p => p.lockedAt))).size,
-          score: bond.summary.right / n, baseline: baseline.every(Boolean) ? mean(baseline, 'min') : null, accommodations });
+      // A word with no Planner lock before the test is not dropped silently: the row says how many words it covered.
+      const covered = bond.rows.filter(row => forecasts(row, false).length);
+      if (covered.length) {
+        const words = covered.map(row => row.word);
+        const latest = covered.map(row => forecasts(row, false).at(-1)!), base = covered.map(row => forecasts(row, true).at(-1));
+        const mean = (key: 'min' | 'max') => latest.reduce((total, p) => total + p.expected[key], 0) / words.length;
+        rows.push({ subject: 'spelling', kind: 'school_test_forecast', homeworkId: id, testDate: school.testDate, forecast: { min: mean('min'), max: mean('max') },
+          lockedAt: latest.map(p => p.lockedAt).sort().at(-1) ?? null, locks: new Set(covered.flatMap(row => forecasts(row, false).map(p => p.lockedAt))).size,
+          score: share(words), baseline: base.every(Boolean) ? base.reduce((total, p) => total + p!.expected.min, 0) / words.length : null, accommodations, coverage: coverage(words) });
       }
     }
     return rows;
@@ -93,6 +103,13 @@ export function chartTrackRecordRows(events: readonly ChartEvent[], through = In
 
 /** What the spelling forecaster's packet carries beside its raw accuracy rows. */
 export function packetTrackRecord(events: readonly ChartEvent[], through = Infinity): { rows: TrackRecordRow[]; summary: string } {
-  const rows = chartTrackRecordRows(events, through).sort(byTest);
+  let rows: TrackRecordRow[];
+  // The packet never waits on this summary: a failure is logged and said in the packet, and the stage goes on.
+  try { rows = chartTrackRecordRows(events, through).sort(byTest); }
+  catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(` 🎮 [forecast-track-record] [packet] [failed] reason=${reason}`);
+    return { rows: [], summary: `Track record unavailable: ${reason}` };
+  }
   return { rows, summary: rows.length ? ['Forecasts against her graded tests, oldest first (computed by code; error = forecast minus her score, in points: negative means the forecast was below her score):', ...rows.map(trackRecordLine)].join('\n') : 'No graded test scored against a forecast yet.' };
 }

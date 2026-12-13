@@ -10,8 +10,8 @@ As a parent, I want each forecast to see how its past forecasts compared with he
 over time.
 
 ## What happens today
-On every scored school test so far the forecasts were far below her real score, in every confidence band, and the gap
-did not shrink from test to test. No forecaster is ever shown its own error as a series.
+Each forecast of a school test is scored alone. No forecaster is ever shown its own error as a series, so a pattern in
+that error (always too low, always too high) is invisible to the one making the next forecast.
 
 | Forecast | Made by | Scored where | What the next forecaster of that kind sees |
 |---|---|---|---|
@@ -33,15 +33,15 @@ Code computes; the AI decides what to do with it. No wording tells the forecaste
    her score, the **signed error = forecast minus her score, in percentage points** (negative = the forecast was below
    her score; for a range, against its middle, and whether she landed inside it), and code's baseline locked beside it
    with its own signed error. Kinds: `readiness.forecast`, canonical `school_test_forecast`, `set_test_plan` (reps to
-   pass vs reps reached, and score range vs score). One code module computes it from the chart and the cycles; every
+   pass vs reps reached, and score range vs score). Code computes it in two halves, the chart's (`src/chart/spelling/trackRecord.ts`) and the cycles' (`src/engine/forecastTrackRecord.ts`); every
    reader below uses that module (one fact, one place).
 2. **The test's recorded conditions beside its score:** the accommodations on the paper (`graded_test.recorded`
    already has them; `school_test.recorded` gains the same optional field) and, when recorded, that Sunny's own checks
-   were taken without them.
+   were taken without them (not built: Sunny records no conditions on its own checks yet; out of scope below).
 3. **A short plain summary on page one of every decision that makes a forecast:**
    - the canonical Planner's opening (`tutorOpening`), which is also the page `set_test_plan` and `school_test_forecast`
      are decided from: a section titled `Your forecasts against her graded tests` with one `- ` line per scored test,
-     oldest first, then one line with the series of signed errors;
+     oldest first (the rows in order are the series; built without a separate series line);
    - the spelling forecaster's packet: a `trackRecord` field beside the raw `accuracy` rows, `{ rows, summary }`, with
      the same summary text.
    The raw rows stay reachable: `read_record school_forecasts` / `prediction_evaluations`, `read_past_weeks week`, and
@@ -50,7 +50,7 @@ Code computes; the AI decides what to do with it. No wording tells the forecaste
    tests, not with boards. The REL-01 budget (`OPENING_BUDGET_CHARS`, `tutorOpening.ts:12`) still holds; if a child
    ever has more graded tests than fit, the oldest are counted in a closing line that points to the tool, never dropped
    silently.
-5. **Logged:** ` 🎮 [track-record] [included] child=<id> stage=<stage> kind=<kind> tests=<n> chars=<n>`, and `[none]`
+5. **Logged:** ` 🎮 [forecast-track-record] [included] child=<id> stage=<stage> subject=<subject> rows=<n> tests=<n> chars=<n>` (built without `kind`; the rows carry it), and `[none]`
    when there is no scored test yet (no section then).
 6. **Frozen questions replay unchanged:** a question frozen before this change (`*-tools.question.json`) keeps its
    saved prompt, like NOTEBOOK-01.
@@ -115,6 +115,10 @@ words and numbers).
 | 7 | Budget: the opening with the section stays within `OPENING_BUDGET_CHARS` and does not grow with boards | `with twelve graded tests the opening stays inside the REL-01 budget, and rows left out are counted` (and the REL-01 size test in `tutorOpening.test.ts`) |
 | 8 | A question frozen before the change replays byte for byte | `a question frozen before this change replays its saved prompt byte for byte, without the section` |
 | 9 | Logged once per decision with subject and counts | `logs once per decision: none before any graded test, included (with counts) after one` |
+| 10 | Spelling rows count only the Planner's `school_test_correct` locks, and a word without a lock is named as coverage | `the Planner's per-word school forecasts count only school_test_correct locks, and a word with no lock is named as coverage, not dropped` |
+| 11 | A spelling test plan never shows one word's baseline chance as a whole-test baseline | `a spelling test plan shows no whole-test baseline made from one word's chance` |
+| 12 | The packet says the record is unavailable instead of failing the stage | `the spelling forecaster's packet says its track record is unavailable instead of failing the stage` |
+| 13 | Every row is reachable by `read_record forecast_track_record` | `every row is one look away: read_record forecast_track_record in the frozen next-board question` |
 
 ## Out of scope
 - Deciding the two-spelling-forecasts question (above); retiring any forecaster.

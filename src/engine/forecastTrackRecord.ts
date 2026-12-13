@@ -43,7 +43,8 @@ export function cycleTrackRecordRows(cycle: LearningCycleRecordV2, events: reado
     const plans = testPlanReport(cycle, { testDate, score });
     const plan = plans.at(-1);
     if (plan) rows.push({ subject: cycle.domain, kind: "test_plan", homeworkId: cycle.homeworkId, testDate, forecast: plan.testScore, lockedAt: plan.lockedAt, locks: plans.length,
-      score, baseline: plan.baseline, accommodations, plan: { repsToPass: plan.repsToPass, repsReached: plan.repsReached } });
+      // Code's whole-test baseline only (school_test_percent); a spelling cycle's per-word baseline chances are not a test score.
+      score, baseline: baseline ? baseline.expectedMetric.min : null, accommodations, plan: { repsToPass: plan.repsToPass, repsReached: plan.repsReached } });
     return rows;
   });
 }

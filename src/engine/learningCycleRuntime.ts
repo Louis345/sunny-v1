@@ -1186,7 +1186,7 @@ export async function askPlanner(
       :pastNotebook({childId:cycle.childId,stage:decisionStage,subject:cycle.domain,targets:cycle.assignment.targets,archive:pastWeeks,current:()=>pastWeekOf(cycle,{rootDir:opts.rootDir,homework:chart.homework as HomeworkSources})});
     // TRACK-01 (owner 2026-12-13): her forecasts against her graded tests, this subject, on page one; every lock one look away.
     const trackRecord=fs.existsSync(path.join(draftDir,`${decisionStage}-tools.question.json`))
-      ?(console.log(` 🎮 [forecast-track-record] [frozen-question] child=${cycle.childId} stage=${decisionStage}`),{rows:[],text:""})
+      ?(console.log(` 🎮 [forecast-track-record] [frozen-question] child=${cycle.childId} stage=${decisionStage} subject=${cycle.domain}`),{rows:[],text:""})
       :(()=>{try{return forecastTrackRecordPage({childId:cycle.childId,stage:decisionStage,subject:cycle.domain,cycles:readCanonicalCycles(cycle.childId,opts.rootDir),events:readChartEvents(cycle.childId)});}
         catch(error){console.error(` 🎮 [forecast-track-record] [failed] child=${cycle.childId} stage=${decisionStage} reason=${error instanceof Error?error.message:String(error)}`);return {rows:[],text:""};}})();
     record.forecast_track_record=trackRecord.rows;
