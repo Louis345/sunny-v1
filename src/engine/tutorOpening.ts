@@ -101,6 +101,8 @@ export type TutorOpeningInput = {
   systemBlocked?: string;
   /** NOTEBOOK-01: her earlier conclusions in its own words (pastNotebook), right under who the tutor is. */
   notebook?: string;
+  /** TRACK-01: her forecasts against her graded tests (forecastTrackRecordPage), beside the graded line; empty when none is scored. */
+  trackRecord?: string;
 };
 
 export function tutorOpening(input: TutorOpeningInput): string {
@@ -124,6 +126,7 @@ export function tutorOpening(input: TutorOpeningInput): string {
     `Due for review on this board, weakest first${input.schoolTest.daysLeft !== null && input.schoolTest.daysLeft <= TEST_WEEK_DAYS ? " (test week: every item not solid yet)" : ""}: ${due.length ? due.map(id => label.get(id) ?? id).join(", ") : "nothing due"}`,
     `The child now: ${childLine(input.child)}`,
     gradedLine(input.cycle),
+    ...(input.trackRecord?.trim() ? [input.trackRecord.trim()] : []),
     `Notes from her parents and tutors (newest ${Math.min(5, input.notes.length)} of ${input.notes.length}; look read_record teaching_notes for all):`,
     ...(input.notes.length ? input.notes.slice(-5).map(note => `- ${clip(note)}`) : ["- None yet."]),
     `Allowed progression actions: ${input.allowedActions.join(", ")}`,

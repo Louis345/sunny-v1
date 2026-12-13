@@ -143,7 +143,7 @@ export function readPastWeeks(childId: string, opts: { rootDir?: string; homewor
   const weeks = readCanonicalCycles(id, opts.rootDir).filter(cycle => !skip.has(cycle.homeworkId)).map(cycle => pastWeekOf(cycle, opts))
     .sort((a, b) => b.started.localeCompare(a.started) || a.homeworkId.localeCompare(b.homeworkId));
   const claims = skip.size === 1 ? readClaims(id, [...skip][0]) : undefined;
-  const bonded = readBonds(id);
+  const bonded = readChartEvents(id);
   if (bonded) for (const week of weeks) { const lines = predictionHistoryLines(bonded, week.homeworkId); if (lines.length) week.bonded = lines; }
   console.log(` 🎮 [past-weeks] [read] [ok] child=${id} weeks=${weeks.length} excluded=${[...skip].join(",") || "none"} claims=${claims ? claims.rows.length : "unavailable"}`);
   return { version: 1, childId: id, weeks, ...(claims ? { claims } : {}), pageOneNotes: true };
@@ -165,8 +165,8 @@ function readClaims(childId: string, planning: string): PastWeeksArchive["claims
   }
 }
 
-/** Her chart's events for the prediction bond; no chart, no bond lines. */
-function readBonds(childId: string) {
+/** Her chart's events (the prediction bond, her forecast track record); no chart, none. */
+export function readChartEvents(childId: string) {
   if (!process.env.SUNNY_CHART_DIR?.trim()) return undefined;
   let db: ReturnType<typeof openChart> | undefined;
   try {
