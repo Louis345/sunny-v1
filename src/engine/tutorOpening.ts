@@ -113,7 +113,7 @@ export function tutorOpening(input: TutorOpeningInput): string {
     ...(input.notebook?.trim() ? [input.notebook.trim()] : []),
     `${input.goal} ${input.schoolTest.line}`,
     "Your four tools: look reads any part of her record, a page at a time (this page is the summary; look only for what it does not answer). decide records your call for this board: status, reason, forecast, daily goal, notes for her parents, verdicts on games. build places each stop. finish shows the board as she will see it, once; call it again to accept. Decide first, then build, then finish.",
-    "Sunny runs each stop as you write it. The board she has now stays as it is; yours opens when she chooses it. The kiosk shows up to 7 stops along any one path, counting the start, the choice and the finish. She sees each stop's title; her companion talks with her during each activity.",
+    "Sunny runs each stop as you write it. The board she has now stays as it is; yours opens when she chooses it. The kiosk shows up to 7 stops along any one path, counting the start, the choice and the finish. She sees each stop's title; her companion talks with her during each activity. Her companion can take any part you give her in a stop: a character in a game, a rival, a reader, a quiet presence. Feel free to use her if it is warranted; say so in the stop's story, which the game builder and her companion both read.",
     `Games Sunny can run or build for her: ${JSON.stringify(input.menu)}`,
     ...(input.rules ?? []).filter(Boolean),
     ...(input.systemBlocked?.trim() ? [input.systemBlocked.trim()] : []),
