@@ -29,7 +29,9 @@ export async function requestPlannerMessage(
   params: Anthropic.Messages.MessageCreateParamsNonStreaming,
   /** stallTimeout (streamed requests only, BONUS-02): cut the stream when no event arrives for this long, instead of
    * at a fixed wall clock, under a hard ceiling of STREAM_CEILING_MS. A long answer still being written is kept. */
-  options: { timeout?: number; stallTimeout?: number; onRequest?: (request: unknown) => void } = {},
+  /** thinkingDisplay (adaptive models only): "summarized" streams thinking text, so a long think shows up as stream events
+   * instead of silence (the default display streams thinking blocks with empty text, and the SDK drops pings). */
+  options: { timeout?: number; stallTimeout?: number; thinkingDisplay?: 'summarized'; onRequest?: (request: unknown) => void } = {},
 ): Promise<Anthropic.Messages.Message> {
   const policy = plannerTransportPolicy(params.model, params.max_tokens, options.timeout);
   const stall = policy.streaming && options.stallTimeout ? options.stallTimeout : undefined;
@@ -37,7 +39,10 @@ export async function requestPlannerMessage(
   const controller = new AbortController();
   const signal = stall ? controller.signal : AbortSignal.timeout(policy.timeout);
   const requestOptions = { timeout: policy.timeout, maxRetries: 0, signal };
-  const request = policy.effort ? { ...params, max_tokens: policy.maxTokens, tool_choice: { type: 'auto' as const }, output_config: { effort: policy.effort } } : params;
+  // The pinned SDK types predate adaptive thinking; the field is sent as JSON exactly as written.
+  const thinking = policy.effort && options.thinkingDisplay
+    ? { thinking: { type: 'adaptive', display: options.thinkingDisplay } as unknown as Anthropic.Messages.ThinkingConfigParam } : {};
+  const request = policy.effort ? { ...params, max_tokens: policy.maxTokens, tool_choice: { type: 'auto' as const }, output_config: { effort: policy.effort }, ...thinking } : params;
   options.onRequest?.(request);
   const started = Date.now();
   console.log(` 🎮 [planner-transport] [request] [requested] model=${params.model} streaming=${policy.streaming} timeout_ms=${deadline}${stall ? ` stall_ms=${stall}` : ''} max_tokens=${policy.maxTokens} request_chars=${JSON.stringify(request).length}`);
