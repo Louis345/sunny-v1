@@ -361,8 +361,9 @@ export function handleWsConnection(
           nodeId: payload.nodeId,
           nodeType: payload.nodeType,
           currentUnlockedNodeId: payload.currentUnlockedNodeId,
+          // Steering audit 2026-12-13: a fact for her companion, not a script; whether and what to say is hers.
           instruction:
-            "Locked map node tapped. Reply in one short warm sentence that encourages finishing the unlocked activity first. Do not start a new game.",
+            "She tapped a stop on her map that is still locked; it will not open from this tap. It opens after the stop that is open now. Whether you say anything about it, and what, is yours.",
         });
         break;
       }
