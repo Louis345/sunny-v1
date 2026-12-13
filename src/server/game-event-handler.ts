@@ -5,7 +5,7 @@
 
 import { subjectDoorEventRecord } from "./subjectDoors";
 import { noteGamePace } from "./gamePace";
-import { finishItemAttempts, itemWasHinted, noteItemAnswer, noteItemHint, noteItemOpened, takeServerTries } from "./itemAttemptFacts";
+import { finishItemAttempts, itemWasHinted, noteItemAnswer, noteItemHint, noteItemOpened, serverResponseTimes, takeServerTries } from "./itemAttemptFacts";
 import { takeCompanionHelpItemIds } from "./companionItemHelp";
 import { isSpellingPracticeContinuation } from "../engine/learningCycleRepository";
 import { recordClockAttempt } from "../engine/clockTracker";
@@ -289,6 +289,7 @@ function saveMathTriesLeftOpen(childId: string, nodeId: string, launchToken: unk
       completed: false, earlyExit: true, accuracy: 0, timeSpent_ms: 0, companionHelpItemIds: takeCompanionHelpItemIds(childId, nodeId),
       // Code scores each try from the item's frozen contract; no game claim is used.
       targetResults: [...tries].map(([target, list]) => ({ target, correct: false, attemptedValue: list.at(-1)!.attemptedValue, tries: list })),
+      serverResponseTimes: new Map([...tries].map(([target, list]) => [target, list.map(entry => entry.responseTime ?? null)])),
     } });
   } catch (error) {
     console.error(` 🎮 [learning-cycle] [left-early] [failed] child=${childId} node=${nodeId}`, error);

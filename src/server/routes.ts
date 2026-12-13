@@ -2,7 +2,7 @@ import { companionAbilitiesLine } from "./companionTurnTaking";
 import { noteVoiceUsage } from "./usageLedger";
 import { holdCompletion, raiseParentAlert } from "../engine/sunnyHealth";
 import { kioskLiveWeather } from "./liveWeather";
-import { takeServerTries, withServerTries } from "./itemAttemptFacts";
+import { serverResponseTimes, takeServerTries, withServerTries } from "./itemAttemptFacts";
 import { recordWardrobeSignal } from "./wardrobeSignals";
 import { typedSpellingForChart } from "./spellingKeyboardInput";
 import { takeCompanionHelpItemIds } from "./companionItemHelp";
@@ -1107,6 +1107,12 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         if(!launch && process.env.SUNNY_CHART_DIR?.trim() && !process.env.SUNNY_CERTIFICATION_RUN_ID)throw new Error('spelling_completion_launch_required');
         if (launch && (beforeNode?.implementationType === 'word-radar' || beforeCycle.observations.some(row => row.sourceId === `activity:${nodeId}:recall` && row.confounds.includes(`launch_id:${launch.launchId}`)))) captureLaunchId = launch.launchId;
       }
+      // Code's own record of every try wins over a built game's summary (BUGS.md 2026-11-13, answers lost), with
+      // Sunny's clock on each try it saw (TIMING-01).
+      type Row = { target: string; correct: boolean; attemptedValue?: string; responseTime_ms?: number; scaffoldLevel?: number };
+      const seenTries = Array.isArray(body.result.targetResults) && beforeCycle && beforeCycle.domain !== "spelling" ? takeServerTries(childId, nodeId) : undefined;
+      const targetResults = Array.isArray(body.result.targetResults)
+        ? (seenTries ? withServerTries(body.result.targetResults as Row[], seenTries) : body.result.targetResults as Row[]) : undefined;
       completionInput = {
         childId,
         homeworkId,
@@ -1120,12 +1126,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           earlyExit: body.result.earlyExit === true,
           accuracy: Number.isFinite(accuracy) ? accuracy : 0,
           timeSpent_ms: Math.max(0, Number(body.result.timeSpent_ms ?? 0) || 0),
-          // Code's own record of every try wins over a built game's summary (BUGS.md 2026-11-13, answers lost).
-          targetResults: Array.isArray(body.result.targetResults)
-            ? (beforeCycle && beforeCycle.domain !== "spelling"
-              ? withServerTries(body.result.targetResults as Array<{ target: string; correct: boolean; attemptedValue?: string; responseTime_ms?: number; scaffoldLevel?: number }>, takeServerTries(childId, nodeId))
-              : body.result.targetResults as Array<{ target: string; correct: boolean; attemptedValue?: string; responseTime_ms?: number; scaffoldLevel?: number }>)
-            : undefined,
+          targetResults,
+          ...(seenTries && targetResults ? { serverResponseTimes: serverResponseTimes(targetResults, seenTries) } : {}),
           frustrationSignals: Array.isArray(body.result.frustrationSignals)
             ? body.result.frustrationSignals.map(String)
             : undefined,

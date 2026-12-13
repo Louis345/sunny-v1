@@ -8,7 +8,7 @@ import path from "node:path";
 import { resolveChildContextDir } from "../utils/contextRoot";
 import { listBoardInstances } from "./learningBoardInstances";
 import { listChildProductIssues } from "./productIssues";
-import type { ExperienceBet, LearningCycleDecision, LearningCycleNodeContract, LearningCycleRecordV2, LearningCycleRepositoryOptions, LearningObservation } from "./learningCycleRepository";
+import type { ExperienceBet, LearningCycleDecision, LearningCycleNodeContract, LearningCycleRecordV2, LearningCycleRepositoryOptions, LearningObservation, ResponseTime } from "./learningCycleRepository";
 export type { PlannerSelfReview } from "./learningCycleRepository";
 
 /**
@@ -20,6 +20,10 @@ export type { PlannerSelfReview } from "./learningCycleRepository";
 const SYNTHETIC = /(^|[:_-])(synthetic|playwright|browser-acceptance|readiness)([:_-]|$)/i;
 const HELP: Record<LearningObservation["assistance"]["status"], string> = { unassisted: "on her own", assisted: "with help", unknown: "help not recorded" };
 const clip = (text: string, max = 220) => { const flat = text.replace(/\s+/g, " ").trim(); return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat; };
+const seconds = (ms: number) => ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`;
+/** TIMING-01: how long one answer took, and whose clock said so. A fact; what speed means is the Planner's. */
+const timeWords = (time: ResponseTime | undefined) => !time ? "" : time.measuredBy === "game" ? `, ${seconds(time.ms)} (the game's own timer)`
+  : `, ${seconds(time.ms)} after ${time.since === "previous_try" ? "her try before" : "the problem opened"} (Sunny's clock)`;
 
 /** Board numbers in publication order, as she met them (1 is her first board on this list). */
 function boardNumbers(cycle: LearningCycleRecordV2) {
@@ -127,7 +131,7 @@ export function mathTrackRecordSection(cycle: LearningCycleRecordV2): string {
 function mathAnswerLines(cycle: LearningCycleRecordV2) {
   const prompts = new Map<string, string>();
   for (const node of cycle.nodes) for (const item of Object.values(node.evidenceContract?.itemContracts ?? {})) if (!prompts.has(item.id)) prompts.set(item.id, item.prompt);
-  return answers(cycle).map(row => ({ row: row.row, board: row.board, line: `- ${familyDay(row.row.observedAt)} ${row.word} "${clip(prompts.get(row.word) ?? row.word, 60)}": "${clip(row.row.childResponse ?? "", 40)}" ${row.row.result.correct ? "right" : "missed"}, ${bucketOf(row) === "school" ? "on the school test" : HELP[row.row.assistance.status]}${row.board ? ` (board ${row.board})` : ""}` }));
+  return answers(cycle).map(row => ({ row: row.row, board: row.board, line: `- ${familyDay(row.row.observedAt)} ${row.word} "${clip(prompts.get(row.word) ?? row.word, 60)}": "${clip(row.row.childResponse ?? "", 40)}" ${row.row.result.correct ? "right" : "missed"}, ${bucketOf(row) === "school" ? "on the school test" : HELP[row.row.assistance.status]}${timeWords(row.row.responseTime)}${row.board ? ` (board ${row.board})` : ""}` }));
 }
 
 /** Every answer, for read_record every_answer (contract 64: lookups, not loading). */
@@ -221,7 +225,7 @@ export function experimentLedgerSection(cycle: LearningCycleRecordV2, schoolTest
 
 /** How she played one board, counted by code (contract 69): stops finished, the family day she first played it, and
  * the first later family day she came back to this subject. Interaction facts, never learning evidence. */
-type BoardPlay = { number: number; finished: number; total: number; playedOn: string | null; cameBack: string | null; movedOn: boolean };
+type BoardPlay = { number: number; finished: number; total: number; playedOn: string | null; cameBack: string | null; movedOn: boolean; times: ResponseTime[] };
 const BOARD_PLAY_SHOWN = 6;
 
 function boardPlay(cycle: LearningCycleRecordV2, boards: ReturnType<typeof listBoardInstances>): BoardPlay[] {
@@ -230,13 +234,26 @@ function boardPlay(cycle: LearningCycleRecordV2, boards: ReturnType<typeof listB
     const ids = new Set(board.nodeIds), stops = cycle.nodes.filter(node => ids.has(node.nodeId));
     const playedOn = days.filter(row => row.node && ids.has(row.node)).map(row => row.day).sort()[0] ?? null;
     const cameBack = playedOn ? days.map(row => row.day).filter(day => day > playedOn).sort()[0] ?? null : null;
-    return { number: index + 1, finished: stops.filter(node => node.state === "completed").length, total: stops.length, playedOn, cameBack, movedOn: index < boards.length - 1 };
+    const times = cycle.observations.filter(row => row.responseTime && ids.has(observationNode(cycle, row)?.nodeId ?? "")).map(row => row.responseTime!);
+    return { number: index + 1, finished: stops.filter(node => node.state === "completed").length, total: stops.length, playedOn, cameBack, movedOn: index < boards.length - 1, times };
   });
 }
 
 function boardPlaySection(played: BoardPlay[]): string {
   return ["How she played each board (counted by code from her play):", ...played.slice(-BOARD_PLAY_SHOWN).map(row =>
-    `- Board ${row.number}: ${row.finished} of ${row.total} stops finished; ${row.playedOn ? `played ${row.playedOn}; came back on a later day: ${row.cameBack ? `yes, ${row.cameBack}` : "not yet"}` : "not played yet"}.`)].join("\n");
+    `- Board ${row.number}: ${row.finished} of ${row.total} stops finished; ${row.playedOn ? `played ${row.playedOn}; came back on a later day: ${row.cameBack ? `yes, ${row.cameBack}` : "not yet"}` : "not played yet"}.${boardTimeWords(row.times)}`)].join("\n");
+}
+
+/** TIMING-01: her timed answers on one board, counted by code: how many, the median, the fastest and the slowest. */
+function boardTimeWords(times: ResponseTime[]): string {
+  const median = (list: ResponseTime[]) => list.map(time => time.ms).sort((a, b) => a - b)[Math.floor((list.length - 1) / 2)]!;
+  const first = times.filter(time => time.since !== "previous_try"), again = times.filter(time => time.since === "previous_try");
+  const server = first.filter(time => time.measuredBy === "sunny_server").length, ms = first.map(time => time.ms);
+  const parts = [
+    ...(first.length ? [`First answers timed ${first.length} (${server} by Sunny's clock, ${first.length - server} by the game's own timer): median ${seconds(median(first))}, fastest ${seconds(Math.min(...ms))}, slowest ${seconds(Math.max(...ms))}`] : []),
+    ...(again.length ? [`tries again timed ${again.length}: median ${seconds(median(again))} after the try before`] : []),
+  ];
+  return parts.length ? ` ${parts.join("; ")}.` : "";
 }
 
 /** An experience bet scored only from her play on its own board: a chance of 0.5 or more is a bet that it happens. */

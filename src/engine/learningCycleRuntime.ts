@@ -57,6 +57,8 @@ import {
   type LearningCycleDecision,
   type LearningCycleRepositoryOptions,
   type LearningObservation,
+  responseMs,
+  type ResponseTime,
   type LearningCycleSpellingItem,
   type LearningProgressionAction,
   type NextInstrumentPrescription,
@@ -88,6 +90,8 @@ export type CanonicalCompletionResult = {
     correct: boolean;
     attemptedValue?: string;
     responseTime_ms?: number;
+    /** The game's own timer on her first answer (the Experience Creator's contract name); start point unknown. */
+    responseTimeMs?: number;
     attempts?: number;
     scaffoldLevel?: number;
     /** The game says her companion helped before this answer (library games, audit 2026-11-13 b). */
@@ -98,6 +102,8 @@ export type CanonicalCompletionResult = {
     /** Every try the game contract saw on this item, in order; each is saved as its own observation (2026-11-10). */
     tries?: Array<{ attemptedValue: string; at?: number; hinted?: boolean }>;
   }>;
+  /** Sunny's server clock per problem and try, in try order (TIMING-01); set only by server code, never from JSON. */
+  serverResponseTimes?: ReadonlyMap<string, Array<ResponseTime | null>>;
   frustrationSignals?: string[];
   replay?: boolean;
   companionInteractions?: string[];
@@ -450,8 +456,16 @@ function observationsForCompletion(input: {
   };
   // A built game that cannot report hints leaves help unknown, never "on her own" (BUGS.md 2026-11-08, owner 2026-11-13).
   const hintsUnknown = node.implementationType === "generated-game" && !node.libraryGame && node.artifactBinding?.creativeProvenance?.reportsHints !== true;
+  // TIMING-01: Sunny's clock wins; the game's own timer only for a first answer code did not time.
+  const timeOf = (row: (typeof rows)[number], tryIndex: number): ResponseTime | undefined => {
+    const server = input.result.serverResponseTimes instanceof Map ? input.result.serverResponseTimes.get(row.target)?.[tryIndex] : undefined;
+    if (server && responseMs(server.ms, "sunny_server") !== undefined) return server;
+    const ms = tryIndex ? undefined : responseMs(row.responseTimeMs ?? row.responseTime_ms, "game");
+    return ms === undefined ? undefined : { ms, since: "unknown", measuredBy: "game" };
+  };
   return rows.flatMap((triedRow, index) => triesOf(triedRow).map(({ attemptedValue, hinted }, tryIndex, all) => {
     const row = { ...triedRow, attemptedValue };
+    const responseTime = timeOf(triedRow, tryIndex);
     // A problem she answered before (a replay) is never a new first try (BUGS.md S11).
     const replayed = previouslyExposedItemIds.has(row.target);
     const tryFacts = all.length > 1 || replayed || ("tries" in triedRow && Array.isArray(triedRow.tries)) ? [tryIndex === 0 && !replayed ? "first_try" : "retry", `attempt:${tryIndex + 1}`] : [];
@@ -519,6 +533,7 @@ function observationsForCompletion(input: {
         `measurement_role:${measurementRole}`,
         ...tryFacts,
       ],
+      ...(responseTime ? { responseTime } : {}),
     };
   }));
 }
