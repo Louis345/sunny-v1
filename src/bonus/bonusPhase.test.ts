@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { bonusEnabledFor, bonusPhase, type BonusState } from "./bonusPhase";
+
+const empty: BonusState = { childId: "demo-child", cycle: null, plan: null, checks: [], bonuses: [] };
+const now = new Date("2026-12-09T18:00:00.000Z");
+const day = 24 * 60 * 60 * 1000;
+
+const withCycle = (startedAt: Date, extra: Partial<BonusState> = {}): BonusState => ({
+  ...empty,
+  checks: [
+    { skill: "rounding", checkpoint: "day0", right: 3, total: 10, takenAt: startedAt.toISOString(), answers: [] },
+    { skill: "three-digit-subtraction", checkpoint: "day0", right: 4, total: 10, takenAt: startedAt.toISOString(), answers: [] },
+  ],
+  cycle: { childId: "demo-child", taughtSkill: "rounding", controlSkill: "three-digit-subtraction", plannedBonuses: 3, prizeId: "game:chess", startedAt: startedAt.toISOString(), finished: [] },
+  plan: { plannedBonuses: 3, spacingDays: [0, 2, 4], why: "w", expectedScore: 7, decidedAt: startedAt.toISOString() },
+  ...extra,
+});
+
+describe("bonusEnabledFor", () => {
+  it("is on only for children listed in SUNNY_BONUS_NODE", () => {
+    expect(bonusEnabledFor("child-a", { SUNNY_BONUS_NODE: "child-a,child-b" })).toBe(true);
+    expect(bonusEnabledFor("child-b", { SUNNY_BONUS_NODE: " Child-A " })).toBe(false);
+    expect(bonusEnabledFor("child-a", {})).toBe(false);
+  });
+});
+
+describe("bonusPhase", () => {
+  it("asks for the day-0 checks first", () => {
+    expect(bonusPhase(empty, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "rounding" });
+    const half: BonusState = { ...empty, checks: [{ skill: "rounding", checkpoint: "day0", right: 2, total: 10, takenAt: now.toISOString(), answers: [] }] };
+    expect(bonusPhase(half, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "three-digit-subtraction" });
+  });
+
+  it("builds the first bonus once both day-0 checks are in", () => {
+    const state: BonusState = { ...withCycle(now), cycle: null, plan: null };
+    expect(bonusPhase(state, now).phase).toBe("needs-tutor");
+  });
+
+  it("offers a ready bonus when its day has come", () => {
+    const state = withCycle(now, { bonuses: [{ bonusId: "b1", builtAt: now.toISOString(), startedAt: null, finishedAt: null, costUsd: 1 }] });
+    expect(bonusPhase(state, now)).toMatchObject({ phase: "ready", bonusId: "b1" });
+  });
+
+  it("waits until the tutor's next spacing day", () => {
+    const start = new Date(now.getTime() - 1 * day);
+    const state = withCycle(start, { bonuses: [{ bonusId: "b1", builtAt: start.toISOString(), startedAt: start.toISOString(), finishedAt: start.toISOString(), costUsd: 1 }] });
+    state.cycle = { ...state.cycle!, finished: [{ bonusId: "b1", finishedAt: start.toISOString(), score: { right: 5, total: 10 } }] };
+    expect(bonusPhase(state, now)).toMatchObject({ phase: "waiting" });
+    expect(bonusPhase(state, new Date(start.getTime() + 2 * day))).toMatchObject({ phase: "needs-tutor" });
+  });
+
+  it("puts a due checkpoint before anything else", () => {
+    const start = new Date(now.getTime() - 8 * day);
+    const state = withCycle(start);
+    expect(bonusPhase(state, now)).toMatchObject({ phase: "check", checkpoint: "day7", skill: "rounding" });
+  });
+
+  it("is complete when the meter is full and no checkpoint is due", () => {
+    const start = new Date(now.getTime() - 2 * day);
+    const state = withCycle(start);
+    state.cycle = { ...state.cycle!, finished: ["b1", "b2", "b3"].map((bonusId) => ({ bonusId, finishedAt: start.toISOString(), score: { right: 1, total: 10 } })) };
+    expect(bonusPhase(state, now).phase).toBe("complete");
+  });
+});

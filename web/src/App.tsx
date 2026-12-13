@@ -29,6 +29,7 @@ import type {
 import type { NodeConfig } from "../../src/shared/adventureTypes";
 import { buildNodeLaunchAction } from "../../src/shared/homeworkNodeRouting";
 import { RewardBreakPicker } from "./components/RewardBreakPicker";
+import { BonusLayer } from "./bonus/BonusLayer";
 import { ArcadeClock, rewardBreakArcadeTerms } from "./components/CallClock";
 import { CompanionLayer, type CompanionLayerProps } from "./components/CompanionLayer";
 import { TamagotchiSheet } from "./components/TamagotchiSheet";
@@ -1234,6 +1235,11 @@ function App() {
     setCompanionPresence("collapsed");
   }, [plannerBoardLaunch, sendMessage, setCompanionPresence]);
 
+  // Her companion hears each bonus moment as facts and reacts in her own words (docs/tickets/bonus-node-ticket.md).
+  const onBonusCompanion = useCallback((payload: Record<string, unknown>) => {
+    sendMessage("game_event", { event: { type: "bonus_event", payload } });
+  }, [sendMessage]);
+
   useEffect(() => {
     setPlannerBoardLaunch(null);
     plannerBoardIframeCompletionKeyRef.current = null;
@@ -2425,6 +2431,11 @@ function App() {
               }
             }}
           />
+          {/* The bonus experiment's one web hook (docs/tickets/bonus-node-ticket.md); off unless the server enables it. */}
+          {adventureChildId ? (
+            <BonusLayer childId={adventureChildId} sessionId={state.voiceSessionId} ready={locallyCompletedPlannerNodeIds.length > 0 && !plannerBoardLaunch && !postActivityEngagement && !rewardBreakPick}
+              onCompanion={onBonusCompanion} />
+          ) : null}
           {rewardBreakPick && adventureChildId ? (
             <RewardBreakPicker
               childId={adventureChildId}

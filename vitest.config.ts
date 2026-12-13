@@ -99,6 +99,7 @@ export default defineConfig({
       "src/tests/test-companion-registry.ts",
       "src/algorithms/*.test.ts",
       "src/engine/*.test.ts",
+      "src/bonus/*.test.ts",
       "src/engine/error-signals/*.test.ts",
       "src/server/*.test.ts",
       "src/scripts/*.test.ts",

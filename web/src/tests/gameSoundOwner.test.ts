@@ -17,6 +17,7 @@ const NOT_GAME_SOUND: Record<string, string> = {
   "hooks/useDeepgramVideoCallStt.ts": "microphone capture for the video call",
   "utils/companionTalkStream.ts": "streamed companion speech",
   "stories/PronunciationScienceExpert.stories.tsx": "microphone recording in a story",
+  "bonus/BonusLayer.tsx": "the bonus lesson's spoken lines (ElevenLabs clips from /api/bonus/:childId/say)",
   // Debt, logged in BUGS.md: the dressing room's speech lip-sync shares this file with its power-up and
   // ringtone synths, which close their own context after playing but do not read the sensory sheet yet.
   "components/CompanionShowroom.tsx": "speech lip-sync (power-up/ringtone synths logged in BUGS.md)",
@@ -39,6 +40,12 @@ describe("one owner for game sound", () => {
       .map((path) => relative(SRC, path))
       .filter((path) => !(path in NOT_GAME_SOUND));
     expect(owners).toEqual([]);
+  });
+
+  it("the bonus lesson speaks only with ElevenLabs clips, never the browser's robotic voice", () => {
+    const bonus = readFileSync(join(SRC, "bonus/BonusLayer.tsx"), "utf8");
+    expect(bonus).toContain("/say`");
+    expect(bonus).not.toMatch(/speechSynthesis|SpeechSynthesisUtterance/);
   });
 });
 

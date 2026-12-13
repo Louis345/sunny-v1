@@ -27,27 +27,53 @@ export function requestForModel<P extends Anthropic.Messages.MessageCreateParams
 export async function requestPlannerMessage(
   client: Anthropic,
   params: Anthropic.Messages.MessageCreateParamsNonStreaming,
-  options: { timeout?: number; onRequest?: (request: unknown) => void } = {},
+  /** stallTimeout (streamed requests only, BONUS-02): cut the stream when no event arrives for this long, instead of
+   * at a fixed wall clock, under a hard ceiling of STREAM_CEILING_MS. A long answer still being written is kept. */
+  options: { timeout?: number; stallTimeout?: number; onRequest?: (request: unknown) => void } = {},
 ): Promise<Anthropic.Messages.Message> {
   const policy = plannerTransportPolicy(params.model, params.max_tokens, options.timeout);
-  const requestOptions = { timeout: policy.timeout, maxRetries: 0, signal: AbortSignal.timeout(policy.timeout) };
+  const stall = policy.streaming && options.stallTimeout ? options.stallTimeout : undefined;
+  const deadline = stall ? STREAM_CEILING_MS : policy.timeout;
+  const controller = new AbortController();
+  const signal = stall ? controller.signal : AbortSignal.timeout(policy.timeout);
+  const requestOptions = { timeout: policy.timeout, maxRetries: 0, signal };
   const request = policy.effort ? { ...params, max_tokens: policy.maxTokens, tool_choice: { type: 'auto' as const }, output_config: { effort: policy.effort } } : params;
   options.onRequest?.(request);
   const started = Date.now();
-  console.log(` 🎮 [planner-transport] [request] [requested] model=${params.model} streaming=${policy.streaming} timeout_ms=${policy.timeout} max_tokens=${policy.maxTokens} request_chars=${JSON.stringify(request).length}`);
+  console.log(` 🎮 [planner-transport] [request] [requested] model=${params.model} streaming=${policy.streaming} timeout_ms=${deadline}${stall ? ` stall_ms=${stall}` : ''} max_tokens=${policy.maxTokens} request_chars=${JSON.stringify(request).length}`);
+  // How long the provider took before its first stream event, apart from writing the answer (issue #56).
+  let firstEventMs: number | undefined;
+  let events = 0;
+  let lastEventAt = started;
+  let stallTimer: ReturnType<typeof setTimeout> | undefined;
+  const ceilingTimer = stall ? setTimeout(() => controller.abort(Error(`planner_stream_ceiling ceiling_ms=${deadline}`)), deadline) : undefined;
+  const armStall = () => {
+    if (!stall) return;
+    clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => controller.abort(Error(`planner_stream_stalled silent_ms=${stall}`)), stall);
+  };
+  armStall();
   try {
-    // How long the provider took before its first stream event, apart from writing the answer (issue #56).
-    let firstEventMs: number | undefined;
     const stream = policy.streaming ? client.messages.stream(request, requestOptions) : undefined;
-    stream?.on?.('streamEvent', () => { firstEventMs ??= Date.now() - started; });
+    stream?.on?.('streamEvent', () => { firstEventMs ??= Date.now() - started; events++; lastEventAt = Date.now(); armStall(); });
     const message = await (stream ? stream.finalMessage() : client.messages.create(request, requestOptions));
     console.log(` 🎮 [planner-transport] [request] [received] id=${message.id} elapsed_ms=${Date.now()-started}${firstEventMs === undefined ? '' : ` first_event_ms=${firstEventMs}`} stop=${message.stop_reason} input_tokens=${message.usage?.input_tokens} output_tokens=${message.usage?.output_tokens}`);
     return message;
   } catch (error) {
-    console.error(` 🎮 [planner-transport] [request] [failed] elapsed_ms=${Date.now()-started} error=${error instanceof Error ? error.message : String(error)}`);
-    throw error;
+    // A cut stream says whether it was still sending (events, last_event_ms_ago) so a wall-clock cut is visible.
+    // Only our own stall/ceiling cut is renamed; every other error is thrown exactly as before.
+    const ownCut = stall && signal.aborted && signal.reason instanceof Error ? signal.reason : null;
+    const reason = ownCut ? ownCut.message : error instanceof Error ? error.message : String(error);
+    console.error(` 🎮 [planner-transport] [request] [failed] elapsed_ms=${Date.now()-started}${policy.streaming ? ` events=${events} last_event_ms_ago=${Date.now()-lastEventAt}` : ''} error=${reason}`);
+    throw ownCut ?? error;
+  } finally {
+    clearTimeout(stallTimer);
+    clearTimeout(ceilingTimer);
   }
 }
+
+/** The hard ceiling for a stream bounded by silence (BONUS-02): long enough for a whole lesson page, never endless. */
+export const STREAM_CEILING_MS = 15 * 60 * 1000;
 
 /** The provider's own reason for a refusal (type, category, explanation), or null. */
 export function refusalDetails(message: unknown): Record<string, unknown> | null {
