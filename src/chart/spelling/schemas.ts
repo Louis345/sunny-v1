@@ -100,7 +100,9 @@ export const schemas = {
     'math.answer_observed': z.strictObject({ homeworkId: text, observationId: text, itemId: text, nodeId: text.nullable(), sourceId: text,
         prompt: z.string().max(4096).nullable(), childResponse: z.string().max(4096).nullable(), correct: z.boolean().nullable(), score: z.number().nullable(),
         assistance: z.strictObject({ status: z.enum(['unassisted', 'assisted', 'unknown']), scaffolds: z.array(text).max(100) }),
-        exposure: text, provenance: text, measurementRole: text.nullable(), observedAt: text, confounds: z.array(text).max(500) }),
+        exposure: text, provenance: text, measurementRole: text.nullable(), observedAt: text, confounds: z.array(text).max(500),
+        // TIMING-01: how long the answer took and whose clock said so; absent when untimed.
+        responseTime: z.strictObject({ ms: z.number().int().min(0).max(3_600_000), since: z.enum(['item_opened', 'previous_try', 'unknown']), measuredBy: z.enum(['sunny_server', 'game']) }).optional() }),
     // Who taught her this subject that ISO week, as a parent says (contract 71). Append-only: a later row for the same
     // child, subject and week supersedes an earlier one. Context for the value report, never learning evidence.
     'teaching.source': z.strictObject({ childId: text, subject: text, isoWeek: z.string().regex(/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/),
