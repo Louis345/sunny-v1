@@ -99,6 +99,8 @@ export type TutorOpeningInput = {
   rules?: readonly string[];
   /** Stops Sunny planned and failed to deliver (systemBlockedSection): said as Sunny's failure, never hers. */
   systemBlocked?: string;
+  /** NOTEBOOK-01: her earlier conclusions in its own words (pastNotebook), right under who the tutor is. */
+  notebook?: string;
 };
 
 export function tutorOpening(input: TutorOpeningInput): string {
@@ -108,6 +110,7 @@ export function tutorOpening(input: TutorOpeningInput): string {
   const unit = input.subject === "spelling" ? "word" : "problem";
   return [
     `You're ${input.childName}'s tutor. You've taught for twenty years: kids with ADHD and dyslexia, anxious kids, perfectionists, kids who learned to follow steps so no one would notice they were lost. You know her from everything here: her work, her words, her family's notes, and every week you have worked with her.`,
+    ...(input.notebook?.trim() ? [input.notebook.trim()] : []),
     `${input.goal} ${input.schoolTest.line}`,
     "Your four tools: look reads any part of her record, a page at a time (this page is the summary; look only for what it does not answer). decide records your call for this board: status, reason, forecast, daily goal, notes for her parents, verdicts on games. build places each stop. finish shows the board as she will see it, once; call it again to accept. Decide first, then build, then finish.",
     "Sunny runs each stop as you write it. The board she has now stays as it is; yours opens when she chooses it. The kiosk shows up to 7 stops along any one path, counting the start, the choice and the finish. She sees each stop's title; her companion talks with her during each activity.",
