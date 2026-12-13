@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { STREAM_CEILING_MS } from "../engine/plannerTransport";
 import { LESSON_CONTRACT, TUTOR_PROMPT, TUTOR_STALL_MS, URGENT_CONTRACT, URGENT_PROMPT, lessonContractProblems, runTutor, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
 
 describe("tutor prompt", () => {
@@ -126,7 +127,24 @@ describe("urgent focus tutor (BONUS-02)", () => {
       const caught = runTutor({ client: { messages: { stream } } as never, urgent: brief, firstBonus: true }).catch((e: unknown) => e);
       await vi.advanceTimersByTimeAsync(TUTOR_STALL_MS + 1000);
       expect(String(await caught)).toContain("planner_stream_stalled");
-      expect(TUTOR_STALL_MS).toBeLessThan(300000);
     } finally { vi.useRealTimers(); log.mockRestore(); err.mockRestore(); }
+  });
+
+  // Kiosk 12/12: two stream events, then 120 s of silence, twice. Opus 5.5 streams its thinking with empty text unless
+  // the request asks for summarized display, and the SDK drops pings, so a long think looked like a dead stream.
+  it("asks for summarized thinking so thinking time streams as activity", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "tool_use", name: "deliver_bonus", input: { cyclePlan: { plannedBonuses: 1, spacingDays: [0] }, bet: { plan: "p", why: "w", expectedScore: 8 }, lessonHtml: "<html>bonus_complete postMessage(</html>" } }] };
+    const stream = vi.fn((request: Record<string, unknown>) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await runTutor({ client: { messages: { stream } } as never, urgent: brief, firstBonus: true });
+      expect(sent[0]).toMatchObject({ thinking: { type: "adaptive", display: "summarized" } });
+    } finally { log.mockRestore(); }
+  });
+
+  it("tolerates a silent think as long as the one that succeeded (265 s), under the 15-minute ceiling", () => {
+    expect(TUTOR_STALL_MS).toBeGreaterThanOrEqual(300000);
+    expect(TUTOR_STALL_MS).toBeLessThan(STREAM_CEILING_MS);
   });
 });

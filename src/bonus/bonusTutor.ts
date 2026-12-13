@@ -56,8 +56,10 @@ export const URGENT_CONTRACT = [
 /**
  * How long the tutor's stream may be silent before it is cut (BONUS-02). The old fixed 300 s wall clock killed a lesson
  * that was still being written (12/12: aborted at 300006 ms); a page plus its thinking can take longer than that.
+ * 120 s then cut a healthy think twice (2 events, then silence): thinking is now streamed summarized, and the limit
+ * still covers a fully silent think as long as the one that succeeded (265 s), under the 15-minute ceiling.
  */
-export const TUTOR_STALL_MS = 120000;
+export const TUTOR_STALL_MS = 300000;
 
 const PLANNER_THINKING = /(theory|hypothes|prediction|rationale|journal|planner|decisiontrace|forecast|assumption|engagement|experiment|^bets?$|bet$)/i;
 const MAX_ARRAY = 40;
@@ -182,7 +184,7 @@ export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise
     tools: [tool],
     tool_choice: { type: "tool", name: tool.name },
     messages: [{ role: "user", content: user }],
-  }, { stallTimeout: TUTOR_STALL_MS });
+  }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized" });
   const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
   if (!block || block.type !== "tool_use") throw new Error(`bonus_tutor_no_delivery stop=${message.stop_reason}`);
   const raw = block.input as { cyclePlan?: { plannedBonuses: number; spacingDays: number[] }; bet: TutorDelivery["bet"]; lessonHtml: string };
