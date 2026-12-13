@@ -195,7 +195,7 @@ describe("Reina's math next board (one next-board toolkit for both subjects)", (
     const prompt = plannerCanSee(robot.requests[0], f.rootDir);
     expect(openingOf(robot.requests[0])).toMatch(/^You're Lab-child's tutor\. You've taught for twenty years/);
     expect(prompt).not.toMatch(/1\. decide: first read_back|Unless you await calibration|Games on the menu|before anything else|cite the ids|Cite the ids/);
-    expect(prompt).toContain("Every answer she gave on this assignment, oldest first (date, problem, her answer, right or missed, on her own or with help):");
+    expect(prompt).toContain("Every answer she gave on this assignment, oldest first (date, problem, her answer, right or missed, on her own or with help, and how long it took when timed):");
     expect(prompt).toMatch(/- \d{4}-\d{2}-\d{2} p1 "7 \+ 6\. Is the sum even or odd\?": "even" missed, on her own/);
     expect(JSON.stringify(robot.requests[0].tools)).toMatch(/ask_parents/);
     const conv = readDoorRequest(robot.requests[0]);
