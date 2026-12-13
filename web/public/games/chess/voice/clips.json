@@ -1,0 +1,882 @@
+[
+ {
+  "speaker": "elli",
+  "text": "Nice catch!",
+  "file": "voice/elli/nice-catch-a65b6058.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Ooh, good one!",
+  "file": "voice/elli/ooh-good-one-90912027.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Hey! That was my piece!",
+  "file": "voice/elli/hey-that-was-my-piece-c6fffc33.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Wow, you tagged it!",
+  "file": "voice/elli/wow-you-tagged-it-e731e50d.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Gotcha! Hee hee.",
+  "file": "voice/elli/gotcha-hee-hee-c022b91c.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Tag! You're out!",
+  "file": "voice/elli/tag-you-re-out-6712386a.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "I caught one!",
+  "file": "voice/elli/i-caught-one-bbac2c65.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Check! Your king is in danger. Can you save him?",
+  "file": "voice/elli/check-your-king-is-in-danger-can-you-6e3bfaed.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Check! Help your king escape!",
+  "file": "voice/elli/check-help-your-king-escape-1e5f6829.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Whoa, check! My king has to run!",
+  "file": "voice/elli/whoa-check-my-king-has-to-run-ed4fca69.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Check! Oh no, my king!",
+  "file": "voice/elli/check-oh-no-my-king-da859e16.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Hmm, are you sure? Look at my piece over there!",
+  "file": "voice/elli/hmm-are-you-sure-look-at-my-piece-ov-eec6ae67.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Wait, wait! I think I can tag that one. Want to take it back?",
+  "file": "voice/elli/wait-wait-i-think-i-can-tag-that-one-dbfcfb40.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Let's play chess! You're the cream team. You go first! Tap a piece.",
+  "file": "voice/elli/let-s-play-chess-you-re-the-cream-te-ab226b26.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Ready? You're cream, I'm purple. Tap a piece to see where it can go!",
+  "file": "voice/elli/ready-you-re-cream-i-m-purple-tap-a--6c385f6.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Two players! Cream goes first. I'll cheer for both of you!",
+  "file": "voice/elli/two-players-cream-goes-first-i-ll-ch-55e6592c.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Checkmate! You won! You're amazing!",
+  "file": "voice/elli/checkmate-you-won-you-re-amazing-a01cd4e.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Checkmate! You beat me! Great thinking!",
+  "file": "voice/elli/checkmate-you-beat-me-great-thinking-39187bb3.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Checkmate! Good game! Want a rematch?",
+  "file": "voice/elli/checkmate-good-game-want-a-rematch-96b7b065.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Checkmate! That was fun. Let's play again!",
+  "file": "voice/elli/checkmate-that-was-fun-let-s-play-ag-b7f671ac.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "It's a tie! Nobody can win. Good game!",
+  "file": "voice/elli/it-s-a-tie-nobody-can-win-good-game-d9dc4dfb.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Psst. How about this move?",
+  "file": "voice/elli/psst-how-about-this-move-3cdac6ba.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Ooh, try this one!",
+  "file": "voice/elli/ooh-try-this-one-5933367d.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Your king is in check! Save the king first!",
+  "file": "voice/elli/your-king-is-in-check-save-the-king--d9680b6d.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Help the king first! He's in danger.",
+  "file": "voice/elli/help-the-king-first-he-s-in-danger-edf3c336.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "That piece is stuck right now. Try another one!",
+  "file": "voice/elli/that-piece-is-stuck-right-now-try-an-9a24e5ff.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Purple's turn!",
+  "file": "voice/elli/purple-s-turn-1c9f9523.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Cream's turn!",
+  "file": "voice/elli/cream-s-turn-d6964955.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Watch out! I can tag your knight!",
+  "file": "voice/elli/watch-out-i-can-tag-your-knight-21fd493.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Psst. Look at your knight. It's in danger!",
+  "file": "voice/elli/psst-look-at-your-knight-it-s-in-dan-13ab4bc1.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Watch out! I can tag your bishop!",
+  "file": "voice/elli/watch-out-i-can-tag-your-bishop-d399360b.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Psst. Look at your bishop. It's in danger!",
+  "file": "voice/elli/psst-look-at-your-bishop-it-s-in-dan-a0b83d59.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Watch out! I can tag your rook!",
+  "file": "voice/elli/watch-out-i-can-tag-your-rook-c0e4483d.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Psst. Look at your rook. It's in danger!",
+  "file": "voice/elli/psst-look-at-your-rook-it-s-in-dange-7b27496f.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Watch out! I can tag your queen!",
+  "file": "voice/elli/watch-out-i-can-tag-your-queen-d08315ee.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Psst. Look at your queen. It's in danger!",
+  "file": "voice/elli/psst-look-at-your-queen-it-s-in-dang-1e4f485c.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Checkmate! Purple wins! Great game, both of you!",
+  "file": "voice/elli/checkmate-purple-wins-great-game-bot-a72a84e.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Checkmate! Cream wins! Great game, both of you!",
+  "file": "voice/elli/checkmate-cream-wins-great-game-both-cef7e878.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "This is the rook. It zooms in straight lines. Can you grab all the stars?",
+  "file": "voice/elli/this-is-the-rook-it-zooms-in-straigh-bd1aba45.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Uh oh, a sleepy pawn is in the way. The rook can't jump. Go around!",
+  "file": "voice/elli/uh-oh-a-sleepy-pawn-is-in-the-way-th-19c3e5d0.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Meet the bishop. It slides on diagonals, and always stays on the same color.",
+  "file": "voice/elli/meet-the-bishop-it-slides-on-diagona-2e9282e3.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "The queen is the strongest piece. She goes straight, and diagonal, as far as she likes!",
+  "file": "voice/elli/the-queen-is-the-strongest-piece-she-515f63e8.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "This is the king. He takes one little step, in any direction.",
+  "file": "voice/elli/this-is-the-king-he-takes-one-little-86914cec.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "The knight jumps in an L shape. Two steps, then one to the side. It can hop right over the pawns!",
+  "file": "voice/elli/the-knight-jumps-in-an-l-shape-two-s-7d9ee671.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Pawns walk forward. But they capture diagonally! Get to the far side for a surprise.",
+  "file": "voice/elli/pawns-walk-forward-but-they-capture--3be5b4e9.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Wow! Your pawn turned into a queen!",
+  "file": "voice/elli/wow-your-pawn-turned-into-a-queen-72b8c758.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "When a piece attacks the king, that's called check. Can you attack my king?",
+  "file": "voice/elli/when-a-piece-attacks-the-king-that-s-66a8fb3e.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Yes! That's check! My king is under attack.",
+  "file": "voice/elli/yes-that-s-check-my-king-is-under-at-b85114da.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Check! Nice one.",
+  "file": "voice/elli/check-nice-one-e5b7ff69.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Hmm, that doesn't attack my king. Try another move!",
+  "file": "voice/elli/hmm-that-doesn-t-attack-my-king-try--288141f5.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Now your king is in check! You can move away, block, or capture the attacker.",
+  "file": "voice/elli/now-your-king-is-in-check-you-can-mo-396a769b.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Phew! Your king is safe again.",
+  "file": "voice/elli/phew-your-king-is-safe-again-b2ba331.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Checkmate means the king is attacked, and cannot escape. Find the winning move!",
+  "file": "voice/elli/checkmate-means-the-king-is-attacked-eebe7708.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Here's another one. Trap my king!",
+  "file": "voice/elli/here-s-another-one-trap-my-king-8cefa483.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "So close! My king can still run away, see? Try again!",
+  "file": "voice/elli/so-close-my-king-can-still-run-away--9ad12dca.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Remember, first you have to attack the king. Try again!",
+  "file": "voice/elli/remember-first-you-have-to-attack-th-b3a1ae1c.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Checkmate! My king is trapped!",
+  "file": "voice/elli/checkmate-my-king-is-trapped-238397bd.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "That's checkmate! You got me!",
+  "file": "voice/elli/that-s-checkmate-you-got-me-c4b668f4.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "You did it!",
+  "file": "voice/elli/you-did-it-e338fe33.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Great job!",
+  "file": "voice/elli/great-job-616ca7a6.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Yes! All of them!",
+  "file": "voice/elli/yes-all-of-them-a703eab6.mp3"
+ },
+ {
+  "speaker": "elli",
+  "text": "Shh, that pawn is sleeping. It can't move today.",
+  "file": "voice/elli/shh-that-pawn-is-sleeping-it-can-t-m-8ac33d7a.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Nice catch!",
+  "file": "voice/matilda/nice-catch-a65b6058.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Ooh, good one!",
+  "file": "voice/matilda/ooh-good-one-90912027.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Hey! That was my piece!",
+  "file": "voice/matilda/hey-that-was-my-piece-c6fffc33.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Wow, you tagged it!",
+  "file": "voice/matilda/wow-you-tagged-it-e731e50d.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Gotcha! Hee hee.",
+  "file": "voice/matilda/gotcha-hee-hee-c022b91c.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Tag! You're out!",
+  "file": "voice/matilda/tag-you-re-out-6712386a.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "I caught one!",
+  "file": "voice/matilda/i-caught-one-bbac2c65.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Check! Your king is in danger. Can you save him?",
+  "file": "voice/matilda/check-your-king-is-in-danger-can-you-6e3bfaed.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Check! Help your king escape!",
+  "file": "voice/matilda/check-help-your-king-escape-1e5f6829.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Whoa, check! My king has to run!",
+  "file": "voice/matilda/whoa-check-my-king-has-to-run-ed4fca69.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Check! Oh no, my king!",
+  "file": "voice/matilda/check-oh-no-my-king-da859e16.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Hmm, are you sure? Look at my piece over there!",
+  "file": "voice/matilda/hmm-are-you-sure-look-at-my-piece-ov-eec6ae67.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Wait, wait! I think I can tag that one. Want to take it back?",
+  "file": "voice/matilda/wait-wait-i-think-i-can-tag-that-one-dbfcfb40.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Let's play chess! You're the cream team. You go first! Tap a piece.",
+  "file": "voice/matilda/let-s-play-chess-you-re-the-cream-te-ab226b26.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Ready? You're cream, I'm purple. Tap a piece to see where it can go!",
+  "file": "voice/matilda/ready-you-re-cream-i-m-purple-tap-a--6c385f6.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Two players! Cream goes first. I'll cheer for both of you!",
+  "file": "voice/matilda/two-players-cream-goes-first-i-ll-ch-55e6592c.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Checkmate! You won! You're amazing!",
+  "file": "voice/matilda/checkmate-you-won-you-re-amazing-a01cd4e.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Checkmate! You beat me! Great thinking!",
+  "file": "voice/matilda/checkmate-you-beat-me-great-thinking-39187bb3.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Checkmate! Good game! Want a rematch?",
+  "file": "voice/matilda/checkmate-good-game-want-a-rematch-96b7b065.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Checkmate! That was fun. Let's play again!",
+  "file": "voice/matilda/checkmate-that-was-fun-let-s-play-ag-b7f671ac.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "It's a tie! Nobody can win. Good game!",
+  "file": "voice/matilda/it-s-a-tie-nobody-can-win-good-game-d9dc4dfb.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Psst. How about this move?",
+  "file": "voice/matilda/psst-how-about-this-move-3cdac6ba.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Ooh, try this one!",
+  "file": "voice/matilda/ooh-try-this-one-5933367d.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Your king is in check! Save the king first!",
+  "file": "voice/matilda/your-king-is-in-check-save-the-king--d9680b6d.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Help the king first! He's in danger.",
+  "file": "voice/matilda/help-the-king-first-he-s-in-danger-edf3c336.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "That piece is stuck right now. Try another one!",
+  "file": "voice/matilda/that-piece-is-stuck-right-now-try-an-9a24e5ff.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Purple's turn!",
+  "file": "voice/matilda/purple-s-turn-1c9f9523.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Cream's turn!",
+  "file": "voice/matilda/cream-s-turn-d6964955.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Watch out! I can tag your knight!",
+  "file": "voice/matilda/watch-out-i-can-tag-your-knight-21fd493.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Psst. Look at your knight. It's in danger!",
+  "file": "voice/matilda/psst-look-at-your-knight-it-s-in-dan-13ab4bc1.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Watch out! I can tag your bishop!",
+  "file": "voice/matilda/watch-out-i-can-tag-your-bishop-d399360b.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Psst. Look at your bishop. It's in danger!",
+  "file": "voice/matilda/psst-look-at-your-bishop-it-s-in-dan-a0b83d59.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Watch out! I can tag your rook!",
+  "file": "voice/matilda/watch-out-i-can-tag-your-rook-c0e4483d.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Psst. Look at your rook. It's in danger!",
+  "file": "voice/matilda/psst-look-at-your-rook-it-s-in-dange-7b27496f.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Watch out! I can tag your queen!",
+  "file": "voice/matilda/watch-out-i-can-tag-your-queen-d08315ee.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Psst. Look at your queen. It's in danger!",
+  "file": "voice/matilda/psst-look-at-your-queen-it-s-in-dang-1e4f485c.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Checkmate! Purple wins! Great game, both of you!",
+  "file": "voice/matilda/checkmate-purple-wins-great-game-bot-a72a84e.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Checkmate! Cream wins! Great game, both of you!",
+  "file": "voice/matilda/checkmate-cream-wins-great-game-both-cef7e878.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "This is the rook. It zooms in straight lines. Can you grab all the stars?",
+  "file": "voice/matilda/this-is-the-rook-it-zooms-in-straigh-bd1aba45.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Uh oh, a sleepy pawn is in the way. The rook can't jump. Go around!",
+  "file": "voice/matilda/uh-oh-a-sleepy-pawn-is-in-the-way-th-19c3e5d0.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Meet the bishop. It slides on diagonals, and always stays on the same color.",
+  "file": "voice/matilda/meet-the-bishop-it-slides-on-diagona-2e9282e3.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "The queen is the strongest piece. She goes straight, and diagonal, as far as she likes!",
+  "file": "voice/matilda/the-queen-is-the-strongest-piece-she-515f63e8.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "This is the king. He takes one little step, in any direction.",
+  "file": "voice/matilda/this-is-the-king-he-takes-one-little-86914cec.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "The knight jumps in an L shape. Two steps, then one to the side. It can hop right over the pawns!",
+  "file": "voice/matilda/the-knight-jumps-in-an-l-shape-two-s-7d9ee671.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Pawns walk forward. But they capture diagonally! Get to the far side for a surprise.",
+  "file": "voice/matilda/pawns-walk-forward-but-they-capture--3be5b4e9.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Wow! Your pawn turned into a queen!",
+  "file": "voice/matilda/wow-your-pawn-turned-into-a-queen-72b8c758.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "When a piece attacks the king, that's called check. Can you attack my king?",
+  "file": "voice/matilda/when-a-piece-attacks-the-king-that-s-66a8fb3e.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Yes! That's check! My king is under attack.",
+  "file": "voice/matilda/yes-that-s-check-my-king-is-under-at-b85114da.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Check! Nice one.",
+  "file": "voice/matilda/check-nice-one-e5b7ff69.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Hmm, that doesn't attack my king. Try another move!",
+  "file": "voice/matilda/hmm-that-doesn-t-attack-my-king-try--288141f5.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Now your king is in check! You can move away, block, or capture the attacker.",
+  "file": "voice/matilda/now-your-king-is-in-check-you-can-mo-396a769b.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Phew! Your king is safe again.",
+  "file": "voice/matilda/phew-your-king-is-safe-again-b2ba331.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Checkmate means the king is attacked, and cannot escape. Find the winning move!",
+  "file": "voice/matilda/checkmate-means-the-king-is-attacked-eebe7708.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Here's another one. Trap my king!",
+  "file": "voice/matilda/here-s-another-one-trap-my-king-8cefa483.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "So close! My king can still run away, see? Try again!",
+  "file": "voice/matilda/so-close-my-king-can-still-run-away--9ad12dca.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Remember, first you have to attack the king. Try again!",
+  "file": "voice/matilda/remember-first-you-have-to-attack-th-b3a1ae1c.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Checkmate! My king is trapped!",
+  "file": "voice/matilda/checkmate-my-king-is-trapped-238397bd.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "That's checkmate! You got me!",
+  "file": "voice/matilda/that-s-checkmate-you-got-me-c4b668f4.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "You did it!",
+  "file": "voice/matilda/you-did-it-e338fe33.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Great job!",
+  "file": "voice/matilda/great-job-616ca7a6.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Yes! All of them!",
+  "file": "voice/matilda/yes-all-of-them-a703eab6.mp3"
+ },
+ {
+  "speaker": "matilda",
+  "text": "Shh, that pawn is sleeping. It can't move today.",
+  "file": "voice/matilda/shh-that-pawn-is-sleeping-it-can-t-m-8ac33d7a.mp3"
+ },
+ {
+  "speaker": "p",
+  "text": "I'm a pawn! I march forward, and I tag pieces on the diagonal!",
+  "file": "voice/p/i-m-a-pawn-i-march-forward-and-i-tag-f62f5c2.mp3"
+ },
+ {
+  "speaker": "p",
+  "text": "Pawn power! One step forward. On my very first move I can take two!",
+  "file": "voice/p/pawn-power-one-step-forward-on-my-ve-411c6125.mp3"
+ },
+ {
+  "speaker": "p",
+  "text": "Hup!",
+  "file": "voice/p/hup-7c8643a9.mp3"
+ },
+ {
+  "speaker": "p",
+  "text": "Step!",
+  "file": "voice/p/step-dc10136.mp3"
+ },
+ {
+  "speaker": "p",
+  "text": "Forward!",
+  "file": "voice/p/forward-434b48df.mp3"
+ },
+ {
+  "speaker": "p",
+  "text": "Aww, see you later!",
+  "file": "voice/p/aww-see-you-later-a76ae0d7.mp3"
+ },
+ {
+  "speaker": "p",
+  "text": "Bench time!",
+  "file": "voice/p/bench-time-3e8f6a73.mp3"
+ },
+ {
+  "speaker": "p",
+  "text": "Good one!",
+  "file": "voice/p/good-one-f2df27c3.mp3"
+ },
+ {
+  "speaker": "p",
+  "text": "Oh! You got me!",
+  "file": "voice/p/oh-you-got-me-361bccb5.mp3"
+ },
+ {
+  "speaker": "n",
+  "text": "I'm the knight! I jump in an L shape, right over everybody!",
+  "file": "voice/n/i-m-the-knight-i-jump-in-an-l-shape--596cb887.mp3"
+ },
+ {
+  "speaker": "n",
+  "text": "Boing! Knights hop in an L. Two steps, then one to the side!",
+  "file": "voice/n/boing-knights-hop-in-an-l-two-steps--beedf73a.mp3"
+ },
+ {
+  "speaker": "n",
+  "text": "Boing!",
+  "file": "voice/n/boing-9faed229.mp3"
+ },
+ {
+  "speaker": "n",
+  "text": "Wheee!",
+  "file": "voice/n/wheee-be86ca5e.mp3"
+ },
+ {
+  "speaker": "n",
+  "text": "L jump!",
+  "file": "voice/n/l-jump-be6ce08a.mp3"
+ },
+ {
+  "speaker": "n",
+  "text": "Aww, see you later!",
+  "file": "voice/n/aww-see-you-later-a76ae0d7.mp3"
+ },
+ {
+  "speaker": "n",
+  "text": "Bench time!",
+  "file": "voice/n/bench-time-3e8f6a73.mp3"
+ },
+ {
+  "speaker": "n",
+  "text": "Good one!",
+  "file": "voice/n/good-one-f2df27c3.mp3"
+ },
+ {
+  "speaker": "n",
+  "text": "Oh! You got me!",
+  "file": "voice/n/oh-you-got-me-361bccb5.mp3"
+ },
+ {
+  "speaker": "b",
+  "text": "I'm the bishop! I slide on the diagonals, as far as I like!",
+  "file": "voice/b/i-m-the-bishop-i-slide-on-the-diagon-ef110299.mp3"
+ },
+ {
+  "speaker": "b",
+  "text": "Bishops love diagonals. Zoom, zoom, corner to corner!",
+  "file": "voice/b/bishops-love-diagonals-zoom-zoom-cor-569ccf29.mp3"
+ },
+ {
+  "speaker": "b",
+  "text": "Swoosh!",
+  "file": "voice/b/swoosh-729eab7b.mp3"
+ },
+ {
+  "speaker": "b",
+  "text": "Zoom!",
+  "file": "voice/b/zoom-e42a233.mp3"
+ },
+ {
+  "speaker": "b",
+  "text": "Aww, see you later!",
+  "file": "voice/b/aww-see-you-later-a76ae0d7.mp3"
+ },
+ {
+  "speaker": "b",
+  "text": "Bench time!",
+  "file": "voice/b/bench-time-3e8f6a73.mp3"
+ },
+ {
+  "speaker": "b",
+  "text": "Good one!",
+  "file": "voice/b/good-one-f2df27c3.mp3"
+ },
+ {
+  "speaker": "b",
+  "text": "Oh! You got me!",
+  "file": "voice/b/oh-you-got-me-361bccb5.mp3"
+ },
+ {
+  "speaker": "r",
+  "text": "I'm the rook! I zoom in straight lines, up, down, and sideways!",
+  "file": "voice/r/i-m-the-rook-i-zoom-in-straight-line-88aa6fd3.mp3"
+ },
+ {
+  "speaker": "r",
+  "text": "Rook here! Straight lines only. I'm super strong!",
+  "file": "voice/r/rook-here-straight-lines-only-i-m-su-63898016.mp3"
+ },
+ {
+  "speaker": "r",
+  "text": "Vroom!",
+  "file": "voice/r/vroom-ba3c676d.mp3"
+ },
+ {
+  "speaker": "r",
+  "text": "Coming through!",
+  "file": "voice/r/coming-through-a2754bbe.mp3"
+ },
+ {
+  "speaker": "r",
+  "text": "Aww, see you later!",
+  "file": "voice/r/aww-see-you-later-a76ae0d7.mp3"
+ },
+ {
+  "speaker": "r",
+  "text": "Bench time!",
+  "file": "voice/r/bench-time-3e8f6a73.mp3"
+ },
+ {
+  "speaker": "r",
+  "text": "Good one!",
+  "file": "voice/r/good-one-f2df27c3.mp3"
+ },
+ {
+  "speaker": "r",
+  "text": "Oh! You got me!",
+  "file": "voice/r/oh-you-got-me-361bccb5.mp3"
+ },
+ {
+  "speaker": "q",
+  "text": "I'm the queen! Straight lines and diagonals. I can go almost anywhere!",
+  "file": "voice/q/i-m-the-queen-straight-lines-and-dia-a59e2dc1.mp3"
+ },
+ {
+  "speaker": "q",
+  "text": "Queen power! I move like a rook and a bishop together!",
+  "file": "voice/q/queen-power-i-move-like-a-rook-and-a-b794fd8c.mp3"
+ },
+ {
+  "speaker": "q",
+  "text": "Here I come!",
+  "file": "voice/q/here-i-come-568e9853.mp3"
+ },
+ {
+  "speaker": "q",
+  "text": "Ta-da!",
+  "file": "voice/q/ta-da-bfd21bf9.mp3"
+ },
+ {
+  "speaker": "q",
+  "text": "Aww, see you later!",
+  "file": "voice/q/aww-see-you-later-a76ae0d7.mp3"
+ },
+ {
+  "speaker": "q",
+  "text": "Bench time!",
+  "file": "voice/q/bench-time-3e8f6a73.mp3"
+ },
+ {
+  "speaker": "q",
+  "text": "Good one!",
+  "file": "voice/q/good-one-f2df27c3.mp3"
+ },
+ {
+  "speaker": "q",
+  "text": "Oh! You got me!",
+  "file": "voice/q/oh-you-got-me-361bccb5.mp3"
+ },
+ {
+  "speaker": "k",
+  "text": "I'm the king! One little step at a time. Keep me safe!",
+  "file": "voice/k/i-m-the-king-one-little-step-at-a-ti-1b5792a3.mp3"
+ },
+ {
+  "speaker": "k",
+  "text": "King here! If I get trapped, the game is over. Please protect me!",
+  "file": "voice/k/king-here-if-i-get-trapped-the-game--208b6b0e.mp3"
+ },
+ {
+  "speaker": "k",
+  "text": "Step, step.",
+  "file": "voice/k/step-step-a2581da7.mp3"
+ },
+ {
+  "speaker": "k",
+  "text": "Careful now.",
+  "file": "voice/k/careful-now-2b42a4b7.mp3"
+ },
+ {
+  "speaker": "k",
+  "text": "Aww, see you later!",
+  "file": "voice/k/aww-see-you-later-a76ae0d7.mp3"
+ },
+ {
+  "speaker": "k",
+  "text": "Bench time!",
+  "file": "voice/k/bench-time-3e8f6a73.mp3"
+ },
+ {
+  "speaker": "k",
+  "text": "Good one!",
+  "file": "voice/k/good-one-f2df27c3.mp3"
+ },
+ {
+  "speaker": "k",
+  "text": "Oh! You got me!",
+  "file": "voice/k/oh-you-got-me-361bccb5.mp3"
+ },
+ {
+  "speaker": "q",
+  "text": "I grew into a queen!",
+  "file": "voice/q/i-grew-into-a-queen-2afd831d.mp3"
+ },
+ {
+  "speaker": "k",
+  "text": "Check! Help me!",
+  "file": "voice/k/check-help-me-5431bbba.mp3"
+ }
+]

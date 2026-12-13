@@ -10,6 +10,7 @@ import {
   listActivityToolContracts,
 } from "./activityToolCatalog";
 import { REWARD_GAMES, TEACHING_TOOLS } from "../shared/gameRegistry.generated";
+import { REWARD_CATALOG } from "../shared/itemLedger";
 
 describe("activity tool catalog", () => {
   it("withdraws the unfinished word-builder from planner and companion launch catalogs", () => {
@@ -286,11 +287,16 @@ describe("activity tool catalog", () => {
   });
 
   it("maps every shipped iframe game to a planner-facing activity card with purpose and config strategy", () => {
+    // CHESS-01: a prize game (chess) is played only once she owns it (reward break, call games), so it is never a
+    // Planner card: a board could otherwise hand it out before the bonus round unlocks it.
+    const prizeGameIds = new Set(REWARD_CATALOG.filter((item) => item.prize && item.gameId).map((item) => item.gameId!));
+    expect(prizeGameIds.has("chess")).toBe(true);
     const shippedGameIds = [
       ...Object.keys(TEACHING_TOOLS),
-      ...Object.keys(REWARD_GAMES),
+      ...Object.keys(REWARD_GAMES).filter((gameId) => !prizeGameIds.has(gameId)),
     ].sort();
     const contracts = listActivityToolContracts();
+    expect(contracts.flatMap((contract) => contract.gameIds).filter((gameId) => prizeGameIds.has(gameId))).toEqual([]);
     const gameToContract = new Map<string, ReturnType<typeof listActivityToolContracts>[number]>();
 
     for (const contract of contracts) {

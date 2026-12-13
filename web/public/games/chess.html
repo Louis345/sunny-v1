@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="/games/_contract.js"></script>
+<script src="/games/cookoff/_library.js"></script>
+<script>
+// ADDITION: the call sends {type:"start"} as soon as this frame loads, before the 3D scene has finished loading Elli.
+// Catch it here so it is never lost; the game reads it when it is ready.
+window.__chessStart = null;
+addEventListener("message", function (e) { if (e.data && e.data.type === "start" && !window.__chessStart) window.__chessStart = e.data; });
+</script>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Chess Garden</title>
+<link rel="icon" href="chess/icon.svg">
+<style>
+  :root { --ink: #3b2a5c; --glass: rgba(255, 255, 255, 0.78); --gold: #ffcf4a; --pink: #ff7fa8; --green: #5cc98a; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #ffe3ef; font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
+  canvas#c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; }
+  .hidden { display: none !important; }
+
+  /* loading */
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, #fff3d6, #ffc6dc 70%); z-index: 30; transition: opacity .5s; }
+  #loading .stack { display: grid; gap: 28px; justify-items: center; }
+  #loading .king { width: 120px; animation: hop 0.9s ease-in-out infinite; }
+  #loading .bar { width: min(320px, 70vw); height: 18px; border-radius: 9px; background: #fff8; overflow: hidden; box-shadow: inset 0 2px 4px #0002; }
+  #loading .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold), var(--pink)); border-radius: 9px; transition: width .25s; }
+  @keyframes hop { 0%, 100% { transform: translateY(0) scale(1, 1); } 15% { transform: translateY(0) scale(1.1, .9); } 50% { transform: translateY(-26px) scale(.95, 1.06); } }
+
+  /* start screen: pictures only */
+  #start { position: fixed; inset: 0; display: grid; align-items: end; justify-items: center; padding-bottom: 7vh; z-index: 20; background: linear-gradient(to top, #ffffffa0, transparent 55%); }
+  #start .row { display: flex; gap: clamp(14px, 3vw, 32px); align-items: center; flex-wrap: wrap; justify-content: center; }
+  .big { border: 0; cursor: pointer; border-radius: 32px; background: var(--glass); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 10px 0 #0000001a, 0 12px 30px #7a3d6a33; padding: 16px 22px; display: grid; place-items: center; transition: transform .12s; animation: float 3s ease-in-out infinite; }
+  .big:nth-child(2) { animation-delay: .4s; } .big:nth-child(3) { animation-delay: .8s; } .big:nth-child(4) { animation-delay: 1.2s; }
+  .big:active { transform: translateY(6px) scale(.96); box-shadow: 0 4px 0 #0000001a; }
+  .big svg { width: clamp(92px, 12vw, 140px); height: clamp(70px, 9vw, 104px); }
+  .big.two { background: #e8f4ff; }
+  @keyframes float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -8px; } }
+
+  /* HUD */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  .btn { pointer-events: auto; position: absolute; width: 76px; height: 76px; border-radius: 50%; border: 0; cursor: pointer; background: var(--glass); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 6px 0 #00000018, 0 8px 22px #7a3d6a2e; display: grid; place-items: center; transition: transform .12s, opacity .2s; }
+  .btn:active { transform: scale(.9); }
+  .btn svg { width: 44px; height: 44px; }
+  .btn.dim { opacity: .35; pointer-events: none; }
+  .btn.pulse { animation: pulse 0.9s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 #ffcf4aaa, 0 6px 0 #00000018; } 50% { transform: scale(1.12); box-shadow: 0 0 0 16px #ffcf4a00, 0 6px 0 #00000018; } }
+  #bHome { left: 22px; top: 22px; }
+  #bSound { right: 22px; top: 22px; }
+  #bUndo { left: 22px; bottom: 26px; }
+  #bHint { right: 22px; bottom: 26px; }
+  /* turn light: who moves now, as a picture */
+  #turn { position: absolute; right: 116px; top: 26px; display: flex; gap: 10px; align-items: center; padding: 10px 18px; border-radius: 40px; background: var(--glass); box-shadow: 0 6px 18px #7a3d6a26; }
+  #turn .dot { width: 34px; height: 34px; border-radius: 50%; border: 4px solid #fff; box-shadow: 0 2px 6px #0003; transition: transform .3s, opacity .3s; }
+  #turn .w { background: radial-gradient(circle at 35% 30%, #fff, #f3e6d6); }
+  #turn .b { background: radial-gradient(circle at 35% 30%, #b49bff, #6f4fd0); }
+  #turn .dot.off { opacity: .25; transform: scale(.7); }
+  #turn .dot.on { animation: beat 1s ease-in-out infinite; }
+  @keyframes beat { 50% { transform: scale(1.15); } }
+
+  /* speech bubble: a picture above whoever talks */
+  #bubble { position: fixed; z-index: 12; pointer-events: none; translate: -50% -100%; font-size: 40px; line-height: 1; padding: 10px 14px; background: #fff; border-radius: 26px; box-shadow: 0 6px 18px #0002; opacity: 0; scale: .4; transition: opacity .18s, scale .25s cubic-bezier(.3, 1.8, .5, 1); }
+  #bubble::after { content: ""; position: absolute; left: 50%; bottom: -12px; translate: -50% 0; border: 10px solid transparent; border-top: 14px solid #fff; border-bottom: 0; }
+  #bubble.show { opacity: 1; scale: 1; }
+
+  /* end of game */
+  #end { position: fixed; inset: 0; z-index: 15; display: grid; place-items: center; pointer-events: none; }
+  #end .card { pointer-events: auto; display: grid; justify-items: center; gap: 18px; padding: 26px 34px; border-radius: 40px; background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 14px 40px #7a3d6a40; animation: popin .6s cubic-bezier(.3, 1.6, .5, 1) both; }
+  #end .medal svg { width: 150px; height: 150px; animation: float 2.4s ease-in-out infinite; }
+  #end .acts { display: flex; gap: 20px; }
+  #end .acts .btn { position: static; width: 96px; height: 96px; }
+  #end .acts .btn svg { width: 56px; height: 56px; }
+  @keyframes popin { from { scale: .3; opacity: 0; } to { scale: 1; opacity: 1; } }
+
+  /* ADDITIONS: lessons (same glass and ink as the rest of Chess Garden) */
+  .big.learn { background: #fff4d6; }
+  #lessons { position: fixed; left: 50%; bottom: 22px; translate: -50% 0; z-index: 10; display: flex; gap: 8px; padding: 8px 10px; border-radius: 40px; background: var(--glass);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 6px 0 #00000018, 0 8px 22px #7a3d6a2e; }
+  #lessons button { position: relative; width: 56px; height: 56px; border-radius: 50%; border: 0; cursor: pointer; background: #ffffffb0; color: var(--ink); font-size: 30px; line-height: 1;
+    display: grid; place-items: center; box-shadow: 0 3px 0 #0000001a; transition: transform .15s, background .2s; }
+  #lessons button.cur { background: var(--gold); transform: scale(1.12); }
+  #lessons button.done::after { content: "★"; position: absolute; right: -5px; top: -8px; font-size: 20px; color: #f0a020; text-shadow: 0 1px 2px #fff; }
+  #goal { position: fixed; left: 116px; top: 38px; z-index: 10; display: flex; gap: 6px; font-size: 32px; filter: drop-shadow(0 2px 3px #7a3d6a55); pointer-events: none; }
+  #goal span { opacity: .28; transition: opacity .3s, transform .3s; }
+  #goal span.on { opacity: 1; transform: scale(1.15); }
+  body.studying #turn, body.studying #bUndo { display: none; }
+  #fps { position: fixed; left: 50%; bottom: 8px; translate: -50% 0; z-index: 40; font: 12px ui-monospace, monospace; color: #3b2a5c; background: #fff9; padding: 3px 8px; border-radius: 6px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.183.2/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.183.2/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.5.1/lib/three-vrm.module.min.js",
+  "chess.js": "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/dist/esm/chess.js"
+} }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="loading">
+  <div class="stack">
+    <img class="king" src="chess/icon.svg" alt="">
+    <div class="bar"><i id="loadbar"></i></div>
+  </div>
+</div>
+
+<!-- Start: 1, 2 or 3 stars = how clever the companion plays. Two faces = two players on one screen. -->
+<div id="start" class="hidden">
+  <div class="row">
+    <button class="big" data-level="1" aria-label="easy">
+      <svg viewBox="0 0 140 104"><g transform="translate(70 52)"><path d="M0-34 10-12 34-9 16 7 21 31 0 19-21 31-16 7-34-9-10-12Z" fill="#ffcf4a" stroke="#f0a020" stroke-width="4" stroke-linejoin="round"/></g></svg>
+    </button>
+    <button class="big" data-level="2" aria-label="medium">
+      <svg viewBox="0 0 140 104"><g fill="#ffcf4a" stroke="#f0a020" stroke-width="4" stroke-linejoin="round"><path transform="translate(42 54) scale(.8)" d="M0-34 10-12 34-9 16 7 21 31 0 19-21 31-16 7-34-9-10-12Z"/><path transform="translate(98 54) scale(.8)" d="M0-34 10-12 34-9 16 7 21 31 0 19-21 31-16 7-34-9-10-12Z"/></g></svg>
+    </button>
+    <button class="big" data-level="3" aria-label="hard">
+      <svg viewBox="0 0 140 104"><g fill="#ffcf4a" stroke="#f0a020" stroke-width="4" stroke-linejoin="round"><path transform="translate(28 62) scale(.62)" d="M0-34 10-12 34-9 16 7 21 31 0 19-21 31-16 7-34-9-10-12Z"/><path transform="translate(70 42) scale(.7)" d="M0-34 10-12 34-9 16 7 21 31 0 19-21 31-16 7-34-9-10-12Z"/><path transform="translate(112 62) scale(.62)" d="M0-34 10-12 34-9 16 7 21 31 0 19-21 31-16 7-34-9-10-12Z"/></g></svg>
+    </button>
+    <button class="big learn" data-mode="study" aria-label="lessons">
+      <svg viewBox="0 0 140 104"><g fill="#ffcf4a" stroke="#f0a020" stroke-width="3" stroke-linejoin="round"><path transform="translate(26 30) scale(.4)" d="M0-34 10-12 34-9 16 7 21 31 0 19-21 31-16 7-34-9-10-12Z"/><path transform="translate(114 26) scale(.32)" d="M0-34 10-12 34-9 16 7 21 31 0 19-21 31-16 7-34-9-10-12Z"/><path transform="translate(118 78) scale(.28)" d="M0-34 10-12 34-9 16 7 21 31 0 19-21 31-16 7-34-9-10-12Z"/></g><g stroke="#3b2a5c" stroke-width="3"><path d="M44 98q-4-13 11-16h30q15 3 11 16Z" fill="#fff8ee"/><rect x="50" y="74" width="40" height="9" rx="4.5" fill="#ff8fae"/><path d="M57 76q-2-20 6-31h14q8 11 6 31Z" fill="#fff8ee"/><circle cx="70" cy="33" r="18" fill="#fff8ee"/></g><circle cx="64" cy="32" r="3.6" fill="#24173d"/><circle cx="76" cy="32" r="3.6" fill="#24173d"/><path d="M65 40q5 4 10 0" fill="none" stroke="#24173d" stroke-width="3" stroke-linecap="round"/></svg>
+    </button>
+    <button class="big two" data-mode="two" aria-label="two players">
+      <svg viewBox="0 0 140 104"><g stroke="#3b2a5c" stroke-width="3"><circle cx="45" cy="40" r="20" fill="#fff6ea"/><path d="M15 96c0-22 13-34 30-34s30 12 30 34Z" fill="#fff6ea"/><circle cx="95" cy="40" r="20" fill="#a68bff"/><path d="M65 96c0-22 13-34 30-34s30 12 30 34Z" fill="#a68bff"/></g><g fill="#3b2a5c"><circle cx="38" cy="38" r="3"/><circle cx="52" cy="38" r="3"/><circle cx="88" cy="38" r="3"/><circle cx="102" cy="38" r="3"/></g><g fill="none" stroke="#3b2a5c" stroke-width="3" stroke-linecap="round"><path d="M38 47q7 6 14 0"/><path d="M88 47q7 6 14 0"/></g></svg>
+    </button>
+  </div>
+</div>
+
+<div id="hud" class="hidden">
+  <button class="btn" id="bHome" aria-label="home"><svg viewBox="0 0 48 48"><path d="M8 23 24 9l16 14v16a2 2 0 0 1-2 2h-9V30h-10v11h-9a2 2 0 0 1-2-2Z" fill="#ff9fbf" stroke="#3b2a5c" stroke-width="3" stroke-linejoin="round"/></svg></button>
+  <button class="btn" id="bSound" aria-label="sound"><svg viewBox="0 0 48 48"><path d="M8 19h8l10-8v26l-10-8H8Z" fill="#ffcf4a" stroke="#3b2a5c" stroke-width="3" stroke-linejoin="round"/><g id="waves" fill="none" stroke="#3b2a5c" stroke-width="3" stroke-linecap="round"><path d="M32 18q4 6 0 12"/><path d="M37 13q8 11 0 22"/></g><path id="mute" class="hidden" d="M32 17l12 14M44 17 32 31" stroke="#e0405a" stroke-width="4" stroke-linecap="round"/></svg></button>
+  <div id="turn"><div class="dot w"></div><div class="dot b"></div></div>
+  <button class="btn" id="bUndo" aria-label="take back"><svg viewBox="0 0 48 48"><path d="M14 14 6 22l8 8" fill="none" stroke="#3b2a5c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 22h22a11 11 0 0 1 0 22h-8" fill="none" stroke="#5a8cff" stroke-width="5" stroke-linecap="round"/></svg></button>
+  <button class="btn" id="bHint" aria-label="idea"><svg viewBox="0 0 48 48"><path d="M24 5a13 13 0 0 0-8 23c2 2 3 4 3 6h10c0-2 1-4 3-6a13 13 0 0 0-8-23Z" fill="#ffe066" stroke="#3b2a5c" stroke-width="3" stroke-linejoin="round"/><path d="M19 39h10M20 44h8" stroke="#3b2a5c" stroke-width="3" stroke-linecap="round"/><path d="M20 15q4-4 8 0" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg></button>
+</div>
+
+<div id="end" class="hidden">
+  <div class="card">
+    <div class="medal" id="medal"></div>
+    <div class="acts">
+      <button class="btn" id="bAgain" aria-label="play again"><svg viewBox="0 0 48 48"><path d="M38 16A16 16 0 1 0 40 28" fill="none" stroke="#5cc98a" stroke-width="5" stroke-linecap="round"/><path d="M40 6v12H28" fill="none" stroke="#3b2a5c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="btn" id="bHome2" aria-label="home"><svg viewBox="0 0 48 48"><path d="M8 23 24 9l16 14v16a2 2 0 0 1-2 2h-9V30h-10v11h-9a2 2 0 0 1-2-2Z" fill="#ff9fbf" stroke="#3b2a5c" stroke-width="3" stroke-linejoin="round"/></svg></button>
+    </div>
+  </div>
+</div>
+
+<div id="lessons" class="hidden"></div>
+<div id="goal"></div>
+<div id="bubble"></div>
+<div id="fps" class="hidden"></div>
+
+<script>
+// ADDITION: one completion per game, through the contract (chess is a reward game: no graded items, so no flagged words).
+window.chessComplete = function (r) {
+  sendNodeComplete({
+    completed: true,
+    accuracy: r.accuracy,
+    flaggedWords: [],
+    xpEarned: r.xpEarned,
+    timeSpent_ms: r.timeSpent_ms,
+    result: r.result,
+    moves: r.moves,
+    level: r.level,
+    kidCaptures: r.kidCaptures,
+    undos: r.undos,
+    hints: r.hints,
+    vitalSigns: r.vitalSigns,
+  });
+};
+</script>
+<script type="module" src="chess/game.js"></script>
+</body>
+</html>

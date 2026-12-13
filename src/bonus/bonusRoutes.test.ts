@@ -223,7 +223,9 @@ describe("bonus routes", () => {
       expect((await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: item.id, response: "1" })).status).toBe(409);
     });
 
-    it("fills one bar per finished urgent lesson, grants the prize once, and leaves the experiment untouched", async () => {
+    // CHESS-01 (owner, 2026-12-12): chess is the reward for finishing a tutor session, so in urgent focus the FIRST
+    // finished lesson grants it and plays the unlock; the rest of the lessons still fill their bars.
+    it("fills one bar per finished urgent lesson, grants the prize on the first one only, and leaves the experiment untouched", async () => {
       const { get, post, deps, contextRoot } = await focused();
       const before = readBonusState("demo-child", contextRoot);
       for (let i = 1; i <= 3; i++) {
@@ -232,6 +234,9 @@ describe("bonus routes", () => {
         await post("/api/bonus/demo-child/start", { bonusId: ready.body.bonusId });
         const done = await post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 4 });
         expect(done.body.meter.filled).toBe(i);
+        expect(done.body.unlocked).toBe(i === 1);
+        expect(deps.grantPrize).toHaveBeenCalledTimes(1);
+        expect((await get("/api/bonus/demo-child")).body.prizeCeremony).toBeFalsy(); // it played at the finish, never owed
       }
       expect((await get("/api/bonus/demo-child")).body).toMatchObject({ phase: "complete", meter: { filled: 3, total: 3, unlocked: true } });
       expect(deps.grantPrize).toHaveBeenCalledTimes(1);
@@ -338,6 +343,29 @@ describe("bonus routes", () => {
           expect((await ctx.post("/api/bonus/demo-child/ceremony-shown", { prizeId: "game:chess" })).status).toBe(200);
           expect((await ctx.get("/api/bonus/demo-child")).body.prizeCeremony).toBeFalsy();
         } finally { log.mockRestore(); }
+      });
+
+      it("grants late once a focus has one finished lesson, even with bars left, and the ceremony plays once", async () => {
+        let installed = false;
+        const ctx = await focused({ prizeReady: () => installed });
+        const ready = await settle(ctx.get);
+        const done = await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 1 });
+        expect(done.body).toMatchObject({ meter: { filled: 1, total: 3, unlocked: false }, unlocked: false });
+        expect(ctx.deps.grantPrize).not.toHaveBeenCalled();
+
+        installed = true;
+        expect((await ctx.get("/api/bonus/demo-child")).body).toMatchObject({ prizeCeremony: true, prizeCeremonyId: "game:chess" });
+        await ctx.get("/api/bonus/demo-child");
+        expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1);
+        expect((await ctx.post("/api/bonus/demo-child/ceremony-shown", { prizeId: "game:chess" })).status).toBe(200);
+        expect((await ctx.get("/api/bonus/demo-child")).body.prizeCeremony).toBeFalsy();
+      });
+
+      it("never grants for a focus with no finished lesson", async () => {
+        const ctx = await focused();
+        await settle(ctx.get);
+        await ctx.get("/api/bonus/demo-child");
+        expect(ctx.deps.grantPrize).not.toHaveBeenCalled();
       });
 
       it("never plays the unlock twice for the same prize across the two meters", async () => {

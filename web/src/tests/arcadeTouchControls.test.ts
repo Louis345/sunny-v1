@@ -26,8 +26,16 @@ function mountControls(keys: string): void {
   Object.defineProperty(document, "currentScript", { value: null, configurable: true });
 }
 
+// CHESS-01: chess has no keyboard controls at all; she taps the board itself (a pointer event on the canvas), so
+// arrow keys on screen would be noise. It must still answer a tap, which this checks instead.
+const TAP_NATIVE: Record<string, string> = { chess: "public/games/chess/game.js" };
+
 it("every reward game loads the shared tap controls", () => {
   for (const [gameId, game] of Object.entries(REWARD_GAMES)) {
+    if (TAP_NATIVE[gameId]) {
+      expect(fs.readFileSync(path.join(process.cwd(), TAP_NATIVE[gameId]!), "utf8"), gameId).toMatch(/addEventListener\("pointerdown"/);
+      continue;
+    }
     const html = fs.readFileSync(path.join(process.cwd(), "public", game.url), "utf8");
     expect(html, gameId).toMatch(/<script[^>]+src="_arcade-touch\.js"[^>]*data-arcade-keys="[^"]+"/);
   }

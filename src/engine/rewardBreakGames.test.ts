@@ -11,3 +11,12 @@ it("offers the games she owns at a reward break, and every arcade game when she 
   expect(rewardBreakGameChoices([]).map(row => row.gameId).sort()).toEqual(["asteroid", "space-frogger", "space-invaders"]);
   expect(rewardBreakGameChoices(undefined).length).toBe(3);
 });
+
+// CHESS-01 (owner, 2026-12-12): chess is the bonus-round prize. Only finishing a bonus-tutor lesson unlocks it, so the
+// "owns no games, offer them all" fallback must never hand it out; once she owns it, it is offered, full screen.
+it("offers chess only once she owns it, as a full-screen game", async () => {
+  const { rewardBreakGameChoices } = await import("../shared/rewardBreakGames");
+  expect(rewardBreakGameChoices([]).map(row => row.gameId)).not.toContain("chess");
+  expect(rewardBreakGameChoices(["game:asteroid"]).map(row => row.gameId)).not.toContain("chess");
+  expect(rewardBreakGameChoices(["game:chess"])).toEqual([{ gameId: "chess", name: "Chess", icon: "♟️", file: "chess.html", fullScreen: true }]);
+});

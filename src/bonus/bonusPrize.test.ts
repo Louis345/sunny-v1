@@ -20,7 +20,7 @@ describe("withPrize", () => {
 describe("prizeGameInstalled (BONUS-02 review)", () => {
   it("is true only for a catalog prize whose game is in the registry", () => {
     expect(prizeGameInstalled("game:asteroid")).toBe(true);
-    expect(prizeGameInstalled("game:chess")).toBe(false); // not installed yet: the unlock waits
+    expect(prizeGameInstalled("game:chess")).toBe(true); // CHESS-01: Chess Garden is installed, so the unlock can play
     expect(prizeGameInstalled("game:not-a-game")).toBe(false);
   });
 });
