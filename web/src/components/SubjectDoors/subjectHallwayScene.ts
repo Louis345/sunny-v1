@@ -1,9 +1,9 @@
 /**
  * The 3D hallway of her subject doors, ported from the approved mock (2026-12-01): a warm hallway, one door per
  * subject she has (2 to 4), each its own colour, silhouette and props, swinging OUTWARD toward her so the doorway is
- * clear and glowing; her own companion (the VRM her chart names) stands in the hallway. Each door with a goal today has
- * its star arch (stars she has not seen pop in with a chime; a full arch turns the door gold and lights its gem on the
- * grand door); the grand door opens onto the surprise room once a day (lock off, doors swing, confetti, present opens).
+ * clear and glowing; her own companion (the VRM her chart names) stands in the hallway. The grand door has one gem per
+ * section of her one bar to the tests (REPS-01: no star arches; the bar is the only progress display) and opens onto
+ * the surprise room once a day when the bar is full (lock off, doors swing, confetti, present opens).
  * Not ported: the mock's map and practice items.
  * All motion is time-based (wall clock), so a slow frame never drags the swing or the ~1.2 s flight.
  */
@@ -22,7 +22,7 @@ import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind } from "./subjectDoo
 import type { BoardPortraitLook } from "../../lib/boardPortraitLook";
 import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin } from "../../lib/dressCompanion";
 import { HallwaySfx } from "./hallwaySfx";
-import { DOOR_FLASH_BG, DOOR_FLIGHT_S, DOOR_OPEN_S, type HallwayArch, type HallwayGrand } from "./SubjectHallway";
+import { DOOR_FLASH_BG, DOOR_FLIGHT_S, DOOR_OPEN_S, type HallwayGrand } from "./SubjectHallway";
 
 export type HallwaySceneOptions = {
   doors: SubjectDoor[];
@@ -35,12 +35,8 @@ export type HallwaySceneOptions = {
   mouthLevel: () => number;
   /** The look her board portrait draws (her closet's chart look), so the hallway companion wears the same clothes. */
   resolveLook?: () => Promise<BoardPortraitLook>;
-  /** Star arches for doors with a goal today. */
-  arches?: HallwayArch[];
-  /** The grand door, when any subject has a goal today. */
+  /** The grand door, when her one bar has a section (REPS-01). */
   grand?: HallwayGrand | null;
-  onStarLit?: (domain: DoorDomain, count: number) => void;
-  onArchesSettled?: () => void;
 };
 
 const V3 = THREE.Vector3;
@@ -76,26 +72,17 @@ function starShape(R: number, r: number): THREE.Shape {
   for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, k = i % 2 ? r : R; if (i) shape.lineTo(Math.cos(a) * k, Math.sin(a) * k); else shape.moveTo(Math.cos(a) * k, Math.sin(a) * k); }
   shape.closePath(); return shape;
 }
-function starOutlineShape(R: number, r: number, w: number): THREE.Shape {
-  const shape = starShape(R, r), hole = new THREE.Path(), R2 = R - w * 1.9, r2 = r - w;
-  for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, k = i % 2 ? r2 : R2; if (i) hole.lineTo(Math.cos(a) * k, Math.sin(a) * k); else hole.moveTo(Math.cos(a) * k, Math.sin(a) * k); }
-  hole.closePath(); shape.holes.push(hole); return shape;
-}
 const easeOutBack = (x: number) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
-const WOOD = new THREE.Color(0x9b6440), GOLD = new THREE.Color(0xffc93c);
+const WOOD = new THREE.Color(0x9b6440);
 function shadowy<T extends THREE.Mesh>(m: T, cast = true, recv = true): T { m.castShadow = cast; m.receiveShadow = recv; return m; }
 function cnv(w: number, h = w): [HTMLCanvasElement, CanvasRenderingContext2D] { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")!]; }
 
-type Star = { empty: THREE.Mesh; lit: THREE.Mesh; halo: THREE.Sprite; pop: number };
 type DoorRig = {
   domain: DoorDomain; x: number; w: number; h: number; ready: boolean;
   g: THREE.Group; hinge: THREE.Group; lever: THREE.Group; faceMat: THREE.MeshStandardMaterial; backMat: THREE.MeshStandardMaterial;
   pic: THREE.Mesh; motes: Array<{ sp: THREE.Sprite; ph: number; y: number }>; spill: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   sparkles: Array<{ sp: THREE.Sprite; ph: number }>; ringMat: THREE.MeshBasicMaterial; ring: THREE.Mesh;
   ang: { x: number; v: number }; isOpen: boolean; openT: number; refuseT: number; dim: number;
-  /** Her arch, when this subject has a goal today: stars, how many she has seen light, gold 0..1 and its target. */
-  jambMat: THREE.MeshStandardMaterial; rim: THREE.Mesh | null; goldSparkles: Array<{ sp: THREE.Sprite; ph: number }>;
-  stars: Star[]; arch: HallwayArch | null; shown: number; gold: number; goldT: number; hop: number;
 };
 type Gem = { gg: THREE.Group; ringMat: THREE.MeshStandardMaterial; discMat: THREE.MeshStandardMaterial; halo: THREE.Sprite; on: number; onT: number; pop: number };
 type Grand = {
@@ -146,9 +133,6 @@ export class SubjectHallwayScene {
   private readonly bursts: Burst[] = [];
   private confetti: { mesh: THREE.InstancedMesh; parts: Array<{ p: THREE.Vector3; vy: number; sw: number; ph: number; r: THREE.Vector3; rv: THREE.Vector3 }>; age: number } | null = null;
   private glow: THREE.Texture | null = null;
-  /** Stars pop one at a time when she is in the hallway; then the arches are settled once per visit. */
-  private syncAt = 0;
-  private settled = false;
   private finale = false;
   private readonly timers: Array<ReturnType<typeof setTimeout>> = [];
 
@@ -184,7 +168,7 @@ export class SubjectHallwayScene {
         ? -(GRAND_INNER_X + (leftCount - 1 - index) * GRAND_STEP_X) : GRAND_INNER_X + (index - leftCount) * GRAND_STEP_X));
       this.buildGrand(opts.grand);
     } else opts.doors.forEach((door, index) => this.buildDoor(door, (index - (domains.length - 1) / 2) * SPACING));
-    this.syncAt = performance.now() / 1000 + (opts.returningFrom ? BACK_S + 0.15 : 0.6);
+
     this.buildShell();
     this.buildLights();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -417,38 +401,8 @@ export class SubjectHallwayScene {
     const ring = new THREE.Mesh(ext(frameShape(look.kind, w + 0.5, h + 0.3, 0.07), 0.01, 0, 1, 40), ringMat); ring.position.set(0, 0, 0.2); g.add(ring);
     const hit = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, h + 0.9, 0.5), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     hit.position.set(0, (h + 0.9) / 2, 0.2); hit.userData.domain = door.domain; g.add(hit); this.hits.push(hit);
-    // Her star arch (approved mock): only when the Planner set a goal for this subject today.
-    const arch = this.opts.arches?.find((row) => row.domain === door.domain) ?? null;
-    let rim: THREE.Mesh | null = null;
-    const stars: Star[] = [], goldSparkles: Array<{ sp: THREE.Sprite; ph: number }> = [];
-    if (arch) {
-      const goldMat = std(0xffd65a, { metalness: 1, roughness: 0.22, emissive: 0xffb000, emissiveIntensity: 0.25 });
-      rim = new THREE.Mesh(ext(frameShape(look.kind, lw - 0.12, lh - 0.06, 0.06), 0.015, 0.008, 2, 40), goldMat);
-      rim.position.set(lw / 2, 0, 0.107); rim.visible = false; swing.add(rim);
-      const litGeo = ext(starShape(0.19, 0.09), 0.05, 0.02, 3, 4); litGeo.center();
-      const emptyGeo = ext(starOutlineShape(0.19, 0.09, 0.026), 0.02, 0, 1, 4); emptyGeo.center();
-      const litMat = std(0xffd23f, { emissive: 0xff9a00, emissiveIntensity: 0.55, metalness: 0.35, roughness: 0.3 });
-      const emptyMat = std(0xa8774c, { roughness: 0.8, transparent: true, opacity: 0.85 });
-      const n = arch.goal, span = Math.min(140, 35 * (n - 1)), radius = n > 7 ? 1.32 : 1.22, scale = n > 7 ? 7 / n : 1;
-      for (let k = 0; k < n; k++) {
-        const a = THREE.MathUtils.degToRad(90 + span / 2 - (n > 1 ? (k * span) / (n - 1) : 0));
-        const pos = new V3(Math.cos(a) * radius, h - 0.66 + Math.sin(a) * radius, 0.14);
-        const empty = new THREE.Mesh(emptyGeo, emptyMat); empty.position.copy(pos); empty.scale.setScalar(scale); g.add(empty);
-        const seen = k < arch.seen;
-        const lit = shadowy(new THREE.Mesh(litGeo, litMat), true, false); lit.position.copy(pos); lit.scale.setScalar(seen ? scale : 0.001); lit.visible = seen; lit.userData.scale = scale; g.add(lit);
-        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: 0xff9a10, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-        halo.position.copy(pos).setZ(0.1); halo.scale.setScalar(0.75 * scale); g.add(halo);
-        stars.push({ empty, lit, halo, pop: seen ? -2 : -1 });
-      }
-      [[-w / 2 - 0.25, h * 0.55], [w / 2 + 0.28, h * 0.85], [w / 2 + 0.22, h * 0.3], [-w / 2 - 0.2, h]].forEach(([sx, sy], i) => {
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: twinkle, color: 0xfff3b0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-        sp.position.set(sx, sy, 0.3); sp.scale.setScalar(0.3); g.add(sp); goldSparkles.push({ sp, ph: i * 1.7 });
-      });
-    }
-    const goldAtStart = arch && arch.seen >= arch.goal ? 1 : 0;
     const rig: DoorRig = { domain: door.domain, x, w, h, ready: door.ready, g, hinge, lever, faceMat, backMat, pic, motes, spill, sparkles, ringMat, ring,
-      ang: { x: 0, v: 0 }, isOpen: false, openT: -1, refuseT: -1, dim: 0,
-      jambMat, rim, goldSparkles, stars, arch, shown: arch?.seen ?? 0, gold: goldAtStart, goldT: goldAtStart, hop: 0 };
+      ang: { x: 0, v: 0 }, isOpen: false, openT: -1, refuseT: -1, dim: 0 };
     this.doors.push(rig);
     this.buildProps(rig, this.doors.length - 1, this.opts.doors.length);
     // The picture is an SVG drawn into the door face once it decodes.
@@ -509,7 +463,7 @@ export class SubjectHallwayScene {
     }
   }
 
-  /** The grand door with its lock and one gem per subject with a goal today, and the surprise room behind it (approved mock). */
+  /** The grand door with its lock and one gem per section of her one bar, and the surprise room behind it (approved mock). */
   private buildGrand(grand: HallwayGrand): void {
     const g = new THREE.Group(); this.scene.add(g);
     const goldMat = std(0xe0ad2a, { metalness: 1, roughness: 0.28, emissive: 0x7a4f00, emissiveIntensity: 0.15 });
@@ -543,7 +497,7 @@ export class SubjectHallwayScene {
     const silver = std(0xd8dbe4, { metalness: 1, roughness: 0.2 });
     const arc = shadowy(new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.035, 16, 48, Math.PI), silver)); arc.position.y = 0.28; shackle.add(arc);
     [-0.14, 0.14].forEach((x) => { const leg = shadowy(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 16), silver)); leg.position.set(x, 0.22, 0); shackle.add(leg); });
-    // One gem per subject with a goal today, round the arch.
+    // One gem per section of her one bar, round the arch.
     const gems: Grand["gems"] = {};
     grand.gems.forEach((domain, k) => {
       const n = grand.gems.length, a = THREE.MathUtils.degToRad(n > 1 ? 152 - (k * 124) / (n - 1) : 90), R = 1.66;
@@ -554,7 +508,7 @@ export class SubjectHallwayScene {
       const discMat = new THREE.MeshStandardMaterial({ color: 0x4a3d66, roughness: 0.4, emissive: 0xffffff, emissiveIntensity: 0 });
       const disc = new THREE.Mesh(new THREE.CircleGeometry(0.205, 64), discMat); disc.position.z = 0.01; gg.add(disc);
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: 0xffa020, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); halo.scale.setScalar(1.15); halo.position.z = -0.05; gg.add(halo);
-      const arch = this.opts.arches?.find((row) => row.domain === domain), on = arch && arch.seen >= arch.goal ? 1 : 0;
+      const on = grand.full.includes(domain) ? 1 : 0; // a gem is its bar section (REPS-01), not today's arch
       gems[domain] = { gg, ringMat, discMat, halo, on, onT: on, pop: -1 };
       const img = new Image();
       img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(doorArt(domain).replace("<svg ", '<svg width="512" height="512" '))}`;
@@ -809,14 +763,6 @@ export class SubjectHallwayScene {
       d.sparkles.forEach(({ sp, ph }) => { const tw = RM ? 0.8 : 0.5 + 0.5 * Math.sin(now * 3.2 + ph); sp.material.opacity = building ? 0.8 * tw : 0; sp.scale.setScalar(building ? 0.18 + 0.22 * tw : 0.001); sp.material.rotation = RM ? 0 : now * 0.8 + ph; });
       if (building) { const q = RM ? 0.5 : (now * 0.6 + d.x) % 1; d.ring.scale.set(0.95 + 0.17 * q, 0.95 + 0.12 * q, 1); d.ringMat.opacity = RM ? 0.5 : 0.7 * (1 - q); }
       else d.ringMat.opacity = 0;
-      this.updateArch(d, now, dt);
-    }
-    // Stars she earned on her boards pop in one at a time while she is in the hallway; then the arches are settled.
-    if (this.phase === "hall" && !this.settled && now >= this.syncAt) {
-      const first = this.opts.returningFrom;
-      const next = [...this.doors].sort((a, b) => Number(b.domain === first) - Number(a.domain === first)).find((d) => d.arch && d.shown < d.arch.reps);
-      if (next) this.syncAt = now + (this.popStar(next) ? 1.1 : 0.32);
-      else { this.settled = true; this.opts.onArchesSettled?.(); }
     }
     this.updateGrand(now, dt);
     this.updateEffects(now, dt);
@@ -826,39 +772,6 @@ export class SubjectHallwayScene {
     this.composer.render();
   };
   private readonly tmpColor = new THREE.Color();
-
-  /** One more lit star on this door's arch, with its chime; true when the arch just filled (gold, gem, cheer). */
-  private popStar(d: DoorRig): boolean {
-    const k = d.shown++, star = d.stars[k];
-    if (!star) return false;
-    star.lit.visible = true; star.pop = 0; this.sfx.chime(k);
-    this.opts.onStarLit?.(d.domain, d.shown);
-    if (!d.arch || d.shown < d.arch.goal) return false;
-    d.goldT = 1; d.hop = 0.001; this.cheer();
-    const gem = this.grand?.gems[d.domain];
-    if (gem) { gem.onT = 1; gem.pop = 0; this.burst(gem.gg.getWorldPosition(new V3()), 0xfff3a0, 40, 1.6, 1.0); }
-    this.later(0.25, () => this.sfx.goldChord());
-    this.burst(new V3(d.x, 2.2, 0.4), 0xffd23f, 70, 2.4, 1.3);
-    console.log(` 🎮 [subject-door] [hallway-3d] [gold] domain=${d.domain}`);
-    return true;
-  }
-
-  private updateArch(d: DoorRig, now: number, dt: number): void {
-    if (!d.arch) return;
-    const RM = this.opts.reducedMotion;
-    d.gold += (d.goldT - d.gold) * (RM ? 1 : Math.min(1, dt * 3));
-    d.jambMat.color.copy(WOOD).lerp(GOLD, d.gold); d.jambMat.metalness = d.gold; d.jambMat.roughness = 0.6 - 0.38 * d.gold; d.jambMat.emissive.copy(GOLD).multiplyScalar(0.18 * d.gold);
-    if (d.rim) d.rim.visible = d.gold > 0.02;
-    d.goldSparkles.forEach(({ sp, ph }) => { const tw = RM ? 0.8 : 0.5 + 0.5 * Math.sin(now * 3.2 + ph); sp.material.opacity = d.gold * tw; sp.scale.setScalar((0.18 + 0.22 * tw) * d.gold + 0.001); sp.material.rotation = RM ? 0 : now * 0.8 + ph; });
-    d.stars.forEach((star, i) => {
-      const scale = Number(star.lit.userData.scale ?? 1);
-      if (star.pop >= 0) { star.pop += dt / 0.6; const p = clamp01(star.pop); star.lit.scale.setScalar(Math.max(0.001, (RM ? 1 : easeOutBack(p)) * scale)); star.lit.rotation.z = RM ? 0 : (1 - p) * -2.2; if (star.pop >= 1) star.pop = -2; }
-      if (star.lit.visible && star.pop === -2) { const w = d.gold > 0.5 && !RM ? Math.sin(now * 2.6 + i * 0.6) : 0; star.lit.scale.setScalar((1 + 0.1 * w) * scale); star.lit.rotation.z = w * 0.14; }
-      star.empty.visible = !star.lit.visible || star.pop >= 0;
-      const target = star.lit.visible ? (d.gold > 0.5 ? 0.42 : 0.28) : 0; star.halo.material.opacity += (target - star.halo.material.opacity) * Math.min(1, dt * 5);
-    });
-    if (d.hop > 0) { d.hop += dt / 0.6; const h = RM ? 0 : Math.sin(Math.PI * clamp01(d.hop)) * 0.12; d.stars.forEach((star) => { star.lit.position.z = 0.14 + h; }); if (d.hop >= 1) d.hop = 0; }
-  }
 
   private updateGrand(now: number, dt: number): void {
     const grand = this.grand; if (!grand) return;
@@ -968,7 +881,7 @@ export class SubjectHallwayScene {
       else { const q = ease(clamp01((t - 0.45) / 0.75)); this.camera.position.lerpVectors(this.P1, this.camHome.pos, q); this.camLook.lerpVectors(this.L1, this.camHome.look, q); this.setFov(FOV); }
       const door = this.doors.find((candidate) => candidate.domain === this.chosen);
       if (t > 0.55 && door?.isOpen) { door.isOpen = false; door.openT = -1; this.sfx.thud(); }
-      if (t >= (RM ? 0.4 : BACK_S)) { this.phase = "hall"; this.chosen = null; this.flashK = 0; this.play("wave", 0.3); this.syncAt = performance.now() / 1000 + 0.15; }
+      if (t >= (RM ? 0.4 : BACK_S)) { this.phase = "hall"; this.chosen = null; this.flashK = 0; this.play("wave", 0.3); }
     } else if (inHall) {
       const goalPos = this.tmp.copy(this.camHome.pos);
       const goalLook = this.goalLook.copy(this.camHome.look);

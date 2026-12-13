@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HallwaySfx } from "./hallwaySfx";
-import type { SubjectDoor, SurpriseRoom } from "../../../../src/shared/subjectDoor";
+import { barLog, barSections, barFull, type SubjectDoor, type SurpriseRoom } from "../../../../src/shared/subjectDoor";
 import { REWARD_CATALOG } from "../../../../src/shared/itemLedger";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../NodeTreasureChest";
 import { prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
-import { DOOR_FLASH_BG, SubjectHallway, type HallwayArch, type HallwayCompanion } from "./SubjectHallway";
+import { DOOR_FLASH_BG, SubjectHallway, TestBar, type HallwayCompanion } from "./SubjectHallway";
 
 import { SUBJECT_DOOR_OPENED_EVENT } from "../../utils/subjectDoorEvents";
 
@@ -41,21 +41,15 @@ export function subjectDoorFlags(facts: {
 
 export type SubjectDoorEvent = Record<string, unknown> & { action: "shown" | "chosen" | "home" | "refused" | "renderer" };
 
-/** Stars she has already seen light, per child, day and subject: a lit star pops in once, when she first comes back. */
-const seenStars = new Map<string, number>();
 /** Surprise rooms already asked for this day on this kiosk: the server pays once a day; the kiosk asks once too. */
 const surpriseAsked = new Set<string>();
 /** The grand door's finale (lock off, doors swing, confetti, present opens) before her chest is shown. */
 export const FINALE_MS = 3400;
+/** A beat in the hallway before a full bar asks for its surprise, so she sees her bar first. */
+const BAR_BEAT_MS = 900;
 /** After a door, her board fades in from the flight's light over this long (reduced motion: a short crossfade). */
 export const REVEAL_FADE_MS = 800;
 const REVEAL_FADE_RM_MS = 300;
-
-/** Her arches: a door has one only when the Planner set a goal for that subject today. Display only; the server counts. */
-export function hallwayArches(doors: SubjectDoor[], childId: string, day: string): HallwayArch[] {
-  return doors.flatMap((door) => door.goal ? [{ domain: door.domain, goal: door.goal.reps, reps: Math.min(door.goal.reps, Math.max(0, door.repsToday ?? 0)),
-    seen: Math.min(door.goal.reps, seenStars.get(`${childId}:${day}:${door.domain}`) ?? 0) }] : []);
-}
 
 type Props = {
   childId: string;
@@ -90,6 +84,8 @@ type Opening = { domain: DoorDomain; nonce: number };
  */
 export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, refreshPacket, sendEvent, onHallwayChange, getMouthLevel, onDoorOpening, surpriseRoom, onSurpriseChestOpened, children }: Props) {
   const doors = useMemo(() => hallwayDoors(subjects), [subjects]);
+  // Her one bar to the tests (REPS-01): the big door and its gems follow it, never today's goals.
+  const sections = useMemo(() => barSections(doors), [doors]);
   // One subject has no hallway, except once she walked out of a waiting screen: then her one door waits there (REL-03).
   const [waitedOut, setWaitedOut] = useState(false);
   const hasHallway = doors.length >= 2 || (waitedOut && doors.length >= 1);
@@ -117,7 +113,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     if (!showHallway) return;
     shownAt.current = Date.now();
     console.log(` 🎮 [subject-door] [hallway] [shown] child=${childId} doors=${doorKey}`);
-    sendRef.current({ action: "shown", subjects: doors.map(({ domain, ready, building }) => ({ domain, ready, building })) });
+    sendRef.current({ action: "shown", subjects: doors.map(({ domain, ready, building }) => ({ domain, ready, building })), bar: `${barLog(sections)} full=${barFull(sections)}` });
     // Shown once per visit to the hallway; a packet refresh with the same doors is the same visit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showHallway, childId]);
@@ -205,25 +201,18 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     setView("hallway");
   }, [childId, completedStops, current, waiting, doors.length]);
 
-  // Her arches, her gems and the grand door: the server counts and decides; the hallway shows and celebrates.
+  // Her one bar, its gems and the grand door: the server counts and decides; the hallway shows and celebrates.
   const day = surpriseRoom?.day ?? new Date().toLocaleDateString("en-CA");
   const roomKey = `${childId}:${day}`;
-  const arches = useMemo(() => hallwayArches(doors, childId, day), [doors, childId, day, showHallway]); // eslint-disable-line react-hooks/exhaustive-deps
   const [room, setRoom] = useState<{ open: boolean; finale: boolean; chest: ServerNodeChest | null }>(() => ({ open: Boolean(surpriseRoom?.opened) || surpriseAsked.has(roomKey), finale: false, chest: null }));
   /** A goal item the surprise room unlocked (reward goals, 2026-12-02): shown after her chest, until she taps it. */
   const [unlocked, setUnlocked] = useState<{ itemId: string; name: string; shown: boolean } | null>(null);
   useEffect(() => { if (surpriseRoom?.opened) setRoom((current) => (current.open ? current : { ...current, open: true })); }, [surpriseRoom?.opened]);
-  const onStarLit = useCallback((domain: DoorDomain, count: number) => {
-    const arch = arches.find((row) => row.domain === domain);
-    seenStars.set(`${childId}:${day}:${domain}`, count);
-    console.log(` 🎮 [subject-door] [star] [lit] child=${childId} domain=${domain} count=${count}/${arch?.goal ?? "?"}`);
-    if (arch && count >= arch.goal) console.log(` 🎮 [subject-door] [arch] [gold] child=${childId} domain=${domain} goal=${arch.goal}`);
-  }, [arches, childId, day]);
   const roomRef = useRef(room);
   roomRef.current = room;
   const finaleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (finaleTimer.current) clearTimeout(finaleTimer.current); }, []);
-  const onArchesSettled = useCallback(() => {
+  const askSurprise = useCallback(() => {
     if (!surpriseRoom?.ready || roomRef.current.open || surpriseAsked.has(roomKey)) return;
     surpriseAsked.add(roomKey);
     console.log(` 🎮 [subject-door] [surprise] [asked] child=${childId} day=${day}`);
@@ -247,16 +236,19 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
         console.error(` 🎮 [subject-door] [surprise] [failed] child=${childId}`, error);
       });
   }, [childId, day, roomKey, surpriseRoom?.ready]);
+  // The bar is full (the server says ready): after a beat for her bar to sparkle, ask once for the surprise room.
+  useEffect(() => {
+    if (!showHallway || !surpriseRoom?.ready) return;
+    const timer = setTimeout(askSurprise, prefersReducedMotion() ? 0 : BAR_BEAT_MS);
+    return () => clearTimeout(timer);
+  }, [showHallway, surpriseRoom?.ready, askSurprise]);
 
   if (showHallway) {
     return (
       <>
       <SubjectHallway
         doors={doors}
-        arches={arches}
-        grand={arches.length ? { gems: arches.map((arch) => arch.domain), open: room.open, finale: room.finale } : null}
-        onStarLit={onStarLit}
-        onArchesSettled={onArchesSettled}
+        grand={sections.length ? { gems: sections.map((section) => section.domain), full: sections.filter((section) => section.full).map((section) => section.domain), open: room.open, finale: room.finale } : null}
         companion={companion}
         opening={opening}
         refused={refused}
@@ -266,6 +258,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
         onRenderer={(drawn, fps, level) => { sendRef.current({ action: "renderer", renderer: drawn, fps, level }); }}
         getMouthLevel={getMouthLevel}
       />
+      <TestBar childId={childId} sections={sections} />
       {room.chest ? (
         <div data-testid="surprise-chest" className="fixed inset-0 z-40 grid place-items-center" style={{ background: "rgba(40,20,70,.45)" }}>
           <NodeTreasureChest {...chestFromServer(room.chest)} companionName={companion?.name}

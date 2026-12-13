@@ -39,7 +39,7 @@ export function dailyGoalTool<State extends { dailyGoal?: DailyGoalOrder }>(): P
  */
 export function testPlanTool<State extends { dailyGoal?: DailyGoalOrder }>(): PlannerTool<State> {
   return { name: "set_test_plan",
-    description: `When a school test date is recorded, plan her days to it as a tutor would, from her record and how your past forecasts compared with her results: her own right answers needed from now to pass, the paper-test score you expect, and each day before the test (reps, focus). Each day becomes that day's goal; her door shows the path; it is scored against her graded test. Call set_daily_goal first.`,
+    description: `When a school test date is recorded, plan her days to it as a tutor would, from her record and how your past forecasts compared with her results: her total own right answers on this homework needed to pass (including ones she has; they fill her bar), the paper-test score you expect, and each day before the test (reps, focus). Each day becomes that day's goal; it is scored against her graded test. Call set_daily_goal first.`,
     schema: z.object({
       test_date: z.string().describe("YYYY-MM-DD"),
       reps_to_pass: z.number().int().min(1).max(500),

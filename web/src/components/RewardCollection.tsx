@@ -38,7 +38,7 @@ export function RewardCollection({ ownedIds, onUse, kinds, nowIso }: {
                 {owned ? (
                   <button type="button" className="reward-tile__use" onClick={() => onUse?.(item)}>{item.kind === "game" ? "Play" : "Wear"}</button>
                 ) : (
-                  <span className="reward-tile__where">{item.goal ? `Fill every goal arch · ${item.price} 🪙` : item.prize ? "Bonus star prize" : bestChest && bestChance ? `${RARITY_NAME[bestChest]} chest · ${percent(bestChance)}` : "Not in chests yet"}</span>
+                  <span className="reward-tile__where">{item.goal ? `Fill the test bar · ${item.price} 🪙` : item.prize ? "Bonus star prize" : bestChest && bestChance ? `${RARITY_NAME[bestChest]} chest · ${percent(bestChance)}` : "Not in chests yet"}</span>
                 )}
               </div>
             ))}

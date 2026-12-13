@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { SubjectDoor } from "../../../../src/shared/subjectDoor";
+import { barFull, barLog, type BarSection, type SubjectDoor } from "../../../../src/shared/subjectDoor";
 import { DOOR_LOOK, doorArtUrl, prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
 import type { SubjectHallwayScene } from "./subjectHallwayScene";
 import { HallwaySfx } from "./hallwaySfx";
@@ -9,45 +9,14 @@ import { postChartWearing } from "../../lib/wardrobeWallet";
 /** Her companion as the chart names her; the hallway draws her in the look her board portrait draws. */
 export type HallwayCompanion = { name: string; vrmUrl: string | null; companionId?: string; childId?: string };
 type Nonced = { domain: DoorDomain; nonce: number };
-/** A door's star arch: the Planner's goal today, her own right answers today, and the stars she has already seen light. */
-export type HallwayArch = { domain: DoorDomain; goal: number; reps: number; seen: number };
-/** The grand door: one gem per subject with a goal today; open once today's surprise room opened; finale while it opens. */
-export type HallwayGrand = { gems: DoorDomain[]; open: boolean; finale: boolean };
-
-/** Stars pop one at a time, a beat apart; a door that fills turns gold and holds a longer beat. */
-export const STAR_POP_MS = 360;
-export const GOLD_HOLD_MS = 900;
-
-/**
- * The star pops she has not seen yet, in order: the subject she came back from first. Bounded: at most every star on
- * every arch (Law 2). Each pop calls lit(domain, count); then settled() once.
- */
-export function playStarPops(arches: HallwayArch[], first: DoorDomain | null, reduced: boolean,
-  lit: (domain: DoorDomain, count: number) => void, settled: () => void): () => void {
-  const order = [...arches].sort((a, b) => Number(b.domain === first) - Number(a.domain === first));
-  const pops = order.flatMap((arch) => Array.from({ length: Math.max(0, arch.reps - arch.seen) }, (_, k) => ({ domain: arch.domain, count: arch.seen + k + 1, full: arch.seen + k + 1 >= arch.goal })));
-  const timers: Array<ReturnType<typeof setTimeout>> = [];
-  if (reduced) {
-    pops.forEach((pop) => lit(pop.domain, pop.count));
-    timers.push(setTimeout(settled, 0));
-  } else {
-    let at = 250;
-    pops.forEach((pop) => { timers.push(setTimeout(() => lit(pop.domain, pop.count), at)); at += pop.full ? GOLD_HOLD_MS : STAR_POP_MS; });
-    timers.push(setTimeout(settled, at));
-  }
-  return () => timers.forEach(clearTimeout);
-}
+/** The grand door: one gem per section of her one bar (REPS-01), lit when that section is full; open once today's surprise
+ * room opened; finale while it opens. */
+export type HallwayGrand = { gems: DoorDomain[]; full: DoorDomain[]; open: boolean; finale: boolean };
 
 export type SubjectHallwayProps = {
   doors: SubjectDoor[];
-  /** Star arches for doors with a goal today; none means no arches. */
-  arches?: HallwayArch[];
-  /** The grand door, when any subject has a goal today. */
+  /** The grand door, when her one bar has a section. */
   grand?: HallwayGrand | null;
-  /** A star lit on an arch (count of that arch's lit stars). */
-  onStarLit?: (domain: DoorDomain, count: number) => void;
-  /** Every star she had not seen has popped (or there were none). */
-  onArchesSettled?: () => void;
   companion: HallwayCompanion | null;
   /** The door the server opened: play it open, fly through (DOOR_OPEN_S + DOOR_FLIGHT_S), then call onOpened. */
   opening: Nonced | null;
@@ -101,47 +70,72 @@ export function SubjectHallway(props: SubjectHallwayProps) {
   return (
     <>
       {renderer === "3d" ? <Hallway3D {...props} onSlow={fallBack} /> : <FlatHallway {...props} />}
-      <TestPaths doors={props.doors} />
     </>
   );
 }
 
+/** Sections that already sparkled on this kiosk (child, subject, need): a section celebrates once, when it first fills. */
+const sparkled = new Set<string>();
+const SPARKLE_MS = 1600;
+
 /**
- * Her path to each school test (ticket docs/tickets/2026-12-11-plan-to-the-test.md): the subject's picture, a path that
- * fills with her own reps since the Planner's plan, and a flag at the reps it says she needs. A picture, not text; the
- * small count is for her parent. Drawn over both hallways; a subject with no plan has no path.
+ * Her ONE bar to the tests (REPS-01, owner 2026-12-12): a coloured section per subject with a test plan, as wide as that
+ * plan's reps to pass, filling with her own reps. Pictures and fill only, no numbers. A section that fills sparkles once
+ * with the gold chord; the whole bar full is what opens the big door (the server decides). Drawn at the top of the wall,
+ * clear of her companion and the doors; nothing to tap, so it never stands in her way.
  */
-function TestPaths({ doors }: { doors: SubjectDoor[] }) {
-  const planned = doors.filter((door) => door.testPlan && door.testPlan.repsToPass > 0);
-  if (!planned.length) return null;
+export function TestBar({ childId, sections }: { childId: string; sections: BarSection[] }) {
+  const [sparkling, setSparkling] = useState<DoorDomain[]>([]);
+  useEffect(() => {
+    if (!sections.length) { console.log(` 🎮 [subject-door] [bar] [hidden] child=${childId} reason=no_test_plans`); return; }
+    console.log(` 🎮 [subject-door] [bar] [shown] child=${childId} sections=${barLog(sections)} full=${barFull(sections)}`);
+    const fresh = sections.filter((section) => section.full && !sparkled.has(`${childId}:${section.domain}:${section.need}`));
+    if (!fresh.length) return;
+    const reduced = prefersReducedMotion();
+    for (const section of fresh) {
+      sparkled.add(`${childId}:${section.domain}:${section.need}`);
+      console.log(` 🎮 [subject-door] [bar] [section-full] child=${childId} domain=${section.domain} reps=${section.reps}/${section.need}`);
+    }
+    if (!reduced) new HallwaySfx().goldChord();
+    setSparkling(fresh.map((section) => section.domain));
+    const timer = setTimeout(() => setSparkling([]), reduced ? 0 : SPARKLE_MS);
+    return () => clearTimeout(timer);
+  }, [childId, barLog(sections)]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!sections.length) return null;
   return (
-    <div className="sd-paths" aria-hidden="true">
-      <style>{PATH_CSS}</style>
-      {planned.map((door) => {
-        const plan = door.testPlan!, share = Math.min(1, Math.max(0, plan.reps) / plan.repsToPass);
-        return (
-          <div key={door.domain} className="sd-path" data-testid={`test-path-${door.domain}`} data-reps={String(plan.reps)} data-need={String(plan.repsToPass)}
-            data-reached={String(plan.reps >= plan.repsToPass)} style={{ ["--sd-c" as string]: DOOR_LOOK[door.domain].color }}>
-            <img className="sd-path-icon" src={doorArtUrl(door.domain)} alt="" draggable={false} />
-            <span className="sd-path-track"><span className="sd-path-fill" style={{ width: `${Math.round(share * 100)}%` }} /></span>
-            <span className="sd-path-flag">🏁</span>
-            <span className="sd-path-count">{Math.min(plan.reps, plan.repsToPass)}/{plan.repsToPass}</span>
-          </div>
-        );
-      })}
+    <>
+    <style>{BAR_CSS}</style>
+    <div className="sd-bar" data-testid="test-bar" data-full={String(barFull(sections))} aria-hidden="true">
+      {sections.map((section) => (
+        <span key={section.domain} className="sd-bar-sec" data-testid={`bar-section-${section.domain}`} data-full={String(section.full)}
+          style={{ flexGrow: section.need, ["--sd-c" as string]: DOOR_LOOK[section.domain].color }}>
+          <img className="sd-bar-icon" src={doorArtUrl(section.domain)} alt="" draggable={false} />
+          <span className="sd-bar-well"><span className="sd-bar-fill" style={{ width: `${Math.round(Math.min(1, section.reps / section.need) * 100)}%` }} /></span>
+          {sparkling.includes(section.domain) ? <span className="sd-bar-sparkle">{Array.from({ length: 10 }, (_, i) => <i key={i} style={{ ["--i" as string]: i }} />)}</span> : null}
+        </span>
+      ))}
+      <span className="sd-bar-prize">🎁</span>
     </div>
+    </>
   );
 }
 
-const PATH_CSS = `
-.sd-paths{position:fixed;left:50%;bottom:3vmin;transform:translateX(-50%);z-index:40;display:flex;flex-direction:column;gap:1.4vmin;pointer-events:none}
-.sd-path{display:flex;align-items:center;gap:1.6vmin;background:rgba(255,250,240,.85);border-radius:4vmin;padding:1vmin 2vmin;box-shadow:0 .6vmin 1.6vmin rgba(90,50,20,.25)}
-.sd-path-icon{width:6vmin;height:6vmin;border-radius:50%;background:#fffaf0}
-.sd-path-track{position:relative;width:44vmin;height:2.6vmin;border-radius:2vmin;background:rgba(120,80,40,.18);overflow:hidden}
-.sd-path-fill{position:absolute;left:0;top:0;bottom:0;border-radius:2vmin;background:var(--sd-c);transition:width 1.2s ease-out}
-.sd-path[data-reached="true"] .sd-path-fill{background:linear-gradient(90deg,#ffd34d,#ffb347)}
-.sd-path-flag{font-size:4.4vmin;line-height:1}
-.sd-path-count{font:600 2vmin system-ui,sans-serif;color:rgba(90,50,20,.6)}
+const BAR_CSS = `
+.sd-bar{position:fixed;left:50%;top:9.5vh;transform:translateX(-50%);z-index:40;width:min(72vmin,86vw);display:flex;align-items:center;gap:1vmin;padding:.9vmin 1.4vmin;background:rgba(255,250,240,.88);border-radius:4vmin;box-shadow:0 .6vmin 1.6vmin rgba(90,50,20,.22);pointer-events:none}
+.sd-bar-sec{position:relative;flex-basis:0;min-width:9vmin;display:flex;align-items:center;gap:.6vmin}
+.sd-bar-icon{flex:none;width:4.6vmin;height:4.6vmin;border-radius:50%;background:#fffaf0;box-shadow:0 0 0 .35vmin var(--sd-c)}
+.sd-bar-well{position:relative;flex:1;height:2.8vmin;border-radius:2vmin;background:rgba(120,80,40,.16);overflow:hidden}
+.sd-bar-fill{position:absolute;left:0;top:0;bottom:0;border-radius:2vmin;background:var(--sd-c);transition:width 1.2s ease-out}
+.sd-bar-sec[data-full="true"] .sd-bar-fill{background:linear-gradient(90deg,var(--sd-c),#ffd34d)}
+.sd-bar-sec[data-full="true"] .sd-bar-icon{box-shadow:0 0 0 .45vmin #ffd23f,0 0 1.6vmin #ffb020}
+.sd-bar-prize{flex:none;font-size:4vmin;line-height:1;filter:grayscale(.6) opacity(.7)}
+.sd-bar[data-full="true"] .sd-bar-prize{filter:none}
+.sd-bar-sparkle{position:absolute;left:50%;top:50%;width:0;height:0}
+.sd-bar-sparkle i{position:absolute;width:1.4vmin;height:1.4vmin;margin:-.7vmin;clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);background:#ffd23f}
+@media (prefers-reduced-motion:no-preference){
+  .sd-bar-sparkle i{animation:sd-bar-burst 1.4s ease-out forwards;animation-delay:calc(var(--i) * 30ms)}
+  @keyframes sd-bar-burst{from{transform:rotate(calc(var(--i) * 36deg)) translateY(0) scale(.3);opacity:1}to{transform:rotate(calc(var(--i) * 36deg)) translateY(-7vmin) scale(1.1);opacity:0}}
+}
 `;
 
 function Hallway3D(props: SubjectHallwayProps & { onSlow: (fps: number, level: number) => void }) {
@@ -157,11 +151,9 @@ function Hallway3D(props: SubjectHallwayProps & { onSlow: (fps: number, level: n
     import("./subjectHallwayScene")
       .then(({ SubjectHallwayScene }) => {
         if (disposed) return;
-        const { doors, companion, returningFrom, arches, grand } = latest.current;
+        const { doors, companion, returningFrom, grand } = latest.current;
         const scene = new SubjectHallwayScene(host, {
-          doors, companionUrl: companion?.vrmUrl ?? null, reducedMotion: prefersReducedMotion(), returningFrom, arches, grand,
-          onStarLit: (domain, count) => latest.current.onStarLit?.(domain, count),
-          onArchesSettled: () => latest.current.onArchesSettled?.(),
+          doors, companionUrl: companion?.vrmUrl ?? null, reducedMotion: prefersReducedMotion(), returningFrom, grand,
           onDoorTap: (domain) => latest.current.onDoorTap(domain),
           onOpened: (domain) => latest.current.onOpened(domain),
           mouthLevel: () => latest.current.getMouthLevel?.() ?? 0,
@@ -215,27 +207,15 @@ function Hallway3D(props: SubjectHallwayProps & { onSlow: (fps: number, level: n
   return <div ref={mount} data-testid="subject-hallway-3d" className="fixed inset-0 z-30 overflow-hidden" style={{ background: "#3a2618", touchAction: "manipulation" }} />;
 }
 
-/** The same screen as flat picture doors: each door its colour, shape and picture; a building door shimmers. Arches,
- * gems and the grand door are drawn here too, so a slow kiosk sees the same stars, gold and surprise. */
-function FlatHallway({ doors, arches = [], grand = null, opening, refused, returningFrom, onDoorTap, onOpened, onStarLit, onArchesSettled }: SubjectHallwayProps) {
+/** The same screen as flat picture doors: each door its colour, shape and picture; a building door shimmers. The gems
+ * and the grand door are drawn here too, so a slow kiosk sees the same surprise. */
+function FlatHallway({ doors, grand = null, opening, refused, onDoorTap, onOpened }: SubjectHallwayProps) {
   const reduced = prefersReducedMotion();
   const onOpenedRef = useRef(onOpened);
   onOpenedRef.current = onOpened;
   const sfx = useRef<HallwaySfx | null>(null);
   if (!sfx.current) sfx.current = new HallwaySfx();
-  const [lit, setLit] = useState<Partial<Record<DoorDomain, number>>>(() => Object.fromEntries(arches.map((arch) => [arch.domain, arch.seen])));
   const [wiggle, setWiggle] = useState(0);
-  const latest = useRef({ arches, onStarLit, onArchesSettled });
-  latest.current = { arches, onStarLit, onArchesSettled };
-  useEffect(() => {
-    const { arches: start } = latest.current;
-    return playStarPops(start, returningFrom, reduced, (domain, count) => {
-      setLit((current) => ({ ...current, [domain]: count }));
-      const arch = start.find((row) => row.domain === domain);
-      if (!reduced) { sfx.current?.chime(count - 1); if (arch && count >= arch.goal) sfx.current?.goldChord(); }
-      latest.current.onStarLit?.(domain, count);
-    }, () => latest.current.onArchesSettled?.());
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (grand?.finale && !reduced) { sfx.current?.rattle(); sfx.current?.fanfare(); } }, [grand?.finale]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!opening) return;
@@ -243,7 +223,6 @@ function FlatHallway({ doors, arches = [], grand = null, opening, refused, retur
     const timer = setTimeout(() => onOpenedRef.current(domain), reduced ? 350 : FLIGHT_MS);
     return () => clearTimeout(timer);
   }, [opening?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
-  const full = (domain: DoorDomain) => { const arch = arches.find((row) => row.domain === domain); return Boolean(arch && (lit[domain] ?? 0) >= arch.goal); };
   // With a grand door, the subject doors stand either side of it (approved mock).
   const left = grand ? doors.slice(0, Math.ceil(doors.length / 2)) : doors, right = grand ? doors.slice(Math.ceil(doors.length / 2)) : [];
   const renderDoor = (door: SubjectDoor) => {
@@ -251,19 +230,16 @@ function FlatHallway({ doors, arches = [], grand = null, opening, refused, retur
     const state = door.ready ? "ready" : "building";
     const isOpening = opening?.domain === door.domain;
     const wobble = refused?.domain === door.domain;
-    const arch = arches.find((row) => row.domain === door.domain);
     return (
       <button
         key={door.domain}
         type="button"
         aria-label={`${door.domain} door`}
         data-state={state}
-        data-gold={String(full(door.domain))}
         className={`sd-door sd-${look.kind}${isOpening ? " sd-open" : ""}`}
         onClick={() => onDoorTap(door.domain)}
         style={{ ["--sd-c" as string]: look.color, ["--sd-side" as string]: look.side, width: `${look.w * 14}vmin`, height: `${look.h * 14}vmin` }}
       >
-        {arch ? <StarArch arch={arch} lit={lit[door.domain] ?? 0} /> : null}
         <span className="sd-glow" />
         <span key={wobble ? refused?.nonce : "still"} className={`sd-leaf${wobble ? " sd-wobble" : ""}`}>
           <img src={doorArtUrl(door.domain)} alt="" draggable={false} />
@@ -287,7 +263,7 @@ function FlatHallway({ doors, arches = [], grand = null, opening, refused, retur
             <span key={wiggle} className={`sd-lock${wiggle ? " sd-wobble" : ""}`} />
             <span className="sd-gems">
               {grand.gems.map((domain, k) => (
-                <span key={domain} data-testid={`gem-${domain}`} data-lit={String(full(domain))} className="sd-gem" style={{ ["--k" as string]: k, ["--n" as string]: grand.gems.length }}>
+                <span key={domain} data-testid={`gem-${domain}`} data-lit={String(grand.full.includes(domain))} className="sd-gem" style={{ ["--k" as string]: k, ["--n" as string]: grand.gems.length }}>
                   <img src={doorArtUrl(domain)} alt="" draggable={false} />
                 </span>
               ))}
@@ -299,19 +275,6 @@ function FlatHallway({ doors, arches = [], grand = null, opening, refused, retur
       </div>
       <div className="sd-flash" />
     </div>
-  );
-}
-
-/** Stars over a door, along an arch (approved mock: up to 140 degrees wide). */
-function StarArch({ arch, lit }: { arch: HallwayArch; lit: number }) {
-  const span = Math.min(140, 35 * (arch.goal - 1));
-  return (
-    <span data-testid={`arch-${arch.domain}`} data-goal={String(arch.goal)} data-lit={String(lit)} className="sd-arch" aria-hidden="true">
-      {Array.from({ length: arch.goal }, (_, k) => {
-        const a = ((90 + span / 2 - (arch.goal > 1 ? (k * span) / (arch.goal - 1) : 0)) * Math.PI) / 180;
-        return <span key={k} className="sd-star" data-lit={String(k < lit)} style={{ left: `${50 + Math.cos(a) * 62}%`, top: `${-4 - Math.sin(a) * 26}%` }} />;
-      })}
-    </span>
   );
 }
 
@@ -333,10 +296,6 @@ const FLAT_CSS = `
 .sd-shimmer{position:absolute;inset:6%;border-radius:inherit;pointer-events:none;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);background-size:250% 100%;opacity:.8}
 .sd-flash{position:absolute;inset:0;pointer-events:none;background:${DOOR_FLASH_BG};opacity:0;transition:opacity .5s ease-in ${(DOOR_OPEN_S + DOOR_FLIGHT_S - 0.55).toFixed(2)}s}
 .sd-flying .sd-flash{opacity:1}.sd-rm .sd-flash{transition:opacity .3s}
-.sd-arch{position:absolute;inset:0;pointer-events:none;z-index:2}
-.sd-star{position:absolute;width:4.2vmin;height:4.2vmin;margin:-2.1vmin 0 0 -2.1vmin;clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);background:#a8774c;opacity:.85}
-.sd-star[data-lit="true"]{background:#ffd23f;opacity:1;filter:drop-shadow(0 0 1vmin #ff9a10)}
-.sd-door[data-gold="true"]{background:linear-gradient(135deg,#ffe58a,#ffc93c 45%,#e0a52a);box-shadow:0 0 3vmin #ffd23f,0 1.2vmin 0 rgba(90,50,20,.35)}
 .sd-grand{position:relative;width:30vmin;height:42vmin;border-radius:15vmin 15vmin 1vmin 1vmin;background:#e0ad2a;cursor:pointer;flex:none;box-shadow:0 0 0 1.4vmin #5a3399,0 1.2vmin 0 rgba(90,50,20,.35)}
 .sd-room{position:absolute;inset:5%;border-radius:inherit;overflow:hidden;background:radial-gradient(circle at 50% 75%,#fff6c8,#ffb3d9 45%,#9a6ae0 80%,#4a2e8f);display:grid;place-items:end center}
 .sd-present{position:relative;width:40%;height:28%;margin-bottom:8%;background:#7b4fd6;border-radius:1vmin;box-shadow:inset 0 0 0 .8vmin #ffd23f}
@@ -357,7 +316,6 @@ const FLAT_CSS = `
 .sd-confetti{position:absolute;left:50%;top:-30vmin;width:0;height:0;pointer-events:none}
 .sd-confetti i{position:absolute;width:1.2vmin;height:2vmin;background:hsl(calc(var(--i) * 47deg),90%,65%)}
 @media (prefers-reduced-motion:no-preference){
-  .sd-hall:not(.sd-rm) .sd-star[data-lit="true"]{animation:sd-pop .6s cubic-bezier(.3,1.8,.5,1)}
   .sd-hall:not(.sd-rm) .sd-gem[data-lit="true"]{animation:sd-pop .8s ease-out}
   .sd-hall:not(.sd-rm) .sd-confetti i{animation:sd-fall 3s ease-in forwards;animation-delay:calc(1.4s + var(--i) * 40ms)}
   @keyframes sd-pop{from{transform:scale(.1) rotate(-120deg)}to{transform:none}}

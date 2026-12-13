@@ -43,9 +43,9 @@ it("after the unlock: Sakura buys at 1500, Wave stays locked", async () => {
   await waitFor(() => expect(posts).toEqual([expect.objectContaining({ childId: "lab-child", offer: { kind: "outfit", itemId: "outfit:sakura-kimono" } })]));
 });
 
-it("her collection names a goal item's way in (the goal arches, then its price), not a chest", () => {
+it("her collection names a goal item's way in (the test bar, then its price), not a chest", () => {
   render(<RewardCollection ownedIds={[]} />);
   const tile = screen.getByTestId("reward-tile-outfit:sakura-kimono");
-  expect(tile.textContent).toContain("Fill every goal arch · 1500 🪙");
+  expect(tile.textContent).toContain("Fill the test bar · 1500 🪙");
   expect(tile.textContent).not.toContain("Not in chests yet");
 });
