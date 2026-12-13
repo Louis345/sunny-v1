@@ -518,6 +518,10 @@ export type DirectArtworkBundle = {
 
 export const MATH_BROWSER_VERIFIER_VERSION = 18;
 
+/** The companion door for the math Creator (owner, 2026-12-13: "feel free to use the companion in any type of game if
+ * it's warranted"). Sunny renders her into #sunny-companion; code keeps one truth rule: her words are hers. */
+export const COMPANION_DOOR = `Include <div id="sunny-companion"></div>: Sunny renders her companion there. Feel free to involve her companion in the activity if it is warranted: a character in the world, a guide, a rival, a cameo, or no part at all. Be creative, be thoughtful. Anything you want her to say or react to goes through window.fireCompanionEvent; she answers in her own words and voice, so never write her lines on screen.`;
+
 export const TARGETED_COMPANION_RUNTIME_CONTRACT = `Represent currentChallenge as {id,prompt,mode,measurementRole,readAloudRequested,readAloudCount,companionSupportTrigger}. For each instruction or practice item, its first answer-hidden state must set readAloudRequested:true, readAloudCount:1, and companionSupportTrigger:"guided_prompt" so Elli can give one brief contextual introduction. Do this once per item, never after an answer. A fresh_checkpoint must not summon Elli automatically. When the child activates a visible Read it to me or Explain control on any item, increment readAloudCount and resend that same answer-hidden state with readAloudRequested:true and companionSupportTrigger:"child_request". Elli owns spoken teaching; do not narrate inside the activity.`;
 
 export type DirectPlaywrightReport = {
@@ -2513,7 +2517,7 @@ ${TARGETED_COMPANION_RUNTIME_CONTRACT}
 Listen for parent messages with type:"sunny_companion_presence". Pause activity timers and input while summoned, and resume the same state when collapsed. Do not restart or change progress.
 Sunny may reserve a 220px right-side companion safe area while the child asks for help. Keep essential instructions, mathematical representations, and primary controls outside it at the 1365×768 target and the 1280×720 embedded frame; decorative scenery may extend behind it.
 For sound, post semantic cues to Sunny with window.parent.postMessage({type:"sunny_sfx",payload:{cue}},"*"). The allowed cue values are "interaction", "recovery", "progress", and "completion". Emit them when the approved design calls for those moments; Sunny owns the actual recorded sound quality.
-Include one visible sound toggle. It must post window.parent.postMessage({type:"sunny_sound_toggle",payload:{muted}},"*") whenever its state changes. Do not use speechSynthesis, spoken browser narration, HTML audio elements, or external audio assets. Do not create AudioContext oscillators or synthesized tones. Spoken explanations belong only to Elli after the child asks.
+Include one visible sound toggle. It must post window.parent.postMessage({type:"sunny_sound_toggle",payload:{muted}},"*") whenever its state changes. Do not use speechSynthesis, spoken browser narration, HTML audio elements, or external audio assets. Do not create AudioContext oscillators or synthesized tones. Spoken explanations are her companion's to give, in her own words and voice.
 For captured attemptedValue use the selected option id, numeric text without units, JSON.stringify of the construction state, or the actual explanation text. Never substitute a correctness label for the response.
 Maintain a factual targetResults array for the full activity. Record exactly one first committed response per item as {target,correct,attemptedValue,responseTimeMs,scaffoldLevel}; recovery retries must never append duplicate target rows or overwrite the first response, where target is the stable item id, attemptedValue is what the child submitted, and scaffoldLevel reflects demos, hints, or companion help.
 Every Planner-authored item must render controls that match its response mode. When the response mode changes, replace the previous item's controls before accepting input; never leave numeric or selection controls under an explanation prompt. Exercise every item in order, including the final item, and prove that it can submit through the same handlers as the visible child controls.
@@ -2522,7 +2526,7 @@ Emit window.parent.postMessage({type:"attempt_event",payload:{domain:"math",targ
 Emit window.parent.postMessage({type:"progress_event",payload:{nodeId:"${input.activity.id}",completedItems,totalItems}},"*") whenever visible progress advances.
 On completion calculate accuracy from targetResults and emit window.parent.postMessage({type:"node_complete",payload:{nodeId:"${input.activity.id}",completed:true,accuracy,targetResults,timeSpent_ms}},"*").
 ${CREATOR_PLAYWRIGHT_MANIFEST_CONTRACT}
-Include <div id="sunny-companion"></div> so the parent app owns Elli.
+${COMPANION_DOOR}
 At a 1365×768 viewport and a 1280×720 embedded frame, the title and first required action must be visible immediately. Use high-contrast text and controls against every panel behind them. Keep all primary controls inside the viewport without page scrolling or clipping. Before returning, measure the bounding rectangle of every enabled child control at both sizes. If any edge lies outside the viewport, compact spacing or resize the layout until all controls fit without scrolling.
 Return raw HTML containing the private manifest and end with </html>.
 
@@ -2762,7 +2766,7 @@ Emit window.parent.postMessage({type:"progress_event",payload:{nodeId:"${nodeId}
 Use window.fireCompanionEvent("correct_answer" or "wrong_answer", {target}) after meaningful answers and window.fireCompanionEvent("game_complete", {}) at completion.
 On completion calculate accuracy from targetResults and call window.sendNodeComplete({nodeId:window.GAME_PARAMS.nodeId,completed:true,accuracy,targetResults,timeSpent_ms}).
 ${MATH_JOURNEY_CONTRACT}
-Include <div id="sunny-companion"></div>; Sunny owns its rendering, so do not create companion chrome. Return raw HTML only and end with </html>.
+${COMPANION_DOOR} Return raw HTML only and end with </html>.
 
 Assignment identity and current theory:
 ${JSON.stringify({

@@ -2122,3 +2122,35 @@ it('preserves the authored journey when reading a saved direct experience',()=>{
  const authored=plan(2);
  expect(parseDirectLearningExperiencePlan(authored).boardDefinition).toEqual(authored.boardDefinition);
 });
+
+// Steering audit 2026-12-13 (owner: "feel free to use the companion in any type of game if it's warranted"). Both math
+// Creator prompts shut the door ("do not create companion chrome", "so the parent app owns Elli") and fixed when she may
+// speak ("only to Elli after the child asks"). Code keeps the truth rule (her lines are hers, through fireCompanionEvent)
+// and opens the door; when and how she takes part is the Creator's and hers.
+describe("steering audit: the companion door in the math Creator prompts", () => {
+  const direct = () => buildDirectActivityCreatorPrompt({
+    activity: parseDirectLearningExperiencePlan(plan(2)).activities[0]!,
+    artworkUrl: "/generated/math-world.jpeg",
+    childId: "reina",
+  });
+  const adaptive = () => buildAdaptiveProgressionCreatorPrompt({
+    cycle: { childId: "reina", homeworkId: "hw", domain: "math", assignment: { title: "Clocks", targets: ["clock reading"] }, observations: [] } as never,
+    node: {
+      nodeId: "support", title: "Clock Room", role: "baseline",
+      academicTarget: { domain: "math", skill: "clock reading", targets: ["clock reading"] },
+      openingScreen: { title: "Clock Room", purpose: "Learn clocks" }, mechanic: "clock", theme: "room",
+      generationPrompt: { text: "Teach clocks" }, artwork: { localPath: "/clock.png" },
+      evidenceContract: { itemContracts: { q1: { id: "q1", lineage: { measurementRole: "instruction" } } } },
+    } as never,
+    childContext: { demographics: { age: 8 } },
+  });
+  it("opens the companion door in both prompts instead of forbidding companion chrome", () => {
+    for (const prompt of [direct(), adaptive()]) {
+      expect(prompt).toMatch(/Feel free to involve her companion in the activity if it is warranted/);
+      expect(prompt).toMatch(/never write her lines on screen/);
+      expect(prompt).not.toContain("do not create companion chrome");
+      expect(prompt).not.toContain("owns Elli");
+      expect(prompt).not.toContain("after the child asks");
+    }
+  });
+});
