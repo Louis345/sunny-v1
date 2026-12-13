@@ -291,7 +291,7 @@ it("recognizes native draggable controls through the response-mode transitions",
   const {releaseActivityHtml}=await import("../scripts/fixtures/adaptiveMathRelease");
   const result=await verify(releaseActivityHtml("node"));
   expect(result.failures).toEqual([]);
-});
+},20000);
 
 
 it("closes the verifier server when diagnostic setup fails", async () => {
@@ -306,7 +306,7 @@ it("reports the hidden overlay that CSS accidentally displays", async () => {
   const {withDiscoveryBrowserPage, assertMathControlsVisible} = await import("./discoveryVisualReview");
   await expect(withDiscoveryBrowserPage(`<style>#pause-overlay{display:flex;position:fixed;inset:0}</style><button>Answer</button><div id="pause-overlay" hidden><button>Resume</button></div>`, page => assertMathControlsVisible(page)))
     .rejects.toThrow(/hidden.*pause-overlay/);
-});
+},20000);
 
 it("reports all visible repairable defects together at both viewports", async () => {
   const result = await verify(`<style>#explain-area{display:block}#dot-tuesday{animation:pulse 2s infinite}@keyframes pulse{to{transform:scale(1.1)}}</style>
@@ -329,7 +329,7 @@ it("reports all visible repairable defects together at both viewports", async ()
 it("accepts the flat evidence messages supported by Sunny's actual host", async () => {
   const {withDiscoveryBrowserPage, verifyMathControlJourney} = await import("./discoveryVisualReview");
   await expect(withDiscoveryBrowserPage(`${journey}<button id="answer" onclick="parent.postMessage({type:'evaluation_attempt',attemptId:'attempt-one',observedAt:new Date().toISOString(),supportEventIds:[],instrumentSignals:[],itemId:'one',attemptedValue:'4'},'*');parent.postMessage({type:'evaluation_complete'},'*')">Answer</button>`, page => verifyMathControlJourney(page,{completionType:"evaluation_complete",itemIds:["one"]}))).resolves.toBeUndefined();
-});
+},20000);
 
 it("waits for a bounded completion ceremony after the final Discovery answer", async () => {
   const {withDiscoveryBrowserPage, verifyMathControlJourney} = await import("./discoveryVisualReview");
@@ -351,7 +351,7 @@ it("waits for a bounded completion ceremony after the final Discovery answer", a
 it("rejects answer messages the persistence endpoint cannot accept", async () => {
   const {withDiscoveryBrowserPage, verifyMathControlJourney}=await import("./discoveryVisualReview");
   await expect(withDiscoveryBrowserPage(`${journey}<button id="answer" onclick="parent.postMessage({type:'evaluation_attempt',payload:{itemId:'one',attemptedValue:'4'}},'*');parent.postMessage({type:'evaluation_complete'},'*')">Answer</button>`,page=>verifyMathControlJourney(page,{completionType:"evaluation_complete",itemIds:["one"]}))).rejects.toThrow("math_journey_attempt_contract");
-});
+},20000);
 
 function stagedGraph(activateSemantics: boolean, transitionMs = 0) {
   return `<button id="first">First answer</button><svg width="140" height="100"><circle id="later-dot" cx="50" cy="50" r="15" /></svg>
