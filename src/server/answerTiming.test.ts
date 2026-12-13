@@ -93,6 +93,46 @@ describe("TIMING-01: how long each answer took reaches her saved answer", () => 
     expect(timeOf(getLearningCycle("lab-kid", "hw-timing")!.observations, "p1")).toEqual([{ ms: 700, since: "item_opened", measuredBy: "sunny_server" }]);
   });
 
+  it("Sunny's clock wins over the game's timer, a re-open keeps the first open, and a time sits only on its own try", async () => {
+    newCycle();
+    await play([
+      [0, { type: "game_state_update", nodeId: "duel", itemId: "p1" }],
+      [500, { type: "game_state_update", nodeId: "duel", itemId: "p1" }],
+      [1500, { type: "attempt_event", nodeId: "duel", target: "p1", attemptedValue: "6" }],
+      [2000, { type: "game_state_update", nodeId: "duel", itemId: "p1" }],
+      [3500, { type: "attempt_event", nodeId: "duel", target: "p1", attemptedValue: "10" }],
+      [4000, { type: "game_state_update", nodeId: "duel", itemId: "p2" }],
+      [6000, { type: "attempt_event", nodeId: "duel", target: "p2", attemptedValue: "7" }],
+    ]);
+    const { finishItemAttempts, serverResponseTimes, takeServerTries, withServerTries } = await import("./itemAttemptFacts");
+    const { recordCanonicalNodeCompletion } = await import("../engine/learningCycleRuntime");
+    finishItemAttempts("lab-kid", "duel");
+    const seen = takeServerTries("lab-kid", "duel");
+    const rows = withServerTries([
+      // The game lists an empty try first; the saved tries are "6" and "10", each with its own time.
+      { target: "p1", correct: true, attemptedValue: "10", responseTimeMs: 50, tries: [{}, { attemptedValue: "6" }, { attemptedValue: "10" }] },
+      // The game says she answered 9; code saw 7, so code's time is not put on an answer it did not see.
+      { target: "p2", correct: false, attemptedValue: "9" },
+    ], seen);
+    expect(rows[0]).not.toHaveProperty("tries.0.responseTime");
+    recordCanonicalNodeCompletion({ childId: "lab-kid", homeworkId: "hw-timing", nodeId: "duel", sessionId: "s1",
+      result: { completed: true, ended: true, accuracy: 1, timeSpent_ms: 6000, targetResults: rows as never, serverResponseTimes: serverResponseTimes(rows, seen) } });
+    const saved = getLearningCycle("lab-kid", "hw-timing")!.observations;
+    expect(timeOf(saved, "p1")).toEqual([
+      { ms: 1500, since: "item_opened", measuredBy: "sunny_server" },
+      { ms: 2000, since: "previous_try", measuredBy: "sunny_server" },
+    ]);
+    expect(timeOf(saved, "p2")).toEqual([null]);
+  });
+
+  it("an answer time over an hour is an absence, not a time", async () => {
+    const { responseMs } = await import("../engine/learningCycleRepository");
+    expect(responseMs(3_600_000, "game")).toBe(3_600_000);
+    expect(responseMs(3_600_001, "game")).toBeUndefined();
+    expect(responseMs(3_600_001, "sunny_server")).toBeUndefined();
+    expect(responseMs(0, "sunny_server")).toBe(0);
+  });
+
   it("mirrors the time into her chart row, and leaves the row unchanged when there is none", async () => {
     const { mathAnswerPayload } = await import("../chart/mathAnswers");
     const { schemas } = await import("../chart/spelling/schemas");

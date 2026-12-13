@@ -129,7 +129,9 @@ export function serverResponseTimes(rows: TriedRow[], serverTries: ReadonlyMap<s
   const times = new Map<string, Array<ResponseTime | null>>();
   for (const row of rows) {
     const seen = serverTries.get(row.target);
-    const values = Array.isArray(row.tries) ? row.tries.map(entry => entry.attemptedValue) : [row.attemptedValue];
+    // The tries the completion saves, as it reads them: only tries with an answer, in order (learningCycleRuntime triesOf).
+    const answered = (Array.isArray(row.tries) ? row.tries : []).flatMap(entry => typeof entry?.attemptedValue === "string" ? [entry.attemptedValue.slice(0, 200)] : []).slice(0, 20);
+    const values = answered.length ? answered : [row.attemptedValue];
     const timed = values.map((value, index) => { const at = seen?.[index]; return at && at.attemptedValue === value ? at.responseTime ?? null : null; });
     if (!timed.some(Boolean)) continue;
     times.set(row.target, timed);

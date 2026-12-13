@@ -153,8 +153,8 @@ export function mathAnswersSection(cycle: LearningCycleRecordV2, opts: { recentB
     const own = [...first.values()].filter(row => row.row.assistance.status === "unassisted");
     return `- board ${board}: ${rows.length} answer${rows.length === 1 ? "" : "s"}, ${rows.filter(row => row.row.result.correct).length} right; first tries on her own ${own.filter(row => row.row.result.correct).length} of ${own.length}`;
   });
-  return [older.length ? "Her answers on this assignment: earlier boards one line each (read_record every_answer has every answer), then the newest boards answer by answer, oldest first (date, problem, her answer, right or missed, on her own or with help):"
-    : "Every answer she gave on this assignment, oldest first (date, problem, her answer, right or missed, on her own or with help):",
+  return [older.length ? "Her answers on this assignment: earlier boards one line each (read_record every_answer has every answer), then the newest boards answer by answer, oldest first (date, problem, her answer, right or missed, on her own or with help, and how long it took when timed):"
+    : "Every answer she gave on this assignment, oldest first (date, problem, her answer, right or missed, on her own or with help, and how long it took when timed):",
     ...tally, ...(shown.length ? shown.map(row => row.line) : ["- No answers recorded yet."])].join("\n");
 }
 

@@ -460,7 +460,9 @@ function observationsForCompletion(input: {
   const timeOf = (row: (typeof rows)[number], tryIndex: number): ResponseTime | undefined => {
     const server = input.result.serverResponseTimes instanceof Map ? input.result.serverResponseTimes.get(row.target)?.[tryIndex] : undefined;
     if (server && responseMs(server.ms, "sunny_server") !== undefined) return server;
-    const ms = tryIndex ? undefined : responseMs(row.responseTimeMs ?? row.responseTime_ms, "game");
+    const given = row.responseTimeMs ?? row.responseTime_ms;
+    const ms = tryIndex || given === undefined ? undefined : responseMs(given, "game");
+    if (!tryIndex && given !== undefined) console.log(` 🎮 [learning-cycle] [response-time] [${ms === undefined ? "game-rejected" : "game-kept"}] item=${row.target}`);
     return ms === undefined ? undefined : { ms, since: "unknown", measuredBy: "game" };
   };
   return rows.flatMap((triedRow, index) => triesOf(triedRow).map(({ attemptedValue, hinted }, tryIndex, all) => {
