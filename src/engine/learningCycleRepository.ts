@@ -1,5 +1,6 @@
 import type { SavedGameVerdict } from "./gameTrackRecord";
-import { dailyGoalRecord, logDailyGoal, logRepsCounted, type DailyGoal, type DailyGoalOrder } from "./dailyGoals";
+import { logDailyGoal, logRepsCounted, type DailyGoal, type DailyGoalOrder } from "./dailyGoals";
+import { goalsFromOrder, logTestPlan, type TestPlan } from "./testPlan";
 import {journeyChoiceAvailable,unfinishedActivityClosesChoices} from '../shared/adventureBoardDefinition';
 import { schoolForecastPredictions, type SchoolForecast } from "./schoolForecast";
 // Each new lock goes into her chart the moment the cycle records it (2026-12-02 chart-clock audit).
@@ -483,6 +484,8 @@ export type LearningCycleRecordV2 = {
   schoolForecasts?: Array<AcademicPrediction & { modelId: string }>;
   /** Today's goal for this subject, set by the Planner at a board decision (subject doors, 2026-12-01). Absent before it. */
   dailyGoals?: DailyGoal[];
+  /** The Planner's plans to the school test, locked with goals (ticket 2026-12-11-plan-to-the-test). Absent before one. */
+  testPlans?: TestPlan[];
   assumptions: LearningAssumption[];
   observations: LearningObservation[];
   predictionEvaluations: PredictionEvaluation[];
@@ -751,7 +754,7 @@ export type LearningCycleEvent =
   | { type: "finished_board_closed" }
   | { type: "school_forecast_locked" }
   /** A goal the Planner set with a board that is not a next-board decision (Teaching, math intake). */
-  | { type: "daily_goal_set"; goal: DailyGoal }
+  | { type: "daily_goal_set"; goal: DailyGoal; planned?: { goals: DailyGoal[]; plan: TestPlan } }
   | { type: "engagement_noted"; evidenceId: string; summary: string }
   | { type: "observation_rescored"; reason: string; source: string; rescores: Array<{ observationId: string; childResponse?: string; result: LearningObservation["result"]; addConfounds: string[] }> }
   /** Contract 65: help heard in the room. Only support is added; the answer and its score are unchanged. */
@@ -1606,9 +1609,11 @@ export function lockDailyGoal(childId: string, homeworkId: string, order: DailyG
     if (!cycle) throw new Error(`learning_cycle_missing:${homeworkId}`);
     const goalId = `${homeworkId}:goal:${stage}`;
     if (cycle.dailyGoals?.some((goal) => goal.goalId === goalId)) return null;
-    const goal = dailyGoalRecord({ goalId, domain: cycle.domain, stage, order, at: nowIso(opts) });
-    const locked = transitionLatestLearningCycle(childId, homeworkId, { type: "daily_goal_set", goal }, opts);
-    logDailyGoal(childId, goal);
+    const { goals: [goal, ...days], plan } = goalsFromOrder({ childId, homeworkId, goalId, domain: cycle.domain, stage, order, at: nowIso(opts) });
+    // One save for today's goal, the planned days and the plan: none is recorded without the others.
+    const locked = transitionLatestLearningCycle(childId, homeworkId, { type: "daily_goal_set", goal, ...(plan ? { planned: { goals: days, plan } } : {}) }, opts);
+    for (const row of [goal, ...(plan ? days : [])]) logDailyGoal(childId, row);
+    if (plan) logTestPlan(childId, homeworkId, plan);
     return locked;
   } catch (error) {
     console.error(` 🎮 [subject-door] [goal] [not-recorded] child=${childId} homework=${homeworkId} stage=${stage} reason=${error instanceof Error ? error.message : String(error)}`);
@@ -1782,8 +1787,10 @@ export function transitionLearningCycle(
     evidenceIds = next.observations.map((observation) => observation.observationId);
   } else if (event.type === "daily_goal_set") {
     if (next.dailyGoals?.some((goal) => goal.goalId === event.goal.goalId)) throw new Error(`learning_cycle_daily_goal_exists:${event.goal.goalId}`);
-    next.dailyGoals = [...(next.dailyGoals ?? []), structuredClone(event.goal)];
-    reason = `The Planner set today's ${event.goal.domain} goal: ${event.goal.reps} of her own right answers. ${event.goal.why}`;
+    next.dailyGoals = [...(next.dailyGoals ?? []), structuredClone(event.goal), ...structuredClone(event.planned?.goals ?? [])];
+    if (event.planned) next.testPlans = [...(next.testPlans ?? []), structuredClone(event.planned.plan)];
+    reason = `The Planner set today's ${event.goal.domain} goal: ${event.goal.reps} of her own right answers. ${event.goal.why}${event.planned
+      ? ` Its plan to the ${event.planned.plan.testDate} test: ${event.planned.plan.repsToPass} of her own right answers to pass, score ${event.planned.plan.testScore.min}-${event.planned.plan.testScore.max}.` : ""}`;
   } else if (event.type === "school_forecast_locked") {
     next.schoolForecasts = [...(next.schoolForecasts ?? []), ...schoolForecastPredictions(next, undefined, at)];
     reason = "Code's baseline school-test forecast was locked between decisions; nothing about her learning changed.";
@@ -2056,9 +2063,12 @@ export function transitionLearningCycle(
     else if (next.domain === "spelling" || next.domain === "math") next.schoolForecasts = [...(next.schoolForecasts ?? []), ...schoolForecastPredictions(next, event.decision.schoolForecast, at)];
     // Subject doors (owner, 2026-12-01): today's goal, when the Planner set one with this board.
     if (event.decision.dailyGoal) {
-      const goal = dailyGoalRecord({ goalId: `${next.homeworkId}:decision:r${current.revision + 1}:goal`, domain: next.domain, stage: "next-board", order: event.decision.dailyGoal, at });
-      next.dailyGoals = [...(next.dailyGoals ?? []), goal];
-      logDailyGoal(next.childId, goal);
+      // A plan to the test brings one goal per planned day (ticket 2026-12-11-plan-to-the-test).
+      const { goals, plan } = goalsFromOrder({ childId: next.childId, homeworkId: next.homeworkId, goalId: `${next.homeworkId}:decision:r${current.revision + 1}:goal`,
+        domain: next.domain, stage: "next-board", order: event.decision.dailyGoal, at });
+      next.dailyGoals = [...(next.dailyGoals ?? []), ...goals];
+      for (const goal of goals) logDailyGoal(next.childId, goal);
+      if (plan) { next.testPlans = [...(next.testPlans ?? []), plan]; logTestPlan(next.childId, next.homeworkId, plan); }
     }
     // The parent's signal (2026-11-16): a concept the Planner calls 0.8 or more is ready for paper done alone.
     if (event.decision.readyOnPaper?.length) {

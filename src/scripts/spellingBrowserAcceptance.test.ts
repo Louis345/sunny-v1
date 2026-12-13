@@ -332,7 +332,11 @@ it.each([
       await page.getByRole("button", { name: "Try again", exact: true }).click();
       await page.getByText("Building paused", { exact: true }).waitFor();
       await page.reload();
-      await page.getByText("Building paused", { exact: true }).waitFor({ timeout: 5000 });
+      // The 5 s claim above is failure -> paused on a live page. After a reload the paused screen needs a full cold
+      // start first: page boot, packet read, then the first status read (BoardBuildingWait shows until it lands).
+      // Measured 12/12: 0.7-4 s locally, 5.4-6.5 s at 20x CPU throttle; every 12/12 CI failure of this case timed out on this line.
+      // Same bounded startup budget as the Start Sunny reload above.
+      await page.getByText("Building paused", { exact: true }).waitFor({ timeout: 45000 });
       expect(lab.refusalCalls).toBe(1);
       expect(workerLaunchCount).toBe(1);
       expect(getLearningCycle(childId, homeworkId, { rootDir })!.observations).toEqual(preserved);

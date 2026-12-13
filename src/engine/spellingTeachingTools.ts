@@ -6,7 +6,7 @@ import type { PlannerTool } from "./plannerToolLoop";
 import { listed } from "./plannerDoors";
 import { finishJourneySequence, journeyOrderTools, removeFromJourney, type JourneyOrderState } from "./journeyTools";
 import { plannerMenu, rewardBreakTool, stageChoices } from "./plannerMenu";
-import { dailyGoalTool, type DailyGoalOrder } from "./dailyGoals";
+import { dailyGoalTool, testPlanTool, type DailyGoalOrder } from "./dailyGoals";
 
 /** The Teaching Planner's small locked tools. The model decides activities, words, order, the
  * choice and its predictions; the handlers stamp IDs, configuration, measurement bookkeeping and
@@ -122,7 +122,7 @@ export function spellingTeachingToolkit(packet: AssignmentPlanningPacket) {
       add(state, { title: input.title, type: "visual-explainer", role: "instruction", targets: page.words, prediction: null, extra: { ...lookOf(input), activityConfig: page.activityConfig } }) })] : []),
     ...(menu.rewardBreak ? [rewardBreakTool<TeachingState>({ returns: "activity_id", add: (state, input) =>
       add(state, { title: input.title, type: "mystery", role: null, targets: [], prediction: null, extra: lookOf(input) }) })] : []),
-    dailyGoalTool<TeachingState>(),
+    dailyGoalTool<TeachingState>(), testPlanTool<TeachingState>(),
     { name: "predict", description: "Record your preregistered prediction for one academic activity. Every activity except a reward needs one. Calling it again replaces it. It is never a claim she has learned anything.",
       schema: predictionSchema,
       run: (state, input) => {

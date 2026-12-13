@@ -12,8 +12,10 @@ import type { LearningObservation } from "./learningCycleRepository";
 
 /** The stars a door's arch can hold. */
 export const MAX_DAILY_REPS = 12;
-export type DailyGoalOrder = { reps: number; why: string };
-export type DailyGoal = DailyGoalOrder & {
+/** Her plan to the school test rides with a goal when a test date is recorded (testPlan.ts). */
+export type DailyGoalOrder = { reps: number; why: string;
+  plan?: { testDate: string; repsToPass: number; testScore: { min: number; max: number }; days: Array<{ day: string; reps: number; focus: string }> } };
+export type DailyGoal = Omit<DailyGoalOrder, "plan"> & {
   goalId: string; domain: string; stage: string; day: string; lockedAt: string;
   /** Scored like a prediction: her own right answers that family day (min = max = reps). */
   expectedMetric: { key: "own_correct_answers_today"; min: number; max: number };
@@ -25,13 +27,48 @@ export function dailyGoalTool<State extends { dailyGoal?: DailyGoalOrder }>(): P
     description: `Set today's goal for this subject: how many answers she gets right on her own from now until the end of today (answers she already gave today do not count), and one line why. It is your bet, locked and scored later like your predictions. A right answer counts when it is hers alone: no help, the answer not on her screen; finishing a game is not one. Her subject door shows it as stars that light as she earns them (at most ${MAX_DAILY_REPS}). Optional; calling it again replaces it.`,
     schema: z.object({ reps: z.number().int().min(1).max(MAX_DAILY_REPS).describe("Her own right answers from now until the end of today."), why: z.string().min(1).describe("One line: why this number, from her record.") }).strict(),
     run: (state: State, input: DailyGoalOrder) => {
-      state.dailyGoal = { reps: input.reps, why: input.why.trim() };
+      state.dailyGoal = { reps: input.reps, why: input.why.trim(), ...(state.dailyGoal?.plan ? { plan: state.dailyGoal.plan } : {}) };
       return { ok: true, result: { goal_set: input.reps } };
     } } as PlannerTool<State>;
 }
 
-export function dailyGoalRecord(input: { goalId: string; domain: string; stage: string; order: DailyGoalOrder; at: string }): DailyGoal {
-  return { goalId: input.goalId, domain: input.domain, stage: input.stage, day: familyDay(input.at), lockedAt: input.at,
+/**
+ * Plan to the test (ticket docs/tickets/2026-12-11-plan-to-the-test.md): the plan a tutor makes when a test is days
+ * away. Its own tool with every field required, so the strict grammar gains no optional field. It rides with today's
+ * goal, so set_daily_goal comes first.
+ */
+export function testPlanTool<State extends { dailyGoal?: DailyGoalOrder }>(): PlannerTool<State> {
+  return { name: "set_test_plan",
+    description: `When a school test date is recorded, plan her days to it as a tutor would, from her record and how your past forecasts compared with her results: her own right answers needed from now to pass, the paper-test score you expect, and each day before the test (reps, focus). Each day becomes that day's goal; her door shows the path; it is scored against her graded test. Call set_daily_goal first.`,
+    schema: z.object({
+      test_date: z.string().describe("YYYY-MM-DD"),
+      reps_to_pass: z.number().int().min(1).max(500),
+      test_score: z.object({ min: z.number().min(0).max(1), max: z.number().min(0).max(1) }).strict(),
+      days: z.array(z.object({ day: z.string().describe("YYYY-MM-DD"), reps: z.number().int().min(1).max(MAX_DAILY_REPS), focus: z.string().min(1) }).strict()),
+    }).strict(),
+    run: (state: State, input: { test_date: string; reps_to_pass: number; test_score: { min: number; max: number }; days: Array<{ day: string; reps: number; focus: string }> }) => {
+      if (!state.dailyGoal) return { ok: false, error: "set today's goal with set_daily_goal first; the plan rides with it" };
+      if (input.test_score.min > input.test_score.max) return { ok: false, error: "test_score.min must not be above test_score.max" };
+      // Checked here so the Planner can fix its plan in this question (review 2026-12-11), not dropped unseen later.
+      const iso = /^\d{4}-\d{2}-\d{2}$/, testDate = input.test_date.trim();
+      if (!iso.test(testDate)) return { ok: false, error: `test_date must be YYYY-MM-DD, got "${input.test_date}"` };
+      const seen = new Set<string>();
+      for (const row of input.days) {
+        const day = row.day.trim();
+        if (!iso.test(day)) return { ok: false, error: `each day must be YYYY-MM-DD, got "${row.day}"` };
+        if (day >= testDate) return { ok: false, error: `${day} is not before the test on ${testDate}; plan only the days before the test` };
+        if (seen.has(day)) return { ok: false, error: `${day} is listed more than once; give each day once` };
+        seen.add(day);
+      }
+      state.dailyGoal = { ...state.dailyGoal, plan: { testDate: input.test_date.trim(), repsToPass: input.reps_to_pass, testScore: { ...input.test_score },
+        days: input.days.map(day => ({ day: day.day.trim(), reps: day.reps, focus: day.focus.trim() })) } };
+      return { ok: true, result: { plan_set: input.reps_to_pass, days: input.days.length } };
+    } } as PlannerTool<State>;
+}
+
+/** A goal record; `day` is a planned day after today (testPlan.ts), else the family day it was set. */
+export function dailyGoalRecord(input: { goalId: string; domain: string; stage: string; order: DailyGoalOrder; at: string; day?: string }): DailyGoal {
+  return { goalId: input.goalId, domain: input.domain, stage: input.stage, day: input.day ?? familyDay(input.at), lockedAt: input.at,
     reps: input.order.reps, why: input.order.why, expectedMetric: { key: "own_correct_answers_today", min: input.order.reps, max: input.order.reps } };
 }
 
