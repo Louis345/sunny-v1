@@ -92,6 +92,7 @@ The owner's call (2026-11-14): clean up this file, then fix the evidence bugs, t
 - [x] E9 A win after the game's own "Play Again" earns no credit *(Oct)* (fixed "A win after a game's own Play Again is saved", 2026-11-14)
 - [x] E10 Post-session finalization errors (`soul.md` path, `.some` of undefined) *(Oct; check today's logs)* (fixed 5e90a5a3, 2026-11-14; the `.some` crash not reproduced: no October logs remain, no stack)
 - [x] (owner pass 12/2: closed as stale or unverifiable; reopen with a new screenshot or evidence) E11 The 11/6 graded tests were never entered (11/08 "Graded test photo"; needs the photos)
+- [ ] E12 (found 2026-12-13 while writing the TRACK-01 tests, not fixed there) "Her earlier weeks" can read "school test 1 of 1 right (90%)": `schoolLine` in `src/engine/pastWeeks.ts` puts the count of transcribed items (`calibration.gradedItems`) beside the teacher's printed score (`calibration.score`), so a paper transcribed with fewer items than it has shows a count and a percentage that disagree. Seen with an invented paper (score 9 of 10, one item transcribed) recorded through `recordGradedTest`. Fix: one number from one source, or say "N items transcribed" beside the printed score.
 
 ### Saori's try-on of every item on every companion (human-caught, 2026-11-14)
 Testing mode (`/companions/?wardrobeLab=true`) now lends every item to every companion with no checks, so a grown-up sees how each really fits. Saori tried them all on Saori:

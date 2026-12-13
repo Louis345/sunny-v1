@@ -1,6 +1,7 @@
 import { validatePayload, type ChartEvent } from '../eventTypes';
 import { eventId } from '../eventId';
 import type { Payloads, FactType } from './schemas';
+import { packetTrackRecord } from './trackRecord';
 function payload<K extends FactType>(e: ChartEvent, type: K): Payloads[K] { if (e.type !== type)
     throw new Error('chart_projection_type'); return e.payload as Payloads[K]; }
 export function orderedFacts(input: readonly ChartEvent[], through = Infinity): ChartEvent[] {
@@ -97,5 +98,5 @@ export function buildReportCard(events: readonly ChartEvent[], through = Infinit
 }
 export function buildPlannerPacket(events: readonly ChartEvent[], assignmentId: string, through = Infinity) {
     const v = projectAssignment(events, assignmentId, through);
-    return { version: 1, asOfSequence: Math.max(0, ...events.filter(e => e.sequence <= through).map(e => e.sequence)), assignment: v, patternHistory: projectPatternHistory(events, through), accuracy: buildReportCard(events, through).weeks, missingEvidence: [...(!v.assignment ? ['assignment'] : []), ...((v.coverage.eligible < v.coverage.assigned) ? ['incomplete_independent_discovery'] : []), ...(!v.forecast ? ['readiness_forecast'] : []), ...(!v.schoolResult ? ['school_test'] : [])] };
+    return { version: 1, asOfSequence: Math.max(0, ...events.filter(e => e.sequence <= through).map(e => e.sequence)), assignment: v, patternHistory: projectPatternHistory(events, through), accuracy: buildReportCard(events, through).weeks, trackRecord: packetTrackRecord(events, through), missingEvidence: [...(!v.assignment ? ['assignment'] : []), ...((v.coverage.eligible < v.coverage.assigned) ? ['incomplete_independent_discovery'] : []), ...(!v.forecast ? ['readiness_forecast'] : []), ...(!v.schoolResult ? ['school_test'] : [])] };
 }

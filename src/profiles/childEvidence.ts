@@ -17,7 +17,9 @@ export type EvidenceSource = { where: string; read: string[]; excluded?: string;
 /** Sections read_record answers from the saved question (built in learningCycleRuntime). */
 export const FROZEN_RECORD_SECTIONS = ["lifecycle", "assignment", "theory", "predictions", "prediction_evaluations", "evidence", "observations", "stops", "learning_history", "prior_plan", "time", "decisions", "school_forecasts", "every_answer", "played_games",
   // REL-01: what the old question pasted in full is a section now; the opening is the tutor's one-page summary.
-  "track_record", "ledger", "thinking", "ready_on_paper", "child_feedback", "school_tests", "handoff", "scorecard", "system_blocked", "recent_evidence", "chart", "teaching_notes_from_chart", "built_ins"] as const;
+  "track_record", "ledger", "thinking", "ready_on_paper", "child_feedback", "school_tests", "handoff", "scorecard", "system_blocked", "recent_evidence", "chart", "teaching_notes_from_chart", "built_ins",
+  // TRACK-01: every forecast against her graded tests, every lock (page one shows the summary).
+  "forecast_track_record"] as const;
 /** Sections read_record answers live from her files (this module). */
 export const LIVE_RECORD_SECTIONS = ["her_talk", "child_signals", "session_notes", "choices", "ratings", "motivation", "about_her", "teaching_notes", "companion_memory", "sessions", "session_transcripts", "screens_and_narration", "room_talk"] as const;
 export type LiveRecordSection = typeof LIVE_RECORD_SECTIONS[number];

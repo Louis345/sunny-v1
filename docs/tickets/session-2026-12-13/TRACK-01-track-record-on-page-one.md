@@ -1,7 +1,7 @@
 # TRACK-01: The forecaster sees its own track record on page one
 
 Owner, 2026-12-13. Follows LOOP-01 (investigation) and REPS-01 points 4-6. Tests first (AGENTS.md Law 1): the red tests are in
-`src/engine/trackRecordPageOne.test.ts`; nothing is implemented until the owner says "implement".
+`src/engine/trackRecordPageOne.test.ts`. The owner said "implement" on 2026-12-13 (see "Decision and what was built").
 
 Base: `origin/main` at `584907a7` (after #103, #72, #81). Every `file:line` below is on that commit.
 
@@ -84,6 +84,22 @@ Options, with tradeoffs:
 
 This ticket does not decide. The track record shows whichever series exist; the red tests cover both pages.
 
+## Decision and what was built (2026-12-13)
+- Owner: implement; for the two spelling forecasts, option B (merge into the canonical series and retire the day-one
+  stage as a forecast the system acts on), unless B needs more than this scope, in which case show A for now.
+- B needs more than this scope, so A is built. Retiring the day-one stage is not one line: the stage is started from
+  `src/server/routes.ts:1148`, but the parent page has a "Try forecast again" recovery button and forecast display
+  (`web/src/components/SpellingParentPage.tsx:40-42`, `src/server/originalSpellingParent.ts:38`), the browser acceptance
+  test drives that recovery (`src/scripts/spellingBrowserAcceptance.test.ts:135,698-714`), and the department journey
+  keeps a `forecast` stage before `await_calibration` (`src/chart/spelling/journey.ts:70-73,155-156`). That is a separate
+  change to a parent-facing flow, for its own ticket.
+- Built (A, side by side): `src/chart/spelling/trackRecord.ts` (rows from her chart: the Planner's bonded per-word
+  forecasts and the day-one forecast; the line and section text; the packet field), `src/engine/forecastTrackRecord.ts`
+  (rows from her cycles: whole-test forecasts and test plans, with the paper's accommodations from her chart; the
+  page-one section and its log), wired into the next-board opening (`tutorOpening` `trackRecord`) and
+  `read_record forecast_track_record`; `buildPlannerPacket` carries `trackRecord`; `school_test.recorded` gains optional
+  `accommodations`. Contract 74 in `LEARNING_FEEDBACK_LOOP.md`.
+
 ## Done criteria (acceptance)
 All in `src/engine/trackRecordPageOne.test.ts` unless named otherwise. Invented fixtures only ("test-child", invented
 words and numbers).
@@ -96,9 +112,9 @@ words and numbers).
 | 4 | The scored test plan (reps to pass vs reached, score range vs her score) is on the same page | `the scored test plan (reps to pass vs reached, score range vs her score) is on the same page` |
 | 5 | The spelling forecaster's packet has a plain summary with the signed error of every earlier scored forecast, oldest first (three tests: -60, -60, -60) | `the forecaster's packet has a plain summary with the signed error of every earlier scored forecast, oldest first` |
 | 6 | A spelling school test can record its accommodations, and they appear beside its score in the summary | `a spelling school test can record its accommodations, and they appear beside its score in the summary` |
-| 7 | Budget: the opening with the section stays within `OPENING_BUDGET_CHARS` and does not grow with boards | existing `tutorOpening.test.ts` REL-01 size test, plus one case with 12 graded tests (to add at implement) |
-| 8 | A question frozen before the change replays byte for byte | to add at implement, modelled on the NOTEBOOK-01 frozen-archive test (`src/engine/pastNotebook.test.ts`) |
-| 9 | Logged once per decision with kind and counts | to add at implement |
+| 7 | Budget: the opening with the section stays within `OPENING_BUDGET_CHARS` and does not grow with boards | `with twelve graded tests the opening stays inside the REL-01 budget, and rows left out are counted` (and the REL-01 size test in `tutorOpening.test.ts`) |
+| 8 | A question frozen before the change replays byte for byte | `a question frozen before this change replays its saved prompt byte for byte, without the section` |
+| 9 | Logged once per decision with subject and counts | `logs once per decision: none before any graded test, included (with counts) after one` |
 
 ## Out of scope
 - Deciding the two-spelling-forecasts question (above); retiring any forecaster.

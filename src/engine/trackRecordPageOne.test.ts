@@ -16,6 +16,9 @@ import { getLearningCycle } from "./learningCycleRepository";
 import * as runtime from "./learningCycleRuntime";
 import type { ToolLoopRequest } from "./plannerToolLoop";
 import type { SpellingGameClient } from "./spellingGameBuilder";
+import { FORECAST_TRACK_RECORD_BUDGET_CHARS, trackRecordSection as renderTrackRecord, type TrackRecordRow } from "../chart/spelling/trackRecord";
+import { longHistoryCycle } from "../scripts/fixtures/longHistory";
+import { OPENING_BUDGET_CHARS, tutorOpening } from "./tutorOpening";
 
 // TRACK-01 (owner, 2026-12-13; ticket docs/tickets/session-2026-12-13/TRACK-01-track-record-on-page-one.md). On every
 // scored school test the forecasts were far below her real score, in every confidence band, and the gap did not shrink.
@@ -117,16 +120,20 @@ async function playedMathHomework(rootDir: string, text: string, testDate: strin
   return homeworkId;
 }
 
-type MathLab = { rootDir: string; first: string; second: string; scoredEvaluations: Array<{ predictedMetric: { min: number; max: number }; observedMetric: number | null }>; opening: string };
+type MathLab = { rootDir: string; first: string; second: string; scoredEvaluations: Array<{ predictedMetric: { min: number; max: number }; observedMetric: number | null }>; opening: string; logs: string[] };
 let mathLab: Promise<MathLab> | undefined;
 /** Built once for the math tests below (each step is real code; only the AI calls are recorded robots). */
-function buildMathLab(): Promise<MathLab> {
-  return mathLab ??= (async () => {
+function buildMathLab(): Promise<MathLab> { return mathLab ??= mathLabRun(); }
+/** One run of the math lab; beforeSecondAdvance runs just before week 2's next-board question is asked. */
+function mathLabRun(beforeSecondAdvance?: (rootDir: string) => void): Promise<MathLab> {
+  return (async () => {
     const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-track-record-")); roots.push(rootDir);
     vi.stubEnv("SUNNY_CONTEXT_ROOT", path.join(rootDir, "src/context"));
     vi.stubEnv("ANTHROPIC_API_KEY", ""); vi.stubEnv("OPENAI_API_KEY", ""); vi.stubEnv("GROK_API_KEY", "");
+    // Her chart, where the paper and its accommodations are recorded (the kiosk sets the same variable).
+    vi.stubEnv("SUNNY_CHART_DIR", path.join(rootDir, "charts"));
     vi.stubGlobal("fetch", () => { throw Error("lab_forbids_network"); });
-    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined), logStart = log.mock.calls.length;
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     seedSpellingLab(rootDir, ["lab"], "", childId);
     const testDate = dayFromNow(3);
@@ -147,8 +154,9 @@ function buildMathLab(): Promise<MathLab> {
     // Week 2: a new math homework, first board played; its next board is the next forecast.
     const second = await playedMathHomework(rootDir, "Lab sums week two\n1. 7 + 6. Is the sum even or odd?\n2. 15 - 8 = ___\n3. 4 + 8. Is the sum even or odd?\nweek two\n", dayFromNow(10));
     const next = forecastingRobot({ testDate: dayFromNow(10), days: [dayFromNow(4)] });
+    beforeSecondAdvance?.(rootDir);
     await runtime.advanceCanonicalCycleFromEvidence({ childId, homeworkId: second, client: next.client, draw: plainDraw }, { rootDir }).catch(() => undefined);
-    return { rootDir, first, second, scoredEvaluations, opening: openingOf(next.requests[0]) };
+    return { rootDir, first, second, scoredEvaluations, opening: openingOf(next.requests[0]), logs: log.mock.calls.slice(logStart).map(call => String(call[0])) };
   })();
 }
 
@@ -188,6 +196,53 @@ describe("TRACK-01: the canonical Planner sees its own track record on page one 
     expect(section).toMatch(/test plan/i);
     expect(section).toMatch(/5 reps to pass/);
     expect(section).toMatch(/60-85%/);
+  });
+});
+
+describe("TRACK-01 at implement: budget, frozen questions, the log", () => {
+  it("logs once per decision: none before any graded test, included (with counts) after one", async () => {
+    const lab = await buildMathLab();
+    const lines = lab.logs.filter(line => line.includes("[forecast-track-record]"));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/^ 🎮 \[forecast-track-record\] \[none\] child=test-child stage=\S+ subject=math rows=0 tests=0 chars=0$/);
+    expect(lines[1]).toMatch(/^ 🎮 \[forecast-track-record\] \[included\] child=test-child stage=\S+ subject=math rows=2 tests=1 chars=\d+$/);
+  });
+
+  it("a question frozen before this change replays its saved prompt byte for byte, without the section", async () => {
+    const lab = await buildMathLab();
+    const rel = (fs.readdirSync(lab.rootDir, { recursive: true }) as string[]).map(String).find(name => name.endsWith("tools.question.json") && name.includes(lab.second))!;
+    const saved = JSON.parse(fs.readFileSync(path.join(lab.rootDir, rel), "utf8")) as { prompt: string };
+    const section = trackRecordSection(saved.prompt);
+    expect(section.length).toBeGreaterThan(1);
+    // The same question as it was frozen before TRACK-01: no forecast section.
+    const before = saved.prompt.replace(`${section.join("\n")}\n`, "");
+    const replay = await mathLabRun(rootDir => {
+      const file = path.join(rootDir, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ ...saved, prompt: before }));
+    });
+    expect(replay.second).toBe(lab.second);
+    expect(replay.opening.startsWith(before)).toBe(true);
+    expect(replay.opening).not.toMatch(TRACK_RECORD_TITLE);
+    expect(replay.logs.some(line => line.startsWith(" 🎮 [forecast-track-record] [frozen-question] child=test-child"))).toBe(true);
+  });
+
+  it("with twelve graded tests the opening stays inside the REL-01 budget, and rows left out are counted", () => {
+    const rows: TrackRecordRow[] = Array.from({ length: 12 }, (_, index) => (["school_test_forecast", "test_plan", "readiness_forecast"] as const).map(kind => ({
+      subject: "spelling", kind, homeworkId: `hw-lab-${String(index).padStart(2, "0")}`, testDate: `2026-${String(1 + index).padStart(2, "0")}-15`,
+      forecast: { min: 0.4, max: 0.6 }, lockedAt: `2026-${String(1 + index).padStart(2, "0")}-10T12:00:00.000Z`, locks: 4, score: 0.9, baseline: 0.5,
+      accommodations: ["words read aloud twice", "a quiet room"], ...(kind === "test_plan" ? { plan: { repsToPass: 30, repsReached: 24 } } : {}) }))).flat();
+    const section = renderTrackRecord(rows);
+    expect(section.length).toBeLessThanOrEqual(FORECAST_TRACK_RECORD_BUDGET_CHARS);
+    const shown = section.split("\n").filter(line => line.startsWith("- "));
+    expect(shown.at(-1)).toContain("hw-lab-11");
+    const left = Number(section.match(/\((\d+) older rows? not shown: look read_record forecast_track_record\)/)?.[1] ?? 0);
+    expect(shown.length + left).toBe(rows.length);
+    const page = (trackRecord?: string) => tutorOpening({ cycle: longHistoryCycle({ boards: 15, words: 60 }), now: new Date("2026-12-10T18:00:00Z"), childName: "Lab", subject: "spelling",
+      goal: "The goal.", schoolTest: { line: "Test in 5 days.", daysLeft: 5 }, menu: ["generated-game"], allowedActions: ["generate_support"], child: {}, notes: [], lookSections: ["observations"], trackRecord });
+    expect(page(section).length).toBeLessThanOrEqual(OPENING_BUDGET_CHARS);
+    expect(page(section).length - page().length).toBeLessThanOrEqual(FORECAST_TRACK_RECORD_BUDGET_CHARS + 1);
+    expect(section).not.toMatch(ORDER_WORDS);
   });
 });
 
