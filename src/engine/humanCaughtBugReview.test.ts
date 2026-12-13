@@ -190,12 +190,13 @@ describe("human-caught bug review", () => {
     });
   });
 
-  it("keeps the organic and human-caught-bug rules at the top of AGENTS.md", () => {
+  it("keeps the freedom-first, organic and human-caught-bug rules at the top of AGENTS.md", () => {
     const text = fs.readFileSync(path.join(process.cwd(), "AGENTS.md"), "utf8");
-    const lines = text.split("\n").slice(0, 2);
+    const lines = text.split("\n").filter((line) => line.trim()).slice(0, 3);
 
-    expect(lines[0]).toContain("Organic first");
-    expect(lines[1]).toContain("Every human-caught child-session bug must become a lab invariant");
+    expect(lines[0]).toContain("Freedom first");
+    expect(lines[1]).toContain("Organic first");
+    expect(lines[2]).toContain("Every human-caught child-session bug must become a lab invariant");
   });
 
   it("seeds lab invariants for the latest source-of-truth and pronunciation escapes", () => {

@@ -217,16 +217,34 @@ it("offers the narrator as the designer's choice, not a requirement", async () =
   }
 });
 
-// BUGS.md 2026-11-09 (Ila board 8, human-caught): she typed dormant and one more dashed box remained; she and her
-// parent counted eight spaces for seven letters and read it as a missing letter. The builder learns this as a fact
-// about her, not as a rule: what she and her parent do with boxes on screen.
-it("tells the spelling builder that she and her parent count boxes and dashes as letters", async () => {
+// BUGS.md 2026-11-09 (human-caught): a child typed a word and one more dashed box remained; she and her parent counted
+// the boxes as letters and read it as a missing letter. Steering audit 2026-12-13: the ask carried that day as a dated
+// table scene with a child's name and one of her list words, in every child's prompt (public repo). The builder keeps
+// the fact about how boxes on screen are read; no child's name, word or day rides along.
+it("states the box fact to the spelling builder without any child's name, list word or dated scene", async () => {
   const { buildSpellingGameAsk } = await import("./spellingGameBuilder");
   const f = fixture();
   const cycle = getLearningCycle(f.childId, f.homeworkId, { rootDir: f.rootDir })!;
   const ask = buildSpellingGameAsk({ cycle, node: cycle.nodes[0], rootDir: f.rootDir });
-  expect(ask).toMatch(/children and their parent count (each )?(dash|box)/i);
-  expect(ask).toContain("dormant");
+  expect(ask).toMatch(/count each dash or box on screen as one letter/i);
+  expect(ask).not.toContain("dormant");
+  expect(ask).not.toMatch(/Seen at this family/);
+});
+
+// Steering audit 2026-12-13 (owner: "feel free to use the companion in any type of game if it's warranted"). Both asks
+// told the builder only that the companion can react to events; nothing said she may take part in the game, so no
+// built game ever considered it. Both asks also asserted one diagnosis for every child, beside the chart that already
+// states her demographics when they are recorded. The door is open, named from her chart; the diagnosis line is gone.
+it("opens the companion door in both game asks and states no diagnosis for every child", async () => {
+  const { buildSpellingGameAsk, buildMathGameAsk } = await import("./spellingGameBuilder");
+  const f = fixture();
+  const cycle = getLearningCycle(f.childId, f.homeworkId, { rootDir: f.rootDir })!;
+  for (const ask of [buildSpellingGameAsk({ cycle, node: cycle.nodes[0], rootDir: f.rootDir }), buildMathGameAsk({ cycle, node: cycle.nodes[0], rootDir: f.rootDir })]) {
+    expect(ask).toMatch(/Feel free to use her in the game if it is warranted/);
+    expect(ask).toContain("window.GAME_PARAMS.companionName");
+    expect(ask).toMatch(/never write her lines on screen/);
+    expect(ask).not.toMatch(/She is dyslexic/);
+  }
 });
 
 // BUGS.md 2026-11-08 / owner 2026-11-13 ("garbage in, garbage out"): built games never reported hints, and the ask told

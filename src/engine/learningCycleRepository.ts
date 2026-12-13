@@ -322,7 +322,20 @@ export type LearningObservation = {
   provenance: "graded_work" | "delayed_reassessment" | "independent_probe" | "practice" | "teacher_note";
   observedAt: string;
   confounds: string[];
+  /** TIMING-01: how long this answer took, and whose clock said so. A fact for the Planner, never a score. */
+  responseTime?: ResponseTime;
 };
+
+/** sunny_server: Sunny's server saw the problem open (or her try before) and this answer arrive; game: the game's own
+ * timer, start point unknown. */
+export type ResponseTime = { ms: number; since: "item_opened" | "previous_try" | "unknown"; measuredBy: "sunny_server" | "game" };
+/** Longer than an hour is an absence, not an answer time. */
+const MAX_RESPONSE_MS = 3_600_000;
+/** A whole number of milliseconds from 0 to an hour, or undefined; a game's 0 means it did not measure. */
+export function responseMs(value: unknown, measuredBy: ResponseTime["measuredBy"]): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > MAX_RESPONSE_MS || (measuredBy === "game" && value === 0)) return undefined;
+  return Math.round(value);
+}
 
 export type ObservationRescore = {
   rescoreId: string; observationId: string; at: string; reason: string; source: string;

@@ -242,8 +242,10 @@ describe("ws handler", () => {
       nodeId: "n-quest",
       nodeType: "quest",
       currentUnlockedNodeId: "n-pronunciation",
+      // Steering audit 2026-12-13: the event used to script her reply (one short warm sentence, encourage finishing the
+      // open stop). It now states the fact and leaves whether and what to say to her.
       instruction:
-        "Locked map node tapped. Reply in one short warm sentence that encourages finishing the unlocked activity first. Do not start a new game.",
+        "She tapped a stop on her map that is still locked; it will not open from this tap. It opens after the stop that is open now. Whether you say anything about it, and what, is yours.",
     });
     expect(ws.sent).not.toContainEqual(
       expect.objectContaining({ message: "Unknown type: locked_node_tap" }),

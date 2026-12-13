@@ -112,7 +112,30 @@ window.sendNodeComplete({ completed: true, accuracy: 1, wordsAttempted: 1 });
     expect(r.shouldRegenerate).toBe(true);
   });
 
-  it("blocks Quest/Boss artifacts that render their own companion chrome", () => {
+  // Steering audit 2026-12-13: the builder is now told it may use her companion in the game if it is warranted, so a
+  // game that draws her as a character is the builder's call. Code keeps one truth rule: her words are hers, spoken in
+  // her own voice through fireCompanionEvent, so a speech bubble that writes her lines is still refused.
+  it("lets a Quest/Boss game draw the companion as a character", () => {
+    const html = `${BASE}
+<div id="sunny-companion"></div>
+<div class="quest-giver"><div class="quest-avatar companion-avatar">Matilda</div></div>
+<script>
+const params = window.GAME_PARAMS || {};
+window.fireCompanionEvent("correct_answer", {});
+window.fireAttemptEvent({ domain: "spelling", target: "apple", attemptedValue: "apple", correct: true, quality: 5, scaffoldLevel: 0 });
+window.sendNodeComplete({ completed: true, accuracy: 1, wordsAttempted: 1 });
+</script></body></html>`;
+    const r = validateGeneratedGame(html, {
+      words: ["apple"],
+      homeworkType: "spelling_test",
+      childId: "uqchildmarker012",
+      generationStage: "quest",
+    });
+
+    expect(r.failures.filter((f) => /companion/i.test(f))).toEqual([]);
+  });
+
+  it("refuses a Quest/Boss game that writes the companion's lines in a speech bubble", () => {
     const html = `${BASE}
 <div id="sunny-companion"></div>
 <div class="quest-giver"><div class="quest-avatar">Matilda</div></div>
@@ -131,7 +154,7 @@ window.sendNodeComplete({ completed: true, accuracy: 1, wordsAttempted: 1 });
     });
 
     expect(r.passed).toBe(false);
-    expect(r.failures.some((f) => f.includes("own companion chrome"))).toBe(true);
+    expect(r.failures.some((f) => f.includes("companion's lines"))).toBe(true);
     expect(r.shouldRegenerate).toBe(true);
   });
 

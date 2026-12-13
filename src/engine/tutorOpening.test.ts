@@ -113,3 +113,16 @@ describe("REL-01 row 6: review coverage, checked by code on the board", () => {
     expect(reviewCoverage({ due, listItems: all, testWeek: false, boards: [{ itemIds: due }] }).notRetrieved).toEqual([]);
   });
 });
+
+// Steering audit 2026-12-13 (owner: "feel free to use the companion in any type of game if it's warranted"). The opening
+// told the tutor only that her companion talks with her during each activity; nothing said the tutor may give her a part
+// in a stop, so no board ever asked for one. The door is open, and the opening says where the wish goes: the stop's story,
+// which the game builder and her companion both read. Whether to use it stays the tutor's.
+describe("steering audit: the companion door in the tutor's opening", () => {
+  it("tells the tutor her companion can take any part in a stop, and that the stop's story is where to say so", () => {
+    const text = opening(3);
+    expect(text).toMatch(/Her companion can take any part you give her in a stop/);
+    expect(text).toMatch(/Feel free to use her if it is warranted/);
+    expect(text).toMatch(/stop's story/);
+  });
+});
