@@ -9,7 +9,8 @@ import { readyOnPaperSection, type PaperReadinessCall } from "./readyOnPaper";
 import { plannerDecisionView, plannerObservationView } from "./plannerEvidenceView";
 import { successorMenuFacts } from "./plannerMenu";
 import { schoolTestFacts, schoolTestLine, SPELLING_TEST_CONDITIONS, type HomeworkSources } from "./schoolTestObjective";
-import { pastNotebook, pastWeekOf, pastWeeksLine, readPastWeeks } from "./pastWeeks";
+import { pastNotebook, pastWeekOf, pastWeeksLine, readChartEvents, readPastWeeks } from "./pastWeeks";
+import { forecastTrackRecordPage } from "./forecastTrackRecord";
 import { handoffSection } from "./sessionHandoff";
 import { scorecardSection, timeRecord } from "./sessionScorecard";
 import { observationNode } from "./observationNode";
@@ -38,7 +39,7 @@ import { getChildChart } from "../profiles/childChart";
 import { resolveChildContextDir } from "../utils/contextRoot";
 import { hasReceivedMathProviderStage, readReceivedMathProviderStage, runMathProviderStage } from "./adaptiveMathDiscovery";
 import { engagementTheoryEvidenceContext } from "./engagementTheory";
-import { evaluateAcademicPredictions } from "./longitudinalLearning";
+import { evaluateAcademicPredictions, readCanonicalCycles } from "./longitudinalLearning";
 import {
   applyEvidenceBasedMathContentDecisions,
   validateEvidenceBasedContentDecisions,
@@ -1183,8 +1184,14 @@ export async function askPlanner(
     const notebook=fs.existsSync(path.join(draftDir,`${decisionStage}-tools.question.json`))
       ?(console.log(` 🎮 [planner-notebook] [frozen-question] child=${cycle.childId} stage=${decisionStage}`),"")
       :pastNotebook({childId:cycle.childId,stage:decisionStage,subject:cycle.domain,targets:cycle.assignment.targets,archive:pastWeeks,current:()=>pastWeekOf(cycle,{rootDir:opts.rootDir,homework:chart.homework as HomeworkSources})});
+    // TRACK-01 (owner 2026-12-13): her forecasts against her graded tests, this subject, on page one; every lock one look away.
+    const trackRecord=fs.existsSync(path.join(draftDir,`${decisionStage}-tools.question.json`))
+      ?(console.log(` 🎮 [forecast-track-record] [frozen-question] child=${cycle.childId} stage=${decisionStage} subject=${cycle.domain}`),{rows:[],text:""})
+      :(()=>{try{return forecastTrackRecordPage({childId:cycle.childId,stage:decisionStage,subject:cycle.domain,cycles:readCanonicalCycles(cycle.childId,opts.rootDir),events:readChartEvents(cycle.childId)});}
+        catch(error){console.error(` 🎮 [forecast-track-record] [failed] child=${cycle.childId} stage=${decisionStage} reason=${error instanceof Error?error.message:String(error)}`);return {rows:[],text:""};}})();
+    record.forecast_track_record=trackRecord.rows;
     /** The one-page opening for either subject, from the same facts the tools check against. */
-    const openingFor=(subject:"spelling"|"math",facts:SuccessorFacts,goal:string,rules:string[])=>tutorOpening({cycle,now,childName:chart.identity.displayName,subject,goal,notebook,
+    const openingFor=(subject:"spelling"|"math",facts:SuccessorFacts,goal:string,rules:string[])=>tutorOpening({cycle,now,childName:chart.identity.displayName,subject,goal,notebook,trackRecord:trackRecord.text,
       schoolTest:{line:schoolTestLine(schoolTest),daysLeft:schoolTest?.daysLeft??null},menu:(facts.activities??[]).map(row=>row.id),allowedActions:facts.allowedActions,
       child:{demographics:chart.demographics,childVoice:chart.childVoice},notes:teachingNotes.map(note=>`[${note.id}] ${note.date}, ${note.source}: ${note.text.replace(/\n+/g," / ")}`),
       // Stops Sunny failed to deliver stay on the page (owner 2026-11-11), so the Planner never reads them as hers.

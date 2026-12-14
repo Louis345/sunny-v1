@@ -58,7 +58,9 @@ export const schemas = {
         quote: z.string().trim().min(1).max(600), speaker: z.literal('caller_child'), sessionId: text, companionId: text, sourceEventIds: strings.min(1),
         judgment: z.enum(['consistent', 'new', 'contradicts', 'playful']).optional() }),
     'child.fact_retracted': z.strictObject({ factId: text, reason: text }),
-    'school_test.recorded': z.strictObject({ ...aid, testDate: date, photoHash: hash, sourceKind: z.enum(['image','parent_transcription']).optional(), results: z.array(z.strictObject({ word, correct: z.boolean(), writtenResponse: z.string().max(4096).nullable() })).min(1).max(1000) }),
+    'school_test.recorded': z.strictObject({ ...aid, testDate: date, photoHash: hash, sourceKind: z.enum(['image','parent_transcription']).optional(), results: z.array(z.strictObject({ word, correct: z.boolean(), writtenResponse: z.string().max(4096).nullable() })).min(1).max(1000),
+        // TRACK-01: the conditions she took the paper under, as the parent records them (same field as graded_test.recorded); absent on older rows.
+        accommodations: z.array(text).max(50).optional() }),
     // Owner 2026-11-12: the Planner's locked predictions and the graded test, bonded in her chart so any model can read
     // months later what was predicted, by which model, when, and what she actually wrote. A lock after the test is refused.
     'prediction.locked': z.strictObject({ ...aid, predictionId: text, word, metric: text, expected: range, confidence: probability.nullable(),
