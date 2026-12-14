@@ -113,6 +113,27 @@ describe("planner tool loop", () => {
     expect(request.messages[0].content[0]).toMatchObject({ type: "text", text: "FACTS", cache_control: { type: "ephemeral" } });
   });
 
+  it("caches the whole conversation so far, so each turn pays full price only for what is new (COST-01)", async () => {
+    // Every turn resends the conversation. Before COST-01 only the opening was marked, so each later turn paid full
+    // price again for every earlier answer (the log showed ~19k uncached input tokens per turn by turn 8).
+    const script = scripted(
+      reply({ name: "add", input: { word: "sign" } }),
+      reply({ name: "add", input: { word: "know" } }),
+      reply("Thinking out loud."),
+      reply({ name: "finish", input: { title: "Board" } }),
+    );
+    await run(script.send);
+    const markers = (messages: any[]) => messages.flatMap((message: any, m: number) =>
+      typeof message.content === "string" ? [] : message.content.flatMap((block: any, b: number) => block.cache_control ? [[m, b]] : []));
+    for (const request of script.requests.slice(1)) {
+      const last = request.messages.at(-1);
+      const lastIndex = request.messages.length - 1;
+      expect(typeof last.content === "string" ? null : last.content.at(-1).cache_control).toEqual({ type: "ephemeral" });
+      // The opening plus the newest turn: well under the provider's limit of four markers, whatever the turn count.
+      expect(markers(request.messages)).toEqual([[0, 0], [lastIndex, last.content.length - 1]]);
+    }
+  });
+
   it("sends a tool marked unlocked without strict and decodes a list sent as text", async () => {
     const loose: PlannerTool<State> = { name: "note", description: "Big content the lock cannot hold.", strict: false, schema: z.object({ items: z.array(z.string()).min(1) }).strict(),
       run: (state, input) => (state.added.push(...input.items), { ok: true, result: "noted" }) };
