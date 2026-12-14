@@ -20,7 +20,7 @@ Nothing the Planner reads, decides or is offered changes. Same model, same tools
 
 ## Done when
 - [x] Failing test: `plannerToolLoop.test.ts` "caches the whole conversation so far ... (COST-01)" (red on main).
-- [ ] Implementation makes it green; the whole tool-loop suite stays green.
+- [x] Implementation makes it green; the whole tool-loop suite stays green.
 - [ ] On the kiosk, one board's `[usage]` lines show `input=` staying at a few thousand per step instead of growing to ~20k, and `cache_read=` growing instead.
 - [ ] Reported to the owner: full-price tokens per board before and after, from the log.
 

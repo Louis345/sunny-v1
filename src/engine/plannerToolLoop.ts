@@ -71,6 +71,15 @@ export async function runPlannerToolLoop<S>(input: {
   const blocks: Anthropic.Messages.ContentBlockParam[] = typeof opening === "string" ? [{ type: "text", text: opening }] : [...opening];
   blocks[blocks.length - 1] = { ...blocks[blocks.length - 1], cache_control: { type: "ephemeral" } } as Anthropic.Messages.ContentBlockParam;
   const messages: Anthropic.Messages.MessageParam[] = [{ role: "user", content: blocks }];
+  // COST-01: every turn resends the whole conversation, so the newest message also carries a cache marker and each turn
+  // pays full price only for what is new. One rolling marker plus the opening's: two, under the provider's four.
+  let rolling: Anthropic.Messages.ContentBlockParam[] | undefined;
+  const addTurn = (content: Anthropic.Messages.ContentBlockParam[]) => {
+    if (rolling?.length) { const { cache_control: _, ...plain } = rolling[rolling.length - 1] as { cache_control?: unknown }; rolling[rolling.length - 1] = plain as Anthropic.Messages.ContentBlockParam; }
+    content[content.length - 1] = { ...content[content.length - 1], cache_control: { type: "ephemeral" } } as Anthropic.Messages.ContentBlockParam;
+    rolling = content;
+    messages.push({ role: "user", content });
+  };
   const unlockedLeft = GRAMMAR_TOO_LARGE.get(input.label) ?? 0;
   let unlocked = unlockedLeft > 0;
   if (unlocked) GRAMMAR_TOO_LARGE.set(input.label, unlockedLeft - 1);
@@ -107,7 +116,7 @@ export async function runPlannerToolLoop<S>(input: {
       errors += 1; erringTurns += 1;
       console.log(` 🎮 [planner-tools] [${input.label}] [text-only] turn=${turns}`);
       if (erringTurns >= caps.maxErrors) return done("cap_errors");
-      messages.push({ role: "user", content: "Use the tools to build the board. Call finish when it is complete." });
+      addTurn([{ type: "text", text: "Use the tools to build the board. Call finish when it is complete." }]);
       continue;
     }
     const answers: Anthropic.Messages.ToolResultBlockParam[] = [];
@@ -136,7 +145,7 @@ export async function runPlannerToolLoop<S>(input: {
       answers.push({ type: "tool_result", tool_use_id: use.id, is_error: true, content: JSON.stringify(error) });
     }
     if (capped) return done(capped);
-    messages.push({ role: "user", content: answers });
+    addTurn(answers);
     const grown = JSON.stringify(messages).length;
     console.log(` 🎮 [planner-tools] [${input.label}] [turn-size] turn=${turns} added_chars=${grown - size} total_chars=${grown}`);
     size = grown;
