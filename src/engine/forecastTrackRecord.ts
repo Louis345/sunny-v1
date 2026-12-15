@@ -5,7 +5,7 @@ import { chartTrackRecordRows, trackRecordSection, type TrackRecordRow } from ".
 import { familyDay } from "../utils/familyCalendar";
 import type { LearningCycleRecordV2 } from "./learningCycleRepository";
 import { returnedWorkCalibrationId } from "./longitudinalLearning";
-import { BASELINE_FORECASTER } from "./schoolForecast";
+import { BASELINE_FORECASTER, lockedBeforeTestDay } from "./schoolForecast";
 import { testPlanReport } from "./testPlan";
 
 /** TRACK-01: the cycle half of her forecast track record (whole-test forecasts and test plans); the chart half is chart/spelling/trackRecord.ts. */
@@ -33,7 +33,7 @@ export function cycleTrackRecordRows(cycle: LearningCycleRecordV2, events: reado
     if (typeof calibration?.score !== "number") return [];
     const score = calibration.score, testDate = source.testDate ?? familyDay(calibration.gradedAt);
     const accommodations = conditions.get(source.fileFingerprint) ?? [];
-    const before = (cycle.schoolForecasts ?? []).filter(row => row.expectedMetric.key === "school_test_percent" && familyDay(row.lockedAt ?? row.createdAt) < testDate)
+    const before = (cycle.schoolForecasts ?? []).filter(row => row.expectedMetric.key === "school_test_percent" && lockedBeforeTestDay(row, testDate))
       .sort((a, b) => (a.lockedAt ?? a.createdAt).localeCompare(b.lockedAt ?? b.createdAt));
     const planner = before.filter(row => modelOf(row) !== BASELINE_FORECASTER), baseline = before.filter(row => modelOf(row) === BASELINE_FORECASTER).at(-1);
     const latest = planner.at(-1);

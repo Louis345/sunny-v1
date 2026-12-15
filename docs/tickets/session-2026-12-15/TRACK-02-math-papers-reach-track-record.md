@@ -14,7 +14,7 @@ against her graded papers, so it cannot learn that they run low.
 Two independent reviews of the records found two graded math papers, 39 whole-test forecasts locked earlier in their
 homework cycles, and 0 matching `predictionEvaluations`. The Planner's page one (TRACK-01) therefore shows no math row,
 while the value report (`npm run sunny:report:value`) shows a forecast beside each of those papers. On the historical
-papers the forecasts were below the paper by about 21 points on average.
+papers the forecasts were below the paper (the figure is kept out of this public repo; the command below recomputes it).
 
 ## What the code does today
 Three places decide which whole-test forecasts a graded paper judges, with two different rules:
@@ -65,7 +65,7 @@ Which papers are judged also differs:
 - **(c)** No paper is counted twice (one `graded_work` source per paper per cycle), and no lock from the family's test
   day is scored.
 - **(d)** Report the math forecast miss (signed error, forecast minus score) on papers scored in the window beside the
-  backfilled baseline (about 21 points mean on the historical papers). Report only; no trend claimed from fewer than 4
+  backfilled baseline (the mean miss on the two historical papers once refiled, recomputed by the command below). Report only; no trend claimed from fewer than 4
   papers.
 - **(e)** Report math practice planned per board before vs after, as an observation only (the Planner's choice).
 
@@ -82,12 +82,13 @@ the chart files; replace `<child>`):
 ```sh
 export SUNNY_FAMILY_TIME_ZONE=America/New_York ROOT=<backup root> CHARTS=<backup charts dir> CHILD=<child>
 # (a)-(d): per graded math paper: filed into its cycle?, forecasts locked before its family day, how many scored,
-# test-day locks scored (must be 0), graded_work sources per paper (must be 1), track record rows, signed error.
+# test-day locks scored (must be 0), graded_work sources per paper (must be 1), in the track record, signed error, and
+# whether the value report agrees. Run from a checkout of this branch or later.
 SUNNY_CHART_DIR=$CHARTS npx tsx -e '
 import { openChart } from "./src/chart/db"; import { exportEvents } from "./src/chart/exportEvents";
 import { orderedFacts } from "./src/chart/spelling/projections"; import { readCanonicalCycles } from "./src/engine/longitudinalLearning";
 import { forecastTrackRecordRows } from "./src/engine/forecastTrackRecord"; import { lockedBeforeTestDay } from "./src/engine/schoolForecast";
-import { signedError } from "./src/chart/spelling/trackRecord";
+import { signedError } from "./src/chart/spelling/trackRecord"; import { buildValueReport } from "./src/engine/valueReport";
 const child = process.env.CHILD!, db = openChart(child, { readonly: true }); const events = orderedFacts(exportEvents(db)); db.sql.close();
 const cycles = readCanonicalCycles(child, process.env.ROOT).filter(c => c.domain === "math");
 const rows = forecastTrackRecordRows({ subject: "math", cycles, events }).filter(r => r.kind === "school_test_forecast");
@@ -97,13 +98,14 @@ for (const test of events.filter(e => e.type === "graded_test.recorded" && e.pay
   const eligible = locks.filter(f => lockedBeforeTestDay(f, p.testDate)), ids = new Set((cycle?.predictionEvaluations ?? []).map(e => e.predictionId));
   const sources = (cycle?.evidenceSources ?? []).filter(s => s.type === "graded_work" && s.testDate === p.testDate).length;
   const row = rows.find(r => r.homeworkId === p.assignmentId && r.testDate === p.testDate);
+  const value = cycle && buildValueReport({ childId: child, cycles: [cycle], events }).assignments[0].forecast;
   console.log(JSON.stringify({ test: p.testId, homework: p.assignmentId, recorded: test.recorded_at.slice(0, 10), filedSources: sources,
     eligible: eligible.length, scored: eligible.filter(f => ids.has(f.predictionId)).length,
     testDayLocksScored: locks.filter(f => !lockedBeforeTestDay(f, p.testDate) && ids.has(f.predictionId)).length,
-    inTrackRecord: Boolean(row), signedErrorPts: row ? signedError(row.forecast, row.score) : null }));
+    inTrackRecord: Boolean(row), signedErrorPts: row ? signedError(row.forecast, row.score) : null,
+    // Agreement: valueReportPlanner must equal trackRecordMid (the middle of the track record forecast).
+    trackRecordMid: row ? Math.round((row.forecast.min + row.forecast.max) / 2 * 1000) / 1000 : null, valueReportPlanner: value?.planner ?? null }));
 }'
-# Value report agreement: its "Planner forecast" per paper must equal the middle of the track record row's forecast.
-SUNNY_CHART_DIR=$CHARTS SUNNY_CONTEXT_ROOT=$ROOT/src/context npm run sunny:report:value -- --child $CHILD --subject math --json
 # (e): math items planned per published board, by publish date (compare boards before and after the merge date).
 npx tsx -e '
 import { readCanonicalCycles } from "./src/engine/longitudinalLearning";
