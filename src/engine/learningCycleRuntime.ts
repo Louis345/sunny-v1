@@ -1573,7 +1573,7 @@ export function playedGamesOf(cycle:LearningCycleRecordV2,opts:LearningCycleRepo
   // Owner 2026-11-24: the price of bringing a game back is a fact the tutor weighs, not a rule.
   const comesBack=(node:LearningCycleNodeContract)=>{
     const file=path.join(resolveChildContextDir(cycle.childId,opts),node.artifactBinding!.localArtifactPath);
-    return cycle.domain!=="spelling"&&fs.existsSync(file)&&replayableGame(fs.readFileSync(file,"utf8"),node)?"as it is, with the new step's problems, no build cost":"rebuilt from it, a full build (~$0.30-0.50)";
+    return fs.existsSync(file)&&replayableGame(fs.readFileSync(file,"utf8"),node)?"as it is, with the new step's problems, no build cost":"rebuilt from it, a full build (~$0.30-0.50)";
   };
   return gameTrackRecord(cycle,opts).filter(row=>built.has(row.nodeId)).map(({game:_game,...row})=>({...row,comesBack:comesBack(built.get(row.nodeId)!)}));
 }
