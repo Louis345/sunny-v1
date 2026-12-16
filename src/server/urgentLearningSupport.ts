@@ -13,7 +13,7 @@ import type {
   ChildSignalDimension,
 } from "../engine/childSignals";
 import type { ProductIssueInput } from "../engine/productIssues";
-import { buildShowroomTalkMemoryPrompt } from "./companionShowroomTalk";
+import { buildCompanionWhoSheIsContext } from "./companionChildFacts";
 import { describeSubjectDoorsForCompanion, subjectDoorsFromChart } from "./subjectDoors";
 import { describeScreenForCompanion, screenShowsActivity, type ScreenReport } from "./screenReport";
 import { currentBoardInstance } from "../engine/learningBoardInstances";
@@ -21,7 +21,6 @@ import { canonicalJourneyFrontier, canonicalJourneyLaunchable } from "../engine/
 import type { CompanionCareMemory } from "../shared/companionCareTypes";
 import {
   maybeCompactCompanionInteractionMemory,
-  readCompanionCareMemoryForPrompt,
   recordCompanionInteractionEvent,
 } from "./companionInteractionMemory";
 import {
@@ -260,8 +259,10 @@ export function buildActivityCompanionContext(input: {
   const tryDifferenceText = activityOnScreen ? itemTryDifferenceFact(input.childId, input.snapshot?.nodeId, openItemId, openWord) : "";
   // Her companion answering while a problem is open is help on that problem: saved with its answer (2026-11-10).
   if (openProblem && input.presence === "summoned" && input.snapshot?.nodeId && openItemId) noteCompanionHelpOnItem(input.childId, input.snapshot.nodeId, openItemId);
-  const remembered = buildShowroomTalkMemoryPrompt(
-    withoutRememberedPosition(readCompanionCareMemoryForPrompt(input.childId, input.companionId)),
+  // Who she is, the same block her video calls get; where she left off stays the live board's (2026-11-05).
+  const remembered = buildCompanionWhoSheIsContext(
+    { childId: input.childId, companionId: input.companionId },
+    { chart: chart ?? readCompanionChart(input.childId), shapeMemory: withoutRememberedPosition },
   );
   const memory = remembered && [remembered,
     "That memory is from past sessions. Where she is now, what she just did and what is next are on the live board and screen above."].join("\n");

@@ -9,6 +9,7 @@ import { todaysPlayLines } from "./todaysPlayFacts";
 import { companionWorldLines } from "./companionWorldFacts";
 import { SIDE_TALK_TOOL, keepTimeOnSideTalk, sideTalkLine } from "./companionSideTalk";
 import { callScreenControlsBlock } from "../shared/companions/callScreenControls";
+import type { CompanionCareMemory } from "../shared/companionCareTypes";
 
 /** Facts any companion gets about the child, read from her chart (Law 12). No clinical notes. */
 export type CompanionChildFacts = {
@@ -35,10 +36,10 @@ function favoriteThingsFromSoul(aboutHer: string | null): string[] {
 
 export function readCompanionChildFacts(
   childId: string,
-  opts: { rootDir?: string } = {},
+  opts: { rootDir?: string; chart?: ReturnType<typeof getChildChart> } = {},
 ): CompanionChildFacts | null {
   try {
-    const chart = getChildChart(childId, { rootDir: opts.rootDir });
+    const chart = opts.chart ?? getChildChart(childId, { rootDir: opts.rootDir });
     const favorites = [...chart.childVoice.favorites, ...favoriteThingsFromSoul(chart.childVoice.aboutHer)];
     return {
       name: chart.identity.displayName,
@@ -76,7 +77,29 @@ export function buildCompanionCallContext(
   input: { childId: string; companionId: string; mode?: string; callSource?: string },
   opts: { rootDir?: string } = {},
 ): string | undefined {
-  let memory;
+  const parts = [
+    buildCompanionWhoSheIsContext(input, opts),
+    // Her own side-conversation clock, when she set one (owner 2026-11-15). Homework adds it to each turn itself.
+    sideTalkLine(sideTalkKey(input.childId, input.companionId)),
+    callScreenLines(input),
+  ].filter((part): part is string => Boolean(part));
+  return parts.length ? parts.join("\n") : undefined;
+}
+
+/**
+ * Who she is: one block for every mode, video call and homework alike (December 2026: "Elli only talks about work";
+ * homework turns knew only the companion's memory). `shapeMemory` lets a mode drop memory its live facts already own.
+ */
+export function buildCompanionWhoSheIsContext(
+  input: { childId: string; companionId: string },
+  opts: {
+    rootDir?: string;
+    /** Her chart when the caller already read it this turn (one chart read per homework turn). */
+    chart?: ReturnType<typeof getChildChart>;
+    shapeMemory?: (memory: CompanionCareMemory | undefined) => CompanionCareMemory | undefined;
+  } = {},
+): string | undefined {
+  let memory: CompanionCareMemory | undefined;
   try {
     memory = ensureCompanionRelationship(input.childId, input.companionId, opts).memory;
   } catch (err: unknown) {
@@ -93,10 +116,7 @@ export function buildCompanionCallContext(
     todaysPlayLines(input.childId, opts),
     // Her world: day, light, weather, birthday, time since you last talked, recent school results (owner 2026-11-15).
     input.childId === "showroom" ? undefined : companionWorldLines(input.childId, input.companionId, opts),
-    // Her own side-conversation clock, when she set one (owner 2026-11-15).
-    sideTalkLine(sideTalkKey(input.childId, input.companionId)),
-    buildShowroomTalkMemoryPrompt(memory),
-    callScreenLines(input),
+    buildShowroomTalkMemoryPrompt(opts.shapeMemory ? opts.shapeMemory(memory) : memory),
   ].filter((part): part is string => Boolean(part));
   return parts.length ? parts.join("\n") : undefined;
 }
