@@ -151,8 +151,7 @@ How the game must work:
 - Each time she reaches a new step, call window.reportStep("<short step name>", "<the instruction on screen>"). Her companion and her session retro see the step.
 - Nothing covers what she needs: put data-sunny-key on the pieces she must read to play (a rule sign, a target), and never let instruction text, banners or overlays sit on top of them or of any button or input. Sunny renders your game and sends it back if anything is covered.
 - Each time the game shows her a hint, a worked example or part of the word, call window.reportHint("<the word>", "<what the hint showed her>") first. Answers after a hint are saved as helped, so her own answers stay honest. A game that shows no hints at all puts data-sunny-no-help on its <body> instead.
-- When she finishes, call window.sendNodeComplete({completed: true}).
-- ${MECHANIC_LINE}
+- When she finishes, call window.sendNodeComplete({completed: true}). ${MECHANIC_LINE}
 
 Reply with only the HTML document.`;
 }
@@ -196,8 +195,7 @@ How Sunny's game contract works:
 - window.reportStep("<short step name>", "<the instruction on screen>") each time she reaches a new step. Her companion and her session retro see the step.
 - Nothing covers what she needs: put data-sunny-key on the pieces she must read to play (a rule sign, a target), and never let instruction text, banners or overlays sit on top of them or of any button or input. Sunny renders your game and sends it back if anything is covered.
 - window.reportHint("<itemId>", "<what the hint showed her>") each time the game shows her a hint, a worked example or part of the answer, before she answers. Answers after a hint are saved as helped, so her own answers stay honest. A game that shows no hints at all puts data-sunny-no-help on its <body> instead.
-- window.sendNodeComplete({completed: true}) ends the game.
-- ${MECHANIC_LINE}
+- window.sendNodeComplete({completed: true}) ends the game. ${MECHANIC_LINE}
 
 Reply with only the HTML document.`;
 }
@@ -563,7 +561,6 @@ export const builderModelFor = (builtBy: "model" | "recorded" | "replay", node: 
 
 function bindGameFile(input: { cycle: LearningCycleRecordV2; node: LearningCycleNodeContract; html: string; creatorPromptHash: string; elapsedMs: number; inputTokens: number; outputTokens: number; builtBy: "model" | "recorded" | "replay"; draftDir?: string }, opts: LearningCycleRepositoryOptions): LearningCycleRecordV2 {
   const { cycle, node, html } = input;
-  // FREE-01: the mechanic the game declares ("unknown" when none; never refused for it) and where its full ask is saved.
   const mechanic = html.match(/<body[^>]*\bdata-sunny-mechanic\s*=\s*"([^"]{1,300})"/i)?.[1]?.trim() || "unknown", ask = input.draftDir ? askFileIn(input.draftDir) : "";
   if (mechanic === "unknown") console.log(` 🎮 [game-builder] [mechanic] [unknown] node=${node.nodeId}`);
   const filename = `${node.nodeId.replace(/[^a-zA-Z0-9_-]/g, "_")}.html`;
