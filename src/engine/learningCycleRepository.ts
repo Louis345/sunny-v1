@@ -1510,14 +1510,12 @@ function prepareSuccessorBoard(
     // Decisions saved before the Planner named built-ins re-run the activity whose ID they repeated.
     // A game and mode from the menu is set up fresh for this step's words, the way the Teaching board sets it up.
     // A library game is served as it is: no menu setup and no built-in re-run behind it (owner, 2026-11-11).
-    // Where a library game may stand is one rule (libraryGameForStep): an ordinary step, never a Quest or Boss.
+    // Where a library game may stand is one rule (libraryGameForStep); a Quest or Boss may be new or familiar (FREE-01).
     const libraryGame = libraryGameForStep(prescription.libraryGame, role, next.childId);
-    // Owner 2026-12-07: a Quest or Boss is always a new game built for her, even when an older saved decision replays a
-    // library game, a menu game or a re-run there.
     const encounterStop = role === "quest" || role === "boss";
-    if (encounterStop && (prescription.libraryGame || prescription.buildFrom || (spelling?.activity && spelling.activity.type !== "generated-game")))
-      console.log(` 🎮 [learning-board] [encounter] [always-new] node=${nodeId} role=${role} replaced=${prescription.libraryGame ?? prescription.buildFrom ?? spelling?.activity?.type}`);
-    const fresh = libraryGame || (encounterStop && spelling?.activity?.type !== "generated-game") ? undefined : spelling?.activity;
+    // FREE-01: new vs familiar on a Quest or Boss is recorded so the trial can split them.
+    if (encounterStop) console.log(` 🎮 [learning-board] [encounter] [lineage] node=${nodeId} role=${role} from=${libraryGame ? `library:${libraryGame}` : prescription.buildFrom ? `build_from:${prescription.buildFrom}` : spelling?.activity?.type ?? spelling?.builtInActivityId ?? "new"}`);
+    const fresh = libraryGame ? undefined : spelling?.activity;
     let freshSetup: Record<string, unknown> | undefined, freshReady = Boolean(fresh);
     if (fresh) {
       try {
@@ -1530,7 +1528,7 @@ function prepareSuccessorBoard(
         console.warn(` 🎮 [learning-board] [successor-fresh] [not-ready] node=${nodeId} activity=${fresh.id} reason=${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    const candidate = next.domain === "spelling" && !fresh && !libraryGame && !encounterStop ? findReusableBuiltIn(next, spelling?.builtInActivityId ?? prescription.nodeId, spelling?.measurementRole) : undefined;
+    const candidate = next.domain === "spelling" && !fresh && !libraryGame ? findReusableBuiltIn(next, spelling?.builtInActivityId ?? prescription.nodeId, spelling?.measurementRole) : undefined;
     const reusedSetup = candidate?.evidenceContract.nativeConfig ? repointReusedSetup(candidate, nodeId, spellingItems ?? []) : undefined;
     const source = candidate && (candidate.evidenceContract.nativeConfig ? reusedSetup : sameWordSet(candidate, spellingItems ?? [])) ? candidate : undefined;
     if (candidate && !source) console.warn(` 🎮 [learning-board] [successor-reuse] [not-reusable] node=${nodeId} from=${candidate.nodeId} reason=setup_cannot_be_repointed`);
@@ -1557,8 +1555,8 @@ function prepareSuccessorBoard(
       openingScreen: { title: prescription.title, purpose: prescription.openingPurpose },
       ...(prescription.creatureEncounter ? { creatureEncounter: { reason: prescription.creatureEncounter.reason, itemIds: (spellingItems ?? []).map(item => item.id) } } : {}),
       ...(prescription.focus ? { focus: prescription.focus } : {}),
-      ...(prescription.buildFrom && !encounterStop ? { buildFrom: prescription.buildFrom } : {}),
-      ...(prescription.buildFrom && prescription.repairChange && !encounterStop ? { repairChange: prescription.repairChange } : {}),
+      ...(prescription.buildFrom ? { buildFrom: prescription.buildFrom } : {}),
+      ...(prescription.buildFrom && prescription.repairChange ? { repairChange: prescription.repairChange } : {}),
       generationPrompt: prompt,
       ...(role === "mystery" ? {} : { prediction: {
         claim: `This ${role === "baseline" ? "support instrument" : role} follows the Planner decision: ${input.reason}`,
