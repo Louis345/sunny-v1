@@ -426,3 +426,9 @@ Rename or nickname a companion; more loot and reward variety; sound-it-out recor
 - **Math assignments are not in the chart.** The math intake writes the cycle and homework lane but no `assignment.ingested` event, so `sunny:homework:test-date` skips the chart (`assignment_not_in_chart`) and chart-only reports miss math weeks.
 - **The plan-to-the-test report needs `--score` for a graded test not linked to its homework** (`graded_test.recorded.assignmentId` null) and does not apply `correction.recorded`. Fix before the day-30 review (2027-01-10).
 - **The first math-intake Planner request is rejected as "compiled grammar is too large"** and retried; it costs a turn every intake.
+
+## 2026-12-15 — out of scope for RETRY-01 (open)
+- **A Planner decision can stall with no block recorded.** A credit refusal (`provider_request_rejected`) or any error with an HTTP status is rethrown without a `block` row (`learningCycleRuntime.ts`, the `retryable` check in `advanceCanonicalCycleOnce`), so the board waits with nothing in its history saying why; RETRY-01's session-start retry cannot see it.
+- **The game-build call has no time limit.** A build that hangs holds its stop in `generating`; RETRY-01 does nothing while a stop is generating.
+- **Stop builds have no credit-empty handling.** A stop refused for an empty balance needs the owner's rebuild (S29) after credit returns.
+- **Parallel game builds** (to shorten the wait between boards) were raised with RETRY-01 and left out of it; not started.

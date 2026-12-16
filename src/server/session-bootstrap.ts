@@ -28,7 +28,7 @@ import {
 import { planSession } from "../engine/learningEngine";
 import { getChildChart } from "../profiles/childChart";
 import { currentBoardInstance } from "../engine/learningBoardInstances";
-import { advanceCanonicalCycleFromEvidence } from "../engine/learningCycleRuntime";
+import { advanceCanonicalCycleFromEvidence, retryCutOffDecisionAtStart } from "../engine/learningCycleRuntime";
 import { prepareSuccessorBoard } from "../engine/canonicalProgressionGenerator";
 import { successorResumeAction } from "../engine/learningBoardInstances";
 import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
@@ -499,11 +499,12 @@ export function assertHomeworkSessionAssignment(opts: {
 /**
  * Her session finishes whatever next-board work was left waiting (S19; 11/22: a decision refused for lack of credit
  * waited for a server restart). Same rule as server startup: an evaluating board is decided, a preparing board is
- * prepared. Receipts make a replay free; an uncertain outcome or a blocked board still waits for a person; and
+ * prepared. Receipts make a replay free; a blocked board waits for a person, except one decision cut off by a restart or
+ * dropped connection, retried once (RETRY-01); and
  * advanceCanonicalCycleFromEvidence joins a decision already in flight, so there is one per homework.
  */
-export function resumeSuccessorAtSessionStart(cycle: LearningCycleRecordV2 | null | undefined): Promise<LearningCycleRecordV2> | null {
-  const action = cycle ? successorResumeAction(cycle) : null;
+export function resumeSuccessorAtSessionStart(saved: LearningCycleRecordV2 | null | undefined): Promise<LearningCycleRecordV2> | null {
+  const cycle = retryCutOffDecisionAtStart(saved, "session"), action = cycle ? successorResumeAction(cycle) : null;
   if (!cycle || !action) return null;
   const { childId, homeworkId } = cycle;
   console.log(` 🎮 [session-bootstrap] [successor-resume] [${action}] child=${childId} homework=${homeworkId}`);
