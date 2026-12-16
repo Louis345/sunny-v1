@@ -5,6 +5,7 @@ import { ensureCompanionRelationship, recordChildGivenCompanionName } from "./co
 import { RECALL_ABOUT_HER_TOOL, REMEMBER_CHILD_GIVEN_NAME_TOOL } from "./companionShowroomTalk";
 import { readCompanionCareMemoryForPrompt, readCompanionInteractionEvents } from "./companionInteractionMemory";
 import { familyDay } from "../utils/familyCalendar";
+import { petFacts } from "./creatureCare";
 import { todaysPlayLines } from "./todaysPlayFacts";
 import { companionWorldLines } from "./companionWorldFacts";
 import { SIDE_TALK_TOOL, keepTimeOnSideTalk, sideTalkLine } from "./companionSideTalk";
@@ -99,6 +100,8 @@ export function buildCompanionWhoSheIsContext(
     shapeMemory?: (memory: CompanionCareMemory | undefined) => CompanionCareMemory | undefined;
     /** Homework turns read memory only; a call is first contact and creates the relationship. */
     readOnly?: boolean;
+    /** The surface offers the pet tool (the board), so the pet block says how to save a name she gives. */
+    petTool?: boolean;
   } = {},
 ): string | undefined {
   let memory: CompanionCareMemory | undefined;
@@ -118,6 +121,8 @@ export function buildCompanionWhoSheIsContext(
     livingProfileLines(readLivingProfile(input.childId)),
     // Shared by every companion: today's board play from her learning record (nothing when she did not play today).
     todaysPlayLines(input.childId, opts),
+    // Every pet in her own den, named and unnamed (owner 12/16: she named her pets and her companion said they were not real).
+    input.childId === "showroom" ? undefined : petFacts(input.childId, { chart: opts.chart, rootDir: opts.rootDir, petTool: opts.petTool }),
     // Her world: day, light, weather, birthday, time since you last talked, recent school results (owner 2026-11-15).
     input.childId === "showroom" ? undefined : companionWorldLines(input.childId, input.companionId, opts),
     buildShowroomTalkMemoryPrompt(opts.shapeMemory ? opts.shapeMemory(memory) : memory),

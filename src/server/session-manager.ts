@@ -5,7 +5,7 @@ import { isOnlyStopWords } from "../shared/stopWords";
 import { itemAnsweredRight } from "./itemAttemptFacts";
 import { canonicalJourneyLaunchable } from '../engine/learningCycleRepository';
 import { reactToRewardDrop } from "./bossDropAward";
-import { unnamedPetFacts } from "./creatureCare";
+import { petFacts } from "./creatureCare";
 import {presentOriginalSpellingItem,withOriginalSpellingChart,recordPresentedEngagement} from '../chart/spelling/originalResponses';
 import fs from "fs";
 import path from "path";
@@ -904,7 +904,7 @@ export class SessionManager {
 
   /** She just caught a pet (Ila 11/22: "I didn't get to name her"): the companion hears the facts, asks in its own words. */
   public async reactToCaughtPet(): Promise<void> {
-    const facts = unnamedPetFacts(this.chartChildId);
+    const facts = petFacts(this.chartChildId, { petTool: true });
     if (!facts) return;
     // Summoned, like a path choice: the name she says next is heard without a wake phrase (11/22 log: ambient-ignored).
     this.setCompanionPresence("summoned", "client");
