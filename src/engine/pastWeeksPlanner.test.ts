@@ -123,6 +123,8 @@ it("a new assignment's first math board reads her teaching notes and her own wor
   const { rootDir } = lab(["night"]);
   const childDir = path.join(rootDir, "src/context", PAST_WEEKS_CHILD);
   fs.writeFileSync(path.join(childDir, "teaching_notes.md"), "## 2026-11-22 Dad\nShe rounds by the rule but cannot say why; start from meaning.\n");
+  // Part 5b: her old ledger file is moved into her chart and read from there (lab-local, with a model set as the kiosk does).
+  vi.stubEnv("SUNNY_CHART_DIR", path.join(rootDir, "charts"));
   fs.mkdirSync(path.join(childDir, "companion_interactions"), { recursive: true });
   fs.writeFileSync(path.join(childDir, "companion_interactions", "2026-11-22.ndjson"),
     `${JSON.stringify({ id: "talk-1", createdAt: "2026-11-22T20:00:00.000Z", callSource: "play_help", questionText: "I don't understand rounding", companionText: "Let's look at the number line." })}\n`);

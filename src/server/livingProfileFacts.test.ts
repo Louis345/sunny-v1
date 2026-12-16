@@ -45,13 +45,14 @@ it("records only facts whose quote is her own words in the call, from her, and e
   expect(elli).toContain("Reina doesn't like wrestling anymore; she got hurt at practice.");
 });
 
-it("a summary without facts, or no chart database, changes nothing and still saves the companion's memory", async () => {
+// Part 5b: companion memory is her chart, so with no chart directory nothing is saved (logged), and nothing throws.
+it("with no chart database, nothing is saved and nothing throws into the call", async () => {
   vi.stubEnv("SUNNY_CHART_DIR", "");
   talk("lab-ila", "elli", "I love space", 0);
   const result = await maybeCompactCompanionInteractionMemory({ childId: "lab-ila", companionId: "elli" }, { rootDir: root, minEvents: 1,
     summarize: async () => ({ lastSessionSummary: "Space talk.", lastEmotionalMoment: "Excited.", relationshipFacts: [], favoriteMoments: [], companionSelfNotes: [] }),
     extractFacts: async () => [{ topic: "space", kind: "like", statement: "Ila loves space.", quote: "I love space", speaker: "child" }] } as never);
-  expect(result).toMatchObject({ compacted: true });
+  expect(result).toMatchObject({ compacted: false, reason: "below_threshold" });
   expect(readLivingProfile("lab-ila")).toBeNull();
   vi.stubEnv("SUNNY_CHART_DIR", path.join(root, "charts"));
   const db = openChart("lab-ila"); expect(exportEvents(db)).toHaveLength(0); db.close();

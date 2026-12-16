@@ -82,6 +82,8 @@ describe("every companion knows the child", () => {
     process.env.ELEVENLABS_API_KEY = "test-key";
     root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-companion-knows-child-"));
     roots.push(root);
+    // Part 5b: every companion's memory of her is her chart, kept in a temp folder here.
+    process.env.SUNNY_CHART_DIR = path.join(root, "charts");
     seedIlaChart(root);
     process.chdir(root);
   });
@@ -124,7 +126,7 @@ describe("every companion knows the child", () => {
     return (system as Array<{ text: string }> | undefined)?.map((block) => block.text).join("\n") ?? "";
   }
 
-  it("a companion that has never met her gets her chart facts and a relationship memory", async () => {
+  it("a companion that has never met her gets her chart facts, and remembers her from the first turn", async () => {
     expect(fs.existsSync(path.join(root, "src/context/ila/companion_care/hikari.json"))).toBe(false);
 
     const result = await talkTo("hikari", "Hi!");
@@ -160,14 +162,19 @@ describe("every companion knows the child", () => {
     expect(readCompanionCareMemoryForPrompt("ila", "hikari")?.relationshipFacts).toEqual(["Ila loves French toast"]);
   });
 
-  it("if she later makes that companion her own, its care plan starts with the memory it already has", async () => {
+  // Part 5b: memory is not in a care plan, so making a companion her own changes nothing about what it remembers.
+  it("if she later makes that companion her own, it still remembers her and its care plan holds no memory", async () => {
     await talkTo("hikari", "Hi!");
+    const firstMetAt = readCompanionCareMemoryForPrompt("ila", "hikari")?.firstMetAt;
     const chart = getChildChart("ila", { rootDir: root });
     const loaded = loadCompanionCarePlanForChart(
       { ...chart, companion: { presetId: "hikari" } },
       { persistOnCreate: false },
     );
     expect(loaded.created).toBe(true);
-    expect(loaded.plan.memory.firstMetAt).toBe(readCompanionCareMemoryForPrompt("ila", "hikari")?.firstMetAt);
+    expect(loaded.plan).not.toHaveProperty("memory");
+    expect(firstMetAt).toBeTruthy();
+    expect(chart.companionMemory("hikari").memory?.firstMetAt).toBe(firstMetAt);
+    expect(fs.existsSync(path.join(root, "src/context/ila/companion_relationships"))).toBe(false);
   });
 });

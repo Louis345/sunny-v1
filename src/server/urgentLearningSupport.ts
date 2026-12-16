@@ -307,7 +307,7 @@ export function buildActivityCompanionContext(input: {
   // Who she is, the same block her video calls get; where she left off stays the live board's (2026-11-05).
   const remembered = buildCompanionWhoSheIsContext(
     { childId: input.childId, companionId: input.companionId },
-    { chart: chart ?? readCompanionChart(input.childId), shapeMemory: withoutRememberedPosition, readOnly: true, petTool: true },
+    { chart: chart ?? readCompanionChart(input.childId), shapeMemory: withoutRememberedPosition, petTool: true },
   );
   const memory = remembered && [remembered,
     "That memory is from past sessions. Where she is now, what she just did and what is next are on the live board and screen above."].join("\n");
@@ -476,11 +476,16 @@ export function recordActivityCompanionHelp(input: {
   /** The mode code computed when she summoned her companion; talk is activity help only with that activity on screen. */
   mode: CompanionInteractionMode;
   activityOnScreen: boolean;
+  sessionId?: string;
 }): void {
-  if (!shouldPersistSessionData() || !input.snapshot || input.presence !== "summoned") return;
+  // AC4 (Part 5b): every homework turn she had with her companion reaches the one memory, with or without a board
+  // snapshot and whatever the presence state; the room mic heard it, so it is stored as heardBy room_mic.
+  if (!shouldPersistSessionData()) return;
   recordCompanionInteractionEvent({
     childId: input.childId,
     companionId: input.companionId,
+    surface: "homework",
+    ...(input.sessionId && { sessionId: input.sessionId }),
     callSource: input.mode === "activity_help" && input.activityOnScreen ? "activity_help" : "conversation",
     relationshipState: "selected",
     eventType: "companion_talk_completed",

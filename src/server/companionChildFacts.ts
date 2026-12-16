@@ -1,7 +1,6 @@
 import { livingProfileLines, readLivingProfile } from "./livingProfileFacts";
 import { getChildChart } from "../profiles/childChart";
 import { buildShowroomTalkMemoryPrompt } from "./companionShowroomTalk";
-import { ensureCompanionRelationship } from "./companionInteractionMemory";
 import { readCompanionCareMemoryForPrompt } from "./companionInteractionMemory";
 import { petFacts } from "./creatureCare";
 import { todaysPlayLines } from "./todaysPlayFacts";
@@ -69,8 +68,8 @@ export function formatCompanionChildFacts(facts: CompanionChildFacts | null): st
 }
 
 /**
- * Everything a companion knows before it speaks to a child: her chart facts and its own memory of her. First contact
- * creates the relationship, so a companion she has never called still starts remembering from this turn.
+ * Everything a companion knows before it speaks to a child: her chart facts and its own memory of her. A companion she
+ * has never called starts remembering from her first turn, which is a row in her chart.
  */
 export function buildCompanionCallContext(
   input: { childId: string; companionId: string; mode?: string; callSource?: string },
@@ -96,20 +95,17 @@ export function buildCompanionWhoSheIsContext(
     /** Her chart when the caller already read it this turn (one chart read per homework turn). */
     chart?: ReturnType<typeof getChildChart>;
     shapeMemory?: (memory: CompanionCareMemory | undefined) => CompanionCareMemory | undefined;
-    /** Homework turns read memory only; a call is first contact and creates the relationship. */
-    readOnly?: boolean;
     /** The surface offers the pet tool (the board), so the pet block says how to save a name she gives. */
     petTool?: boolean;
   } = {},
 ): string | undefined {
   let memory: CompanionCareMemory | undefined;
   try {
-    memory = opts.readOnly
-      ? readCompanionCareMemoryForPrompt(input.childId, input.companionId, opts)
-      : ensureCompanionRelationship(input.childId, input.companionId, opts).memory;
+    // One memory (Part 5b): every surface reads this companion's view of her from her chart; nothing is created by reading.
+    memory = readCompanionCareMemoryForPrompt(input.childId, input.companionId, opts);
   } catch (err: unknown) {
     console.error(
-      ` 🔴 [companion-memory] [relationship_ensure] [error] child=${input.childId} companion=${input.companionId}`,
+      ` 🔴 [companion-memory] [read] [error] child=${input.childId} companion=${input.companionId}`,
       err instanceof Error ? err.message : String(err),
     );
   }

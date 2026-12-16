@@ -132,6 +132,8 @@ describe("the child can name or shape her companion", () => {
     anthropic.nextContent.length = 0;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-child-given-name-"));
     roots.push(root);
+    // Part 5b: what she calls her companion is a row in her chart, kept in a temp folder here.
+    process.env.SUNNY_CHART_DIR = path.join(root, "charts");
     seedIla(root);
     process.chdir(root);
   });

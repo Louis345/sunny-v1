@@ -59,7 +59,7 @@ const callPrompt = async (childId: string) => {
 
 it("the who-she-is block lists every pet, named and unnamed, with her names", async () => {
   const { buildCompanionWhoSheIsContext } = await import("./companionChildFacts");
-  const block = buildCompanionWhoSheIsContext({ childId: "lab-wren", companionId: "elli" }, { readOnly: true }) ?? "";
+  const block = buildCompanionWhoSheIsContext({ childId: "lab-wren", companionId: "elli" }, {}) ?? "";
   expect(block).toContain("Pickle Moon");
   expect(block).toContain("Lumipuff");
   expect(block).toMatch(/Dewbun[^\n]*not named/i);
@@ -90,7 +90,7 @@ it("a sibling's pets never appear", async () => {
 it("an unreadable care record sends no pet block, logs, and never throws", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const { buildCompanionWhoSheIsContext } = await import("./companionChildFacts");
-  const block = buildCompanionWhoSheIsContext({ childId: "lab-broken", companionId: "elli" }, { readOnly: true }) ?? "";
+  const block = buildCompanionWhoSheIsContext({ childId: "lab-broken", companionId: "elli" }, {}) ?? "";
   expect(block).not.toMatch(/pets/i);
   expect(warn.mock.calls.some((args) => String(args[0]).includes("[pet] [facts] [unavailable] child=lab-broken"))).toBe(true);
   warn.mockRestore();

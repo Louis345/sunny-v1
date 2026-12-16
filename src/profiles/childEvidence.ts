@@ -10,6 +10,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveChildContextDir } from "../utils/contextRoot";
+import { projectCompanionMemory, readCompanionMemoryEvents } from "../chart/companionMemory";
+import { ensureCompanionMemoryImported } from "../server/companionMemoryImport";
 import { readTeachingNotes } from "../engine/teachingNotes";
 
 export type EvidenceSource = { where: string; read: string[]; excluded?: string; trust?: string };
@@ -30,8 +32,8 @@ export const CHILD_EVIDENCE_SOURCES: Record<string, EvidenceSource> = {
     read: ["question: one line per word or problem, the last bet, items due for review", "read_record: observations, evidence, stops, theory, predictions, prediction_evaluations, decisions, school_forecasts, time, every_answer, played_games, track_record, ledger, thinking, ready_on_paper, child_feedback, school_tests, handoff, scorecard, built_ins", "read_board_wording: each board's own words", "read_past_weeks: earlier assignments"] },
   "chart:events": { where: "~/SunnyData/<child>.db events (responses, presentations, engagement, priors, forecasts, school tests, facts learned)", read: ["query_record (when her chart database opens)"] },
   "learning_profile.json": { where: "learning_profile.json", read: ["question: child chart context (demographics, diagnoses, support needs)"] },
-  "companion_interactions": { where: "companion_interactions/<day>.ndjson: her words and her companion's reply, in play help, FaceTime after a board and showroom calls",
-    read: ["question: her words about understanding (concept signal)", "read_record: her_talk"], trust: "speech-to-text from the kiosk mic: other people in the room can be captured as her" },
+  "companion_interactions": { where: "companion_interactions/<day>.ndjson: her words and her companion's reply before 12/16; moved once into her chart as companion.turn rows (every surface since), where it is read",
+    read: ["question: her words about understanding (concept signal)", "read_record: her_talk"], trust: "speech-to-text from the kiosk mic: other people in the room can be captured as her (homework turns are marked heardBy room_mic)" },
   "child_signals": { where: "child_signals/<day>.ndjson: frustration, help, preference, as the companion observed them", read: ["question: recent preference signals (child chart)", "read_record: child_signals"],
     trust: "the kiosk mic recorded the parents' conversation as Ila's help requests on 2026-11-23 about 02:23 UTC; a signal is an observation, not her confirmed words" },
   "room_talk": { where: "room_talk/<day>.ndjson: one digest per session of what the kiosk mic heard while her companion was minimized (a cheap model's summary; quotes kept only when really heard)",
@@ -42,8 +44,8 @@ export const CHILD_EVIDENCE_SOURCES: Record<string, EvidenceSource> = {
   "product_issues": { where: "product_issues/<day>.ndjson: what she said about Sunny's games", read: ["question: what she said about Sunny's games"] },
   "sunny_health": { where: "sunny_health/: wardrobe-signals (what she liked or tried on), parent alerts, profile changes, held completions, problems",
     read: ["read_record: motivation"], excluded: "wardrobe signals are read as motivation; parent alerts, profile changes, held completions and problems are Sunny's own operational records, not observations of her" },
-  "companion_care": { where: "companion_care/<companion>.json: her companion's running memory of her", read: ["read_record: companion_memory"] },
-  "companion_relationships": { where: "companion_relationships/<companion>.json: which companions she met and chose", read: ["read_record: companion_memory"] },
+  "companion_care": { where: "companion_care/<companion>.json: coins, vitals, inventory and pets; companion memory moved once into her chart (companion.memory_summarized, name_given, game_result)", read: ["read_record: companion_memory"] },
+  "companion_relationships": { where: "companion_relationships/<companion>.json: other companions' memory of her before 12/16, moved once into her chart", read: ["read_record: companion_memory"] },
   "soul.md": { where: "soul.md (who she is; child-facing sections)", read: ["question: about her (child-facing sections)", "read_record: about_her"] },
   "child_context": { where: "<child>_context.md, companion_context.md, curriculum.md, probe_targets.md (IEP, evaluations, conference and teacher notes land here through sunny:ingest)", read: ["read_record: about_her"] },
   "probe_targets.md": { where: "probe_targets.md", read: ["read_record: about_her"] },
@@ -84,6 +86,12 @@ function ndjsonRows(dir: string, asOf: string, at: (row: Record<string, unknown>
   return rows.slice(-MAX_ROWS).reverse();
 }
 
+/** Her companion memory from her chart, as it stood at asOf (Part 5b: one store for every companion). */
+function companionView(input: ChildEvidenceInput, companionId: string | null) {
+  ensureCompanionMemoryImported(input.childId, { rootDir: input.rootDir });
+  return projectCompanionMemory(readCompanionMemoryEvents(input.childId).filter(event => event.occurred_at <= input.asOf), companionId);
+}
+
 function chunks(file: string, label: string): Array<{ file: string; part: number; text: string }> {
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return [];
   const text = fs.readFileSync(file, "utf8");
@@ -120,7 +128,8 @@ export function readChildEvidenceSection(section: LiveRecordSection, input: Chil
     switch (section) {
       // What the kiosk mic heard while her companion was minimized, as one digest per session (2026-11-23).
       case "room_talk": return ndjsonRows(path.join(dir, "room_talk"), input.asOf, row => row.at);
-      case "her_talk": return ndjsonRows(path.join(dir, "companion_interactions"), input.asOf).map(row => ({ id: row.id, at: row.createdAt, call: row.callSource, she_said: clip(row.questionText), companion_said: clip(row.companionText) }));
+      case "her_talk": return companionView(input, null).turns.filter(turn => turn.at <= input.asOf).slice(-MAX_ROWS).reverse()
+        .map(turn => ({ id: turn.turnId, at: turn.at, call: turn.callSource, surface: turn.surface, heard_by: turn.heardBy, companion: turn.companionId, she_said: clip(turn.childWords), companion_said: clip(turn.companionWords) }));
       case "child_signals": return ndjsonRows(path.join(dir, "child_signals"), input.asOf).map(row => ({ id: row.childSignalId, at: row.createdAt, type: row.signalType, dimension: row.dimension, valence: row.valence, source: row.source, activity: row.activityId, observed: clip(row.evidenceText) }));
       case "choices": return ndjsonRows(path.join(dir, "choice_events"), input.asOf);
       case "ratings": return ndjsonRows(path.join(dir, "ratings"), input.asOf);
@@ -134,10 +143,10 @@ export function readChildEvidenceSection(section: LiveRecordSection, input: Chil
         return files.flatMap(row => chunks(row.file, row.label));
       }
       case "teaching_notes": return readTeachingNotes(input.childId, { rootDir: input.rootDir }).filter(note => note.date <= input.asOf.slice(0, 10)).reverse();
-      case "companion_memory": return ["companion_care", "companion_relationships"].flatMap(sub => {
-        const folder = path.join(dir, sub);
-        return fs.existsSync(folder) ? fs.readdirSync(folder).filter(name => name.endsWith(".json")).sort().map(name => ({ kind: sub, file: name, memory: clip(fs.readFileSync(path.join(folder, name), "utf8"), 6000) })) : [];
-      });
+      case "companion_memory": {
+        const companions = [...new Set(readCompanionMemoryEvents(input.childId).filter(event => event.occurred_at <= input.asOf).map(event => String(event.payload.companionId)))].sort();
+        return companions.map(companionId => ({ companion: companionId, memory: clip(JSON.stringify(companionView(input, companionId).memory ?? null), 6000) }));
+      }
       case "sessions": return sessionDirs(input.childId, logsRoot, input.asOf).reverse().map(session => ({ session: path.basename(session),
         summary: fs.existsSync(path.join(session, "summary.md")) ? clip(fs.readFileSync(path.join(session, "summary.md"), "utf8"), 4000) : null }));
       case "session_transcripts": return sessionDirs(input.childId, logsRoot, input.asOf).reverse().flatMap(session => chunks(path.join(session, "transcript.md"), path.basename(session)));

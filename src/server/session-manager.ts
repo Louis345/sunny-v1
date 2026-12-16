@@ -993,7 +993,7 @@ export class SessionManager {
   public recordCompanionHelpTurn(userMessage: string, companionText: string): void {
     const activityOnScreen = this.recordCompanionReplySupport(companionText, "user");
     recordActivityCompanionHelp({ childId: this.chartChildId, companionId: this.companion.name, userMessage, companionText,
-      snapshot: this.currentBoardSnapshot, presence: this.companionPresence, mode: this.companionInteractionMode, activityOnScreen });
+      snapshot: this.currentBoardSnapshot, presence: this.companionPresence, mode: this.companionInteractionMode, activityOnScreen, sessionId: this.sessionId });
   }
 
   public recordCompanionTruthContradictions(response: string): string[] {

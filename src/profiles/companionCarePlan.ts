@@ -67,8 +67,10 @@ function normalizeLoadedPlan(
   chart: CompanionCareChartInput,
 ): CompanionCarePlan {
   const coins = Math.max(0, Math.floor(Number(plan.economy?.coins ?? 0) || 0));
+  // A memory block in an older file is not care data (Part 5b): it is moved to her chart and never read from here.
+  const { memory: _legacyMemory, ...care } = plan as CompanionCarePlan & { memory?: unknown };
   return {
-    ...plan,
+    ...care,
     version: 1,
     childId: chart.childId,
     companionId: chart.companion.presetId,
@@ -157,11 +159,6 @@ export function loadCompanionCarePlanForChart(
     seed: chart.learningProfile.tamagotchi,
     coinBalance: chart.economy.coinBalance,
   });
-  // A companion she already called keeps what it remembers when it becomes her own (relationship file, 2026-11-10).
-  const relationship = readJson<{ memory?: CompanionCarePlan["memory"] }>(
-    path.join(path.dirname(chart.links.companionCareDir), "companion_relationships", `${chart.companion.presetId}.json`),
-  );
-  if (relationship?.memory) plan.memory = { ...plan.memory, ...relationship.memory };
   if (opts.persistOnCreate !== false) {
     writeJson(filePath, plan);
   }
@@ -173,15 +170,16 @@ export function saveCompanionCarePlan(
   plan: CompanionCarePlan,
 ): void {
   const filePath = carePlanPath(chart);
-  // Part 5a: a care save changes coins, vitals, inventory and pets only. Memory is taken from the file as it is now,
-  // so a save made from an earlier read never rolls back a nickname, game result or summary saved in between.
-  const latest = readJsonKeepingCorrupt<Partial<CompanionCarePlan>>(
+  // A care save changes coins, vitals, inventory and pets only. Companion memory lives in her chart (Part 5b); a memory
+  // block an older file still holds is kept exactly as it is (moved to the chart once, never written again).
+  const latest = readJsonKeepingCorrupt<{ memory?: unknown }>(
     resolveMatildaReadPath(chart.childId, chart.companion.presetId, filePath),
     "companion-care",
   );
+  const { memory: _noMemory, ...care } = plan as CompanionCarePlan & { memory?: unknown };
   writeJson(filePath, {
-    ...plan,
-    ...(latest?.memory && { memory: latest.memory }),
+    ...care,
+    ...(latest?.memory !== undefined && { memory: latest.memory }),
     childId: chart.childId,
     companionId: chart.companion.presetId,
     updatedAt: new Date().toISOString(),

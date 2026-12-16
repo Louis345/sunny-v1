@@ -59,7 +59,7 @@ describe("companionCareEngine", () => {
     ]);
   });
 
-  it("applies absence decay and stores prior seen context for reunion copy", () => {
+  it("applies absence decay and returns prior seen context for reunion copy", () => {
     const before = plan({
       hunger: 0.9,
       mood: 0.8,
@@ -78,7 +78,8 @@ describe("companionCareEngine", () => {
     expect(result.plan.state.energy).toBeLessThan(before.state.energy);
     expect(result.plan.state.usefulness).toBeLessThan(before.state.usefulness);
     expect(result.plan.state.bond).toBeLessThan(before.state.bond);
-    expect(result.plan.memory.previousSeenAt).toBe("2026-04-28T12:00:00.000Z");
+    // Part 5b: the care plan holds no memory; the reunion carries when she was last seen.
+    expect(result.reunion.previousSeenAt).toBe("2026-04-28T12:00:00.000Z");
     expect(result.reunion.daysAway).toBe(5);
   });
 

@@ -22,7 +22,7 @@ import { SessionManager } from "./session-manager";
 import { createSessionContext } from "./session-context";
 import { TurnStateMachine } from "./session-state";
 import { WsTtsBridge } from "./ws-tts-bridge";
-import { maybeCompactCompanionInteractionMemory, recordCompanionInteractionEvent } from "./companionInteractionMemory";
+import { maybeCompactCompanionInteractionMemory, readCompanionCareMemoryForPrompt, recordCompanionInteractionEvent } from "./companionInteractionMemory";
 import { COMPANION_SPOKEN_TURN_PROMPT } from "./companionTurnTaking";
 
 // 11/24 prompt sweep: the live-talk facts replaced the old brevity rule.
@@ -40,6 +40,8 @@ beforeEach(() => {
   vi.stubEnv("SUNNY_RUNTIME_CONFIG", JSON.stringify({subject:"homework", sessionMode:"real", childId:child, homeworkDomain:"spelling", previewMode:"off", nodeAccess:"normal", voiceMode:"normal"}));
   root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-homework-phase1-"));
   vi.stubEnv("SUNNY_CONTEXT_ROOT", path.join(root, "src/context"));
+  // Part 5b: companion memory is her chart (the old care-file memory below is moved into it once).
+  vi.stubEnv("SUNNY_CHART_DIR", path.join(root, "charts"));
   const dir = path.join(root, "src/context", child, "companion_care");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "elli.json"), JSON.stringify({
@@ -288,7 +290,9 @@ describe("one factual homework turn path", () => {
     } }] });
     await maybeCompactCompanionInteractionMemory({ childId: child, companionId: "elli" }, { rootDir: root, minEvents: 1 });
     expect(JSON.stringify(compact.mock.calls[0][0])).not.toMatch(/reunionLineSeed|emotionalTone|LEGACY_REUNION|LEGACY_IMPOSED/);
-    const memory = JSON.parse(fs.readFileSync(path.join(root, "src/context", child, "companion_care/elli.json"), "utf8")).memory;
+    const memory = readCompanionCareMemoryForPrompt(child, "elli", { rootDir: root })!;
+    // The old file is moved, never rewritten.
+    expect(JSON.parse(fs.readFileSync(path.join(root, "src/context", child, "companion_care/elli.json"), "utf8")).memory.lastSessionSummary).toBeUndefined();
     expect(memory.lastSessionSummary).toBe("The demo discussed drawing.");
     expect(memory.reunionLineSeed).toBe("LEGACY_REUNION_PERFORMANCE");
     expect(memory.emotionalTone).toBe("LEGACY_IMPOSED_TONE");

@@ -2615,6 +2615,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         recordCompanionInteractionEvent({
           childId: talk.childId,
           companionId: talk.companionId,
+          surface: talk.mode === "video_call" ? "call" : "showroom",
           callSource: talk.callSource,
           relationshipState: talk.relationshipState,
           eventType: talk.activityReaction
@@ -3131,6 +3132,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           recordCompanionInteractionEvent({
             childId: talk.childId,
             companionId: talk.companionId,
+            surface: talk.mode === "video_call" ? "call" : "showroom",
             callSource: talk.callSource,
             relationshipState: talk.relationshipState,
             eventType: talk.activityReaction
