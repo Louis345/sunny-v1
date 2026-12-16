@@ -1087,11 +1087,14 @@ export function shouldRunShowroomToolFollowup(input: {
   companionActToolUseCount: number;
   activityToolUseCount: number;
   relationshipToolUseCount?: number;
+  /** lookUp calls: their result matters, so a follow-up runs even after she spoke (Part 4b, 12/16). */
+  lookUpToolUseCount?: number;
   activityReactionEventType?: ShowroomActivityReactionEventType;
 }): boolean {
   const toolUseCount =
     input.companionActToolUseCount + input.activityToolUseCount + (input.relationshipToolUseCount ?? 0);
   if (toolUseCount === 0) return false;
+  if ((input.lookUpToolUseCount ?? 0) > 0) return true;
   if (input.rawText.trim().length > 0) return false;
   if (!input.isActivityReaction) return true;
   return input.activityReactionEventType

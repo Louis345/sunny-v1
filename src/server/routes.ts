@@ -329,7 +329,7 @@ import {
   recordCompanionGameResult,
 } from "./companionInteractionMemory";
 import { buildCompanionCallContext } from "./companionChildFacts";
-import { applyCompanionCoreToolUses, showroomCallTools } from "./companionCoreTools";
+import { CALL_CONTINUATION_NOTE, applyCompanionCoreToolUses, claimCallFollowup, continueSpokenText, lookUpUseCount, showroomCallTools } from "./companionCoreTools";
 import { closetItemsNamed } from "./companionClosetFacts";
 import {
   readCompanionVideoCallTracePacket,
@@ -2376,6 +2376,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       const client = new Anthropic();
       // The final call list, counted by companionToolBudget.test.ts (owner: at most 5).
       const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot });
+      const followupGuard = { count: 0 };
       // The system prompt is static across a call (persona + room + memory);
       // caching it cuts Claude's time-to-first-token on every later turn.
       const cachedSystem: Anthropic.TextBlockParam[] = [
@@ -2475,15 +2476,20 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         content: msg.content,
       });
       let text = extractAnthropicText(msg);
+      const lookUps = lookUpUseCount(msg.content);
+      // She already spoke and looked something up: the follow-up continues her words (Part 4b).
+      const continuing = lookUps > 0 && text.trim().length > 0;
       const shouldRunToolFollowup = shouldRunShowroomToolFollowup({
         isActivityReaction: Boolean(talk.activityReaction),
         rawText: text,
         companionActToolUseCount: companionActToolUseBlocks.length,
         activityToolUseCount: activityToolUseBlocks.length,
         relationshipToolUseCount: relationshipToolResults.length,
+        lookUpToolUseCount: lookUps,
         activityReactionEventType: talk.activityReaction?.eventType,
       });
       if (shouldRunToolFollowup) {
+        claimCallFollowup(followupGuard);
         const companionToolResults: Anthropic.ToolResultBlockParam[] =
           companionActToolUseBlocks.map((block) => {
             const command = commandByToolUseId.get(block.id);
@@ -2521,7 +2527,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
               }),
             };
           });
-        const toolResults = [...companionToolResults, ...activityToolResults, ...relationshipToolResults, ...selfLookToolResults(msg.content)];
+        const toolResults = [...companionToolResults, ...activityToolResults, ...relationshipToolResults, ...selfLookToolResults(msg.content),
+          ...(continuing ? [CALL_CONTINUATION_NOTE] : [])];
         const toolFollowupStartedAt = Date.now();
         const afterTool = await client.messages.create({
           model: talkModel,
@@ -2542,7 +2549,9 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           tool_choice: { type: "none" },
         });
         latencySpans.toolFollowupMs = Date.now() - toolFollowupStartedAt;
-        text = extractAnthropicText(afterTool) || text;
+        const followupText = extractAnthropicText(afterTool);
+        text = continuing ? continueSpokenText(text, followupText) : followupText || text;
+        console.log(` 🎮 [showroom-talk] [tool-followup] [done] child=${talk.childId} lookUps=${lookUps} continuing=${continuing} words=${followupText ? "yes" : "no"}`);
       } else {
         latencySpans.toolFollowupMs = 0;
       }
@@ -2957,6 +2966,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         });
         const client = new Anthropic();
         const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot });
+        const followupGuard = { count: 0 };
         // The stable part is cached (tools + persona/rules); this turn's facts follow uncached.
         const cachedSystem = cacheableShowroomSystem(`${system}\n${companionAbilitiesLine(showroomTools.map(tool => tool.name))}`);
         const talkModel = talk.activityReaction
@@ -3047,15 +3057,20 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           content: msg.content,
         });
         let text = extractAnthropicText(msg) || streamedText.trim();
+        const lookUps = lookUpUseCount(msg.content);
+        // She already spoke and looked something up: the follow-up continues her words (Part 4b).
+        const continuing = lookUps > 0 && text.trim().length > 0;
         const shouldRunToolFollowup = shouldRunShowroomToolFollowup({
           isActivityReaction: Boolean(talk.activityReaction),
           rawText: text,
           companionActToolUseCount: companionActToolUseBlocks.length,
           activityToolUseCount: activityToolUseBlocks.length,
           relationshipToolUseCount: relationshipToolResults.length,
+          lookUpToolUseCount: lookUps,
           activityReactionEventType: talk.activityReaction?.eventType,
         });
         if (shouldRunToolFollowup && !aborted) {
+          claimCallFollowup(followupGuard);
           const toolResults: Anthropic.ToolResultBlockParam[] = [
             ...[...companionActToolUseBlocks, ...activityToolUseBlocks].map((block) => ({
               type: "tool_result" as const,
@@ -3070,6 +3085,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
             ...relationshipToolResults,
             ...selfLookToolResults(msg.content),
           ];
+          const followupContent = continuing ? [...toolResults, CALL_CONTINUATION_NOTE] : toolResults;
           const toolFollowupStartedAt = Date.now();
           const afterTool = await client.messages.create({
             model: talkModel,
@@ -3078,17 +3094,20 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
             messages: [
               ...(messages as Anthropic.MessageParam[]),
               { role: "assistant", content: msg.content as Anthropic.ContentBlockParam[] },
-              { role: "user", content: toolResults },
+              { role: "user", content: followupContent },
             ],
             tools: showroomTools,
             tool_choice: { type: "none" },
           });
           latencySpans.toolFollowupMs = Date.now() - toolFollowupStartedAt;
           const followupText = extractAnthropicText(afterTool);
+          console.log(` 🎮 [companion-talk-stream] [tool-followup] [done] child=${talk.childId} lookUps=${lookUps} continuing=${continuing} words=${followupText ? "yes" : "no"}`);
           if (followupText) {
-            text = followupText;
-            sse("text_delta", { delta: followupText });
-            speaker?.sendText(followupText);
+            // A continuation is spoken after what she already heard, with a space between.
+            const delta = continuing ? ` ${followupText.trim()}` : followupText;
+            text = continuing ? continueSpokenText(text, followupText) : followupText;
+            sse("text_delta", { delta });
+            speaker?.sendText(delta);
           }
         } else {
           latencySpans.toolFollowupMs = 0;

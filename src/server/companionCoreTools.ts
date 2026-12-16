@@ -268,3 +268,24 @@ export function applyCompanionCoreToolUses(
     }),
   ];
 }
+
+/** How many lookUp calls a call turn made: their results must reach her (Part 4b). */
+export function lookUpUseCount(content: ReadonlyArray<ToolUseBlockLike>): number {
+  return content.filter(block => block.type === "tool_use" && block.name === LOOK_UP_TOOL).length;
+}
+
+/** Added to the follow-up when she already heard words this turn, so the follow-up continues instead of repeating. */
+export const CALL_CONTINUATION_NOTE = { type: "text" as const,
+  text: "You already said the words above; she heard them. Say only what comes next, from what you looked up, or nothing." };
+
+/** Her heard words, then the follow-up's, as one reply. */
+export function continueSpokenText(spoken: string, followup: string): string {
+  return [spoken.trim(), followup.trim()].filter(Boolean).join(" ");
+}
+
+const MAX_CALL_FOLLOWUPS = 1;
+/** Law 2: one follow-up request per call turn, ever. Throws on a second claim. */
+export function claimCallFollowup(guard: { count: number }): void {
+  guard.count += 1;
+  if (guard.count > MAX_CALL_FOLLOWUPS) throw new Error(`call_followup_limit_exceeded:${guard.count}`);
+}
