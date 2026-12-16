@@ -3,7 +3,7 @@ import { getChildChart } from "../profiles/childChart";
 import { buildShowroomTalkMemoryPrompt } from "./companionShowroomTalk";
 import { ensureCompanionRelationship, recordChildGivenCompanionName } from "./companionInteractionMemory";
 import { RECALL_ABOUT_HER_TOOL, REMEMBER_CHILD_GIVEN_NAME_TOOL } from "./companionShowroomTalk";
-import { readCompanionInteractionEvents } from "./companionInteractionMemory";
+import { readCompanionCareMemoryForPrompt, readCompanionInteractionEvents } from "./companionInteractionMemory";
 import { familyDay } from "../utils/familyCalendar";
 import { todaysPlayLines } from "./todaysPlayFacts";
 import { companionWorldLines } from "./companionWorldFacts";
@@ -97,11 +97,15 @@ export function buildCompanionWhoSheIsContext(
     /** Her chart when the caller already read it this turn (one chart read per homework turn). */
     chart?: ReturnType<typeof getChildChart>;
     shapeMemory?: (memory: CompanionCareMemory | undefined) => CompanionCareMemory | undefined;
+    /** Homework turns read memory only; a call is first contact and creates the relationship. */
+    readOnly?: boolean;
   } = {},
 ): string | undefined {
   let memory: CompanionCareMemory | undefined;
   try {
-    memory = ensureCompanionRelationship(input.childId, input.companionId, opts).memory;
+    memory = opts.readOnly
+      ? readCompanionCareMemoryForPrompt(input.childId, input.companionId, opts)
+      : ensureCompanionRelationship(input.childId, input.companionId, opts).memory;
   } catch (err: unknown) {
     console.error(
       ` 🔴 [companion-memory] [relationship_ensure] [error] child=${input.childId} companion=${input.companionId}`,

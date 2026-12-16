@@ -262,7 +262,7 @@ export function buildActivityCompanionContext(input: {
   // Who she is, the same block her video calls get; where she left off stays the live board's (2026-11-05).
   const remembered = buildCompanionWhoSheIsContext(
     { childId: input.childId, companionId: input.companionId },
-    { chart: chart ?? readCompanionChart(input.childId), shapeMemory: withoutRememberedPosition },
+    { chart: chart ?? readCompanionChart(input.childId), shapeMemory: withoutRememberedPosition, readOnly: true },
   );
   const memory = remembered && [remembered,
     "That memory is from past sessions. Where she is now, what she just did and what is next are on the live board and screen above."].join("\n");
