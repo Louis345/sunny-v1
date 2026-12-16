@@ -214,7 +214,7 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
   // teaches, so it goes on an ordinary step, never one that checks her on her own.
   const library = facts.libraryGames?.games ?? [];
   const libraryField = library.length ? { library_game: pickFrom(["none", ...library.map(game => game.id)], "none", "the offered library games", "A hand-built library game, or none.").optional()
-    .describe(`A hand-built game Sunny serves with this step's ${problems ? "problems" : "words"} instead of building one, : ${library.map(game => `${game.id} = ${game.title}${game.role === "teach" ? " (teach: without check_first)" : ""}`).join("; ")}. none or leave out otherwise.`) } : {};
+    .describe(`A hand-built game Sunny serves with this step's ${problems ? "problems" : "words"} instead of building one: ${library.map(game => `${game.id} = ${game.title}${game.role === "teach" ? " (teach: without check_first)" : ""}`).join("; ")}. none or leave out otherwise.`) } : {};
   /** Contract 64: a Quest or Boss checks her own items on her own, in a new game or a familiar one (FREE-01). A game built
    * for her, a hidden-answer check, or a re-run of one can; practice that shows or teaches the answer cannot. */
   const checksHer = (game: { checkpoint?: boolean; setup?: { type?: string } } | undefined) => Boolean(game && (game.checkpoint || game.setup?.type === "generated-game"));
