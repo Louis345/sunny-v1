@@ -300,7 +300,7 @@ export function buildCurrentBoardSnapshotContext(
   if (!snapshot) return "";
   const lines = [
     "[Internal live board state]",
-    "This is board state, not child speech. The activities, rewards, targets and answers listed here are the only ones that exist.",
+    "This is board state, not child speech. Her board has exactly these activities, rewards, targets and answers right now.",
   ];
   const speech = asString(opts.childSpeech);
   if (speech) lines.push(`Child speech: "${speech}"`);

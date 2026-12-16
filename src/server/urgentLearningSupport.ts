@@ -205,6 +205,74 @@ function readCompanionChart(childId: string) {
   }
 }
 
+type ScreenTruthInput = {
+  childId: string;
+  snapshot: CurrentBoardSnapshot | null;
+  /** The kiosk's screen report: the only description of the screen, checked against the current board. */
+  screenReport?: ScreenReport | null;
+};
+
+/**
+ * Where she is right now, resolved once from the kiosk's screen report (12/16 lab invariant: a remembered, closed
+ * item was sent as open while the board showed no activity). With no report at all, the live state stands.
+ */
+function resolveCompanionScreenTruth(input: ScreenTruthInput) {
+  const reported = input.screenReport !== undefined;
+  const chart = input.snapshot?.nodeId || reported ? readCompanionChart(input.childId) : undefined;
+  const cycle = chart?.learningCycle;
+  const published = (cycle?.boards ?? []).filter(board => board.publishedAt !== null).map(board => board.boardId);
+  const boards = { published, newest: cycle?.boards?.length ? currentBoardInstance(cycle).boardId : undefined };
+  const check = { report: input.screenReport ?? null, boards, activityNodeId: input.snapshot?.nodeId };
+  const activityOnScreen = !reported || screenShowsActivity(check);
+  // The problem she has open, as saved (never its answer), so the companion knows what is really there (BUGS.md 2026-11-09).
+  // The open item: the screen report's, else the one the game last reported to the attempt record (2026-11-29).
+  // An id that names nothing in her record (a game-local id) gives way to the game's own opened item (2026-11-29).
+  const nodeContract = cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.evidenceContract;
+  const inRecord = (id?: string) => Boolean(id && (nodeContract?.itemContracts?.[id] || nodeContract?.spellingItems?.[id]));
+  const lastOpened = lastOpenedItem(input.childId, input.snapshot?.nodeId);
+  const openItemId = activityOnScreen ? [input.snapshot?.itemId, lastOpened].find(inRecord) ?? input.snapshot?.itemId ?? lastOpened : undefined;
+  // 2026-11-28: a built spelling game's open word counts as the open problem too (the companion was told Sunny
+  // could not see the screen and refused help four times on one word).
+  const openWord = openItemId ? nodeContract?.spellingItems?.[openItemId]?.word : undefined;
+  const openProblem = openItemId ? nodeContract?.itemContracts?.[openItemId]?.prompt ?? (openWord ? `Spell the word "${openWord}"` : undefined) : undefined;
+  return { reported, chart, cycle, check, activityOnScreen, nodeContract, lastOpened, openItemId, openWord, openProblem };
+}
+
+/** The homework board kiosk reports its screen; only there does the report decide what the companion is told and what counts as help. */
+export function companionScreenReport(options: { homeworkId?: string } | undefined, report: ScreenReport | null | undefined): { screenReport?: ScreenReport | null } {
+  return options?.homeworkId ? { screenReport: report ?? null } : {};
+}
+
+/** For a help write: true when the activity holding `activityNodeId` is on her screen (always true with no screen report). */
+export function companionActivityOnScreen(input: { childId: string; screenReport?: ScreenReport | null; activityNodeId?: string }): boolean {
+  if (input.screenReport === undefined) return true;
+  const nodeId = input.activityNodeId;
+  const onScreen = resolveCompanionScreenTruth({ childId: input.childId, screenReport: input.screenReport,
+    snapshot: nodeId ? { nodeId } as CurrentBoardSnapshot : null }).activityOnScreen;
+  if (!onScreen) console.log(` 🎮 [companion-help] [skipped] child=${input.childId} node=${nodeId ?? "none"} reason=no_activity_on_screen`);
+  return onScreen;
+}
+
+/**
+ * Help written by code after her companion's reply, never while building the turn's context. Help counts only when an
+ * activity is on her screen: then her own turn is help asked, and any reply while a problem is open is help on it
+ * (hinted answers are never saved as hers; companionItemHelp.ts). Returns whether an activity was on screen.
+ */
+export function recordCompanionTurnHelp(input: ScreenTruthInput & { presence: CompanionPresence; source: "user" | "system" }): boolean {
+  const nodeId = input.snapshot?.nodeId;
+  if (input.presence !== "summoned" || !nodeId) return false;
+  const truth = resolveCompanionScreenTruth(input);
+  if (!truth.activityOnScreen) {
+    console.log(` 🎮 [companion-help] [skipped] child=${input.childId} node=${nodeId} reason=no_activity_on_screen`);
+    return false;
+  }
+  // Pace facts in every game, for her companion's judgment (2026-11-10): her talking to her companion in a game is help asked.
+  if (input.source === "user") noteGamePace(input.childId, nodeId, "help");
+  // Her companion answering while a problem is open is help on that problem: saved with its answer (2026-11-10).
+  if (truth.openProblem && truth.openItemId) noteCompanionHelpOnItem(input.childId, nodeId, truth.openItemId);
+  return true;
+}
+
 export function buildActivityCompanionContext(input: {
   speechRate?: number;
   spellingAssessment?: SpellingAssessmentState;
@@ -216,49 +284,27 @@ export function buildActivityCompanionContext(input: {
   /** The kiosk's screen report: the only description of the screen, checked against the current board. */
   screenReport?: ScreenReport | null;
 }): string {
-  const reported = input.screenReport !== undefined;
-  const chart = input.snapshot?.nodeId || reported ? readCompanionChart(input.childId) : undefined;
-  const cycle = chart?.learningCycle;
+  const { reported, chart, cycle, check, activityOnScreen, nodeContract, lastOpened, openItemId, openWord, openProblem } = resolveCompanionScreenTruth(input);
   const snapshot = input.snapshot ? { ...input.snapshot,
     recordedActivityStatus: cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.state } : null;
   const activityState = buildCurrentBoardSnapshotContext(snapshot, { childSpeech: input.childSpeech });
-  const published = (cycle?.boards ?? []).filter(board => board.publishedAt !== null).map(board => board.boardId);
-  const boards = { published, newest: cycle?.boards?.length ? currentBoardInstance(cycle).boardId : undefined };
-  const check = { report: input.screenReport ?? null, boards, activityNodeId: input.snapshot?.nodeId };
-  // Activity state, help objective and spelling facts describe the open activity: only when it is on screen.
-  const activityOnScreen = !reported || screenShowsActivity(check);
+  // Everything about an open activity (its state, problem, help objective, spelling facts, test goal, tutor plan for
+  // this stop) is sent only when that activity is on screen.
   const board = reported ? describeScreenForCompanion({ ...check, activityContext: activityState }) : activityState;
   const liveBoard = cycle ? describeLiveBoardForCompanion(cycle) : "";
-  const tutorPlan = cycle ? describeTutorPlanForCompanion(cycle, input.snapshot?.nodeId) : "";
-  // The problem she has open, as saved (never its answer), so the companion knows what is really there (BUGS.md 2026-11-09).
-  // The open item: the screen report's, else the one the game last reported to the attempt record (Ila 2026-11-29).
-  // An id that names nothing in her record (a game-local id) gives way to the game's own opened item (Ila 2026-11-29 21:17).
-  const nodeContract = cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.evidenceContract;
-  const inRecord = (id?: string) => Boolean(id && (nodeContract?.itemContracts?.[id] || nodeContract?.spellingItems?.[id]));
-  const lastOpened = lastOpenedItem(input.childId, input.snapshot?.nodeId);
-  const openItemId = [input.snapshot?.itemId, lastOpened].find(inRecord) ?? input.snapshot?.itemId ?? lastOpened;
-  const openContractNow = openItemId ? nodeContract : undefined;
-  // Ila 2026-11-28: a built spelling game's open word counts as the open problem too. Read only math problems, Elli
-  // was told Sunny could not see the screen and refused help four times on her 7th try at "suddenly".
-  const openWord = openItemId ? openContractNow?.spellingItems?.[openItemId]?.word : undefined;
-  const openProblem = openItemId ? openContractNow?.itemContracts?.[openItemId]?.prompt ?? (openWord ? `Spell the word "${openWord}"` : undefined) : undefined;
+  const tutorPlan = cycle && activityOnScreen ? describeTutorPlanForCompanion(cycle, input.snapshot?.nodeId) : "";
   const problemText = openProblem ? `[The problem she has open, as Sunny saved it]\n"${openProblem}"` : "";
   // A game with problems that has not said which one is open: the companion is told it cannot see it (2026-11-10:
-  // Elli guessed from Ila counting aloud and told her a wrong answer three times). Code-owned fact, no script.
-  const openContract = input.snapshot?.nodeId ? cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.evidenceContract : undefined;
-  const unseen = activityOnScreen && !openProblem && Object.keys({ ...openContract?.itemContracts, ...openContract?.spellingItems }).length > 0
+  // the companion guessed from counting aloud and gave a wrong answer three times). Code-owned fact, no script.
+  const unseen = activityOnScreen && !openProblem && Object.keys({ ...nodeContract?.itemContracts, ...nodeContract?.spellingItems }).length > 0
     && !(input.spellingAssessment && input.snapshot?.itemId === input.spellingAssessment.itemId);
   if (unseen) console.log(` 🎮 [companion-context] [problem-unseen] child=${input.childId} node=${input.snapshot?.nodeId} screen_item=${input.snapshot?.itemId ?? "none"} game_opened=${lastOpened ?? "none"}`);
   const unseenText = unseen ? "[What Sunny can see]\nSunny cannot see which problem is on her screen right now: the game has not said which one is open. You do not know its numbers, its words or its answer." : "";
-  // Pace facts in every game, for her companion's judgment (2026-11-10); talking to her companion in a game is help asked.
-  if (input.presence === "summoned" && input.snapshot?.nodeId) noteGamePace(input.childId, input.snapshot.nodeId, "help");
   // Her tries on the open problem and her pace from her chart (2026-11-10): facts, the companion judges.
   const pace = activityOnScreen ? [gamePaceFacts(input.childId, input.snapshot?.nodeId), itemAttemptFacts(input.childId, input.snapshot?.nodeId, openItemId),
     input.snapshot?.nodeId ? childPaceFacts(chart?.demographics, cycle) : ""].filter(Boolean).join("\n") : "";
   // How her latest wrong try differs from the open word, worked out by code (parent, 2026-12-02): a fact, the companion judges.
   const tryDifferenceText = activityOnScreen ? itemTryDifferenceFact(input.childId, input.snapshot?.nodeId, openItemId, openWord) : "";
-  // Her companion answering while a problem is open is help on that problem: saved with its answer (2026-11-10).
-  if (openProblem && input.presence === "summoned" && input.snapshot?.nodeId && openItemId) noteCompanionHelpOnItem(input.childId, input.snapshot.nodeId, openItemId);
   // Who she is, the same block her video calls get; where she left off stays the live board's (2026-11-05).
   const remembered = buildCompanionWhoSheIsContext(
     { childId: input.childId, companionId: input.companionId },
@@ -279,8 +325,8 @@ export function buildActivityCompanionContext(input: {
       assessment.instrument === "practice" ? "This word is practice: help counts as part of learning it." : "This word is a check: it measures what she spells on her own.",
     ].join("\n");
   }
-  // The school test as her goal plus facts (owner, 2026-11-08): Elli judges how much help fits.
-  const testObjective = cycle?.domain === "spelling" ? companionSpellingTestObjective({ cycle, homework: chart?.homework, history: chart?.learningHistory,
+  // The school test as her goal plus facts (owner, 2026-11-08), only while an activity is open: the companion judges how much help fits.
+  const testObjective = !activityOnScreen ? "" : cycle?.domain === "spelling" ? companionSpellingTestObjective({ cycle, homework: chart?.homework, history: chart?.learningHistory,
     instrument: undefined })
     : cycle?.domain === "math" ? companionMathTestObjective({ cycle, homework: chart?.homework }) : "";
   // Sunny's own state as a fact (2026-11-10: Matilda promised "your answers will count" while every save failed).
@@ -398,7 +444,7 @@ export function describeLiveBoardForCompanion(cycle: CompanionCycle): string {
       const choice = definition?.choices.find(candidate => candidate.id === frontier.choiceId);
       lines.push(`Next step: pick one at "${definition?.portals.find(portal => portal.id === choice?.portalId)?.label ?? frontier.choiceId}".`);
     } else if (frontier?.activityNodeId) lines.push(`Next step: ${nodes.get(frontier.activityNodeId)?.title ?? frontier.activityNodeId}.`);
-    lines.push("If she asks where she left off or what to do, answer from this board only. Only activities listed here exist on her board.");
+    lines.push("If she asks where she left off or what to do, answer from this board only. Her board has exactly these activities right now.");
     return lines.join("\n");
   } catch (error) {
     console.warn(" 🎮 [companion] [live-board] [unavailable]", error instanceof Error ? error.message : String(error));
@@ -430,12 +476,15 @@ export function recordActivityCompanionHelp(input: {
   companionText: string;
   snapshot: CurrentBoardSnapshot | null;
   presence: CompanionPresence;
+  /** The mode code computed when she summoned her companion; talk is activity help only with that activity on screen. */
+  mode: CompanionInteractionMode;
+  activityOnScreen: boolean;
 }): void {
   if (!shouldPersistSessionData() || !input.snapshot || input.presence !== "summoned") return;
   recordCompanionInteractionEvent({
     childId: input.childId,
     companionId: input.companionId,
-    callSource: "activity_help",
+    callSource: input.mode === "activity_help" && input.activityOnScreen ? "activity_help" : "conversation",
     relationshipState: "selected",
     eventType: "companion_talk_completed",
     questionText: input.userMessage,

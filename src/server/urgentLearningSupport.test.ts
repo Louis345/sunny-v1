@@ -275,6 +275,8 @@ describe("urgent learning support", () => {
       companionText: "Try comparing the size of one equal part.",
       snapshot: { nodeId: "N1" } as never,
       presence: "summoned" as const,
+      mode: "activity_help" as const,
+      activityOnScreen: true,
     };
     vi.mocked(shouldPersistSessionData).mockReturnValue(false);
     recordActivityCompanionHelp(input);

@@ -26,14 +26,15 @@ describe("CurrentBoardSnapshot", () => {
   it("states which activities exist as a fact, never as a limit on what she may talk about", () => {
     // Human catch (December 2026): "Elli only talks about work". Every board turn told her "Mention only activities,
     // rewards, targets, and answers listed here", which reads as a topic limit; logs showed normal turns and no test
-    // read the board line as an instruction. The truth it guards (nothing unlisted exists) stays, as a fact.
+    // read the board line as an instruction. The truth it guards (nothing unlisted is on her board) stays, as a fact,
+    // scoped to the board (12/16: "the only ones that exist" denied her own pets, which are real but not on the board).
     const open = buildCurrentBoardSnapshot({
       childId: "lab-child", sessionId: "voice-1",
       state: { nodeId: "practice", phase: "response", boardState: "activity", activityTitle: "Word Radar" },
     });
     const context = buildCurrentBoardSnapshotContext(open);
     expect(context).not.toMatch(/mention only/i);
-    expect(context).toContain("The activities, rewards, targets and answers listed here are the only ones that exist.");
+    expect(context).toContain("Her board has exactly these activities, rewards, targets and answers right now.");
   });
   it("keeps child speech separate from the current board truth", () => {
     const snapshot = buildCurrentBoardSnapshot({

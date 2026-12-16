@@ -174,16 +174,9 @@ import {
   shouldAcceptInterruptedTranscript,
   stripSvgFences,
 } from "./sessionTextHelpers";
-import {
-  buildActivityCompanionContext,
-  companionPresenceAfterSpeech,
-  dispositionAfterReset,
-  handleCompanionPresenceTranscript,
-  routeCompanionPresenceTranscript,
-  prepareInstructionReadRequest,
-  recordActivityCompanionHelp,
-  transitionCompanionPresence,
-} from "./urgentLearningSupport";
+import { buildActivityCompanionContext, companionActivityOnScreen, companionPresenceAfterSpeech, companionScreenReport, dispositionAfterReset,
+  handleCompanionPresenceTranscript, routeCompanionPresenceTranscript, prepareInstructionReadRequest, recordActivityCompanionHelp,
+  recordCompanionTurnHelp, transitionCompanionPresence } from "./urgentLearningSupport";
 
 export {
   tryPushCreatorDiagPronunciation,
@@ -857,9 +850,10 @@ export class SessionManager {
       const assessment = this.spellingAssessment;
       if (newlySummoned && assessment && snapshotOnSpellingItem(assessment, this.currentBoardSnapshot)) this.recordSpellingEngagement(assessment, "help_requests", randomUUID());
     }
-    if (state === "summoned" && this.mathDiscoverySupport && !this.mathDiscoverySupport.supportIds.length) {
-      this.mathDiscoverySupport.supportIds.push(`support:${this.sessionId}:${this.mathDiscoverySupport.itemId}`);
-    }
+    // Summoning her companion marks the open math problem assisted, only while its activity is on her screen (12/16).
+    const math = this.mathDiscoverySupport;
+    if (state === "summoned" && math && !math.supportIds.length
+      && companionActivityOnScreen({ childId: this.chartChildId, ...companionScreenReport(this.options, this.screenReport), activityNodeId: math.nodeId })) math.supportIds.push(`support:${this.sessionId}:${math.itemId}`);
     this.companionInteractionMode = next.mode;
     this.send("companion_presence", { state, reason });
     console.log(`  🎮 [companion-presence] [${state}] reason=${reason}`);
@@ -975,8 +969,7 @@ export class SessionManager {
 
   public buildCurrentBoardContextForTurn(childSpeech?: string): string {
     return buildActivityCompanionContext({
-      // The homework board kiosk reports its screen; only there does the report decide what Elli is told.
-      ...(this.options?.homeworkId ? { screenReport: this.screenReport ?? null } : {}),
+      ...companionScreenReport(this.options, this.screenReport),
       snapshot: this.currentBoardSnapshot,
       childSpeech, speechRate: this.ttsBridge?.getSpeechRate?.(speechScopeFor(this.currentBoardSnapshot)),
       childId: this.chartChildId,
@@ -986,16 +979,18 @@ export class SessionManager {
     });
   }
 
-  /** Any reply of hers, child-asked or game-invited: a measured word is assisted only when it gives its spelling. */
-  public recordCompanionReplySupport(companionText: string): void {
+  /** Any reply of hers, child-asked or game-invited: a measured word is assisted only when it gives its spelling; true if an activity was on screen. */
+  public recordCompanionReplySupport(companionText: string, source: "user" | "system" = "system"): boolean {
     const assessment = this.spellingAssessment;
     if (assessment && (assessment.instrument === "practice" || replyGivesSpelling(companionText, assessment.word))) markCurrentSpellingSupport(assessment, this.currentBoardSnapshot);
+    return recordCompanionTurnHelp({ childId: this.chartChildId, snapshot: this.currentBoardSnapshot, ...companionScreenReport(this.options, this.screenReport),
+      presence: this.companionPresence, source });
   }
 
   public recordCompanionHelpTurn(userMessage: string, companionText: string): void {
-    this.recordCompanionReplySupport(companionText);
+    const activityOnScreen = this.recordCompanionReplySupport(companionText, "user");
     recordActivityCompanionHelp({ childId: this.chartChildId, companionId: this.companion.name, userMessage, companionText,
-      snapshot: this.currentBoardSnapshot, presence: this.companionPresence });
+      snapshot: this.currentBoardSnapshot, presence: this.companionPresence, mode: this.companionInteractionMode, activityOnScreen });
   }
 
   public recordCompanionTruthContradictions(response: string): string[] {

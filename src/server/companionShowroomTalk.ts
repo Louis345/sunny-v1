@@ -87,7 +87,9 @@ export type CompanionCallSource =
   | "mystery_box"
   | "game_reward"
   | "dev_preview"
-  | "activity_help";
+  | "activity_help"
+  /** Homework-session talk with no activity-help request behind it (never offered to call requests). */
+  | "conversation";
 export type CompanionRelationshipState = "previewing" | "selected" | "earned_reward";
 export type CompanionRewardContext = {
   nodeId?: string;
@@ -914,7 +916,7 @@ export function buildShowroomTalkSystemPrompt(input: {
     lines.push(input.companionMemory);
   }
   if (isVideoCall) {
-    lines.push("The controls listed in What is on her screen right now are the only ones that exist.");
+    lines.push("Her call screen has exactly the controls listed in What is on her screen right now.");
   }
   if (input.closetFacts) lines.push(...closetFactLines(input.closetFacts));
   if (input.shoppingEvent?.type === "item_reviewed") {
