@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { plannerCanSee, readDoorRequest } from "../scripts/fixtures/plannerDoorRequest";
 import { linearJourneyFixture } from "../scripts/fixtures/authoredJourney";
 import { seedSpellingLab } from "../scripts/fixtures/spellingEvidenceFirst";
@@ -461,4 +461,65 @@ it("FREE-01 AC6: a Quest ask lists her earlier Quest and Boss games as cards, un
   expect(ask).toMatch(/"title":"Lantern Ferry","role":"quest"[^\n]*"mechanic":"sort lanterns into boats"[^\n]*"play":"finished"[^\n]*"answers":2,"right":1[^\n]*"firstTriesAlone":"1 right of 2"/);
   expect(ask).toMatch(/"title":"Fog Tower","role":"boss"[^\n]*"mechanic":"unknown"[^\n]*"play":"built, not played"/);
   expect(ask).not.toContain("Someone Else's Quest");
+});
+
+// COST-02 (owner 2026-12-14, "reuse games she already played well, isn't that the point"): math games she played come
+// back with new problems at no cost since 11/24, but a spelling game never could: replaySourceFor refused every spelling
+// game, so the Planner saw "a full build" on every spelling game she loved and each reuse bought a new build. Why the
+// human caught it: the credit ran out in a day. Why logs did not: a reuse logged as an ordinary [build] [received]. Why
+// the lab missed it: the build_from test above checks the builder SAW the old game, never that no build was bought.
+// Same rule as math: a game that reads her words at play time, with none of its old words in its code, comes back as it is.
+const WRITTEN_IN = GOOD.replace("const words = window.GAME_PARAMS.words;", 'const words = ["night", "light"];');
+function playedSpellingGame(html: string) {
+  const playedPath = "/homework/games/school-words/lantern-harbor.html";
+  const f = fixture({ title: "Lantern Harbor", path: playedPath });
+  fs.mkdirSync(path.join(f.rootDir, "src/context", f.childId, "homework/games/school-words"), { recursive: true });
+  fs.writeFileSync(path.join(f.rootDir, "src/context", f.childId, playedPath), html);
+  (f.decision.nextInstruments[0] as Record<string, unknown>).buildFrom = "practice";
+  return { f, played: path.join(f.rootDir, "src/context", f.childId, playedPath) };
+}
+
+it("tells the spelling builder her words arrive at play time, so the game can come back later with new words (COST-02)", async () => {
+  const f = fixture();
+  await plannedBoard(f);
+  const builder = recordedBuilder([GOOD]);
+  await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
+  const ask = builder.requests[0].messages[0].content as string;
+  expect(ask).toMatch(/read (them|her words) from (there|window\.GAME_PARAMS)/i);
+  expect(ask).toMatch(/never write them into the game's code/i);
+  expect(ask).toMatch(/new words/i);
+});
+
+it("shows the Planner a played spelling game that reads its words at play time comes back with no build cost (COST-02)", async () => {
+  const { f } = playedSpellingGame(GOOD);
+  await plannedBoard(f);
+  expect(plannerCanSee(plannerRequests.at(-1), f.rootDir)).toContain("no build cost");
+});
+
+it("brings back a played spelling game with this step's words and buys no build (COST-02)", async () => {
+  const { f, played } = playedSpellingGame(GOOD);
+  const planned = await plannedBoard(f);
+  const step = planned.nodes.find(row => row.implementationType === "generated-game" && row.nodeId !== "practice")!;
+  expect(step.buildFrom).toBe("practice");
+  const log = vi.spyOn(console, "log");
+  const builder = recordedBuilder([GOOD]);
+  const ready = await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
+  expect(builder.requests).toHaveLength(0);
+  expect(log.mock.calls.flat().join("\n")).toMatch(/\[library\] \[replay\] \[bound\][^\n]*provider_calls=0/);
+  const bound = ready.nodes.find(row => row.nodeId === step.nodeId)!;
+  expect(bound.artifactBinding?.validationStatus).toBe("passed");
+  const contextDir = path.join(f.rootDir, "src/context", f.childId);
+  expect(fs.readFileSync(path.join(contextDir, bound.artifactBinding!.localArtifactPath), "utf8")).toBe(fs.readFileSync(played, "utf8"));
+  // Her answers bind to this step's words: the step's own spelling items are what the game is served.
+  expect(Object.values(bound.evidenceContract.spellingItems ?? {}).map(item => item.word).sort()).toEqual([...bound.academicTarget.targets].sort());
+  log.mockRestore();
+});
+
+it("rebuilds a played spelling game whose old words are written into its code, so no answer lands under the wrong word (COST-02)", async () => {
+  const { f } = playedSpellingGame(WRITTEN_IN);
+  await plannedBoard(f);
+  expect(plannerCanSee(plannerRequests.at(-1), f.rootDir)).toContain("a full build");
+  const builder = recordedBuilder([GOOD]);
+  await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
+  expect(builder.requests).toHaveLength(1);
 });

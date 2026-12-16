@@ -3,7 +3,7 @@ import type { Payloads } from "../chart/spelling/schemas";
 import { latestMathAnswers } from "../chart/mathAnswers";
 import { isoWeek, teachingSources } from "../chart/teachingSource";
 import { familyDay } from "../utils/familyCalendar";
-import { BASELINE_FORECASTER } from "./schoolForecast";
+import { BASELINE_FORECASTER, lockedBeforeTestDay } from "./schoolForecast";
 import { observationNode } from "./observationNode";
 import { isRetry } from "./sessionTimeline";
 import type { LearningCycleRecordV2, LearningObservation } from "./learningCycleRepository";
@@ -58,7 +58,7 @@ function correctedPayloads<T>(events: ChartEvent[], type: string): T[] {
 }
 
 function forecastOf(cycle: Cycle, testDate: string, paper: number | null): ValueAssignment["forecast"] {
-  const locked = (cycle.schoolForecasts ?? []).filter(row => day(row.lockedAt ?? row.createdAt) <= testDate);
+  const locked = (cycle.schoolForecasts ?? []).filter(row => lockedBeforeTestDay(row, testDate));
   const latest = (rows: typeof locked) => {
     if (!rows.length) return null;
     const at = rows.map(row => row.lockedAt ?? row.createdAt).sort().at(-1);

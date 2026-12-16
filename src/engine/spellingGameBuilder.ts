@@ -141,7 +141,7 @@ ${goalSection(input, "The goal: it helps her spell these words without help.")}
 
 How the game must work:
 - One complete HTML document with inline CSS and JavaScript. ${LIBRARY_RULE} ${WHOLE_WINDOW}
-- Sunny's game contract is already loaded in the page. window.GAME_PARAMS.words holds her words.
+- Sunny's game contract is already loaded in the page. Her words arrive at play time in window.GAME_PARAMS.words. Read them from there, never write them into the game's code: the words above are this time's, and Sunny can bring the game back later with new words.
 - Before she spells each word, call window.openSpellingItem("<the word>", "<progress, like Lantern 2 of 8>"). The narrator then says the word for her.
 - While she spells a word, do not show that word on screen.
 - After every spelling attempt, call window.fireAttemptEvent({domain: "spelling", target: "<the word>", attemptedValue: "<what she typed>", correct: true or false}).
@@ -392,8 +392,14 @@ async function ask(client: SpellingGameClient, draftDir: string, stage: string, 
   return { text, html: extractHtml(text), inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0, stop: message.stop_reason };
 }
 
-/** A played math game that reads its problems at play time, with none of its old problems (text or ids) in its code. */
+/** A played game that reads its targets at play time (math problems or spelling words), with none of its old ones in its code.
+ * COST-02: one rule for both subjects, so a game she loved comes back with new content instead of a new build. */
 export function replayableGame(html: string, source: LearningCycleNodeContract): boolean {
+  const spelling = Object.values(source.evidenceContract.spellingItems ?? {});
+  if (spelling.length) {
+    const written = (text: string) => new RegExp(`\\b${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(html);
+    return /GAME_PARAMS\.words/.test(html) && !spelling.some(item => written(item.word) || html.includes(item.id));
+  }
   const items = Object.values(source.evidenceContract.itemContracts ?? {});
   const prompts = items.map(item => item.prompt.trim()).filter(Boolean);
   // Ila, 2026-11-25: a game with its old ids written in reports her answers under the old board's problems, and they are lost.
@@ -404,7 +410,7 @@ export function replayableGame(html: string, source: LearningCycleNodeContract):
 /** The played game this step names, when it can come back as it is: its file, or nothing. */
 export function replaySourceFor(cycle: LearningCycleRecordV2, node: LearningCycleNodeContract, rootDir: string): { from: string; html: string } | undefined {
   // A repair changes the game, so it is never served unchanged (contract 64).
-  if (cycle.domain === "spelling" || node.repairChange?.trim()) return undefined;
+  if (node.repairChange?.trim()) return undefined;
   const found = gameSource(cycle, node.buildFrom, rootDir);
   const html = found ? fs.readFileSync(found.file, "utf8") : "";
   return found && html && replayableGame(html, found.source) ? { from: found.source.nodeId, html } : undefined;

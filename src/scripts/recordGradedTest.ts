@@ -3,7 +3,8 @@
  * (never in the repo), then the document, the graded test, each teacher note and each AI reading of the paper are
  * written as rows that cite their source. Re-running the same file writes nothing new.
  *
- *   npx tsx src/scripts/recordGradedTest.ts --child=ila --file=<transcription.json> --original=<paper.pdf>
+ *   npx tsx src/scripts/recordGradedTest.ts --child=<id> --file=<transcription.json> --original=<paper.pdf>
+ *   npx tsx src/scripts/recordGradedTest.ts --child=<id> --refile [--test=<testId> --homework=<homeworkId>] [--apply]
  *
  * The transcription is what a reader (today Claude, later a vision reader) wrote from the paper.
  */
@@ -14,6 +15,8 @@ import os from "node:os";
 import path from "node:path";
 import { openChart } from "../chart/db";
 import { appendEvent } from "../chart/appendEvent";
+import { exportEvents } from "../chart/exportEvents";
+import { orderedFacts } from "../chart/spelling/projections";
 import { factId } from "../chart/spelling/schemas";
 import type { EventInput } from "../chart/eventTypes";
 import { getLearningCycle } from "../engine/learningCycleRepository";
@@ -73,12 +76,13 @@ export function recordGradedTest(input: { childId: string; transcription: Transc
  * she did it on her own; otherwise it is recorded without one and scores no call. Spelling weeks keep their own bond.
  * A week's cycle takes a paper once, so concepts are confirmed before the paper is filed; a re-run says it was skipped.
  */
-function fileIntoCycle(childId: string, homeworkId: string, t: Transcription, fileHash: string, keptAt: string, opts: RecordGradedTestOptions): void {
+function fileIntoCycle(childId: string, homeworkId: string, t: Transcription, fileHash: string, keptAt: string, opts: RecordGradedTestOptions, dryRun = false): string {
   const tag = `child=${childId} test=${t.test.testId} homework=${homeworkId}`;
   const cycle = getLearningCycle(childId, homeworkId, { rootDir: opts.rootDir });
   const skip = !cycle ? "cycle_missing" : frozenSpellingWordMapping(cycle) ? "spelling_uses_chart_bond"
     : cycle.evidenceSources.some(source => source.fileFingerprint === fileHash) ? "already_filed" : null;
-  if (!cycle || skip) { console.warn(` 🎮 [graded-test] [cycle] [skipped] ${tag} reason=${skip}`); return; }
+  if (!cycle || skip) { console.warn(` 🎮 [graded-test] [cycle] [skipped] ${tag} reason=${skip}`); return skip!; }
+  if (dryRun) { console.log(` 🎮 [graded-test] [cycle] [would-file] ${tag} items=${t.test.items.length} score=${t.test.score ? `${t.test.score.points}/${t.test.score.max}` : "none"}`); return "would_file"; }
   const named = new Set(cycle.decisionHistory.flatMap(row => (row as { readyOnPaper?: PaperReadinessCall[] }).readyOnPaper ?? []).map(call => conceptKey(call.concept)));
   const conceptOf = (item: Item) => item.concept?.trim() && item.conceptConfirmedBy?.trim() && item.ownWork === true && !item.help?.length && named.has(conceptKey(item.concept)) ? item.concept.trim() : null;
   const items = t.test.items.map(item => {
@@ -98,12 +102,35 @@ function fileIntoCycle(childId: string, homeworkId: string, t: Transcription, fi
     items }, { rootDir: opts.rootDir, now: opts.now });
   const linked = items.filter(item => item.constructLinks.length > 1).length;
   console.log(` 🎮 [graded-test] [cycle] [filed] ${tag} items=${items.length} concepts_linked=${linked} concepts_pending=${items.length - linked}`);
+  return "filed";
+}
+
+/**
+ * TRACK-02: a paper recorded before linked filing is in her chart but not in its week's cycle, so its forecasts were
+ * never scored. This refiles it from the chart rows through the same fileIntoCycle: every graded paper whose row names
+ * its homework (or one named with test + homework). Dry run unless opts.apply; a filed paper is skipped, never counted twice.
+ */
+export function refileGradedTests(childId: string, opts: RecordGradedTestOptions & { apply?: boolean; testId?: string; homeworkId?: string } = {}) {
+  const db = openChart(childId, { readonly: true, ...(opts.chartDir ? { chartDir: opts.chartDir } : {}) });
+  let facts: ReturnType<typeof orderedFacts>;
+  try { facts = orderedFacts(exportEvents(db)); } finally { db.sql.close(); }
+  const docs = new Map(facts.filter(e => e.type === "document.ingested").map(e => [String(e.payload.documentId), e.payload as Record<string, unknown>]));
+  return facts.filter(e => e.type === "graded_test.recorded" && (!opts.testId || e.payload.testId === opts.testId)).flatMap(e => {
+    const test = e.payload as Transcription["test"] & { documentId: string; assignmentId: string | null };
+    const homeworkId = (opts.testId && opts.homeworkId) || test.assignmentId, doc = docs.get(test.documentId);
+    if (!homeworkId || !doc) { console.warn(` 🎮 [graded-test] [refile] [skipped] child=${childId} test=${test.testId} reason=${homeworkId ? "document_missing" : "no_homework"}`); return []; }
+    const status = fileIntoCycle(childId, homeworkId, { document: doc as Transcription["document"], test }, String(doc.fileHash), String(doc.keptAt), opts, !opts.apply);
+    return [{ testId: test.testId, homeworkId, status }];
+  });
 }
 
 if (process.argv[1]?.endsWith("recordGradedTest.ts")) {
   const arg = (name: string) => process.argv.slice(2).find(part => part.startsWith(`--${name}=`))?.slice(name.length + 3);
   const childId = arg("child"), file = arg("file"), original = arg("original");
-  if (!childId || !file || !original) { console.error("usage: --child=<id> --file=<transcription.json> --original=<paper file>"); process.exit(2); }
-  try { recordGradedTest({ childId, transcription: JSON.parse(fs.readFileSync(file, "utf8")), originalFile: original }); }
-  catch (error) { console.error(` 🎮 [graded-test] [failed] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`); process.exit(1); }
+  const refile = process.argv.includes("--refile");
+  if (!childId || (!refile && (!file || !original))) { console.error("usage: --child=<id> --file=<transcription.json> --original=<paper file> | --child=<id> --refile [--test=<id> --homework=<id>] [--apply]"); process.exit(2); }
+  try {
+    if (refile) console.log(JSON.stringify(refileGradedTests(childId, { apply: process.argv.includes("--apply"), testId: arg("test"), homeworkId: arg("homework") })));
+    else recordGradedTest({ childId, transcription: JSON.parse(fs.readFileSync(file!, "utf8")), originalFile: original! });
+  } catch (error) { console.error(` 🎮 [graded-test] [failed] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`); process.exit(1); }
 }
