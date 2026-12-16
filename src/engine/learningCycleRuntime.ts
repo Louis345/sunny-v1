@@ -982,7 +982,7 @@ const ARTIST_BRIEF = `You are the artist here, not a compliance function. Sunny 
 
 Two things this Planner has gotten wrong before, stated plainly so you can avoid them:
 - Do not name a stake and then remove it in the same breath. Phrases like "no penalty", "no hard fail", "not punitive", or "low-pressure" attached to a tension you just introduced produce an experience with nothing at risk, which children read as boring. If you want a real stake, let it cost something. If you want no stake, say so deliberately and own it — do not do both.
-- Do not treat the engagement context as a list of things to avoid. It is observation with sample sizes attached, and dimensions too weakly evidenced to act on have already been withheld from you. A presentation that has not been seen to work is untested, not forbidden. Nothing in that context constrains stakes, difficulty, or consequence.`;
+- Do not treat the engagement context as a list of things to avoid. It is observation with sample sizes attached, and dimensions with too few observations are marked weak. A presentation that has not been seen to work is untested, not forbidden. Nothing in that context constrains stakes, difficulty, or consequence.`;
 
 /** Spelling: the Planner is the doctor writing orders; Sunny runs each order with a tested built-in activity. */
 

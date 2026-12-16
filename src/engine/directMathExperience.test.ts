@@ -1538,8 +1538,8 @@ describe("direct math experience", () => {
     // competition here is one observation at confidence 0.25 — below the bar to
     // reach a prompt at all, because a model reads a weak negative as a ban.
     // FREE-01: shown as a fact with its count and confidence, labelled weak; never withheld, never an instruction.
-    expect(prompt).toContain('"dimension": "competition"');
-    expect(prompt).toContain('"weak": true');
+    expect(prompt).toMatch(/\\?"dimension\\?": ?\\?"competition\\?"/);
+    expect(prompt).toMatch(/\\?"weak\\?": ?true/);
     expect(prompt).toContain("facts, not instructions");
     expect(prompt).not.toMatch(/too weak(ly evidenced)? to act on/);
     expect(prompt).toContain("not a prohibition");

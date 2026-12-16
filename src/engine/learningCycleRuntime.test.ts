@@ -1120,8 +1120,8 @@ describe("canonical learning cycle runtime", () => {
     // became "(avoid competition/control pressure per her chart)" and stripped
     // the stakes out of the generated Quest.
     // FREE-01: shown as a fact with its count and confidence, labelled weak; never withheld, never an instruction.
-    expect(prompt).toContain('"dimension": "competition"');
-    expect(prompt).toContain('"weak": true');
+    expect(prompt).toMatch(/\\?"dimension\\?": ?\\?"competition\\?"/);
+    expect(prompt).toMatch(/\\?"weak\\?": ?true/);
     expect(prompt).toContain("facts, not instructions");
     expect(prompt).not.toMatch(/too weak(ly evidenced)? to act on/);
     expect(prompt).toContain("not a prohibition");
