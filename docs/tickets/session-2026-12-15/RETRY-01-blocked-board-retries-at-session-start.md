@@ -52,7 +52,9 @@ One rule in one place, `retryCutOffDecisionAtStart` in `src/engine/learningCycle
 2. No automatic session-start retry has followed the last committed decision (`theory_decided`), read from the saved
    `decisionHistory`, so it survives restarts. A second block after that retry waits for the owner. Counter guard
    (Law 2): more than one such row since the last decision throws `planner_session_start_retry_limit` and nothing runs.
-3. Nothing of that board is generating (no node in `generating`); otherwise nothing happens.
+3. Nothing of that board is generating (no node in `generating`) and the math worker holds no live lease for that
+   homework (`mathGenerationWorkerRunning`, the lease's own staleness rule in `adaptiveMathDiscovery.ts`; a stale lease
+   does not block); otherwise nothing happens (`why=build_running` or `why=worker_running`).
 4. The retry is authorized through the existing `authorizeCanonicalPlannerRetry` with the reason
    "Automatic: one retry at session start after a restart or dropped connection (owner, 2026-12-15)"; the existing
    decision path then runs (`successorResumeAction` returns `decide`).
@@ -162,3 +164,4 @@ All in `src/server/blockedBoardRetryAtSessionStart.test.ts`. Invented fixtures o
 | 5 | Nothing happens while a stop of that board is generating |
 | 6 | Server start retries a current homework's cut-off decision once, and not again on the next server start |
 | 7 | The counter guard refuses a history that already has two automatic retries since the last decision |
+| 8 | A live math-worker lease for the same homework stops the retry; a stale lease or a lease for another homework does not |

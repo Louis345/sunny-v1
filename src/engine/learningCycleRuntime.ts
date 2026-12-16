@@ -37,7 +37,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import path from "path";
 import { getChildChart } from "../profiles/childChart";
 import { resolveChildContextDir } from "../utils/contextRoot";
-import { hasReceivedMathProviderStage, readReceivedMathProviderStage, runMathProviderStage } from "./adaptiveMathDiscovery";
+import { hasReceivedMathProviderStage, mathGenerationWorkerRunning, readReceivedMathProviderStage, runMathProviderStage } from "./adaptiveMathDiscovery";
 import { engagementTheoryEvidenceContext } from "./engagementTheory";
 import { evaluateAcademicPredictions, readCanonicalCycles } from "./longitudinalLearning";
 import {
@@ -1445,7 +1445,7 @@ const START_RETRY_REASON = "Automatic: one retry at session start after a restar
 /**
  * RETRY-01 (owner, 2026-12-15): a next-board decision cut off by a restart (its receipt left in flight, no message) or a
  * dropped connection is authorized once more, through the owner's own path, when her session opens or the server starts.
- * At most once after each decision, read from the saved history; never while a stop is building; any other block, or a
+ * At most once after each decision, read from the saved history; never while a stop or the math worker is building; any other block, or a
  * second cut-off, waits for a person. Returns the cycle to resume from; never throws.
  */
 export function retryCutOffDecisionAtStart<T extends LearningCycleRecordV2 | null | undefined>(cycle: T, at: "session" | "startup", opts: LearningCycleRepositoryOptions = {}): T | LearningCycleRecordV2 {
@@ -1460,6 +1460,7 @@ export function retryCutOffDecisionAtStart<T extends LearningCycleRecordV2 | nul
     if (used > 1) throw new Error(`planner_session_start_retry_limit:${used}`);
     if (used === 1) return skip("already_retried_once");
     if (cycle.nodes.some(node => node.state === "generating")) return skip("build_running");
+    if (mathGenerationWorkerRunning({ rootDir: opts.rootDir, childId: cycle.childId, homeworkId: cycle.homeworkId })) return skip("worker_running");
     const retried = authorizeCanonicalPlannerRetry({ childId: cycle.childId, homeworkId: cycle.homeworkId, blockedDecisionId: block.decisionId, reason: START_RETRY_REASON }, opts);
     console.log(` 🎮 [canonical-progression] [retry] [session-start] ${where} reason=${block.reason}`);
     return retried;
