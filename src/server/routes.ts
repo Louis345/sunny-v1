@@ -176,7 +176,8 @@ export function resumeSuccessorBoards(options: { force?: boolean } = {}): void {
     for (const file of fs.readdirSync(cyclesDir).filter((name) => name.endsWith(".json"))) {
       const homeworkId = file.replace(/\.json$/, "");
       try {
-        const cycle = closeStuckFinishedBoard(childId, homeworkId);
+        const closed = closeStuckFinishedBoard(childId, homeworkId);
+        const cycle = isStartupResumableHomework(homeworkId, current) ? retryCutOffDecisionAtStart(closed, "startup") : closed;
         const action = cycle ? successorResumeAction(cycle) : null;
         // A published board with a stop whose build was cut off picks it up again (2026-12-02).
         if (!action) { if (cycle?.boards?.length) repairUnfinishedStopsAtStartup(childId, homeworkId, current); continue; }
@@ -343,7 +344,7 @@ import { resolveSunnyRuntimeConfig } from "../shared/runtimeConfig";
 import { arcadeClockForChild, callClockForChild, reconcileCompanionCareCurrencyAward, lookChosenAt, purchaseForChild, setWearingForChild, showroomCallClockFacts, spendArcadeMinuteForChild, spendCallMinuteForChild, walletForChild } from "./currencyAward";
 import { companionPickerIdentity } from "./companionPickerRows";
 import { closeStuckFinishedBoard, isSpellingPracticeContinuation } from "../engine/learningCycleRepository";
-import { advanceCanonicalCycleFromEvidence, pageTimeFromKiosk, recordCanonicalLateTries, recordCanonicalNodeCompletion, recordSpellingDiscoveryAttempt } from "../engine/learningCycleRuntime";
+import { advanceCanonicalCycleFromEvidence, retryCutOffDecisionAtStart, pageTimeFromKiosk, recordCanonicalLateTries, recordCanonicalNodeCompletion, recordSpellingDiscoveryAttempt } from "../engine/learningCycleRuntime";
 import { getActiveVoiceSessionManagerForChild, getVoiceSessionManagerForChildSession } from "./voice-session-registry";
 import { autoRepairNotReadyStops, prepareSuccessorBoard } from "../engine/canonicalProgressionGenerator";
 import { successorPreparationStatus, successorResumeAction } from "../engine/learningBoardInstances";
