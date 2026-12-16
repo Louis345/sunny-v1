@@ -28,11 +28,10 @@ function missionSection(): string {
 describe("companion mission inheritance", () => {
   it("keeps one shared mission every companion inherits", () => {
     const mission = missionSection();
-    // 11/23: the shared part is the situation (tutoring or a call), not rules about how to behave in it.
-    expect(mission).toContain("**Tutoring.**");
-    expect(mission).toContain("can do it on her own, on paper, at school");
-    expect(mission).toContain("**On a call.**");
-    expect(companionBase).toContain("not the transcript, says whether she was right");
+    // 11/23: the shared part is the situation, not rules. 12/16: one "With her." paragraph for every surface.
+    expect(mission).toContain("**With her.**");
+    expect(mission).toContain("helping her understand it and do it on her own");
+    expect(mission).not.toContain("**Tutoring.**");
   });
 
   it.each(companionFiles)("%s holds only identity and personality, not job rules", (file) => {
@@ -51,6 +50,7 @@ describe("companion mission inheritance", () => {
       const personality = readFileSync(resolve(srcDir, "companions", file), "utf8").match(/## Personality\n\n([^\n]+)/)?.[1];
       expect(personality).toBeTruthy();
       expect(prompt).toContain(personality!);
+      expect(prompt).toContain("not the transcript, says whether she was right");
     } finally {
       vi.unstubAllEnvs();
     }

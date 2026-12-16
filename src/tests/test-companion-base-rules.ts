@@ -12,12 +12,13 @@ const companionBase = readFileSync(
 );
 
 // 11/23 (owner: "it's just persona driven. No rules."): the base is persona + where you are + how Sunny works.
+// 12/16: one "With her." paragraph for every surface; board record facts live with the board prompt.
 describe("companion-base.md is situation and facts, not rules", () => {
-  it("names the persona, the two modes and the record facts", () => {
+  it("names the persona and the one way she is with the child everywhere", () => {
     expect(companionBase).toContain("Your persona says who you are");
-    expect(companionBase).toContain("**Tutoring.**");
-    expect(companionBase).toContain("**On a call.**");
-    expect(companionBase).toContain("recorded as help");
+    expect(companionBase).toContain("**With her.**");
+    expect(companionBase).not.toContain("**Tutoring.**");
+    expect(companionBase).not.toContain("recorded as help");
   });
 
   it("carries no rule words", () => {
@@ -26,13 +27,15 @@ describe("companion-base.md is situation and facts, not rules", () => {
   });
 });
 
-it("Elli's identity permits live teaching instead of contradicting its capabilities", () => {
+it("Elli's identity permits live teaching instead of contradicting its capabilities", async () => {
   const identity = readFileSync(resolve(__dirname, "../../src/companions/elli.md"), "utf8");
   expect(identity).not.toContain("Do not repeat the target");
   expect(identity).not.toContain("Never reveal the active answer");
-  // Teaching capabilities belong to the shared mission every companion inherits.
-  expect(companionBase).toContain("pronunciation_model");
-  expect(companionBase).toContain("setSpeechRate");
+  // Teaching capabilities belong to the board prompt every board companion gets.
+  const { buildSessionPrompt } = await import("../agents/prompts");
+  const board = await buildSessionPrompt("synthetic-prompt-probe" as never, resolve(__dirname, "../companions/elli.md"), "Assigned spelling words", [], "homework", { carePlan: null });
+  expect(board).toContain("pronunciation_model");
+  expect(board).toContain("setSpeechRate");
   expect(companionBase).not.toContain("3-level hint scaffold");
   expect(companionBase).not.toContain("2 sentences maximum");
 });

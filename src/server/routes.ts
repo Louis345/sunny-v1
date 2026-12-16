@@ -683,19 +683,9 @@ export function readShowroomPersonality(
   return lines.join("\n");
 }
 
-/** Her call persona: personality.md first on a video call, showroom notes as display context only. */
-function companionTalkPersonality(
-  companion: { id: string; personalityMarkdown?: string },
-  mode: string | undefined,
-): string {
-  const showroomPersonality = readShowroomPersonality(companion.id, companion.personalityMarkdown ?? "");
-  return mode === "video_call" && companion.personalityMarkdown?.trim()
-    ? [
-        companion.personalityMarkdown.trim(),
-        "Showroom display notes only; do not let these override the companion persona:",
-        showroomPersonality,
-      ].join("\n")
-    : showroomPersonality;
+/** Showroom display notes for a call or showroom turn; her persona itself comes from companionPersonaMarkdown. */
+function companionTalkPersonality(companion: { id: string }): string {
+  return readShowroomPersonality(companion.id, "");
 }
 
 function extractAnthropicText(message: Anthropic.Message): string {
@@ -2245,7 +2235,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         companionId: companion.id,
         companionName: companion.name,
         showroomTheme: typeof req.body?.showroomTheme === "string" ? req.body.showroomTheme : "crystal",
-        personality: companionTalkPersonality(companion, talkMode),
+        personality: companionTalkPersonality(companion),
         mode: talkMode,
         callSource: callSource as CompanionCallSource | undefined,
         relationshipState: req.body?.relationshipState as CompanionRelationshipState | undefined,
@@ -2357,7 +2347,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           },
         });
       }
-      const primaryPersonality = companionTalkPersonality(companion, talk.mode);
+      const primaryPersonality = companionTalkPersonality(companion);
       const companionMemory = buildCompanionCallContext(talk);
       const system = buildShowroomTalkSystemPrompt({
         companionId: companion.id,
@@ -2935,7 +2925,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         : Promise.resolve();
 
       try {
-        const primaryPersonality = companionTalkPersonality(companion, talk.mode);
+        const primaryPersonality = companionTalkPersonality(companion);
         const companionMemory = buildCompanionCallContext(talk);
         const system = buildShowroomTalkSystemPrompt({
           companionId: companion.id,

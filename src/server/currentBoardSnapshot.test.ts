@@ -297,7 +297,7 @@ describe("spelling pronunciation context", () => {
     const context = buildCurrentBoardSnapshotContext(snapshot({ game: "monster-stampede", currentWord: word, answerVisibility: "visible" }));
     expect(context).toContain(`ARPABET: ${phones}`);
     expect(context).toContain(`Syllable count: ${count}`);
-    expect(context).toContain("Elli chooses the demonstration, pacing and explanation");
+    expect(context).toContain("you choose the demonstration, pacing and explanation");
     expect(context).not.toContain("Model the whole word, then");
     expect(context).toContain("written spelling chunks may differ from spoken syllables");
     expect(context).toContain("silent letters have no separate sound");

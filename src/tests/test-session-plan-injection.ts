@@ -59,7 +59,7 @@ describe("Suite 1 — Plan injection (buildSessionPrompt)", () => {
       "free",
       { carePlan: samplePlan },
     );
-    expect(prompt).toContain("## What Elli knows about today");
+    expect(prompt).toContain("## What you know about today");
     expect(prompt).toContain("flower, sun");
     expect(prompt).toContain(samplePlan.childProfile);
   });
@@ -68,7 +68,7 @@ describe("Suite 1 — Plan injection (buildSessionPrompt)", () => {
     const prompt = await buildSessionPrompt("Ila", companionIla, "", [], "free", {
       carePlan: null,
     });
-    expect(prompt).not.toContain("## What Elli knows about today");
+    expect(prompt).not.toContain("## What you know about today");
     expect(prompt.length).toBeGreaterThan(100);
   });
 });
@@ -81,7 +81,7 @@ describe("Suite 2 — Care plan language", () => {
 
   it("contains context-only framing", () => {
     const n = section.toLowerCase();
-    expect(n).toContain("what elli knows about today");
+    expect(n).toContain("what you know about today");
     expect(n).toContain("context only — not a checklist");
     expect(n).toContain("follow the child");
   });
@@ -169,7 +169,7 @@ describe("Suite 5 — Child-agnostic", () => {
 describe("formatTodaysPlanInjection (compat)", () => {
   it("delegates to care plan section shape", () => {
     const s = formatTodaysPlanInjection(samplePlan, "Ila");
-    expect(s).toContain("## What Elli knows about today");
+    expect(s).toContain("## What you know about today");
     expect(s.toLowerCase()).toContain("context only — not a checklist");
   });
 });
@@ -226,7 +226,7 @@ describe("getTodaysPlanInjectionSuffix", () => {
     writePersistedTodaysPlan("Ila", samplePlan, tmp);
     const s = getTodaysPlanInjectionSuffix("Ila", tmp);
     expect(s.length).toBeGreaterThan(0);
-    expect(s).toContain("## What Elli knows about today");
+    expect(s).toContain("## What you know about today");
     expect(s).toContain("flower, sun");
   });
 });

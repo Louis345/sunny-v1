@@ -353,7 +353,7 @@ export function buildCurrentBoardSnapshotContext(
         lines.push("Pronunciation reference: CMU dictionary (US English; alternate pronunciations may exist).",
           `ARPABET: ${phones}`, `Syllable count: ${vowelNuclei.length}`,
           `Vowel stress (0=unstressed, 1=primary, 2=secondary): ${vowelNuclei.map(phone => phone.slice(-1)).join(" ")}`,
-          "Available teaching reference: whole-word sounds, vowel nuclei and stress; Elli chooses the demonstration, pacing and explanation.",
+          "Available teaching reference: whole-word sounds, vowel nuclei and stress; you choose the demonstration, pacing and explanation.",
           "Phonemes describe spoken sounds; written spelling chunks may differ from spoken syllables, and silent letters have no separate sound.");
       } else {
         lines.push("No pronunciation reference is available for this word.");

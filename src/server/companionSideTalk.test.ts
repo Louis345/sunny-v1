@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
 import { buildShowroomTalkSystemPrompt, getShowroomRelationshipTools } from "./companionShowroomTalk";
-import { readCompanionBaseSection } from "../companions/loader";
+import { readCompanionBaseMarkdown } from "../companions/loader";
 import { SIDE_TALK_TOOL, keepTimeOnSideTalk, sideTalkLine } from "./companionSideTalk";
 import { applyCompanionRelationshipToolUses, buildCompanionCallContext } from "./companionChildFacts";
 import os from "os";
@@ -49,7 +49,10 @@ describe("side-conversation clock (a tool every companion inherits)", () => {
 });
 
 describe("one shared base, inherited by every companion in every room", () => {
-  const section = () => readCompanionBaseSection("How Sunny works");
+  const section = () => {
+    const base = readCompanionBaseMarkdown();
+    return base.slice(base.indexOf("## How Sunny works"));
+  };
 
   it("lives in the shared base, written as judgment, not a script", () => {
     const text = section();

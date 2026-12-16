@@ -175,7 +175,7 @@ export function prepareInstructionReadRequest(input: {
       "Activity support turn:",
       input.trigger === "guided_prompt"
         ? "The targeted teaching activity has invited one automatic guided introduction."
-        : "The child asked Elli to read or explain the current prompt.",
+        : "The child asked you to read or explain the current prompt.",
       `Frozen prompt: ${JSON.stringify(prompt)}`,
       `Measurement role: ${input.measurementRole ?? "unknown"}.`,
       "The live activity context hides the answer. Pointing toward the answer, ruling choices out, or changing the choices would change what this item measures.",

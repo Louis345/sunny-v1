@@ -1,7 +1,7 @@
 import { closetFactLines, resolveClosetFacts, type ShowroomClosetFacts } from "./companionClosetFacts";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { readCompanionBaseSection } from "../companions/loader";
+import { companionPersonaMarkdown } from "../companions/loader";
 import { sideTalkAnthropicTool } from "./companionSideTalk";
 import {
   type CompanionCommand,
@@ -858,10 +858,9 @@ export function buildShowroomTalkSystemPrompt(input: {
     `Current showroom room: ${input.showroomTheme}.`,
     `Call source: ${callSource}.`,
     `Relationship state: ${relationshipState}.`,
-    `Persona notes: ${input.personality}`,
-    // The shared base every companion inherits: where she is and how Sunny works (owner 11/23: personas, no rules).
-    readCompanionBaseSection("Where you are"),
-    readCompanionBaseSection("How Sunny works"),
+    // Her one persona, the same text her board gets (owner 12/16: one companion everywhere). Board tools stay on the board.
+    companionPersonaMarkdown(input.companionId),
+    ...((input.personality ?? "").trim() ? [`Showroom display notes only; your persona above decides who you are: ${input.personality.trim()}`] : []),
     ...(isVideoCall ? ["You are on a call now."] : []),
     // Owner 2026-11-24: persona plus the facts of the moment; no style rules (prompt sweep).
     "Your voice starts as soon as your first sentence is ready, so a short first sentence is heard sooner.",

@@ -77,8 +77,9 @@ describe("the companion speaks before she records", () => {
     expect(doStream).toHaveBeenCalledTimes(2);
   });
 
-  it("tells her a record call ends her turn, so she speaks first", () => {
-    expect(COMPANION_SPOKEN_TURN_PROMPT).toMatch(/recordChildSignal.*recordProductIssue|recordProductIssue.*recordChildSignal/);
-    expect(COMPANION_SPOKEN_TURN_PROMPT).toMatch(/anything you say comes before those calls/i);
+  // 12/16 (one companion, Part 2): the line "your turn ends when you call recordChildSignal" invited a record call
+  // on conversation turns. Words-before-tools is enforced by the runtime above, not by the prompt.
+  it("does not tell her a record call ends her turn", () => {
+    expect(COMPANION_SPOKEN_TURN_PROMPT).not.toMatch(/turn ends when you call|recordChildSignal|recordProductIssue/i);
   });
 });
