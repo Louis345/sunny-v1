@@ -1013,7 +1013,7 @@ function formatChildGivenNames(names: CompanionCareMemory["childGivenNames"]): s
 
 function formatMemoryList(label: string, values: string[] | undefined): string | null {
   const clean = Array.isArray(values)
-    ? values.map((value) => value.trim()).filter(Boolean).slice(0, 5)
+    ? values.map((value) => value.trim()).filter(Boolean).slice(-5) // newest five; memory keeps them all (AC5)
     : [];
   return clean.length ? `${label}: ${clean.join("; ")}` : null;
 }

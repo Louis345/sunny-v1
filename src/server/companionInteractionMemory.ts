@@ -14,13 +14,13 @@ import type {
 import { resolveChildContextDir } from "../utils/contextRoot";
 import { requestForModel } from "../engine/plannerTransport";
 import { inLegacyHikariWindow, readsLegacyHikariData, resolveMatildaReadPath } from "../profiles/legacyHikariRead";
+import { writeJsonAtomic } from "../utils/atomicJson";
 
 const COMPANION_MEMORY_HAIKU_MODEL = "claude-haiku-4-5-20251001";
 const DEFAULT_COMPACT_EVENT_THRESHOLD = 3;
 const DEFAULT_COMPACT_CHARACTER_THRESHOLD = 1_800;
 const MAX_LEDGER_TEXT_LENGTH = 1_500;
 const MAX_MEMORY_FIELD_LENGTH = 360;
-const MAX_MEMORY_LIST_ITEMS = 8;
 const COMPANION_MEMORY_SUMMARY_TOOL = "save_companion_memory_summary";
 
 export type CompanionInteractionEventType =
@@ -181,10 +181,7 @@ type CompanionRelationshipFile = {
   updatedAt: string;
 };
 
-function writeJsonFile(filePath: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, JSON.stringify(value, null, 2), "utf8");
-}
+const writeJsonFile = writeJsonAtomic;
 
 /**
  * Only memory is replaced, against the file as it is now: a slow summary never rolls back coins earned meanwhile.
@@ -363,10 +360,33 @@ function sanitizeMemoryList(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const items = value
     .map((item) => sanitizeMemoryField(item))
-    .filter((item): item is string => Boolean(item))
-    .slice(0, MAX_MEMORY_LIST_ITEMS);
+    .filter((item): item is string => Boolean(item));
   return items.length ? items : undefined;
 }
+
+const sameText = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** AC5: a summary adds to what she remembers; it never deletes or caps facts, moments or notes. Oldest first. */
+function keepAll(existing: string[] | undefined, added: string[] | undefined): string[] | undefined {
+  const out = [...(existing ?? [])];
+  const seen = new Set(out.map(sameText));
+  for (const item of added ?? []) if (!seen.has(sameText(item))) { seen.add(sameText(item)); out.push(item); }
+  return out.length ? out : undefined;
+}
+
+/** The summary laid onto memory as it is at write time, never onto the copy read before the summarizer ran. */
+function mergeSummaryInto(latest: CompanionCareMemory, patch: CompanionMemorySummaryPatch): CompanionCareMemory {
+  return {
+    ...latest,
+    ...patch,
+    relationshipFacts: keepAll(latest.relationshipFacts, patch.relationshipFacts),
+    favoriteMoments: keepAll(latest.favoriteMoments, patch.favoriteMoments),
+    companionSelfNotes: keepAll(latest.companionSelfNotes, patch.companionSelfNotes),
+  };
+}
+
+/** One compaction per child and companion at a time (two would summarize the same talk and race their writes). */
+const compactionsInFlight = new Set<string>();
 
 function sanitizeMemoryPatch(patch: CompanionMemorySummaryPatch): CompanionMemorySummaryPatch {
   return {
@@ -386,7 +406,7 @@ function sanitizeMemoryPatch(patch: CompanionMemorySummaryPatch): CompanionMemor
       rivalryNote: sanitizeMemoryField(patch.rivalryNote),
     }),
     ...(sanitizeMemoryList(patch.companionSelfNotes) && {
-      companionSelfNotes: sanitizeMemoryList(patch.companionSelfNotes)?.slice(0, 3),
+      companionSelfNotes: sanitizeMemoryList(patch.companionSelfNotes),
     }),
     // gameRecord and childGivenNames are deliberately absent: the model may read them but never write them, so a
     // summarizer can never rewrite a child's win/loss history or the names she gave her companion.
@@ -577,10 +597,10 @@ async function summarizeCompanionInteractionsWithHaiku(input: {
             rivalryNote:
               "one short line about the games they play, consistent with gameRecord; omit if no games played",
             companionSelfNotes: [
-              "up to 3 short traits the companion has shown through real interaction",
+              "up to 3 new short traits the companion has shown in these events (existing notes are kept by the app)",
             ],
-            relationshipFacts: ["stable facts to remember"],
-            favoriteMoments: ["warm moments worth recalling"],
+            relationshipFacts: ["new stable facts from these events (existing facts are kept by the app; do not repeat them)"],
+            favoriteMoments: ["new warm moments from these events worth recalling (existing ones are kept by the app)"],
           },
         }),
       },
@@ -629,6 +649,27 @@ export async function maybeCompactCompanionInteractionMemory(
 > {
   const childId = normalizeId(input.childId, "showroom");
   const companionId = normalizeId(input.companionId, "companion");
+  const key = `${childId}:${companionId}`;
+  if (compactionsInFlight.has(key)) {
+    console.log(` 🎮 [companion-memory] [compact_skip] [in_flight] child=${childId} companion=${companionId}`);
+    return { compacted: false, reason: "in_flight", eventCount: 0 };
+  }
+  compactionsInFlight.add(key);
+  try {
+    return await compactOnce(childId, companionId, opts);
+  } finally {
+    compactionsInFlight.delete(key);
+  }
+}
+
+async function compactOnce(
+  childId: string,
+  companionId: string,
+  opts: CompanionInteractionCompactionOptions,
+): Promise<
+  | { compacted: true; eventCount: number; filePath: string; memory: CompanionCareMemory }
+  | { compacted: false; reason: string; eventCount: number }
+> {
   const relationship = ensureCompanionRelationship(childId, companionId, opts);
   const events = eventsAfterLastCompaction(
     readCompanionInteractionEvents(childId, companionId, opts),
@@ -655,14 +696,15 @@ export async function maybeCompactCompanionInteractionMemory(
   });
   const patch = sanitizeMemoryPatch(summary);
   const latestEvent = events[events.length - 1];
+  // Part 5a: merged onto memory as it is now. A nickname or game result saved while the summarizer ran is kept.
+  const latest = ensureCompanionRelationship(childId, companionId, opts);
   const nextMemory: CompanionCareMemory = {
-    ...relationship.memory,
-    ...patch,
+    ...mergeSummaryInto(latest.memory, patch),
     lastCompanionInteractionCompactedAt: latestEvent.createdAt,
     lastCompanionInteractionId: latestEvent.id,
-    interactionSummaryRevision: (relationship.memory.interactionSummaryRevision ?? 0) + 1,
+    interactionSummaryRevision: (latest.memory.interactionSummaryRevision ?? 0) + 1,
   };
-  relationship.save(nextMemory);
+  latest.save(nextMemory);
   // Her living profile: what she said about herself, extracted by its own step (the relationship summary left it out
   // 3 of 3 times in a replay of a real call), then kept only when her own words in this call carry it.
   if (events.some((event) => !event.activityContext && event.questionText.trim())) {
@@ -674,7 +716,7 @@ export async function maybeCompactCompanionInteractionMemory(
   return {
     compacted: true,
     eventCount: events.length,
-    filePath: relationship.filePath,
+    filePath: latest.filePath,
     memory: nextMemory,
   };
 }

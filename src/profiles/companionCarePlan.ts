@@ -10,6 +10,7 @@ import type { CompanionCarePlan, CompanionWearing } from "../shared/companionCar
 import { normalizeCreatureState } from "../engine/creatureCareEngine";
 import { resolveMatildaReadPath } from "./legacyHikariRead";
 import { mirrorRewardReceipts } from "../engine/rewardLedger";
+import { readJsonKeepingCorrupt, writeJsonAtomic } from "../utils/atomicJson";
 
 export type CompanionCareChartInput = {
   childId: string;
@@ -48,10 +49,7 @@ function readJson<T>(file: string): T | null {
   }
 }
 
-function writeJson(file: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(value, null, 2), "utf8");
-}
+const writeJson = writeJsonAtomic;
 
 function normalizeWearing(value: unknown): Record<string, CompanionWearing> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -140,8 +138,9 @@ export function loadCompanionCarePlanForChart(
 ): LoadedCompanionCarePlan {
   const filePath = carePlanPath(chart);
   // Matilda's plan saved as hikari.json during the 11/10 merge is read as hers; saves go to matilda.json.
-  const existing = readJson<CompanionCarePlan>(
+  const existing = readJsonKeepingCorrupt<CompanionCarePlan>(
     resolveMatildaReadPath(chart.childId, chart.companion.presetId, filePath),
+    "companion-care",
   );
   if (existing) {
     return {
@@ -173,8 +172,16 @@ export function saveCompanionCarePlan(
   chart: CompanionCareChartInput,
   plan: CompanionCarePlan,
 ): void {
-  writeJson(carePlanPath(chart), {
+  const filePath = carePlanPath(chart);
+  // Part 5a: a care save changes coins, vitals, inventory and pets only. Memory is taken from the file as it is now,
+  // so a save made from an earlier read never rolls back a nickname, game result or summary saved in between.
+  const latest = readJsonKeepingCorrupt<Partial<CompanionCarePlan>>(
+    resolveMatildaReadPath(chart.childId, chart.companion.presetId, filePath),
+    "companion-care",
+  );
+  writeJson(filePath, {
     ...plan,
+    ...(latest?.memory && { memory: latest.memory }),
     childId: chart.childId,
     companionId: chart.companion.presetId,
     updatedAt: new Date().toISOString(),

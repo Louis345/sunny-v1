@@ -20,7 +20,8 @@ const chartReady = () => Boolean(process.env.SUNNY_CHART_DIR?.trim());
  * words in this call. Everything else is logged and dropped. Never throws into the call.
  */
 export function recordLivingFactsFromCall(input: { childId: string; companionId: string; events: CallEvent[]; proposed: unknown; sessionId?: string }): number {
-  const proposed = Array.isArray(input.proposed) ? input.proposed.slice(0, 6) as ProposedChildFact[] : [];
+  // AC6: every fact the extractor may return (its tool allows 8) is considered; none is cut for count.
+  const proposed = Array.isArray(input.proposed) ? input.proposed as ProposedChildFact[] : [];
   if (!proposed.length) return 0;
   if (!chartReady()) {
     console.log(` 🎮 [living-profile] [facts] [skipped] child=${input.childId} reason=no_chart_dir proposed=${proposed.length}`);
@@ -36,10 +37,16 @@ export function recordLivingFactsFromCall(input: { childId: string; companionId:
       const why = fact?.speaker !== "child" ? "someone_else" : !quote || !sources.length ? "quote_not_in_her_words" : !KINDS.has(fact.kind) || !fact.topic?.trim() || !fact.statement?.trim() ? "malformed" : null;
       if (why) { console.log(` 🎮 [living-profile] [fact] [dropped] child=${input.childId} reason=${why} topic=${JSON.stringify(fact?.topic ?? "")}`); continue; }
       const factId = `fact:${crypto.createHash("sha256").update(`${input.childId}:${fact.topic.trim().toLowerCase()}:${plain(quote)}:${sources[0].id}`).digest("hex").slice(0, 20)}`;
-      recordFact(db, "child.fact_learned", { factId, topic: fact.topic.trim().slice(0, 80), kind: fact.kind as never, statement: fact.statement.trim().slice(0, 600), quote: quote.slice(0, 600),
-        speaker: "caller_child", sessionId: input.sessionId ?? `call:${input.companionId}:${sources[0].createdAt}`, companionId: input.companionId, sourceEventIds: sources.map(event => event.id),
-        ...(JUDGMENTS.has(String(fact.judgment)) && { judgment: fact.judgment as never }) },
-        { occurred_at: sources[0].createdAt });
+      // Part 5a: one fact that cannot be written (an id clash with a reworded earlier fact) skips only itself.
+      try {
+        recordFact(db, "child.fact_learned", { factId, topic: fact.topic.trim().slice(0, 80), kind: fact.kind as never, statement: fact.statement.trim().slice(0, 600), quote: quote.slice(0, 600),
+          speaker: "caller_child", sessionId: input.sessionId ?? `call:${input.companionId}:${sources[0].createdAt}`, companionId: input.companionId, sourceEventIds: sources.map(event => event.id),
+          ...(JUDGMENTS.has(String(fact.judgment)) && { judgment: fact.judgment as never }) },
+          { occurred_at: sources[0].createdAt });
+      } catch (error) {
+        console.log(` 🎮 [living-profile] [fact] [skipped] child=${input.childId} reason=${error instanceof Error ? error.message : String(error)} topic=${JSON.stringify(fact.topic)}`);
+        continue;
+      }
       kept += 1;
       console.log(` 🎮 [living-profile] [fact] [recorded] child=${input.childId} companion=${input.companionId} topic=${JSON.stringify(fact.topic)}`);
     }
