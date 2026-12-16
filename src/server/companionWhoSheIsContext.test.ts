@@ -28,9 +28,10 @@ vi.mock("./livingProfileFacts", async (importOriginal) => ({
 }));
 vi.mock("./companionWorldFacts", () => ({ companionWorldLines: () => "It is a snowy Saturday." }));
 vi.mock("./todaysPlayFacts", () => ({ todaysPlayLines: () => undefined }));
+const ensureCompanionRelationship = vi.fn(() => ({ memory }));
 vi.mock("./companionInteractionMemory", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./companionInteractionMemory")>()),
-  ensureCompanionRelationship: () => ({ memory }),
+  ensureCompanionRelationship: (...args: unknown[]) => ensureCompanionRelationship(...(args as [])),
   readCompanionCareMemoryForPrompt: () => memory,
   recordCompanionInteractionEvent: vi.fn(),
   maybeCompactCompanionInteractionMemory: vi.fn(async () => null),
@@ -52,4 +53,13 @@ it("gives homework the same who-she-is block a video call gets", async () => {
   expect(call).toBeTruthy();
   const homework = buildActivityCompanionContext({ childId: "lab-child", companionId: "Elli", presence: "summoned", snapshot: null });
   expect(homework).toContain(call!);
+});
+
+it("only reads memory in homework: a homework turn never creates a relationship file", async () => {
+  // CI catch on this change: building a homework turn created companion_relationships/charlotte.json in the real
+  // creator context, because the call path's first-contact helper creates the file. Homework turns read; calls create.
+  const { buildActivityCompanionContext } = await import("./urgentLearningSupport");
+  ensureCompanionRelationship.mockClear();
+  buildActivityCompanionContext({ childId: "lab-child", companionId: "Elli", presence: "summoned", snapshot: null });
+  expect(ensureCompanionRelationship).not.toHaveBeenCalled();
 });

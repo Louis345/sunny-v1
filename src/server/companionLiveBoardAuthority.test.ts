@@ -57,8 +57,8 @@ vi.mock("./companionInteractionMemory", () => ({
   maybeCompactCompanionInteractionMemory: vi.fn(),
   recordCompanionInteractionEvent: vi.fn(),
   readCompanionInteractionEvents: () => [],
-  // Homework reads the companion's memory through the same who-she-is block her calls use (December 2026).
-  ensureCompanionRelationship: () => ({ memory: rememberedMemory }),
+  // Homework reads the companion's memory (never creates it) through the who-she-is block her calls use (December 2026).
+  readCompanionCareMemoryForPrompt: () => rememberedMemory,
 }));
 
 describe("Elli's live board is the only source of where Ila is", () => {
