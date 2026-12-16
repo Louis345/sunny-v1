@@ -104,3 +104,36 @@ it("reads only saved learning cycles from her folder and builds without a chart"
     expect(renderValueReport(buildValueReport({ childId: "lab-child", cycles, events: [] }))).toContain("Minutes and AI cost: not recorded");
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+// FREE-01 AC10: the 30-day trial report. It prints every success row per child with n, missing and "unknown" and never
+// decides keep or remove. Invented lab values only.
+it("prints the free-builder trial rows with their counts, unknowns and missing, and decides nothing", async () => {
+  const { buildFreeBuilderReport, renderFreeBuilderReport } = await import("./valueReport");
+  const at = (d: number, h = 15) => `2026-12-${String(d).padStart(2, "0")}T${h}:00:00.000Z`;
+  const game = (nodeId: string, role: string, builtAt: string, extra: Record<string, unknown> = {}, mechanic?: string) => ({ nodeId, role, title: nodeId, state: "completed", implementationType: "generated-game",
+    artifactBinding: { creativeProvenance: { builderModel: "claude-opus-5-5", builtAt, ...(mechanic ? { mechanic } : {}) } }, evidenceContract: { itemContracts: { [`${nodeId}-a`]: {}, [`${nodeId}-b`]: {} } }, ...extra });
+  const cycle = { childId: "lab-child", homeworkId: "hw-free", domain: "math", createdAt: at(16), updatedAt: at(20), assignment: { title: "Lab" }, decisionHistory: [],
+    boards: [{ boardId: "board-1", nodeIds: ["g1", "q1"] }, { boardId: "board-2", nodeIds: ["g2"] }],
+    nodes: [game("g1", "baseline", at(16), {}, "sort lanterns"), game("q1", "quest", at(17), { buildFrom: "g1" }, "sort lanterns"), game("g2", "baseline", at(18), { state: "active" }), game("old", "baseline", at(1), {}, "too early")],
+    observations: [obs("activity:s1:g1", "g1-a", true, at(16)), obs("activity:s1:g1", "g1-b", false, at(16, 16)), obs("activity:s2:q1", "q1-a", true, at(17)),
+      obs("activity:s3:g2", "g2-a", true, at(19))] } as never;
+  const events = [
+    ev("ai_usage.recorded", { sessionId: null, familyDay: "2026-12-16", model: "m", part: "unnamed", calls: 1, costUsd: 0.4, source: "outside_session", nodeId: "g1", boardId: "board-1" }, at(16)),
+    ev("ai_usage.recorded", { sessionId: null, familyDay: "2026-12-17", model: "m", part: "unnamed", calls: 1, costUsd: 0.6, source: "outside_session", nodeId: "q1", boardId: "board-1" }, at(17)),
+    ev("ai_usage.recorded", { sessionId: "s1", familyDay: "2026-12-16", model: "m", part: "planner", calls: 1, costUsd: 0.2, source: "session" }, at(16)),
+    ev("encounter.rated", { homeworkId: "hw-free", nodeId: "q1", role: "quest", rating: "yes", ratedBy: "owner", ratedOn: "2026-12-17", note: null }, at(17)),
+    ev("session.started", { sessionId: "s1", childId: "lab-child", startedAt: at(16) }, at(16)),
+  ];
+  const report = buildFreeBuilderReport({ childId: "lab-child", cycles: [cycle], events, from: "2026-12-16", through: "2027-01-14" });
+  expect(report.mechanics).toMatchObject({ games: 3, declared: 2, unknown: 1, distinct: 1, largest: { mechanic: "sort lanterns", count: 2 } });
+  expect(report.completion).toMatchObject({ started: 3, everyItemTried: 1, gameReported: 2 });
+  expect(report.cost).toMatchObject({ boards: [{ boardId: "board-1", usd: 1, games: 2 }], unlinkedRows: 1 });
+  expect(report.bigDeal.quest.owner).toEqual({ yes: 1, no: 0, cant_tell: 0, missing: 0 });
+  expect(report.bigDeal.quest.child).toEqual({ yes: 0, no: 0, cant_tell: 0, missing: 1 });
+  expect(report.laterDay.new.verdict).toBe("inconclusive");
+  const text = renderFreeBuilderReport(report);
+  expect(text).toMatch(/S1[^\n]*3 new games[^\n]*1 unknown/);
+  expect(text).toMatch(/S4[^\n]*not in the record/);
+  expect(text).toMatch(/decides nothing/i);
+  expect(text).not.toMatch(/\b(keep|remove|roll back)\b/i);
+});

@@ -8,78 +8,93 @@ import { adaptiveProgressionModel } from "./directMathExperience";
 import { GAME_VERDICTS, encounterHistory, normalizeGameVerdict, shelfFrom } from "./gameTrackRecord";
 import type { LearningCycleRecordV2 } from "./learningCycleRepository";
 
-// Owner, 2026-12-07, after a five-model Boss bench both children loved: Quest and Boss stops are always a new game, so
-// each one is a surprise and an honest check of what she has mastered. On the kiosk, 23 of 31 Quest/Boss stops had been
-// a library repeat or a built-in (one library Boss four times; the twins got each other's games). Opus 5.5 builds
-// Quest and Boss; Sonnet 5.5 builds everything else. Finished Quest/Boss games grow her own shelf for practice stops.
+// Owner, 2026-12-07, after a five-model Boss bench both children loved: Opus 5.5 builds Quest and Boss; Sonnet 5.5
+// builds everything else. FREE-01 (owner 2026-12-15): whether a Quest or Boss is a new game or a familiar mechanic is
+// the AI's call. What stays in code is the honest check: her own items, unseen problems with check_first in math, her
+// list words hidden in spelling, never a teach game, never another child's game (contract 64).
 
-describe("Quest and Boss are always a new game", () => {
-  it("never places a library game on a Quest or Boss; a library game goes on a practice step", () => {
-    expect(libraryGameForStep("opus-reina", "quest")).toBeUndefined();
-    expect(libraryGameForStep("fable-reina", "boss")).toBeUndefined();
+describe("a Quest or Boss may be a new game or a familiar one; the check stays honest", () => {
+  it("places her own library game on a Quest or Boss, never a teach game there, never her twin's", () => {
+    expect(libraryGameForStep("opus-reina", "quest")).toBe("opus-reina");
+    expect(libraryGameForStep("fable-reina", "boss")).toBe("fable-reina");
     expect(libraryGameForStep("opus-reina", "baseline")).toBe("opus-reina");
     expect(libraryGameForStep("elli-classroom", "baseline")).toBe("elli-classroom");
     expect(libraryGameForStep("elli-classroom", "quest")).toBeUndefined();
-  });
-
-  it("never serves her twin's library game, even from an older saved decision", () => {
+    expect(libraryGameForStep("opus-reina", "quest", "ila")).toBeUndefined();
     expect(libraryGameForStep("opus-reina", "baseline", "ila")).toBeUndefined();
     expect(libraryGameForStep("opus-reina", "baseline", "reina")).toBe("opus-reina");
     expect(libraryGameForStep("elli-classroom", "baseline", "ila")).toBe("elli-classroom");
   });
 
-  it("offers a child only her own library games, never her twin's", () => {
+  it("offers a child only her own library games, never her twin's, for any step", () => {
     expect(libraryGameOffer({ subject: "math", encounterOffered: true, childId: "reina" }).games.map(game => game.id).sort()).toEqual(["fable-reina", "opus-reina"]);
     expect(libraryGameOffer({ subject: "math", encounterOffered: true, childId: "ila" }).games).toEqual([]);
-    expect(libraryGameOffer({ subject: "math", encounterOffered: true, childId: "reina" }).line).not.toMatch(/on your quest or boss step/i);
+    expect(libraryGameOffer({ subject: "math", encounterOffered: true, childId: "reina" }).line).not.toMatch(/always a new game/i);
   });
 
   const problem = (id: string, prompt: string, expected: number) => ({ id, prompt, response: { mode: "numeric", expected, acceptedForms: [String(expected)] },
     lineage: { exposure: "unseen", measurementRole: "practice" } }) as never;
+  const played = [{ nodeId: "g1", title: "Title Match", answers: 8, right: 7 }];
   const facts = (): SuccessorFacts => ({
-    builtIns: [], rerunnable: () => true, evaluationIds: [], allowedActions: ["generate_quest"], idPrefix: "next",
-    activities: [{ id: "generated-game", checkpoint: false, setup: { type: "generated-game" } }, { id: "number-line", checkpoint: true, setup: { type: "number-line" } }],
-    problems: [problem("hw-r-1", "Share 12 counters into 3 equal groups.", 4), problem("hw-r-2", "How many groups of 5 make 20?", 4)],
-    libraryGames: { games: [{ id: "opus-reina", title: "Squad Gym", role: "quest" }] },
-  });
+    builtIns: [], rerunnable: () => true, evaluationIds: [], allowedActions: ["generate_quest"], idPrefix: "next", playedGames: played, gameVerdicts: true,
+    activities: [{ id: "generated-game", checkpoint: false, setup: { type: "generated-game" } }, { id: "number-line", checkpoint: true, setup: { type: "number-line" } }, { id: "number-line:teach", checkpoint: false, setup: { type: "number-line" } }],
+    problems: [problem("hw-r-1", "Share 12 counters into 3 equal groups.", 4), problem("hw-r-2", "How many groups of 5 make 20?", 4)], answeredProblemIds: ["hw-r-2"],
+    libraryGames: { games: [{ id: "opus-reina", title: "Squad Gym", role: "quest" }, { id: "elli-classroom", title: "Elli's Classroom", role: "teach" }] },
+  } as SuccessorFacts);
   const addStep = () => spellingSuccessorToolkit(facts()).tools.find(tool => tool.name === "add_step")!;
   const step = (extra: Record<string, unknown>) => ({ built_in: "generated-game", problems: ["hw-r-1"], check_first: true, title: "Lantern Vault", purpose: "Check sharing on her own.",
-    story: "The vault opens for fair shares.", picture: "A glowing vault", ...extra });
+    story: "The vault opens for fair shares.", picture: "A glowing vault", encounter: "quest", ...extra });
   const decided = () => ({ next: 0, steps: [], decision: { progressionAction: "generate_quest" } }) as never;
+  const run = (extra: Record<string, unknown>) => { const tool = addStep(), state = decided(); const out = tool.run(state, tool.schema.parse(step(extra))); return { out, state: state as { steps: Array<Record<string, unknown>> } }; };
 
-  it("refuses a library game on the Quest step and accepts it on a practice step", () => {
-    const tool = addStep();
-    const refused = tool.run(decided(), tool.schema.parse(step({ encounter: "quest", library_game: "opus-reina" })));
-    expect(refused.ok).toBe(false);
-    expect(refused.ok ? "" : refused.error).toMatch(/always a new game/i);
-    const practice = tool.run(decided(), tool.schema.parse(step({ encounter: "none", check_first: false, library_game: "opus-reina" })));
-    expect(practice.ok).toBe(true);
+  it("accepts and records her library game or a game to build from on the Quest step", () => {
+    const library = run({ library_game: "opus-reina" });
+    expect(library.out.ok).toBe(true);
+    expect(library.state.steps[0]).toMatchObject({ encounter: "quest", libraryGame: "opus-reina", problemIds: ["hw-r-1"], checkFirst: true });
+    const from = run({ build_from: "g1" });
+    expect(from.out.ok).toBe(true);
+    expect(from.state.steps[0]).toMatchObject({ encounter: "quest", buildFrom: "g1" });
   });
 
-  it("refuses a menu game that is not built new for her on the Quest step", () => {
-    const tool = addStep();
-    const out = tool.run(decided(), tool.schema.parse(step({ encounter: "quest", built_in: "number-line" })));
-    expect(out.ok).toBe(false);
-    expect(out.ok ? "" : out.error).toMatch(/generated-game/);
+  it("still refuses a math Quest on problems she has answered, or without check_first, whatever its game", () => {
+    for (const extra of [{ library_game: "opus-reina", problems: ["hw-r-2"] }, { build_from: "g1", check_first: false }, { problems: ["hw-r-2"] }]) {
+      const { out } = run(extra);
+      expect(out.ok).toBe(false);
+      expect(out.ok ? "" : out.error).toMatch(/has not seen, on her own/);
+    }
+  });
+
+  it("still refuses a teach game or a game that does not check her on the Quest step", () => {
+    const teach = run({ library_game: "elli-classroom" });
+    expect(teach.out.ok).toBe(false);
+    expect(teach.out.ok ? "" : teach.out.error).toMatch(/teaches/);
+    const practice = run({ built_in: "number-line:teach" });
+    expect(practice.out.ok).toBe(false);
+    expect(practice.out.ok ? "" : practice.out.error).toMatch(/checks her on her own/);
+    expect(run({ built_in: "number-line" }).out.ok).toBe(true);
   });
 });
 
-describe("spelling Quest and Boss are new games too", () => {
+describe("a spelling Quest or Boss checks her hidden words, in a new or a familiar game", () => {
   const spellingFacts = (): SuccessorFacts => ({
-    builtIns: [{ nodeId: "radar-check", title: "Radar Check", implementationType: "word-radar", wordIds: ["w-1"], responseMode: "typed", checkpoint: true }],
-    activities: [{ id: "generated-game", checkpoint: false, setup: { type: "generated-game" } }, { id: "word-radar:hidden", checkpoint: true, setup: { type: "word-radar" } }],
-    rerunnable: () => true, evaluationIds: [], allowedActions: ["generate_quest"], idPrefix: "next",
+    builtIns: [{ nodeId: "radar-check", title: "Radar Check", implementationType: "word-radar", wordIds: ["w-1"], responseMode: "typed", checkpoint: true },
+      { nodeId: "word-tour", title: "Word Tour", implementationType: "visual-explainer", wordIds: ["w-1"], responseMode: "typed", checkpoint: false }],
+    activities: [{ id: "generated-game", checkpoint: false, setup: { type: "generated-game" } }, { id: "word-radar:hidden", checkpoint: true, setup: { type: "word-radar" } }, { id: "letter-rush:read", checkpoint: false, setup: { type: "letter-rush" } }],
+    rerunnable: () => true, evaluationIds: [], allowedActions: ["generate_quest"], idPrefix: "next", playedGames: [{ nodeId: "g1", title: "Title Match", answers: 4, right: 3 }], gameVerdicts: true,
   } as unknown as SuccessorFacts);
-  const spellingStep = (built_in: string) => ({ built_in, words: ["w-1"], title: "Lantern Vault", purpose: "Check her words.", story: "The vault opens.", picture: "A vault", encounter: "quest" });
+  const spellingStep = (built_in: string, extra: Record<string, unknown> = {}) => ({ built_in, words: ["w-1"], title: "Lantern Vault", purpose: "Check her words.", story: "The vault opens.", picture: "A vault", encounter: "quest", ...extra });
   const decided = () => ({ next: 0, steps: [], decision: { progressionAction: "generate_quest" } }) as never;
 
-  it("refuses a hidden-word check or a re-run as the Quest, and accepts a new game", () => {
+  it("accepts a new game, a game to build from, a hidden-word check or a re-run of a check; refuses practice that shows her words", () => {
     const tool = spellingSuccessorToolkit(spellingFacts()).tools.find(row => row.name === "add_step")!;
-    for (const id of ["word-radar:hidden", "radar-check"]) {
+    for (const id of ["generated-game", "word-radar:hidden", "radar-check"]) expect(tool.run(decided(), tool.schema.parse(spellingStep(id))).ok).toBe(true);
+    const state = decided() as { steps: Array<Record<string, unknown>> };
+    expect(tool.run(state as never, tool.schema.parse(spellingStep("generated-game", { build_from: "g1" }))).ok).toBe(true);
+    expect(state.steps[0]).toMatchObject({ encounter: "quest", buildFrom: "g1" });
+    for (const id of ["letter-rush:read", "word-tour"]) {
       const out = tool.run(decided(), tool.schema.parse(spellingStep(id)));
-      expect(out.ok ? "" : out.error).toMatch(/always a new game built for her/);
+      expect(out.ok ? "" : out.error).toMatch(/checks her on her own/);
     }
-    expect(tool.run(decided(), tool.schema.parse(spellingStep("generated-game"))).ok).toBe(true);
   });
 });
 
@@ -123,10 +138,9 @@ describe("room to be creative", () => {
     expect(withoutSecurityRule(`${GAME_CSP}<p>game</p>`)).toBe("<p>game</p>");
   });
 
-  it("asks for an intense, rewarding Quest/Boss and lets it use any approved library", () => {
-    expect(ENCOUNTER_GOAL.boss).toMatch(/intense/i);
-    expect(ENCOUNTER_GOAL.boss).toMatch(/impress her any way you can/i);
-    expect(ENCOUNTER_GOAL.quest).toMatch(/new/i);
+  it("says what a Quest and a Boss are for, with no genre, mood or novelty order", () => {
+    expect(ENCOUNTER_GOAL.quest).toMatch(/on her own with things she has not seen before/);
+    for (const goal of Object.values(ENCOUNTER_GOAL)) expect(goal).not.toMatch(/intense|impress her|invent something new|fight/i);
   });
 
   it("puts no size cap on a game", () => {
@@ -141,16 +155,19 @@ const node = (nodeId: string, role: string, title: string) => ({ nodeId, role, t
 const cycle = (childId: string, homeworkId: string, nodes: unknown[]) => ({ childId, homeworkId, domain: "math", nodes, observations: [], decisionHistory: [] }) as unknown as LearningCycleRecordV2;
 
 describe("her library grows from Quest and Boss", () => {
-  it("puts her finished Quest and Boss games on her shelf, and never her twin's", () => {
+  it("puts her finished Quest and Boss games on her shelf, and never her twin's (they may come back on any step)", () => {
     const cycles = [cycle("kid-a", "hw-1", [node("q1", "quest", "Lantern Vault"), node("b1", "boss", "Moon Titan"), node("p1", "baseline", "Counter Camp")]),
       cycle("kid-b", "hw-1", [node("q9", "quest", "Twin's Quest")])];
     const shelf = shelfFrom(cycles, { childId: "kid-a", homeworkId: "hw-2", domain: "math" });
     expect(shelf.map(game => game.title).sort()).toEqual(["Counter Camp", "Lantern Vault", "Moon Titan"]);
   });
 
-  it("lists the Quest and Boss games she already has, so the next one is new", () => {
-    const cycles = [cycle("kid-a", "hw-1", [node("q1", "quest", "Lantern Vault"), node("p1", "baseline", "Counter Camp")]), cycle("kid-b", "hw-1", [node("b9", "boss", "Twin's Boss")])];
-    expect(encounterHistory(cycles, { childId: "kid-a", domain: "math" })).toEqual(["Lantern Vault (quest)"]);
+  it("lists the Quest and Boss games she already has as cards: role, mechanic or unknown, how far she played, first tries alone", () => {
+    const cycles = [cycle("kid-a", "hw-1", [node("q1", "quest", "Lantern Vault"), node("p1", "baseline", "Counter Camp"), { ...node("b1", "boss", "Moon Titan"), state: "ready" }]), cycle("kid-b", "hw-1", [node("b9", "boss", "Twin's Boss")])];
+    expect(encounterHistory(cycles, { childId: "kid-a", domain: "math" })).toEqual([
+      { title: "Lantern Vault", role: "quest", subject: "math", homeworkId: "hw-1", mechanic: "unknown", reusedFrom: "new", play: "finished", answers: 0, right: 0, firstTriesAlone: "0 right of 0" },
+      { title: "Moon Titan", role: "boss", subject: "math", homeworkId: "hw-1", mechanic: "unknown", reusedFrom: "new", play: "built, not played", answers: 0, right: 0, firstTriesAlone: "0 right of 0" },
+    ]);
   });
 });
 

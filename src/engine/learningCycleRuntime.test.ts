@@ -1116,12 +1116,14 @@ describe("canonical learning cycle runtime", () => {
     }, { rootDir });
 
     const prompt = String((request?.messages as Array<{ content?: unknown }>)[0]?.content ?? "");
-    // One observation at confidence 0.25 is withheld: shown to the Planner it
+    // One observation at confidence 0.25 was once withheld: shown to the Planner it
     // became "(avoid competition/control pressure per her chart)" and stripped
     // the stakes out of the generated Quest.
-    expect(prompt).not.toContain('"dimension": "competition"');
-    expect(prompt).not.toContain('"negativeWeight": 0.25');
-    expect(prompt).toContain('"unmeasuredDimensions"');
+    // FREE-01: shown as a fact with its count and confidence, labelled weak; never withheld, never an instruction.
+    expect(prompt).toContain('"dimension": "competition"');
+    expect(prompt).toContain('"weak": true');
+    expect(prompt).toContain("facts, not instructions");
+    expect(prompt).not.toMatch(/too weak(ly evidenced)? to act on/);
     expect(prompt).toContain("not a prohibition");
     expect(prompt).toContain("choice-one");
     expect(prompt).not.toContain("promptDirectives");
