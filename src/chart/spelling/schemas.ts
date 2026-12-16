@@ -114,6 +114,8 @@ export const schemas = {
     'game.placed': z.strictObject({ homeworkId: text, nodeId: text, title: text, role: text, action: z.enum(['new', 'reuse', 'repair', 'enhance']), from: text.nullable() }),
     'game.judged': z.strictObject({ homeworkId: text, nodeId: text, verdict: z.enum(['new', 'reuse', 'repair', 'enhance', 'retire', 'watch']), why: text, change: text.nullable() }),
     'game.retired': z.strictObject({ homeworkId: text, nodeId: text, why: text }),
+    // SPEED-01 (owner, 2026-12-16): the first time her kiosk read her new board as ready to play (occurred_at).
+    'board.seen': z.strictObject({ homeworkId: text, boardId: text, subject: text, publishedAt: instant }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -137,6 +139,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
     'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
     'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner'],
+    'board.seen': ['system'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -223,6 +226,7 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'game.placed': key = [p.homeworkId, p.nodeId]; break;
         case 'game.judged': key = [p.homeworkId, p.nodeId, p.verdict, p.why, p.change]; break;
         case 'game.retired': key = [p.homeworkId, p.nodeId, p.why]; break;
+        case 'board.seen': key = [p.homeworkId, p.boardId]; break;
     }
     return eventId(type, key);
 }
