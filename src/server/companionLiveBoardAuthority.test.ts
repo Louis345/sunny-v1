@@ -48,14 +48,17 @@ const cycle = {
 };
 
 vi.mock("../profiles/childChart", () => ({ getChildChart: () => ({ learningCycle: cycle }) }));
+const rememberedMemory = {
+  lastSessionSummary: "Ila and Elli played Word Island: Trophy Hunt and she reached Round 7. They laughed a lot.",
+  relationshipFacts: ["Ila's favorite color is green", "Ila left off at Word Island: Trophy Hunt on Round 7"],
+  favoriteMoments: ["Ila's cookie joke landing perfectly"],
+};
 vi.mock("./companionInteractionMemory", () => ({
   maybeCompactCompanionInteractionMemory: vi.fn(),
   recordCompanionInteractionEvent: vi.fn(),
-  readCompanionCareMemoryForPrompt: () => ({
-    lastSessionSummary: "Ila and Elli played Word Island: Trophy Hunt and she reached Round 7. They laughed a lot.",
-    relationshipFacts: ["Ila's favorite color is green", "Ila left off at Word Island: Trophy Hunt on Round 7"],
-    favoriteMoments: ["Ila's cookie joke landing perfectly"],
-  }),
+  readCompanionInteractionEvents: () => [],
+  // Homework reads the companion's memory through the same who-she-is block her calls use (December 2026).
+  ensureCompanionRelationship: () => ({ memory: rememberedMemory }),
 }));
 
 describe("Elli's live board is the only source of where Ila is", () => {

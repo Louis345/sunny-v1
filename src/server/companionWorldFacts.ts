@@ -111,7 +111,7 @@ function schoolLine(result: SchoolResult, lastTalkWithYou: string | undefined): 
 export function formatCompanionWorldFacts(input: CompanionWorldInput): string | undefined {
   const today = familyDay(input.now);
   const lines = [
-    "Her world right now (facts, not a script: mention any of it only if it fits the moment, in your own words; never recite it):",
+    "Her world right now (facts, not a script; whether any of it fits the moment is yours to judge):",
     `Today is ${spokenDay(today)}; it is ${SKY_WORDS[input.skyMood]} where she lives.`,
   ];
   if (input.weather) {
@@ -154,7 +154,7 @@ export function previousConversationEnd(times: string[], now: Date): string | un
 export function companionWorldLines(
   childId: string,
   companionId: string,
-  opts: { rootDir?: string; now?: Date; weather?: LiveWeather | null } = {},
+  opts: { rootDir?: string; now?: Date; weather?: LiveWeather | null; chart?: Pick<ReturnType<typeof getChildChart>, "demographics"> } = {},
 ): string | undefined {
   const now = opts.now ?? new Date();
   let weather = opts.weather;
@@ -175,7 +175,7 @@ export function companionWorldLines(
   const anyone = attempt("anyone_talk", () => readCompanionInteractionEvents(childId, null, { rootDir: opts.rootDir })
     .filter((event) => event.companionId !== companionId.toLowerCase()).at(-1), undefined);
   const schoolResults = attempt("school_results", () => schoolResultsFromCycles(readCanonicalCycles(childId, opts.rootDir)), [] as SchoolResult[]);
-  const birthDate = attempt("birthday", () => getChildChart(childId, { rootDir: opts.rootDir }).demographics?.birthDate, undefined);
+  const birthDate = attempt("birthday", () => (opts.chart ?? getChildChart(childId, { rootDir: opts.rootDir })).demographics?.birthDate, undefined);
   const text = formatCompanionWorldFacts({
     now,
     skyMood: skyMoodNow(now),
