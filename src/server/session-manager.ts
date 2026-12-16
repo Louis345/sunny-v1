@@ -61,6 +61,7 @@ import { grantSpellingHelpOnRequest, markCurrentSpellingSupport, recordSpellingA
 import { createSpeechTools, speechScopeFor } from "./companionSpeechTools";
 import { createReplayWordTools } from "./companionReplayTool";
 import { createSubjectDoorTools } from "./companionSubjectDoorTool";
+import { companionBoardCoreTools } from "./companionCoreTools";
 import { RoomTalkBuffer, saveSessionChildFacts, summarizeAndSaveRoomTalk } from "./roomTalk";
 import type { HomeworkExtractionResult } from "../agents/psychologist/psychologist";
 import { GameBridge } from "./game-bridge";
@@ -2045,8 +2046,7 @@ export class SessionManager {
       }, () => speechScopeFor(this.currentBoardSnapshot)),
     };
     if (slimVoice) {
-      // Kiosk companion: 5 tools at most (owner, 2026-11-25; companionToolBudget.test.ts). Saori 11/18–11/25 used only these.
-      const { companionAct, recordChildSignal, recordProductIssue } = baseTools;
+      // Kiosk companion: 5 tools at most, counted on the final list (owner 2026-11-25; companionToolBudget.test.ts).
       const { takeGameScreenshot: _unusedOnKiosk, ...voiceTools } = screenshotTools;
       // Her subject doors (2026-12-01): only where a door is reachable, never beside the spelling-help tool.
       const doorTools = Object.keys(replayTools).length ? {} : createSubjectDoorTools({
@@ -2054,7 +2054,7 @@ export class SessionManager {
         opened: (result, words) => this.send("subject_door_opened", { domain: result.domain, switched: result.switched, via: "voice", words }),
         record: (action, fields) => this.recordDebugEvent("subject-door", action, fields),
       });
-      return { companionAct, recordChildSignal, recordProductIssue, ...voiceTools, ...doorTools };
+      return { companionAct: baseTools.companionAct, ...companionBoardCoreTools(this), ...voiceTools, ...doorTools };
     }
     if (this.worksheetSession && this.worksheetMode) {
       return {

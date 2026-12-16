@@ -5,9 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { openChart } from "../chart/db";
 import { recordFact } from "../chart/spelling/record";
 import { readSoulWithCurrentFacts } from "../profiles/soulCurrentFacts";
-import { applyCompanionRelationshipToolUses } from "./companionChildFacts";
 import { recordCompanionInteractionEvent } from "./companionInteractionMemory";
-import { RECALL_ABOUT_HER_TOOL, getShowroomRelationshipTools } from "./companionShowroomTalk";
+import { LOOK_UP_TOOL, applyCompanionCoreToolUses, showroomCallTools } from "./companionCoreTools";
 import { runForgetChildFact } from "../scripts/forgetChildFact";
 import { readLivingProfile } from "./livingProfileFacts";
 
@@ -38,13 +37,14 @@ it("the Planner's soul carries what she said lately, ahead of the older profile"
 it("any companion can recall older things she said, with dates, including what a newer fact replaced", () => {
   recordCompanionInteractionEvent({ childId: "lab-reina", companionId: "elli", callSource: "showroom", relationshipState: "earned_reward", eventType: "companion_talk_completed",
     questionText: "my wrestling coach is mean", companionText: "Oh no.", commandCount: 0, visionUsed: false, createdAt: "2026-11-09T22:00:00.000Z" }, { rootDir: root });
-  expect(getShowroomRelationshipTools().map(tool => tool.name)).toContain(RECALL_ABOUT_HER_TOOL);
-  const [result] = applyCompanionRelationshipToolUses({ childId: "lab-reina", companionId: "hikari", content: [{ type: "tool_use", id: "t1", name: RECALL_ABOUT_HER_TOOL, input: { query: "wrestling" } }] }, { rootDir: root });
-  const body = JSON.parse(result.content);
+  // 12/16 (Part 4): recallAboutHer became lookUp her_words, on every surface.
+  expect(showroomCallTools({ mode: "video_call" }).map(tool => tool.name)).toContain(LOOK_UP_TOOL);
+  const [result] = applyCompanionCoreToolUses({ childId: "lab-reina", companionId: "hikari", content: [{ type: "tool_use", id: "t1", name: LOOK_UP_TOOL, input: { what: "her_words", query: "wrestling" } }] }, { rootDir: root });
   expect(result.is_error).toBe(false);
-  expect(body.facts.map((fact: { statement: string; current: boolean }) => [fact.statement, fact.current])).toEqual([
-    ["Reina doesn't like wrestling anymore; she got hurt.", true], ["Reina loves wrestling with her dad.", false]]);
-  expect(body.said).toEqual([{ on: "2026-11-09", to: "elli", herWords: "my wrestling coach is mean" }]);
+  const lines = result.content.split("\n");
+  expect(lines).toContain("- 2026-11-11, to hikari: Reina doesn't like wrestling anymore; she got hurt. Her words: \"I got hurt\"");
+  expect(lines).toContain("- 2026-11-01, to hikari: Reina loves wrestling with her dad. Her words: \"I love wrestling\" (replaced by something newer she said)");
+  expect(lines).toContain("- 2026-11-09, she said to elli: \"my wrestling coach is mean\"");
 });
 
 it("one command removes a wrong fact, and the topic falls back to the one before", async () => {

@@ -2,7 +2,6 @@ import { closetFactLines, resolveClosetFacts, type ShowroomClosetFacts } from ".
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { companionPersonaMarkdown } from "../companions/loader";
-import { sideTalkAnthropicTool } from "./companionSideTalk";
 import {
   type CompanionCommand,
   type AnimationName,
@@ -308,43 +307,6 @@ export function getShowroomCompanionActTools() {
         additionalProperties: false,
       },
     },
-  ];
-}
-
-export const REMEMBER_CHILD_GIVEN_NAME_TOOL = "rememberWhatChildCallsMe";
-export const RECALL_ABOUT_HER_TOOL = "recallAboutHer";
-
-/** The companion's own way to keep a name or role the child gives it; code stores it, the companion decides. */
-export function getShowroomRelationshipTools() {
-  return [
-    {
-      name: REMEMBER_CHILD_GIVEN_NAME_TOOL,
-      description:
-        "Remember a nickname or a role the child just gave you, so you keep it in this call and every later call. Use it when she names you or casts you as someone; do not use it for names she gives to other things.",
-      input_schema: {
-        type: "object" as const,
-        properties: {
-          name: { type: "string", description: "The nickname or role, in her words." },
-          kind: { type: "string", enum: ["nickname", "role"] },
-          childWords: { type: "string", description: "What she said when she gave it." },
-        },
-        required: ["name", "kind"],
-        additionalProperties: false,
-      },
-    },
-    {
-      name: RECALL_ABOUT_HER_TOOL,
-      description:
-        "Look up something older she told you or any of her other companions: a topic, a person, a place, a word. Returns dated facts (current or replaced by something newer) and her own words from earlier calls. Use it when she mentions something you might already know about.",
-      input_schema: {
-        type: "object" as const,
-        properties: { query: { type: "string", description: "A word or short phrase, like wrestling or her teacher." } },
-        required: ["query"],
-        additionalProperties: false,
-      },
-    },
-    // Shared with every companion in every room (owner 2026-11-15).
-    sideTalkAnthropicTool,
   ];
 }
 
@@ -865,7 +827,7 @@ export function buildShowroomTalkSystemPrompt(input: {
     // Owner 2026-11-24: persona plus the facts of the moment; no style rules (prompt sweep).
     "Your voice starts as soon as your first sentence is ready, so a short first sentence is heard sooner.",
     "She may be playing, chatting, joking, testing the call, or asking for help.",
-    `${RECALL_ABOUT_HER_TOOL} looks up what she told you or her other companions before. If she gives you a nickname or a role, ${REMEMBER_CHILD_GIVEN_NAME_TOOL} keeps it.`,
+    "lookUp reads her records (what she told you or her other companions, her pets, her schoolwork). note keeps what you noticed, including a nickname or a role she gives you.",
     "companionAct moves your body (a wave, a nod, a dance).",
     `openCompanionActivity with activityId (${COMPANION_ACTIVITY_IDS.join(", ")}) and surface=video_call_overlay opens a game on the call: ${describeCompanionActivityChoices()}.`,
     "A reply can be words, a movement, both, or nothing.",

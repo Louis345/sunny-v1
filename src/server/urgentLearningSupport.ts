@@ -243,12 +243,12 @@ export function companionScreenReport(options: { homeworkId?: string } | undefin
 }
 
 /** For a help write: true when the activity holding `activityNodeId` is on her screen (always true with no screen report). */
-export function companionActivityOnScreen(input: { childId: string; screenReport?: ScreenReport | null; activityNodeId?: string }): boolean {
+export function companionActivityOnScreen(input: { childId: string; screenReport?: ScreenReport | null; activityNodeId?: string; quiet?: boolean }): boolean {
   if (input.screenReport === undefined) return true;
   const nodeId = input.activityNodeId;
   const onScreen = resolveCompanionScreenTruth({ childId: input.childId, screenReport: input.screenReport,
     snapshot: nodeId ? { nodeId } as CurrentBoardSnapshot : null }).activityOnScreen;
-  if (!onScreen) console.log(` 🎮 [companion-help] [skipped] child=${input.childId} node=${nodeId ?? "none"} reason=no_activity_on_screen`);
+  if (!onScreen && !input.quiet) console.log(` 🎮 [companion-help] [skipped] child=${input.childId} node=${nodeId ?? "none"} reason=no_activity_on_screen`);
   return onScreen;
 }
 

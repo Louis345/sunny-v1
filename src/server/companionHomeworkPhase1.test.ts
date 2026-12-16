@@ -104,7 +104,10 @@ describe("one factual homework turn path", () => {
     expect(request.messages[0].content).toContain(liveTalk);
     expect(request.messages[0].content).not.toMatch(/one or two short sentences|gets genuinely excited|never re-introduces/i);
     expect(request.tools).toHaveProperty("companionAct");
-    expect(request.tools).toHaveProperty("recordProductIssue");
+    // 12/16 (Part 4): lookUp and note replace the record tools on the kiosk.
+    expect(request.tools).toHaveProperty("note");
+    expect(request.tools).toHaveProperty("lookUp");
+    expect(request.tools).not.toHaveProperty("recordProductIssue");
     expect(stream).toHaveBeenCalledTimes(1);
 
   });

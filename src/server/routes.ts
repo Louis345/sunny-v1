@@ -281,10 +281,6 @@ import {
   createShowroomCompanionActCommand,
   createShowroomTalkCompletedEvent,
   createShowroomTalkPhaseCommand,
-  getShowroomCompanionActivityTools,
-  getShowroomCompanionActTools,
-  getShowroomRelationshipTools,
-  getShowroomSelfLookTools,
   SELF_LOOK_SNAPSHOT_REASON,
   selfLookRequested,
   selfLookToolResults,
@@ -332,7 +328,8 @@ import {
   recordCompanionInteractionEvent,
   recordCompanionGameResult,
 } from "./companionInteractionMemory";
-import { applyCompanionRelationshipToolUses, buildCompanionCallContext } from "./companionChildFacts";
+import { buildCompanionCallContext } from "./companionChildFacts";
+import { applyCompanionCoreToolUses, showroomCallTools } from "./companionCoreTools";
 import { closetItemsNamed } from "./companionClosetFacts";
 import {
   readCompanionVideoCallTracePacket,
@@ -2377,12 +2374,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         visualSnapshot: talk.visualSnapshot,
       });
       const client = new Anthropic();
-      const showroomTools = [
-        ...getShowroomCompanionActTools(),
-        ...getShowroomCompanionActivityTools(),
-        ...getShowroomRelationshipTools(),
-        ...getShowroomSelfLookTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot }),
-      ];
+      // The final call list, counted by companionToolBudget.test.ts (owner: at most 5).
+      const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot });
       // The system prompt is static across a call (persona + room + memory);
       // caching it cuts Claude's time-to-first-token on every later turn.
       const cachedSystem: Anthropic.TextBlockParam[] = [
@@ -2475,9 +2468,10 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       );
       const requireGeneratedSpeech =
         talk.shoppingEvent?.type === "try_on_started";
-      const relationshipToolResults = applyCompanionRelationshipToolUses({
+      const relationshipToolResults = applyCompanionCoreToolUses({
         childId: talk.childId,
         companionId: talk.companionId,
+        mode: talk.mode,
         content: msg.content,
       });
       let text = extractAnthropicText(msg);
@@ -2962,12 +2956,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           visualSnapshot: talk.visualSnapshot,
         });
         const client = new Anthropic();
-        const showroomTools = [
-          ...getShowroomCompanionActTools(),
-          ...getShowroomCompanionActivityTools(),
-          ...getShowroomRelationshipTools(),
-          ...getShowroomSelfLookTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot }),
-        ];
+        const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot });
         // The stable part is cached (tools + persona/rules); this turn's facts follow uncached.
         const cachedSystem = cacheableShowroomSystem(`${system}\n${companionAbilitiesLine(showroomTools.map(tool => tool.name))}`);
         const talkModel = talk.activityReaction
@@ -3051,9 +3040,10 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           )
           .filter((request): request is NonNullable<typeof request> => Boolean(request));
 
-        const relationshipToolResults = applyCompanionRelationshipToolUses({
+        const relationshipToolResults = applyCompanionCoreToolUses({
           childId: talk.childId,
           companionId: talk.companionId,
+          mode: talk.mode,
           content: msg.content,
         });
         let text = extractAnthropicText(msg) || streamedText.trim();

@@ -509,7 +509,6 @@ const BOARD_SURFACE_FACTS = [
   "- On a check, what she does is recorded as what she can do on her own. Anything you tell her about that problem is recorded as help. On practice, help is the point.",
   "- On a spelling check the test word is kept out of what you see; spellingHelp replay plays it for her. The live spelling support mode says which: pronunciation_model (you can teach the word) or stimulus_only (replay only).",
   "- setSpeechRate changes how fast your next audio plays; wording alone does not.",
-  "- endSession ends the session. recordChildSignal and the product-issue tools put what you notice into her record and in front of the grown-ups.",
 ].join("\n");
 
 function adaptiveMicroProbeInstructions(): string {
@@ -520,6 +519,12 @@ function adaptiveMicroProbeInstructions(): string {
   ].join("\n");
 }
 
+/** The kiosk's two record tools (12/16, Part 4): what she shares is about her; what Sunny got wrong goes to the grown-ups. */
+const KIOSK_RECORD_TOOLS = [
+  "## Looking things up and noting",
+  "lookUp reads her records when it helps: what she told you or her other companions, her pets, her schoolwork, her tutor's plan, her test goal. note keeps what you noticed: something about her (a feeling she shares is about her, not about a game), a Sunny problem for the grown-ups, a name she gave you, or time on a side conversation. Speak to her first.",
+].join("\n");
+
 /** Canvas manifest + companion capabilities, or adventure-map voice tail without canvas manifest. */
 function sessionPromptCapabilitiesTail(subject: SessionSubject, options?: BuildSessionPromptOptions): string {
   if (useAdventureMapVoiceSlimPrompt(subject, options?.worksheetMode)) {
@@ -527,7 +532,7 @@ function sessionPromptCapabilitiesTail(subject: SessionSubject, options?: BuildS
       "\n\n" +
       "The adventure map controls which activities appear on screen. " +
       "Runtime records activity answers and completions.\n\n" +
-      adaptiveMicroProbeInstructions() +
+      KIOSK_RECORD_TOOLS +
       "\n\n" +
       "## Your tools\n" +
       generateAdventureMapVoiceToolDocs() +

@@ -111,8 +111,11 @@ describe("text another companion receives does not name Elli", () => {
 describe("a feeling is not a learning signal, and no tool call ends her turn", () => {
   it("the record guidance lists no frustration or feelings as things to record", async () => {
     const prompt = await boardPrompt("elli");
-    const probe = prompt.slice(prompt.indexOf("## Adaptive micro-probes"), prompt.indexOf("## Your tools"));
-    expect(probe).toContain("recordChildSignal");
+    // 12/16 (Part 4): the kiosk's record guidance names note (and lookUp), never recordChildSignal.
+    const probe = prompt.slice(prompt.indexOf("## Looking things up and noting"), prompt.indexOf("## Your tools"));
+    expect(probe).toContain("note keeps what you noticed");
+    expect(probe).toContain("a feeling she shares is about her, not about a game");
+    expect(prompt).not.toContain("recordChildSignal");
     expect(probe).not.toMatch(/frustration|strong reaction/i);
   });
 

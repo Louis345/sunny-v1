@@ -1,10 +1,11 @@
 import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
-import { buildShowroomTalkSystemPrompt, getShowroomRelationshipTools } from "./companionShowroomTalk";
+import { buildShowroomTalkSystemPrompt } from "./companionShowroomTalk";
 import { readCompanionBaseMarkdown } from "../companions/loader";
-import { SIDE_TALK_TOOL, keepTimeOnSideTalk, sideTalkLine } from "./companionSideTalk";
-import { applyCompanionRelationshipToolUses, buildCompanionCallContext } from "./companionChildFacts";
+import { keepTimeOnSideTalk, sideTalkLine } from "./companionSideTalk";
+import { buildCompanionCallContext } from "./companionChildFacts";
+import { NOTE_TOOL, showroomCallTools, applyCompanionCoreToolUses } from "./companionCoreTools";
 import os from "os";
 
 // Owner 2026-11-15 (Ila's dad, live homework session): "Elli, you stole someone's dress... when I mute you, you keep
@@ -14,7 +15,8 @@ import os from "os";
 // rule: behavior comes from the persona, inherited from one shared base; side conversations are met for real, the
 // companion keeps her own time, and finds her own way back. Code only keeps the clock; it never cuts her off.
 
-describe("side-conversation clock (a tool every companion inherits)", () => {
+// 12/16 (Part 4): the clock is now one kind of the shared `note` tool (side_talk), not a tool of its own.
+describe("side-conversation clock (note side_talk, every companion)", () => {
   const at = (minute: number, second = 0) => new Date(Date.UTC(2026, 10, 16, 0, minute, second));
 
   it("keeps the time she set and shows it to her each turn, as a fact, never a command", () => {
@@ -56,14 +58,15 @@ describe("one shared base, inherited by every companion in every room", () => {
 
   it("lives in the shared base, written as judgment, not a script", () => {
     const text = section();
-    expect(text).toContain(SIDE_TALK_TOOL);
+    expect(text).toContain(NOTE_TOOL);
+    expect(text).toMatch(/side conversation/);
     expect(text).not.toMatch(/\bsay sorry\b|\bmust say\b|\balways say\b/i);
   });
 
   it("reaches FaceTime calls too, not only homework sessions", () => {
     const prompt = buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "meadow", personality: "warm", mode: "video_call" });
     expect(prompt).toContain(section());
-    expect(getShowroomRelationshipTools().map((tool) => tool.name)).toContain(SIDE_TALK_TOOL);
+    expect(showroomCallTools({ mode: "video_call" }).map((tool) => tool.name)).toContain(NOTE_TOOL);
   });
 
   it("Elli brings a talk back in her own way instead of letting the activity pull her", () => {
@@ -76,8 +79,8 @@ describe("the clock works in both rooms", () => {
   it("a FaceTime companion sets her clock with the tool and sees it on her next turn", () => {
     const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-side-talk-"));
     try {
-      const results = applyCompanionRelationshipToolUses({ childId: "ila", companionId: "elli",
-        content: [{ type: "tool_use", id: "t1", name: SIDE_TALK_TOOL, input: { about: "her dress", minutes: 2 } }] }, { rootDir });
+      const results = applyCompanionCoreToolUses({ childId: "ila", companionId: "elli", mode: "video_call",
+        content: [{ type: "tool_use", id: "t1", name: NOTE_TOOL, input: { kind: "side_talk", text: "her dress", minutes: 2 } }] }, { rootDir });
       expect(results).toEqual([expect.objectContaining({ tool_use_id: "t1", is_error: false })]);
       expect(buildCompanionCallContext({ childId: "ila", companionId: "elli" }, { rootDir })).toContain("Side conversation you are keeping time on: \"her dress\"");
       keepTimeOnSideTalk("ila:elli", { about: "her dress", minutes: 0 });
@@ -86,9 +89,9 @@ describe("the clock works in both rooms", () => {
     }
   });
 
-  it("the homework session offers the same clock and shows it each turn", () => {
+  it("the homework session offers the same clock (note) and shows it each turn", () => {
     const runner = fs.readFileSync(path.resolve(__dirname, "companion-response-runner.ts"), "utf8");
-    expect(runner).toContain("sideTalkAiTool(sideTalkKey)");
+    expect(runner).toContain("companionTurnTools(session)");
     expect(runner).toContain("sideTalkLine(sideTalkKey)");
   });
 });

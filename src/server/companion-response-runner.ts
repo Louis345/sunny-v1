@@ -1,6 +1,7 @@
 /** Companion LLM turn — extracted from SessionManager.runCompanionResponse. */
 // @ts-nocheck
-import { SIDE_TALK_TOOL, sideTalkAiTool, sideTalkLine } from "./companionSideTalk";
+import { sideTalkLine } from "./companionSideTalk";
+import { companionTurnTools } from "./companionCoreTools";
 import { sideTalkKey as companionSideTalkKey } from "./companionChildFacts";
 import { noteCompanionReply } from "./urgentLearningSupport";
 import { randomUUID } from "node:crypto";
@@ -205,9 +206,8 @@ export async function runCompanionResponseForSession(
         .filter(Boolean)
         .join("\n\n");
 
-      const finalTools = session.buildAgentToolkit();
-      finalTools[SIDE_TALK_TOOL] = sideTalkAiTool(sideTalkKey);
-      if (session.spellingLaunch) delete finalTools.sessionLog;
+      // The final list the model gets, counted by companionToolBudget.test.ts (owner: at most 5 on the kiosk).
+      const finalTools = companionTurnTools(session);
 
       debugPrintClaudePreRun(session, userMessage);
       console.log(`  🎮 [companion] model_request_started model=${process.env.SUNNY_VOICE_MODEL ?? "claude-sonnet-5"}`);
@@ -302,6 +302,7 @@ export async function runCompanionResponseForSession(
             if (toolName === "record_product_issue") toolName = "recordProductIssue";
             if (toolName === "express_companion") toolName = "expressCompanion";
             if (toolName === "companion_act") toolName = "companionAct";
+            if (toolName === "look_up") toolName = "lookUp";
             let args = (tc.args ?? tc.input ?? {}) as Record<string, unknown>;
             const result = toolResults[i];
 
