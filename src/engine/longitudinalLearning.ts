@@ -18,6 +18,8 @@ import {
   type PredictionEvaluation,
 } from "./learningCycleRepository";
 import { requestForModel } from "./plannerTransport";
+import { lockedBeforeTestDay } from "./schoolForecast";
+import { familyDay } from "../utils/familyCalendar";
 
 export type ConfirmedReturnedWorkItem = {
   itemId: string;
@@ -172,10 +174,10 @@ export function evaluateSchoolTestForecasts(input: {
   childId: string; homeworkId: string; forecasts: readonly AcademicPrediction[]; score: number; testAt: string;
   sourceId: string; observationIds: readonly string[]; evaluatedAt: string;
 }): PredictionEvaluation[] {
-  const testDay = Date.parse(`${input.testAt.slice(0, 10)}T00:00:00.000Z`);
-  return input.forecasts.flatMap((forecast) => {
-    const lockedAt = Date.parse(forecast.lockedAt ?? forecast.createdAt);
-    if (forecast.expectedMetric.key !== "school_test_percent" || !Number.isFinite(lockedAt) || lockedAt >= testDay) return [];
+  const testDay = familyDay(input.testAt), whole = input.forecasts.filter(forecast => forecast.expectedMetric.key === "school_test_percent");
+  const left = whole.filter(forecast => !lockedBeforeTestDay(forecast, testDay)).length;
+  if (left) console.log(` 🎮 [school-forecast] [not-counted] child=${input.childId} homework=${input.homeworkId} locks=${left} reason=not_locked_before_test_day test_day=${testDay}`);
+  return whole.filter(forecast => lockedBeforeTestDay(forecast, testDay)).flatMap((forecast) => {
     const { min, max } = forecast.expectedMetric;
     const predictionError = input.score < min ? round(min - input.score) : input.score > max ? round(input.score - max) : 0;
     const forecaster = (forecast as { modelId?: string }).modelId ?? "unknown";
