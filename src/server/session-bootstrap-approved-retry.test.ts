@@ -58,7 +58,7 @@ function seed(approved: boolean) {
   };
   const board = publishBoardInstance({...input,boards:[]} as never,{kind:"teaching",definition:linearJourneyFixture(["current-activity"]),predecessorBoardId:null,plannerDecisionId:"synthetic-decision",evidenceIds:["assignment:synthetic"],nodeIds:["current-activity"],publishedAt:"2026-11-16T00:00:00Z"});
   let cycle = createLearningCycle({...input,boards:[board]},{rootDir:root});
-  cycle = transitionLearningCycle(childId,homeworkId,cycle.revision,{type:"block",reason:"provider_outcome_uncertain:Request was aborted."},{rootDir:root});
+  cycle = transitionLearningCycle(childId,homeworkId,cycle.revision,{type:"block",reason:"provider_outcome_uncertain:/lab/receipt.json: 500 Internal server error"},{rootDir:root});
   if (approved) cycle = transitionLearningCycle(childId,homeworkId,cycle.revision,{type:"planner_retry_authorized",blockedDecisionId:cycle.decisionHistory.at(-1)!.decisionId,reason:"Owner approved one fresh attempt"},{rootDir:root});
   return cycle;
 }
