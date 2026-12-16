@@ -1435,10 +1435,38 @@ async function advanceCanonicalCycleOnce(
 /** A lost connection or deadline, not any other failure (2026-11-04: "Request was aborted.", "read ETIMEDOUT"). */
 const DROPPED_CONNECTION = /aborted|timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EPIPE|socket hang up|fetch failed|network|connection (?:error|lost|closed)/i;
 
-/** A retry (automatic or by a person) already followed this board's last decision: never another automatic one. */
-function retriedSinceLastDecision(cycle: LearningCycleRecordV2): boolean {
-  const since = cycle.decisionHistory.slice(cycle.decisionHistory.map(row => row.eventType).lastIndexOf("theory_decided") + 1);
-  return since.some(row => row.eventType === "planner_retry_authorized");
+/** The retries (automatic or by a person) that followed this board's last decision. */
+const retriesSinceLastDecision = (cycle: LearningCycleRecordV2) => cycle.decisionHistory
+  .slice(cycle.decisionHistory.map(row => row.eventType).lastIndexOf("theory_decided") + 1).filter(row => row.eventType === "planner_retry_authorized");
+/** A retry already followed this board's last decision: never another automatic one in the same call. */
+const retriedSinceLastDecision = (cycle: LearningCycleRecordV2) => retriesSinceLastDecision(cycle).length > 0;
+
+const START_RETRY_REASON = "Automatic: one retry at session start after a restart or dropped connection (owner, 2026-12-15)";
+/**
+ * RETRY-01 (owner, 2026-12-15): a next-board decision cut off by a restart (its receipt left in flight, no message) or a
+ * dropped connection is authorized once more, through the owner's own path, when her session opens or the server starts.
+ * At most once after each decision, read from the saved history; never while a stop is building; any other block, or a
+ * second cut-off, waits for a person. Returns the cycle to resume from; never throws.
+ */
+export function retryCutOffDecisionAtStart<T extends LearningCycleRecordV2 | null | undefined>(cycle: T, at: "session" | "startup", opts: LearningCycleRepositoryOptions = {}): T | LearningCycleRecordV2 {
+  const block = cycle?.lifecycle === "blocked" ? [...cycle.decisionHistory].reverse().find(row => row.fromLifecycle !== row.toLifecycle) : undefined;
+  if (!cycle || block?.eventType !== "block") return cycle;
+  const where = `at=${at} homework=${cycle.homeworkId}`;
+  const skip = (why: string) => { console.log(` 🎮 [canonical-progression] [retry] [skipped] ${where} why=${why} reason=${block.reason}`); return cycle; };
+  try {
+    const cutOff = /^provider_outcome_uncertain:[^:]+\.json$/.test(block.reason) || (block.reason.startsWith("provider_outcome_uncertain:") && DROPPED_CONNECTION.test(block.reason));
+    if (!cutOff) return skip("waits_for_owner");
+    const used = retriesSinceLastDecision(cycle).filter(row => row.reason.endsWith(START_RETRY_REASON)).length;
+    if (used > 1) throw new Error(`planner_session_start_retry_limit:${used}`);
+    if (used === 1) return skip("already_retried_once");
+    if (cycle.nodes.some(node => node.state === "generating")) return skip("build_running");
+    const retried = authorizeCanonicalPlannerRetry({ childId: cycle.childId, homeworkId: cycle.homeworkId, blockedDecisionId: block.decisionId, reason: START_RETRY_REASON }, opts);
+    console.log(` 🎮 [canonical-progression] [retry] [session-start] ${where} reason=${block.reason}`);
+    return retried;
+  } catch (error) {
+    console.error(` 🎮 [canonical-progression] [retry] [failed] ${where} reason=${error instanceof Error ? error.message : String(error)}`);
+    return cycle;
+  }
 }
 
 async function decideOnce(

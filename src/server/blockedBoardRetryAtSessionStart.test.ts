@@ -11,7 +11,7 @@ vi.mock("../engine/learningCycleRuntime", async (importOriginal) => ({ ...(await
 vi.mock("../engine/canonicalProgressionGenerator", async (importOriginal) => ({ ...(await importOriginal<object>()), prepareSuccessorBoard: prepare }));
 import { createLearningCycle, getLearningCycle, transitionLearningCycle, type CreateLearningCycleInput, type LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 import { publishBoardInstance } from "../engine/learningBoardInstances";
-import * as runtime from "../engine/learningCycleRuntime";
+import { retryCutOffDecisionAtStart } from "../engine/learningCycleRuntime";
 import { seedSpellingLab } from "../scripts/fixtures/spellingEvidenceFirst";
 import { linearJourneyFixture } from "../scripts/fixtures/authoredJourney";
 import { resumeSuccessorAtSessionStart } from "./session-bootstrap";
@@ -31,9 +31,6 @@ const DROPPED = "provider_outcome_uncertain:/lab/planner/provider-receipts/aaaa.
 const AUTO = "Automatic: one retry at session start after a restart or dropped connection (owner, 2026-12-15)";
 let root: string;
 const opts = () => ({ rootDir: root });
-// Red: the rule does not exist yet (typed loosely so the red commit still type-checks).
-const retryCutOffDecisionAtStart = (cycle: LearningCycleRecordV2, at: "session" | "startup", options: { rootDir: string }) =>
-  (runtime as unknown as { retryCutOffDecisionAtStart: (c: LearningCycleRecordV2, a: string, o: object) => LearningCycleRecordV2 }).retryCutOffDecisionAtStart(cycle, at, options);
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-retry-lab-"));
