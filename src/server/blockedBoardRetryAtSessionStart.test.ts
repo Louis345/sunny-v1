@@ -12,6 +12,7 @@ vi.mock("../engine/canonicalProgressionGenerator", async (importOriginal) => ({ 
 import { createLearningCycle, getLearningCycle, transitionLearningCycle, type CreateLearningCycleInput, type LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 import { publishBoardInstance } from "../engine/learningBoardInstances";
 import { retryCutOffDecisionAtStart } from "../engine/learningCycleRuntime";
+import { acquireMathGenerationLease, resolveAdaptiveMathDraftDir } from "../engine/adaptiveMathDiscovery";
 import { seedSpellingLab } from "../scripts/fixtures/spellingEvidenceFirst";
 import { linearJourneyFixture } from "../scripts/fixtures/authoredJourney";
 import { resumeSuccessorAtSessionStart } from "./session-bootstrap";
@@ -117,6 +118,34 @@ describe("a board blocked by a restart or dropped connection retries once at the
     expect(automaticRetries()).toHaveLength(0);
     expect(latest().lifecycle).toBe("blocked");
     expect(logged("why=build_running")).toBe(true);
+  });
+
+  // Owner, 2026-12-15: the separate math worker builds under its own per-homework lease, not a node in "generating".
+  it("waits while the math worker holds a live lease for the same homework", () => {
+    blocked(RESTART);
+    expect(acquireMathGenerationLease({ rootDir: root, childId, homeworkId, ownerPid: process.pid }).acquired).toBe(true);
+    expect(resumeSuccessorAtSessionStart(latest())).toBeNull();
+    expect(advance).not.toHaveBeenCalled();
+    expect(automaticRetries()).toHaveLength(0);
+    expect(logged("[canonical-progression] [retry] [skipped] at=session homework=hw-retry-lab why=worker_running")).toBe(true);
+  });
+
+  it("retries when the math worker's lease is stale, by the lease's own staleness rule", async () => {
+    blocked(RESTART);
+    const lease = path.join(resolveAdaptiveMathDraftDir(childId, homeworkId, opts()), "adaptive-generation-job.json.worker-lock");
+    fs.mkdirSync(path.dirname(lease), { recursive: true });
+    fs.writeFileSync(lease, JSON.stringify({ token: "old", acquiredAt: new Date(Date.now() - 2 * 3_600_000).toISOString() }));
+    await resumeSuccessorAtSessionStart(latest());
+    expect(advance).toHaveBeenCalledTimes(1);
+    expect(automaticRetries()).toHaveLength(1);
+  });
+
+  it("retries when the math worker is building another homework", async () => {
+    blocked(RESTART);
+    expect(acquireMathGenerationLease({ rootDir: root, childId, homeworkId: "hw-other-lab", ownerPid: process.pid }).acquired).toBe(true);
+    await resumeSuccessorAtSessionStart(latest());
+    expect(advance).toHaveBeenCalledTimes(1);
+    expect(automaticRetries()).toHaveLength(1);
   });
 
   it("retries a current homework's cut-off decision once at server start, and not on the next server start", async () => {
