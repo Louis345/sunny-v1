@@ -4,8 +4,7 @@ import { resolveChildContextDir } from "../utils/contextRoot";
 import type { LearningCycleRecordV2, LearningCycleRepositoryOptions } from "./learningCycleRepository";
 import { observationNode } from "./observationNode";
 
-/** What can happen to a game next: one list for every game (owner, 2026-12-07). new: a game she has never seen (every
- * Quest and Boss); reuse: the same game with new content behind it; repair: one named problem fixed; enhance: one named
+/** What can happen to a game next: one list for every game (owner, 2026-12-07). new: a game she has never seen; reuse: the same game with new content behind it; repair: one named problem fixed; enhance: one named
  * improvement; retire: off her shelf; watch: too little to tell. The Planner picks from her evidence. */
 export const GAME_VERDICTS = ["new", "reuse", "repair", "enhance", "retire", "watch"] as const;
 export type GameVerdict = typeof GAME_VERDICTS[number];
@@ -67,8 +66,8 @@ export function gameTrackRecord(cycle: LearningCycleRecordV2, opts: Pick<Learnin
 export type ShelfGame = { ref: string; title: string; homeworkId: string; playedOn: string; answerForm: string; answers: number; right: number; firstTries: FirstTries; latestVerdict?: string };
 
 /** Her shelf (contract 64): the games Sunny built for her that she played on her earlier homework in this subject,
- * as a view over her own cycles, never her twin's. Her finished Quest and Boss games join it (owner, 2026-12-07): they
- * come back only on practice stops, never as a Quest or Boss. Code lists; the Planner chooses. A game is named
+ * as a view over her own cycles, never her twin's. Her finished Quest and Boss games join it (owner, 2026-12-07) and may
+ * come back on any stop (FREE-01, owner 2026-12-15). Code lists; the Planner chooses. A game is named
  * `<homeworkId>/<nodeId>`. */
 export function shelfFrom(cycles: LearningCycleRecordV2[], current: { childId: string; homeworkId: string; domain?: string }): ShelfGame[] {
   return cycles.filter(cycle => cycle.childId === current.childId && cycle.homeworkId !== current.homeworkId && (cycle.domain ?? "") === (current.domain ?? ""))
@@ -87,11 +86,21 @@ export function shelfFrom(cycles: LearningCycleRecordV2[], current: { childId: s
     }).sort((a, b) => b.playedOn.localeCompare(a.playedOn));
 }
 
-/** The Quest and Boss games she has already had in this subject (her latest 20), so the next one is new (owner, 2026-12-07). */
-export function encounterHistory(cycles: LearningCycleRecordV2[], current: { childId: string; domain?: string }): string[] {
+export type EncounterCard = { title: string; role: string; subject: string; homeworkId: string; mechanic: string; reusedFrom: string;
+  play: "built, not played" | "played, not finished" | "finished"; answers: number; right: number; firstTriesAlone: string };
+/** Her Quest and Boss games in this subject (her latest 20), as facts from her own record (FREE-01): what each says she
+ * does, whether it was new or reused, how far she played, and her first tries on her own. A game built but never played
+ * is said so; another child's games never appear. Code lists; the builder decides what to make of them. */
+export function encounterHistory(cycles: LearningCycleRecordV2[], current: { childId: string; domain?: string }): EncounterCard[] {
   return cycles.filter(cycle => cycle.childId === current.childId && (cycle.domain ?? "") === (current.domain ?? ""))
-    .flatMap(cycle => cycle.nodes.filter(node => (node.role === "quest" || node.role === "boss") && node.artifactBinding).map(node => `${node.title} (${node.role})`))
-    .filter((line, index, all) => all.indexOf(line) === index).slice(-20);
+    .flatMap(cycle => cycle.nodes.filter(node => (node.role === "quest" || node.role === "boss") && node.artifactBinding).map((node): EncounterCard => {
+      const answers = cycle.observations.filter(row => observationNode(cycle, row)?.nodeId === node.nodeId && typeof row.result?.correct === "boolean");
+      const tries = firstTriesOf(answers);
+      return { title: node.title, role: node.role, subject: cycle.domain ?? "", homeworkId: cycle.homeworkId, mechanic: node.artifactBinding?.creativeProvenance?.mechanic ?? "unknown",
+        reusedFrom: node.libraryGame ? `library:${node.libraryGame}` : node.buildFrom ? `build_from:${node.buildFrom}` : node.reusedFrom ? `re-run:${node.reusedFrom}` : "new",
+        play: node.state === "completed" ? "finished" : answers.length ? "played, not finished" : "built, not played",
+        answers: answers.length, right: answers.filter(row => row.result.correct).length, firstTriesAlone: `${tries.aloneRight} right of ${tries.alone}` };
+    })).slice(-20);
 }
 
 /** Her saved cycles in one subject, read from her folder, for the shelf. A damaged file is skipped. */
