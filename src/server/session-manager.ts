@@ -848,7 +848,8 @@ export class SessionManager {
     if (state === "summoned") {
       // Summoning Elli is a help request (engagement), never help by itself.
       const assessment = this.spellingAssessment;
-      if (newlySummoned && assessment && snapshotOnSpellingItem(assessment, this.currentBoardSnapshot)) this.recordSpellingEngagement(assessment, "help_requests", randomUUID());
+      if (newlySummoned && assessment && snapshotOnSpellingItem(assessment, this.currentBoardSnapshot)
+        && companionActivityOnScreen({ childId: this.chartChildId, ...companionScreenReport(this.options, this.screenReport), activityNodeId: assessment.nodeId })) this.recordSpellingEngagement(assessment, "help_requests", randomUUID());
     }
     // Summoning her companion marks the open math problem assisted, only while its activity is on her screen (12/16).
     const math = this.mathDiscoverySupport;
@@ -982,7 +983,8 @@ export class SessionManager {
   /** Any reply of hers, child-asked or game-invited: a measured word is assisted only when it gives its spelling; true if an activity was on screen. */
   public recordCompanionReplySupport(companionText: string, source: "user" | "system" = "system"): boolean {
     const assessment = this.spellingAssessment;
-    if (assessment && (assessment.instrument === "practice" || replyGivesSpelling(companionText, assessment.word))) markCurrentSpellingSupport(assessment, this.currentBoardSnapshot);
+    if (assessment && (assessment.instrument === "practice" || replyGivesSpelling(companionText, assessment.word))
+      && companionActivityOnScreen({ childId: this.chartChildId, ...companionScreenReport(this.options, this.screenReport), activityNodeId: assessment.nodeId })) markCurrentSpellingSupport(assessment, this.currentBoardSnapshot);
     return recordCompanionTurnHelp({ childId: this.chartChildId, snapshot: this.currentBoardSnapshot, ...companionScreenReport(this.options, this.screenReport),
       presence: this.companionPresence, source });
   }

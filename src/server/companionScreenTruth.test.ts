@@ -163,3 +163,31 @@ describe("no companion-facing text says listed items are the only things that ex
     }
   });
 });
+
+// Part 1b: a stale snapshot left in the "response" phase made a summon on the board count as a spelling help request,
+// and a reply as spelling support on a word that was not open. Both now need the spelling activity on screen.
+describe("a summon on the board is not a spelling help request", () => {
+  async function spellingHarness(report: unknown) {
+    const session = await sessionHarness({ childId: "juno-lab", nodeId: "radar", itemId: "i-lantern", report });
+    const assessment = { instrument: "recall_check", nodeId: "radar", homeworkId: "hw-lab", itemId: "i-lantern", word: "lantern",
+      artifactHash: "f", audioDelivered: true, supportIds: [] as string[], lettersVisible: false, audioPlaybacks: 1 };
+    const recordSpellingEngagement = vi.fn();
+    Object.assign(session, { spellingAssessment: assessment, recordSpellingEngagement, mathDiscoverySupport: undefined,
+      currentBoardSnapshot: { ...(snapshot("radar", "i-lantern") as object), phase: "response" } });
+    return { session, assessment, recordSpellingEngagement };
+  }
+  it("counts neither the summon nor a spelled-out reply while the board shows no activity", async () => {
+    const { session, assessment, recordSpellingEngagement } = await spellingHarness({ screen: "board", boardId: BOARD_ID });
+    session.setCompanionPresence("summoned", "voice");
+    session.recordCompanionHelpTurn("Elli, guess what?", "It starts with l, a, n.");
+    expect(recordSpellingEngagement).not.toHaveBeenCalled();
+    expect(assessment.supportIds).toEqual([]);
+  });
+  it("still counts both while the spelling activity is open", async () => {
+    const { session, assessment, recordSpellingEngagement } = await spellingHarness({ screen: "activity", boardId: BOARD_ID, nodeId: "radar" });
+    session.setCompanionPresence("summoned", "voice");
+    session.recordCompanionHelpTurn("How do I spell it?", "It starts with l, a, n.");
+    expect(recordSpellingEngagement).toHaveBeenCalledWith(assessment, "help_requests", expect.any(String));
+    expect(assessment.supportIds).toHaveLength(1);
+  });
+});
