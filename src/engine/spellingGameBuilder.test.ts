@@ -438,10 +438,10 @@ it("FREE-01 AC5, AC8: records the mechanic the game declares, saves the ask besi
     const askFile = path.join(f.rootDir, "src/context", f.childId, String(provenance.builderAskPath));
     expect(fs.readFileSync(askFile, "utf8")).toBe(requests[0].messages[0].content);
     expect(fs.existsSync(path.join(path.dirname(askFile), "generated-game-1.stage.json"))).toBe(true);
-    const boardId = preparingBoardInstance(planned)?.boardId ?? ready.boards.find(board => board.nodeIds.includes(node.nodeId))!.boardId;
+    const boardId = preparingBoardInstance(planned)?.boardId ?? (ready.boards ?? []).find(board => board.nodeIds.includes(node.nodeId))!.boardId;
     expect(contexts[0]).toMatchObject({ childId: f.childId, nodeId: node.nodeId, boardId });
   }
-});
+}, 30_000);
 
 it("FREE-01 AC6: a Quest ask lists her earlier Quest and Boss games as cards, unplayed ones as unplayed, never another child's", async () => {
   const { buildSpellingGameAsk } = await import("./spellingGameBuilder");

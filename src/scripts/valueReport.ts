@@ -6,13 +6,14 @@ import { chartPath } from "../chart/guard";
 import { exportEvents } from "../chart/exportEvents";
 import type { ChartEvent } from "../chart/eventTypes";
 import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
-import { buildValueReport, renderValueReport } from "../engine/valueReport";
+import { buildFreeBuilderReport, buildValueReport, renderFreeBuilderReport, renderValueReport } from "../engine/valueReport";
 import { resolveChildContextDir } from "../utils/contextRoot";
 
 /**
  * Does Sunny work? (contract 71). Read-only: her learning cycles and her chart in, a markdown (or --json) report out.
  *
  *   npm run sunny:report:value -- --child ila [--subject spelling|math] [--since 2026-11-01] [--json]
+ *   npm run sunny:report:value -- --child <id> --free-builder --from 2026-12-16 --through 2027-01-14 [--json]   (FREE-01 trial rows)
  */
 export function readCycles(childId: string, rootDir?: string): LearningCycleRecordV2[] {
   const dir = path.join(resolveChildContextDir(childId, { rootDir }), "homework", "cycles");
@@ -53,9 +54,17 @@ if (require.main === module) {
     if (since && !/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error("--since must be YYYY-MM-DD");
     const cycles = readCycles(childId);
     const chart = readChartEvents(childId);
-    const report = buildValueReport({ childId, cycles, events: chart.events, chartAvailable: chart.available, subject: arg("subject")?.toLowerCase(), since });
-    console.error(` 🎮 [value-report] [built] [ok] child=${childId} assignments=${report.assignments.length} chart=${chart.available}`);
-    process.stdout.write(`${argv.includes("--json") ? JSON.stringify(report, null, 2) : renderValueReport(report)}\n`);
+    if (argv.includes("--free-builder")) {
+      const from = arg("from"), through = arg("through");
+      if (!from || !through || ![from, through].every(value => /^\d{4}-\d{2}-\d{2}$/.test(value))) throw new Error("--free-builder needs --from YYYY-MM-DD --through YYYY-MM-DD");
+      const trial = buildFreeBuilderReport({ childId, cycles, events: chart.events, from, through });
+      console.error(` 🎮 [value-report] [free-builder] [ok] child=${childId} games=${trial.mechanics.games} chart=${chart.available}`);
+      process.stdout.write(`${argv.includes("--json") ? JSON.stringify(trial, null, 2) : renderFreeBuilderReport(trial)}\n`);
+    } else {
+      const report = buildValueReport({ childId, cycles, events: chart.events, chartAvailable: chart.available, subject: arg("subject")?.toLowerCase(), since });
+      console.error(` 🎮 [value-report] [built] [ok] child=${childId} assignments=${report.assignments.length} chart=${chart.available}`);
+      process.stdout.write(`${argv.includes("--json") ? JSON.stringify(report, null, 2) : renderValueReport(report)}\n`);
+    }
   } catch (error) {
     console.error(` 🎮 [value-report] [built] [failed] reason=${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

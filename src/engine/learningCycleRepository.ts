@@ -106,6 +106,10 @@ export type LearningCycleArtifactBinding = {
     reportsHints?: boolean;
     externalLibraryUrls?: string[];
     generationElapsedMs?: number;
+    /** FREE-01: what the game says she does (`data-sunny-mechanic`), or "unknown"; when it was bound; where its full ask is saved. */
+    mechanic?: string;
+    builtAt?: string;
+    builderAskPath?: string;
     inputTokens?: number;
     outputTokens?: number;
     postBuildReview?: {

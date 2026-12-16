@@ -233,3 +233,104 @@ function summaryLines(report: ValueReport): string[] {
     `- Recorded time and cost: ${sessions.length ? `${sessions.reduce((a, s) => a + s.count, 0)} sessions, ${Math.round(sessions.reduce((a, s) => a + s.minutes, 0))} min${cost.length ? `, $${cost.reduce((a, s) => a + s.costUsd!, 0).toFixed(2)} AI cost` : ", AI cost not recorded"}` : "not recorded"}.`,
   ];
 }
+
+/**
+ * FREE-01 (trial review 2027-01-15): the free game builder's rows for one child over a window, read from the same record.
+ * Every row prints its n, what is missing and what is "unknown"; a row with too few observations says inconclusive.
+ * It decides nothing. S2 is a proxy: each later-day unseen first try alone is credited to the newest game she played
+ * before that day, split by whether that game was new or familiar (build_from, a library game or a re-run).
+ */
+type FreeCycle = Cycle & { boards?: Array<{ boardId: string; nodeIds: string[] }> };
+type Rated = Record<"yes" | "no" | "cant_tell" | "missing", number>;
+type Arm = { games: number; right: number; n: number; verdict: "inconclusive" | "reported" };
+export type FreeBuilderReport = {
+  childId: string; from: string; through: string;
+  mechanics: { games: number; declared: number; unknown: number; distinct: number; largest: { mechanic: string; count: number } | null };
+  laterDay: Record<"new" | "familiar", Arm>;
+  completion: { started: number; everyItemTried: number; gameReported: number };
+  sessions: number;
+  cost: { boards: Array<{ boardId: string; usd: number; games: number }>; median: number | null; p90: number | null; unpricedRows: number; unlinkedRows: number };
+  bigDeal: Record<"quest" | "boss", { played: number; owner: Rated; child: Rated }>;
+};
+const FREE_MIN_N = 10;
+
+export function buildFreeBuilderReport(input: { childId: string; cycles: FreeCycle[]; events: ChartEvent[]; from: string; through: string }): FreeBuilderReport {
+  const inWindow = (value: string | undefined) => { const d = day(value); return d !== "unknown" && d >= input.from && d <= input.through; };
+  type Game = { cycle: FreeCycle; node: Cycle["nodes"][number]; answers: LearningObservation[]; firstDay: string | null; familiar: boolean };
+  const games: Game[] = input.cycles.filter(cycle => cycle.childId === input.childId).flatMap(cycle => cycle.nodes
+    .filter(node => node.implementationType === "generated-game" && inWindow(node.artifactBinding?.creativeProvenance?.builtAt))
+    .map(node => {
+      const answers = cycle.observations.filter(row => observationNode(cycle, row)?.nodeId === node.nodeId && typeof row.result?.correct === "boolean");
+      return { cycle, node, answers, firstDay: answers.length ? day(answers[0].observedAt) : null, familiar: Boolean(node.buildFrom || node.libraryGame || node.reusedFrom) };
+    }));
+  const mechanicOf = (game: Game) => game.node.artifactBinding?.creativeProvenance?.mechanic ?? "unknown";
+  const counts = new Map<string, number>();
+  for (const game of games) if (mechanicOf(game) !== "unknown") counts.set(mechanicOf(game), (counts.get(mechanicOf(game)) ?? 0) + 1);
+  const largest = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  const unknown = games.filter(game => mechanicOf(game) === "unknown").length;
+  // S2: later-day unseen first tries done alone, credited to the newest game she played before that day.
+  const arms = { new: { games: 0, right: 0, n: 0 }, familiar: { games: 0, right: 0, n: 0 } };
+  for (const game of games) if (game.firstDay) arms[game.familiar ? "familiar" : "new"].games += 1;
+  for (const cycle of new Set(games.map(game => game.cycle))) {
+    const seen = new Set<string>();
+    for (const row of [...cycle.observations].sort((a, b) => a.observedAt.localeCompare(b.observedAt))) {
+      if (seen.has(row.itemId) || typeof row.result?.correct !== "boolean") continue;
+      seen.add(row.itemId);
+      if (row.exposure !== "unseen" || notCounted(row) || !inWindow(row.observedAt)) continue;
+      const today = day(row.observedAt);
+      const before = games.filter(game => game.cycle === cycle && game.firstDay && game.firstDay < today).sort((a, b) => b.firstDay!.localeCompare(a.firstDay!))[0];
+      if (!before) continue;
+      const arm = arms[before.familiar ? "familiar" : "new"];
+      arm.n += 1; arm.right += row.result.correct ? 1 : 0;
+    }
+  }
+  const verdict = (arm: { games: number; right: number; n: number }): Arm => ({ ...arm, verdict: arm.n < FREE_MIN_N ? "inconclusive" : "reported" });
+  const started = games.filter(game => game.answers.length || game.node.state === "completed");
+  const itemIds = (node: Cycle["nodes"][number]) => Object.keys({ ...(node.evidenceContract.itemContracts ?? {}), ...(node.evidenceContract.spellingItems ?? {}) });
+  const everyItemTried = (game: Game) => { const tried = new Set(game.answers.map(row => row.itemId)), ids = itemIds(game.node); return ids.length > 0 && ids.every(id => tried.has(id)); };
+  const windowEvents = input.events.filter(event => inWindow(event.occurred_at));
+  const usage = correctedPayloads<Payloads["ai_usage.recorded"]>(windowEvents, "ai_usage.recorded");
+  const byBoard = new Map<string, number>();
+  for (const row of usage) if (row.boardId) byBoard.set(row.boardId, (byBoard.get(row.boardId) ?? 0) + (row.costUsd ?? 0));
+  const boardOf = (game: Game) => game.cycle.boards?.find(board => board.nodeIds.includes(game.node.nodeId))?.boardId;
+  const boards = [...byBoard.entries()].map(([boardId, usd]) => ({ boardId, usd: Math.round(usd * 1e4) / 1e4, games: games.filter(game => boardOf(game) === boardId).length }));
+  const sorted = boards.map(board => board.usd).sort((a, b) => a - b);
+  const quantile = (q: number) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)] : null;
+  const ratings = correctedPayloads<Payloads["encounter.rated"]>(windowEvents, "encounter.rated");
+  const rated = (played: Game[], role: string, by: "owner" | "child"): Rated => {
+    const latest = new Map(ratings.filter(row => row.role === role && row.ratedBy === by).map(row => [row.nodeId, row.rating]));
+    const out: Rated = { yes: 0, no: 0, cant_tell: 0, missing: 0 };
+    for (const game of played) out[latest.get(game.node.nodeId) ?? "missing"] += 1;
+    return out;
+  };
+  const bigDeal = (role: "quest" | "boss") => { const played = started.filter(game => game.node.role === role); return { played: played.length, owner: rated(played, role, "owner"), child: rated(played, role, "child") }; };
+  return {
+    childId: input.childId, from: input.from, through: input.through,
+    mechanics: { games: games.length, declared: games.length - unknown, unknown, distinct: counts.size, largest: largest ? { mechanic: largest[0], count: largest[1] } : null },
+    laterDay: { new: verdict(arms.new), familiar: verdict(arms.familiar) },
+    completion: { started: started.length, everyItemTried: started.filter(everyItemTried).length, gameReported: started.filter(game => game.node.state === "completed").length },
+    sessions: windowEvents.filter(event => event.type === "session.started").length,
+    cost: { boards, median: quantile(0.5), p90: quantile(0.9), unpricedRows: usage.filter(row => row.costUsd === null).length, unlinkedRows: usage.filter(row => !row.boardId).length },
+    bigDeal: { quest: bigDeal("quest"), boss: bigDeal("boss") },
+  };
+}
+
+export function renderFreeBuilderReport(report: FreeBuilderReport): string {
+  const usd = (value: number | null) => value === null ? "missing" : `$${value.toFixed(2)}`;
+  const rated = (row: Rated) => `yes ${row.yes}, no ${row.no}, can't tell ${row.cant_tell}, missing ${row.missing}`;
+  const arm = (name: string, row: Arm) => `${name}: ${row.right} right of ${row.n} (after ${row.games} games)${row.verdict === "inconclusive" ? `, inconclusive (n < ${FREE_MIN_N})` : ""}`;
+  const m = report.mechanics, c = report.completion;
+  const linked = report.cost.boards.map(board => `${board.boardId} ${usd(board.usd)} for ${board.games} games`).join("; ") || "none linked";
+  return [
+    `# Free game builder trial: ${report.childId}, ${report.from} to ${report.through}`,
+    "",
+    "Facts from her record. This report decides nothing; the owner reads it at review.",
+    "",
+    `- S1 mechanic variety: ${m.games} new games, ${m.declared} declared a mechanic, ${m.unknown} unknown; ${m.distinct} distinct${m.largest ? `; largest "${m.largest.mechanic}" ${m.largest.count} of ${m.declared}` : ""}.`,
+    `- S2 later-day unseen first tries alone (proxy: credited to the newest game played before that day): ${arm("after a new game", report.laterDay.new)}; ${arm("after a familiar game", report.laterDay.familiar)}.`,
+    `- S3 completion: ${c.everyItemTried} of ${c.started} games started had every bound item tried in the record; the game reported finished on ${c.gameReported} of ${c.started}.`,
+    `- S4 human-caught content bugs: not in the record (counted by hand from BUGS.md); ${report.sessions} sessions started in the window.`,
+    `- S5 cost per board (ledger rows linked to a board): ${report.cost.boards.length} boards, median ${usd(report.cost.median)}, p90 ${usd(report.cost.p90)}; ${linked}. Ledger rows with no board: ${report.cost.unlinkedRows}; unpriced rows: ${report.cost.unpricedRows}.`,
+    ...(["quest", "boss"] as const).map(role => `- S6 ${role} felt like a big deal (${report.bigDeal[role].played} played): owner ${rated(report.bigDeal[role].owner)}; child ${rated(report.bigDeal[role].child)}.`),
+  ].join("\n");
+}
