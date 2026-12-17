@@ -95,6 +95,9 @@ export async function runCompanionResponseForSession(
     session.voiceLatency?.beginResponse();
     session.inFlightReply = source === "user" ? userMessage : null;
     const turn = claimCompanionResponseTurn(session);
+    // Review M1: who this reply helps is fixed now, from the screen truth; it is written when her companion first speaks.
+    const helpTarget = session.companionHelpTarget?.(source);
+    let turnRecorded = false;
     const playbackId = `companion:${session.sessionId}:${turn.turnId}`;
     let staleOutputLogged = false;
     const rejectStaleOutput = (action: string): boolean => {
@@ -243,6 +246,7 @@ export async function runCompanionResponseForSession(
       const speakChunk = (chunk: string) => {
         if (chunk.trim()) startAudio();
         fullResponse += chunk;
+        if (chunk.trim() && helpTarget) session.noteCompanionHelpSpoken?.(helpTarget, fullResponse);
         session.send("response_text", { chunk });
         console.log(
           `  📝 token(${chunk.length}): "${chunk.slice(0, 30).replace(/\n/g, "↵")}"`,
@@ -674,12 +678,12 @@ export async function runCompanionResponseForSession(
       session.inFlightReply = null;
       session.conversationHistory.push({ role: source, content: userMessage });
       // Part 5d: her own turn reaches companion memory even when the reply was silent (an expression tag, or nothing).
-      if (source === "user") session.recordCompanionHelpTurn?.(userMessage, fullResponse.trim() ? fullResponse : "");
+      if (source === "user") { turnRecorded = true; session.recordCompanionHelpTurn?.(userMessage, fullResponse.trim() ? fullResponse : "", helpTarget); }
       if (fullResponse.trim()) {
         session.conversationHistory.push({ role: "assistant", content: fullResponse });
         session.recordDebugTranscript?.("assistant", fullResponse);
         // A game-invited reply can give letters too (audit 2026-11-13 c); only her own turn is her help request.
-        if (source !== "user") session.recordCompanionReplySupport?.(fullResponse);
+        if (source !== "user") session.recordCompanionReplySupport?.(fullResponse, "system", helpTarget);
         if (session.chartChildId) {
           const said = noteCompanionReply(String(session.chartChildId), fullResponse);
           console.log(` 🎮 [companion] [reply] [said] child=${session.chartChildId} words=${said.words} repeat=${said.repeat}`);
@@ -747,6 +751,11 @@ export async function runCompanionResponseForSession(
           session.recordDebugError?.("failed_turn_pending_replay_failed", error));
       }
     } finally {
+      // Part 5d / M1: an interrupted, stale or failed turn still reaches memory, with only the words she heard.
+      if (source === "user" && !turnRecorded && !session.options?.sttOnly) {
+        try { session.recordCompanionHelpTurn?.(userMessage, fullResponse.trim() ? fullResponse : "", helpTarget); }
+        catch (error: unknown) { console.error(" 🎮 [companion-memory] [interrupted-turn] [failed]", error); }
+      }
       // Every exit (error, early return, retirement) releases this run's in-flight marker.
       if (session.inFlightReply === userMessage) session.inFlightReply = null;
       // Item/context changes can retire output without a replacement model turn.

@@ -252,23 +252,35 @@ export function companionActivityOnScreen(input: { childId: string; screenReport
   return onScreen;
 }
 
-/**
- * Help written by code after her companion's reply, never while building the turn's context. Help counts only when an
- * activity is on her screen: then her own turn is help asked, and any reply while a problem is open is help on it
- * (hinted answers are never saved as hers; companionItemHelp.ts). Returns whether an activity was on screen.
- */
-export function recordCompanionTurnHelp(input: ScreenTruthInput & { presence: CompanionPresence; source: "user" | "system" }): boolean {
+/** Who her companion's reply helps: fixed from the screen truth when the turn starts (review M1, 12/16). */
+export type CompanionHelpTarget = { childId: string; source: "user" | "system"; activityOnScreen: boolean; nodeId?: string; openItemId?: string; written?: boolean };
+
+export function resolveCompanionHelpTarget(input: ScreenTruthInput & { presence: CompanionPresence; source: "user" | "system" }): CompanionHelpTarget {
   const nodeId = input.snapshot?.nodeId;
-  if (input.presence !== "summoned" || !nodeId) return false;
+  const none = { childId: input.childId, source: input.source, activityOnScreen: false };
+  if (input.presence !== "summoned" || !nodeId) return none;
   const truth = resolveCompanionScreenTruth(input);
   if (!truth.activityOnScreen) {
     console.log(` 🎮 [companion-help] [skipped] child=${input.childId} node=${nodeId} reason=no_activity_on_screen`);
-    return false;
+    return none;
   }
+  return { ...none, activityOnScreen: true, nodeId, openItemId: truth.openProblem ? truth.openItemId : undefined };
+}
+
+/**
+ * Help written by code once her companion speaks, never while building the turn's context, and always on the target
+ * fixed when she asked (a barge-in, a stale turn or a slow turn cannot drop it or move it to the next item). Her own
+ * turn is help asked; any spoken reply while a problem is open is help on it (companionItemHelp.ts). Returns whether an
+ * activity was on screen.
+ */
+export function writeCompanionHelpTarget(target: CompanionHelpTarget): boolean {
+  if (!target.activityOnScreen || !target.nodeId) return false;
+  if (target.written) return true;
+  target.written = true;
   // Pace facts in every game, for her companion's judgment (2026-11-10): her talking to her companion in a game is help asked.
-  if (input.source === "user") noteGamePace(input.childId, nodeId, "help");
+  if (target.source === "user") noteGamePace(target.childId, target.nodeId, "help");
   // Her companion answering while a problem is open is help on that problem: saved with its answer (2026-11-10).
-  if (truth.openProblem && truth.openItemId) noteCompanionHelpOnItem(input.childId, nodeId, truth.openItemId);
+  if (target.openItemId) noteCompanionHelpOnItem(target.childId, target.nodeId, target.openItemId);
   return true;
 }
 

@@ -124,7 +124,7 @@ async function boardSession() {
   };
   s.companion = { name: "Elli", systemPrompt: await buildSessionPrompt(CHILD as never, path.resolve(__dirname, "../companions/elli.md"), "A synthetic saved assignment is available.", [], "homework", {}) };
   s.turnSM = new TurnStateMachine(text => s.ttsBridge.sendText(text), vi.fn());
-  for (const name of ["setCompanionPresence", "buildCurrentBoardContextForTurn", "buildAgentToolkit", "recordCompanionHelpTurn", "recordCompanionReplySupport",
+  for (const name of ["setCompanionPresence", "buildCurrentBoardContextForTurn", "buildAgentToolkit", "recordCompanionHelpTurn", "recordCompanionReplySupport", "companionHelpTarget", "noteCompanionHelpSpoken",
     "resetCompanionDispositionAfterSpeech", "applyCompanionDispositionAfterSpeech", "clearHeldCompanionEagerTranscript", "recordCompanionTruthContradictions"])
     if (typeof proto[name] === "function") s[name] = proto[name]!.bind(s);
   return s;
