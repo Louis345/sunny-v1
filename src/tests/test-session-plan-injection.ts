@@ -72,7 +72,7 @@ describe("Suite 1 — The today plan is one lookUp away, not in the system promp
   it("lookUp tutor_plan returns the persisted today plan section", () => {
     const file = path.join(root, "src", "context", "lab-plan-child", "todays_plan.json");
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    writePersistedTodaysPlan("lab-plan-child", samplePlan, file);
+    writePersistedTodaysPlan("lab-plan-child" as never, samplePlan, file);
     const section = todaysPlanSectionForChild("lab-plan-child", { rootDir: root });
     expect(section).toBe(buildCarePlanSection(samplePlan));
     expect(section).toContain("flower, sun");
