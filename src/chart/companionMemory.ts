@@ -21,15 +21,29 @@ const MAX_NAMES_SHOWN = 5;
 
 const chartReady = () => Boolean(process.env.SUNNY_CHART_DIR?.trim());
 
+const TYPE_LIST = `(${COMPANION_MEMORY_TYPES.map(() => '?').join(',')})`;
+/** Review S2: a turn reads her companion rows from several places; rows only append, so they are decoded again only
+ * when a companion row was added since (per chart file: its inode, newest companion sequence and count). */
+const readCache = new Map<string, { key: string; events: ChartEvent[] }>();
+const MAX_CACHED_CHARTS = 20;
+
 /** Her companion rows, oldest first; empty when she has no chart yet. Never throws. */
 export function readCompanionMemoryEvents(childId: string): ChartEvent[] {
   if (!chartReady()) return [];
   let db: ReturnType<typeof openChart> | undefined;
   try {
-    if (!fs.existsSync(chartPath(childId, {}))) return [];
+    const file = chartPath(childId, {});
+    if (!fs.existsSync(file)) return [];
     db = openChart(childId, { readonly: true });
-    return db.sql.prepare(`SELECT * FROM events WHERE type IN (${COMPANION_MEMORY_TYPES.map(() => '?').join(',')}) ORDER BY sequence`)
-      .all(...COMPANION_MEMORY_TYPES).map(decodeRow);
+    const head = db.sql.prepare(`SELECT MAX(sequence) AS newest, COUNT(*) AS rows FROM events WHERE type IN ${TYPE_LIST}`).get(...COMPANION_MEMORY_TYPES) as { newest: number | null; rows: number };
+    const key = `${fs.statSync(file).ino}:${head.newest ?? 0}:${head.rows}`; // ino: a recreated chart file is never mistaken for the old one
+    const cached = readCache.get(file);
+    if (cached?.key === key) return [...cached.events];
+    const events = db.sql.prepare(`SELECT * FROM events WHERE type IN ${TYPE_LIST} ORDER BY sequence`).all(...COMPANION_MEMORY_TYPES).map(decodeRow);
+    readCache.delete(file);
+    if (readCache.size >= MAX_CACHED_CHARTS) readCache.delete(readCache.keys().next().value!);
+    readCache.set(file, { key, events });
+    return [...events];
   } catch (error) {
     console.warn(` 🎮 [companion-memory] [read] [unavailable] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`);
     return [];

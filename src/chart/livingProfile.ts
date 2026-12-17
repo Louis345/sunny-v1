@@ -1,6 +1,6 @@
 import { familyDay } from '../utils/familyCalendar';
 import { openChart } from './db';
-import { exportEvents } from './exportEvents';
+import { decodeRow } from './exportEvents';
 import type { ChartEvent } from './eventTypes';
 import { orderedFacts } from './spelling/projections';
 import type { Payloads } from './spelling/schemas';
@@ -54,7 +54,9 @@ export function readLivingProfile(childId: string): LivingProfile | null {
   let db: ReturnType<typeof openChart> | undefined;
   try {
     db = openChart(childId, { readonly: true });
-    return projectLivingProfile(exportEvents(db));
+    // Review S2: only her facts (and corrections to them), never the whole chart, on every companion turn.
+    const types = ['child.fact_learned', 'child.fact_retracted', 'correction.recorded'];
+    return projectLivingProfile(db.sql.prepare(`SELECT * FROM events WHERE type IN (${types.map(() => '?').join(',')}) ORDER BY sequence`).all(...types).map(decodeRow));
   } catch (error) {
     console.warn(` 🎮 [living-profile] [read] [unavailable] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`);
     return null;

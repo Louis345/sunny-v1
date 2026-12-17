@@ -18,10 +18,7 @@ import { describeScreenForCompanion, screenShowsActivity, screenUnconfirmed, typ
 import { currentBoardInstance } from "../engine/learningBoardInstances";
 import { canonicalJourneyFrontier, canonicalJourneyLaunchable } from "../engine/learningCycleRepository";
 import type { CompanionCareMemory } from "../shared/companionCareTypes";
-import {
-  maybeCompactCompanionInteractionMemory,
-  recordCompanionInteractionEvent,
-} from "./companionInteractionMemory";
+import { recordCompanionInteractionEvent } from "./companionInteractionMemory";
 import {
   buildCurrentBoardSnapshotContext,
   type CurrentBoardSnapshot,
@@ -517,12 +514,7 @@ export function recordActivityCompanionHelp(input: {
     commandCount: 0,
     visionUsed: false,
   });
-  void maybeCompactCompanionInteractionMemory({
-    childId: input.childId,
-    companionId: input.companionId,
-  }).catch((error: unknown) => {
-    console.error(" 🔴 [companion-memory] [activity-help-compact] [failed]", error);
-  });
+  // Review S3 (cost): homework turns are summarized once at session end (roomTalk.saveSessionChildFacts), never mid-session.
 }
 
 export function handleCompanionPresenceTranscript(input: {
