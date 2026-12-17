@@ -7,7 +7,7 @@ import {getChildChart} from '../../profiles/childChart';
 import {shouldPersistSessionData} from '../../utils/runtimeMode';
 import {readPlannerToolReceipt} from '../../engine/plannerTransport';
 import {exportEvents} from '../exportEvents';
-import {buildPlannerPacket,projectAssignment} from './projections';
+import {buildPlannerPacket,learningAsOfSequence,projectAssignment} from './projections';
 import {projectTestSchedule} from './schedule';
 import {schemas} from './schemas';
 import {recordForecast} from './record';
@@ -45,7 +45,7 @@ export async function forecastOriginalSpelling(db:ChartDatabase,id:string,provid
   const proposal=readPlannerToolReceipt(raw,'submit_spelling_proposal',z.toJSONSchema(schemas['readiness.forecast']));
   const request=metadata as {packet:SpellingPacket};
   return db.sql.transaction(()=>{
-   if(Math.max(0,...exportEvents(db).map(e=>e.sequence))!==request.packet.asOfSequence)throw Error('planner_stale_chart');
+   if(learningAsOfSequence(exportEvents(db))!==request.packet.asOfSequence)throw Error('planner_stale_chart');
    const parsed=schemas['readiness.forecast'].parse(proposal);
    if(parsed.assignmentId!==id)throw Error('forecast_assignment');
    // A forecast rests on recall checks only. The Planner also reads her other answers and may name them; code keeps the checks.
