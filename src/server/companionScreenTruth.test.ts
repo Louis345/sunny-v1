@@ -114,7 +114,8 @@ describe("honesty guard: an open activity still records help", () => {
     const context = buildActivityCompanionContext({ childId: "rio-lab", companionId: "Elli", presence: "summoned",
       snapshot: snapshot("radar", "i-lantern"), screenReport: normalizeScreenReport(open) });
     expect(context).toContain(`[The problem she has open, as Sunny saved it]\n"Spell the word "lantern""`);
-    expect(context).toContain("[Her tutor's plan");
+    // Part 6: the tutor plan is one lookUp away, never pushed, even with the activity open.
+    expect(context).not.toContain("[Her tutor's plan");
 
     const session = await sessionHarness({ childId: "rio-lab", nodeId: "radar", itemId: "i-lantern", report: open });
     session.setCompanionPresence("summoned", "voice");

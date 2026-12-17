@@ -3,7 +3,6 @@ import { getChildChart } from "../profiles/childChart";
 import { buildShowroomTalkMemoryPrompt } from "./companionShowroomTalk";
 import { readCompanionCareMemoryForPrompt } from "./companionInteractionMemory";
 import { petFacts } from "./creatureCare";
-import { todaysPlayLines } from "./todaysPlayFacts";
 import { companionWorldLines } from "./companionWorldFacts";
 import { sideTalkLine } from "./companionSideTalk";
 import { callScreenControlsBlock } from "../shared/companions/callScreenControls";
@@ -113,11 +112,10 @@ export function buildCompanionWhoSheIsContext(
     formatCompanionChildFacts(readCompanionChildFacts(input.childId, opts)),
     // Shared by every companion: what she told any of them. Each companion's own memory follows.
     livingProfileLines(readLivingProfile(input.childId)),
-    // Shared by every companion: today's board play from her learning record (nothing when she did not play today).
-    todaysPlayLines(input.childId, opts),
     // Every pet in her own den, named and unnamed (owner 12/16: she named her pets and her companion said they were not real).
     input.childId === "showroom" ? undefined : petFacts(input.childId, { chart: opts.chart, rootDir: opts.rootDir, petTool: opts.petTool }),
-    // Her world: day, light, weather, birthday, time since you last talked, recent school results (owner 2026-11-15).
+    // Her world: day, light, weather, birthday, time since you last talked (owner 2026-11-15). Today's play and school
+    // results are work detail: lookUp schoolwork (Part 6).
     input.childId === "showroom" ? undefined : companionWorldLines(input.childId, input.companionId, opts),
     buildShowroomTalkMemoryPrompt(opts.shapeMemory ? opts.shapeMemory(memory) : memory),
   ].filter((part): part is string => Boolean(part));

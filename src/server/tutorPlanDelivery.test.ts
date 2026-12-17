@@ -21,16 +21,16 @@ const cycle = {
 vi.mock("../profiles/childChart", () => ({ getChildChart: () => ({ learningCycle: cycle, homework: { waterfall: { current: { testDate: null } } } }) }));
 vi.mock("./companionInteractionMemory", () => ({ maybeCompactCompanionInteractionMemory: vi.fn(), recordCompanionInteractionEvent: vi.fn(), readCompanionCareMemoryForPrompt: () => null }));
 
+// Part 6 (12/16): the plan is read through lookUp tutor_plan when her judgment says it matters, not pushed each turn.
 const turn = async () => {
-  const { buildActivityCompanionContext } = await import("./urgentLearningSupport");
-  const context = buildActivityCompanionContext({ childId: "ila-lab", companionId: "Elli", presence: "summoned",
-    snapshot: { childId: "ila-lab", sessionId: "s", nodeId: "rush", game: "letter-rush", targetIsSpeakable: true, answerVisibility: "hidden",
-      allowedActivities: [], updatedAt: "2026-11-10T22:01:00.000Z" } as never });
+  const { lookUpForCompanion } = await import("./companionCoreTools");
+  const context = lookUpForCompanion({ childId: "ila-lab", companionId: "Elli", surface: "board", heardBy: "room_mic", persist: false,
+    activityOnScreen: true, nodeId: "rush" }, { what: "tutor_plan" });
   return context.slice(context.indexOf("[Her tutor's plan"));
 };
 
 // 11/23 (owner: personas, no rules): the word-overlap tracker that stamped "You already said this to her" on plan lines is
-// gone. Elli has her own conversation; the plan reaches her as the Planner wrote it, every turn, with nothing added.
+// gone. Elli has her own conversation; the plan reaches her as the Planner wrote it, with nothing added.
 it("the Planner's plan reaches Elli as written, with no code commentary on what she already said", async () => {
   const block = await turn();
   expect(block).toContain("Before play, check her keyboard shows ABC, not the Japanese input.");

@@ -33,7 +33,7 @@ it("Elli's identity permits live teaching instead of contradicting its capabilit
   expect(identity).not.toContain("Never reveal the active answer");
   // Teaching capabilities belong to the board prompt every board companion gets.
   const { buildSessionPrompt } = await import("../agents/prompts");
-  const board = await buildSessionPrompt("synthetic-prompt-probe" as never, resolve(__dirname, "../companions/elli.md"), "Assigned spelling words", [], "homework", { carePlan: null });
+  const board = await buildSessionPrompt("synthetic-prompt-probe" as never, resolve(__dirname, "../companions/elli.md"), "Assigned spelling words", [], "homework", {});
   expect(board).toContain("pronunciation_model");
   expect(board).toContain("setSpeechRate");
   expect(companionBase).not.toContain("3-level hint scaffold");
@@ -45,7 +45,7 @@ it.each(["Assigned spelling words", ""])("assembles Elli's full normal prompt wi
  vi.stubEnv("ADVENTURE_MAP","true");
  try{
   const {buildSessionPrompt}=await import("../agents/prompts");
-  const prompt=await buildSessionPrompt("synthetic-prompt-probe" as never,resolve(__dirname,"../companions/elli.md"),homework,[],"homework",{carePlan:null});
+  const prompt=await buildSessionPrompt("synthetic-prompt-probe" as never,resolve(__dirname,"../companions/elli.md"),homework,[],"homework",{});
   expect(prompt).not.toMatch(/Two sentences max|2 sentences maximum|one sentence per turn, two at most/);
   expect(prompt).not.toContain("3-level hint scaffold");
   expect(prompt).not.toMatch(/Respond in one plain sentence|ONE sentence response only|one sentence per turn/i);
@@ -60,7 +60,7 @@ it("the worksheet supplement leaves response length to the shared companion guid
 
 it("assembles teaching freedom without canned praise or practice letter bans",async()=>{
  const {buildSessionPrompt}=await import('../agents/prompts');
- const prompt=await buildSessionPrompt('synthetic-prompt-probe' as never,resolve(__dirname,'../companions/elli.md'),'Assigned spelling words',[],'homework',{carePlan:null});
+ const prompt=await buildSessionPrompt('synthetic-prompt-probe' as never,resolve(__dirname,'../companions/elli.md'),'Assigned spelling words',[],'homework',{});
  expect(prompt).not.toContain('Say "Amazing!"');
  expect(prompt).not.toContain('Never suggest which letter to pick');
  expect(prompt).not.toContain('one response only');
@@ -71,7 +71,7 @@ it("assembles teaching freedom without canned praise or practice letter bans",as
 
 it("gives Elli a teaching purpose without a personality instruction to withdraw from frustration", async () => {
  const {buildSessionPrompt}=await import('../agents/prompts');
- const prompt=await buildSessionPrompt('synthetic-prompt-probe' as never,resolve(__dirname,'../companions/elli.md'),'Assigned spelling words',[],'homework',{carePlan:null});
+ const prompt=await buildSessionPrompt('synthetic-prompt-probe' as never,resolve(__dirname,'../companions/elli.md'),'Assigned spelling words',[],'homework',{});
  expect(prompt).not.toContain('She never sounds like a teacher');
  expect(prompt).not.toContain('Elli backs off and just');
  expect(prompt).toContain('On practice, help is the point');

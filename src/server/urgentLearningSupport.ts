@@ -1,8 +1,8 @@
 import { replyOverlap } from "../engine/companionPresenceAudit";
-import { childPaceFacts, itemAttemptFacts, itemTryDifferenceFact, lastOpenedItem } from "./itemAttemptFacts";
+import { itemAttemptFacts, itemTryDifferenceFact, lastOpenedItem } from "./itemAttemptFacts";
 import { sunnyHealthFacts } from "../engine/sunnyHealth";
 import { isCompanionSpeechMuted, noteCompanionHelpOnItem } from "./companionItemHelp";
-import { gamePaceFacts, noteGamePace } from "./gamePace";
+import { noteGamePace } from "./gamePace";
 import { normalizeSpeechText } from "../engine/helpRequest";
 import { getChildChart } from "../profiles/childChart";
 import type { SpellingAssessmentState } from "./game-event-handler";
@@ -27,7 +27,7 @@ import {
   type CurrentBoardSnapshot,
 } from "./currentBoardSnapshot";
 import { shouldPersistSessionData } from "../utils/runtimeMode";
-import { companionMathTestObjective, companionSpellingTestObjective } from "../engine/schoolTestObjective";
+import { lookUpContextLine } from "./companionCoreToolSpec";
 
 export type UrgentIntentType =
   | "help_request"
@@ -287,11 +287,11 @@ export function buildActivityCompanionContext(input: {
   const snapshot = input.snapshot ? { ...input.snapshot,
     recordedActivityStatus: cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.state } : null;
   const activityState = buildCurrentBoardSnapshotContext(snapshot, { childSpeech: input.childSpeech });
-  // Everything about an open activity (its state, problem, help objective, spelling facts, test goal, tutor plan for
-  // this stop) is sent only when that activity is on screen.
+  // Each turn is small and true (Part 6): who she is, where she is, safety and hearing. Everything about an open
+  // activity (its state, problem, measurement rules, tries) is sent only when that activity is on screen. Work detail
+  // (tutor plan, test goal, school results, today's play, pace) is one lookUp away, never pushed.
   const board = reported ? describeScreenForCompanion({ ...check, activityContext: activityState }) : activityState;
   const liveBoard = cycle ? describeLiveBoardForCompanion(cycle) : "";
-  const tutorPlan = cycle && activityOnScreen ? describeTutorPlanForCompanion(cycle, input.snapshot?.nodeId) : "";
   const problemText = openProblem ? `[The problem she has open, as Sunny saved it]\n"${openProblem}"` : "";
   // A game with problems that has not said which one is open: the companion is told it cannot see it (2026-11-10:
   // the companion guessed from counting aloud and gave a wrong answer three times). Code-owned fact, no script.
@@ -299,9 +299,8 @@ export function buildActivityCompanionContext(input: {
     && !(input.spellingAssessment && input.snapshot?.itemId === input.spellingAssessment.itemId);
   if (unseen) console.log(` 🎮 [companion-context] [problem-unseen] child=${input.childId} node=${input.snapshot?.nodeId} screen_item=${input.snapshot?.itemId ?? "none"} game_opened=${lastOpened ?? "none"}`);
   const unseenText = unseen ? "[What Sunny can see]\nSunny cannot see which problem is on her screen right now: the game has not said which one is open. You do not know its numbers, its words or its answer." : "";
-  // Her tries on the open problem and her pace from her chart (2026-11-10): facts, the companion judges.
-  const pace = activityOnScreen ? [gamePaceFacts(input.childId, input.snapshot?.nodeId), itemAttemptFacts(input.childId, input.snapshot?.nodeId, openItemId),
-    input.snapshot?.nodeId ? childPaceFacts(chart?.demographics, cycle) : ""].filter(Boolean).join("\n") : "";
+  // Her tries on the open problem (2026-11-10): facts, the companion judges. Game and chart pace are in lookUp schoolwork.
+  const tries = activityOnScreen ? itemAttemptFacts(input.childId, input.snapshot?.nodeId, openItemId) : "";
   // How her latest wrong try differs from the open word, worked out by code (parent, 2026-12-02): a fact, the companion judges.
   const tryDifferenceText = activityOnScreen ? itemTryDifferenceFact(input.childId, input.snapshot?.nodeId, openItemId, openWord) : "";
   // Who she is, the same block her video calls get; where she left off stays the live board's (2026-11-05).
@@ -325,10 +324,6 @@ export function buildActivityCompanionContext(input: {
       assessment.instrument === "practice" ? "This word is practice: help counts as part of learning it." : "This word is a check: it measures what she spells on her own.",
     ].join("\n");
   }
-  // The school test as her goal plus facts (owner, 2026-11-08), only while an activity is open: the companion judges how much help fits.
-  const testObjective = !activityOnScreen ? "" : cycle?.domain === "spelling" ? companionSpellingTestObjective({ cycle, homework: chart?.homework, history: chart?.learningHistory,
-    instrument: undefined })
-    : cycle?.domain === "math" ? companionMathTestObjective({ cycle, homework: chart?.homework }) : "";
   // Sunny's own state as a fact (2026-11-10: Matilda promised "your answers will count" while every save failed).
   const health = sunnyHealthFacts(input.childId);
   const recent = recentRepliesFact(input.childId);
@@ -337,13 +332,15 @@ export function buildActivityCompanionContext(input: {
   if (speechMuted) console.log(` 🎮 [companion-context] [voice-muted] child=${input.childId} node=${input.snapshot?.nodeId ?? "none"}`);
   const hearing = ["[Hearing]", ...(speechMuted ? ["She has your voice muted on her screen: she cannot hear what you say."] : []),
     "Sunny's microphone hears everyone near the kiosk (her, her sister, the adults at the table) and cannot tell who spoke."].join("\n");
-  // Her subjects as facts (2026-12-01): which she has, each board ready or building, test dates, which is open.
+  // Her subjects as facts (2026-12-01): which she has, each board ready or building, which is open (dates: lookUp test_goal).
   let subjects = "";
   if (reported && chart) {
     try { subjects = describeSubjectDoorsForCompanion(subjectDoorsFromChart(chart)); }
     catch (error) { console.warn(` 🎮 [companion-context] [subjects] [unavailable] child=${input.childId}`, error); }
   }
-  return [health, hearing, board, subjects, pace, tryDifferenceText, liveBoard, tutorPlan, problemText, unseenText, recent, input.speechRate === undefined ? "" : `Configured speech speed: ${input.speechRate} (1=normal; stays for every next problem in this game; another game or a check starts at normal pace).`, memory, testObjective, spelling].filter(Boolean).join("\n\n");
+  const speed = input.speechRate === undefined || !activityOnScreen ? ""
+    : `Configured speech speed: ${input.speechRate} (1=normal; stays for every next problem in this game; another game or a check starts at normal pace).`;
+  return [health, hearing, board, subjects, tries, tryDifferenceText, liveBoard, problemText, unseenText, recent, speed, memory, spelling, lookUpContextLine()].filter(Boolean).join("\n\n");
 }
 
 type CompanionCycle = NonNullable<NonNullable<ReturnType<typeof readCompanionChart>>["learningCycle"]>;
@@ -361,6 +358,8 @@ export function describeTutorPlanForCompanion(cycle: CompanionCycle, nodeId?: st
     ...(trying ? [`What the tutor is trying on this board: "${trying}"`] : plan ? [`What the tutor changes now: "${plan}"`] : decision?.reason ? [`The tutor's latest reasoning: "${decision.reason.slice(0, 400)}"`] : []),
     ...(decision?.selfReview?.whatIKeep ? [`What the tutor keeps because it worked for her: "${decision.selfReview.whatIKeep}"`] : []),
     ...(decision?.change?.length ? ["The tutor's changes for this board:", ...decision.change.map(line => `- ${line}`)] : []),
+    // The Planner's current read on her (a hypothesis), read on demand now, not pushed into practice turns (Part 6).
+    ...(cycle.academicTheory?.hypothesis ? [`The tutor's current read on her learning (a hypothesis, not a script): "${cycle.academicTheory.hypothesis}"`] : []),
     ...(node ? [`This stop, "${node.title}", is for: ${node.openingScreen?.purpose ?? "not stated"}.${node.focus ? ` Aimed at: ${node.focus}.` : ""}`] : [])];
   return lines.length > 1 ? lines.join("\n") : "";
 }

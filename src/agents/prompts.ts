@@ -7,10 +7,7 @@ import {
   childContextFolder,
   type ChildName,
 } from "../utils/childContextPaths";
-import { getTodaysPlanInjectionSuffix } from "../utils/sessionPlanInjection";
 import { buildNamePrefix } from "../utils/childNamePrefix";
-import type { PsychologistStructuredOutput } from "./psychologist/today-plan";
-import { buildCarePlanSection } from "./prompts/buildCarePlanSection";
 import { getCanvasCapabilities } from "../utils/generateCanvasCapabilities";
 import {
   generateCanvasCapabilitiesManifest,
@@ -37,44 +34,12 @@ export function readSoul(childId: string): string {
 }
 
 export type BuildSessionPromptOptions = {
-  /** Explicit plan for tests; `null` skips injection; omit reads persisted plan. */
-  carePlan?: PsychologistStructuredOutput | null;
   worksheetMode?: boolean;
 };
 
-function resolveCarePlanSuffix(
-  childName: ChildName,
-  options?: BuildSessionPromptOptions,
-): string {
-  if (options?.carePlan === null) return "";
-  if (options?.carePlan) return buildCarePlanSection(options.carePlan);
-  if (childName === "creator") return "";
-  return getTodaysPlanInjectionSuffix(childName);
-}
-
-/** Care-plan / today-plan injection; empty for diagnostic sessions. */
-export function getCarePlanBlock(
-  subject: SessionSubject,
-  childName: ChildName,
-  options?: BuildSessionPromptOptions,
-): string {
-  if (subject === "diag") return "";
-  return resolveCarePlanSuffix(childName, options);
-}
-
-function logSessionPromptLengths(
-  beforeCareChars: number,
-  careSuffix: string,
-): void {
-  if (careSuffix) {
-    console.log(
-      `  📋 Session prompt: ${beforeCareChars} chars before care plan + ${careSuffix.length} chars care = ${beforeCareChars + 2 + careSuffix.length} chars (before manifest)`,
-    );
-  } else {
-    console.log(
-      `  📋 Session prompt: ${beforeCareChars} chars (no care plan section, before manifest)`,
-    );
-  }
+/** Part 6: the today plan is no longer in the system prompt; her companion reads it through lookUp tutor_plan. */
+function logSessionPromptLengths(chars: number): void {
+  console.log(`  📋 Session prompt: ${chars} chars (before manifest)`);
 }
 
 /**
@@ -635,7 +600,7 @@ When the parent/caregiver asks for an image (explicit request; the server may al
       : "";
 
   const body = `${core}${personaBlock}${imageRequestBlock}${toolsSection}`.trim();
-  logSessionPromptLengths(body.length + manifest.length, "");
+  logSessionPromptLengths(body.length + manifest.length);
   return `${body}${manifest}`;
 }
 
@@ -698,10 +663,9 @@ export async function buildSessionPrompt(
     : `${promptText}\n\nYou are ${companionName}. The child has no homework today; reading, word games and open conversation are all available.`;
   if (homeworkContent?.trim()) console.log(`  🧩 Session prompt template ${TEMPLATE_VERSION}`);
 
-  const careSuffix = getCarePlanBlock(subject, childName, options);
   const manifest = sessionPromptCapabilitiesTail(subject, options);
-  logSessionPromptLengths(`${body}${manifest}`.length, careSuffix);
-  return `${body}${careSuffix ? `\n\n${careSuffix}` : ""}${manifest}`;
+  logSessionPromptLengths(`${body}${manifest}`.length);
+  return `${body}${manifest}`;
 }
 
 /** DEBUG_CLAUDE — replaces the normal psychologist session prompt (see SessionManager.start). */

@@ -1857,7 +1857,7 @@ describe("direct math experience", () => {
     // Teaching and evidence duties live in the board facts every board companion gets (12/16: calls no longer get them).
     const { buildSessionPrompt } = await import("../agents/prompts");
     const base = await buildSessionPrompt("synthetic-prompt-probe" as never, path.join(process.cwd(), "src/companions/matilda.md"),
-      "Assigned spelling words", [], "homework", { carePlan: null });
+      "Assigned spelling words", [], "homework", {});
     expect(base).toContain("stimulus_only");
     expect(base).toContain("pronunciation_model");
     expect(base).toContain("Anything you tell her about that problem is recorded as help");

@@ -262,21 +262,13 @@ describe("spelling pronunciation context", () => {
     expect(context).not.toContain("ARPABET");
   });
 
-  it("gives the companion the Planner's current read on her during practice, never on a check", () => {
-    // Human-caught (Nov 4, owner): the Planner concluded Ila rushes daydream and something,
-    // but Elli only saw each stop's story, so she could not watch for rushing while they practiced.
-    const plannerRead = "Daydream's misses look like rushing, not a knowledge gap; stop, say, check fixed moonlight.";
-    const practice = buildCurrentBoardSnapshot({ childId: "lab-child", sessionId: "lab-session", canonicalPractice: true, plannerRead,
+  it("keeps the Planner's read on her out of every practice turn; it is one lookUp tutor_plan away (Part 6)", () => {
+    // Human-caught (Nov 4, owner): Elli could not watch for rushing without the Planner's read. Part 6 (12/16): the read
+    // is work detail, read through lookUp tutor_plan when her judgment says it matters, not pushed into each turn.
+    const practice = buildCurrentBoardSnapshot({ childId: "lab-child", sessionId: "lab-session", canonicalPractice: true,
       state: { game: "word-radar", itemId: "item-daydream", currentWord: "daydream", answerVisibility: "visible", practiceCapture: true } });
-    const practiceContext = buildCurrentBoardSnapshotContext(practice);
-    expect(practiceContext).toContain(plannerRead);
-    expect(practiceContext).toContain("a hypothesis");
-    const check = buildCurrentBoardSnapshot({ childId: "lab-child", sessionId: "lab-session", canonicalPractice: false, plannerRead,
-      state: { game: "word-radar", itemId: "item-daydream", currentTarget: "daydream", answerVisibility: "hidden", assessmentMode: true } });
-    expect(check.plannerRead).toBeUndefined();
-    expect(buildCurrentBoardSnapshotContext(check)).not.toContain("rushing");
-    // The live session reads the read from her chart's current theory.
-    expect(readFileSync(path.join(process.cwd(), "src/server/session-manager.ts"), "utf8")).toContain("plannerRead: cycle?.academicTheory?.hypothesis");
+    expect(buildCurrentBoardSnapshotContext(practice)).not.toContain("Planner's current read");
+    expect(readFileSync(path.join(process.cwd(), "src/server/urgentLearningSupport.ts"), "utf8")).toContain("cycle.academicTheory?.hypothesis");
   });
 
   it("lets the companion answer a help request on a check instead of offering replay to everything", () => {

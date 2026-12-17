@@ -22,11 +22,11 @@ const srcDir = path.resolve(__dirname, "..");
 const WITH_HER =
   "**With her.** You're her friend first, wherever you meet: on her board, in a game, on a call. She has schoolwork in Sunny and you know how it's going; helping her understand it and do it on her own is one of the things you do together. When she brings you something else (a feeling, a pet, a story), that's the conversation. When the work comes back is your call.";
 
-async function boardPrompt(companionId: "elli" | "matilda", homework = "Assigned spelling words", carePlan: PsychologistStructuredOutput | null = null) {
+async function boardPrompt(companionId: "elli" | "matilda", homework = "Assigned spelling words") {
   vi.stubEnv("ADVENTURE_MAP", "true");
   const { buildSessionPrompt } = await import("../agents/prompts");
   return buildSessionPrompt("synthetic-prompt-probe" as never, path.resolve(srcDir, "companions", `${companionId}.md`),
-    homework, [], homework ? "homework" : "free", { carePlan });
+    homework, [], homework ? "homework" : "free", {});
 }
 
 function callPrompt(companionId: string, companionName: string, mode: "video_call" | "showroom" = "video_call") {
@@ -96,9 +96,9 @@ describe("text another companion receives does not name Elli", () => {
     rewardPolicy: "Game after 3 correct attempts.",
   } as PsychologistStructuredOutput;
 
-  it("Matilda's board prompt with a care plan, the care-plan section, the snapshot and the read request", async () => {
+  it("Matilda's board prompt, the care-plan section, the snapshot and the read request", async () => {
     expect(buildCarePlanSection(plan)).not.toContain("Elli");
-    expect(await boardPrompt("matilda", "", plan)).not.toMatch(/\bElli\b/);
+    expect(await boardPrompt("matilda", "")).not.toMatch(/\bElli\b/);
     const snapshot = buildCurrentBoardSnapshot({ childId: "lab-child", sessionId: "one-persona",
       state: { game: "monster-stampede", currentWord: "myself", answerVisibility: "visible" } });
     expect(buildCurrentBoardSnapshotContext(snapshot)).not.toMatch(/\bElli\b/);

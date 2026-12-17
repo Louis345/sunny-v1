@@ -74,7 +74,7 @@ async function session() {
   };
   s.ctx.enginePlan = {focusWords:["LEGACY_FOCUS"],reviewWords:[],newWords:[],sessionRecommendation:"forced_agenda"};
   s.companion = { name: "Elli", systemPrompt: await buildSessionPrompt(child as any,
-    path.resolve(__dirname, "../companions/elli.md"), "A synthetic saved assignment is available.", [], "homework", { carePlan: null }) };
+    path.resolve(__dirname, "../companions/elli.md"), "A synthetic saved assignment is available.", [], "homework", {}) };
   s.turnSM = new TurnStateMachine((text) => s.ttsBridge.sendText(text), vi.fn());
   s.buildCurrentBoardContextForTurn = SessionManager.prototype.buildCurrentBoardContextForTurn.bind(s);
   s.buildAgentToolkit = SessionManager.prototype.buildAgentToolkit.bind(s);

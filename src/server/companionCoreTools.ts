@@ -21,7 +21,11 @@ import { getShowroomCompanionActTools, getShowroomCompanionActivityTools, getSho
   type ShowroomTalkMode, type ShowroomVisualSnapshot } from "./companionShowroomTalk";
 import { SIDE_TALK_TOOL, keepTimeOnSideTalk, sideTalkAiTool } from "./companionSideTalk";
 import { petFacts } from "./creatureCare";
-import { itemAttemptFacts } from "./itemAttemptFacts";
+import { childPaceFacts, itemAttemptFacts } from "./itemAttemptFacts";
+import { gamePaceFacts } from "./gamePace";
+import { companionSchoolResultLines } from "./companionWorldFacts";
+import { describeSubjectDoorsForCompanion, subjectDoorsFromChart } from "./subjectDoors";
+import { todaysPlanSectionForChild } from "../utils/sessionPlanInjection";
 import { readLivingProfile } from "./livingProfileFacts";
 import { todaysPlayLines } from "./todaysPlayFacts";
 import { companionActivityOnScreen, companionScreenReport, describeLiveBoardForCompanion, describeTutorPlanForCompanion } from "./urgentLearningSupport";
@@ -83,18 +87,26 @@ function readCycle(place: CompanionPlace) {
 export const DEFAULT_LOOK_UP_READERS: LookUpReaders = {
   herWords: readHerWords,
   pets: place => petFacts(place.childId, { rootDir: place.rootDir }),
-  schoolwork: place => [todaysPlayLines(place.childId, { rootDir: place.rootDir }),
-    place.activityOnScreen ? itemAttemptFacts(place.childId, place.nodeId, place.itemId) : ""].filter(Boolean).join("\n"),
+  // Part 6: what each turn no longer carries lives here: today's play, school results, and in a game her pace.
+  schoolwork: place => {
+    const game = place.activityOnScreen ? (() => {
+      const { chart, cycle } = readCycle(place);
+      return [gamePaceFacts(place.childId, place.nodeId), itemAttemptFacts(place.childId, place.nodeId, place.itemId),
+        place.nodeId ? childPaceFacts(chart.demographics, cycle) : ""];
+    })() : [];
+    return [todaysPlayLines(place.childId, { rootDir: place.rootDir }), companionSchoolResultLines(place.childId, place.companionId, { rootDir: place.rootDir }), ...game]
+      .filter(Boolean).join("\n");
+  },
   tutorPlan: place => {
     const { cycle } = readCycle(place);
-    if (!cycle) return "";
-    return [describeLiveBoardForCompanion(cycle), describeTutorPlanForCompanion(cycle, place.activityOnScreen ? place.nodeId : undefined)].filter(Boolean).join("\n\n");
+    return [cycle ? describeLiveBoardForCompanion(cycle) : "", cycle ? describeTutorPlanForCompanion(cycle, place.activityOnScreen ? place.nodeId : undefined) : "",
+      todaysPlanSectionForChild(place.childId, { rootDir: place.rootDir })].filter(Boolean).join("\n\n");
   },
   testGoal: place => {
     const { chart, cycle } = readCycle(place);
-    if (cycle?.domain === "spelling") return companionSpellingTestObjective({ cycle, homework: chart.homework, history: chart.learningHistory });
-    if (cycle?.domain === "math") return companionMathTestObjective({ cycle, homework: chart.homework });
-    return "";
+    const goal = cycle?.domain === "spelling" ? companionSpellingTestObjective({ cycle, homework: chart.homework, history: chart.learningHistory })
+      : cycle?.domain === "math" ? companionMathTestObjective({ cycle, homework: chart.homework }) : "";
+    return [goal, describeSubjectDoorsForCompanion(subjectDoorsFromChart(chart), { detail: true })].filter(Boolean).join("\n\n");
   },
 };
 

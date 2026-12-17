@@ -45,7 +45,7 @@ describe("companion mission inheritance", () => {
     try {
       const { buildSessionPrompt } = await import("../agents/prompts");
       const prompt = await buildSessionPrompt("synthetic-prompt-probe" as never, resolve(srcDir, "companions", file),
-        "Assigned spelling words", [], "homework", { carePlan: null });
+        "Assigned spelling words", [], "homework", {});
       expect(prompt.split("## Where you are").length - 1).toBe(1);
       const personality = readFileSync(resolve(srcDir, "companions", file), "utf8").match(/## Personality\n\n([^\n]+)/)?.[1];
       expect(personality).toBeTruthy();
