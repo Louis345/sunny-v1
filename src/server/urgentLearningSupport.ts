@@ -14,7 +14,7 @@ import type {
 import type { ProductIssueInput } from "../engine/productIssues";
 import { buildCompanionWhoSheIsContext } from "./companionChildFacts";
 import { describeSubjectDoorsForCompanion, subjectDoorsFromChart } from "./subjectDoors";
-import { describeScreenForCompanion, screenShowsActivity, type ScreenReport } from "./screenReport";
+import { describeScreenForCompanion, screenShowsActivity, screenUnconfirmed, type ScreenReport } from "./screenReport";
 import { currentBoardInstance } from "../engine/learningBoardInstances";
 import { canonicalJourneyFrontier, canonicalJourneyLaunchable } from "../engine/learningCycleRepository";
 import type { CompanionCareMemory } from "../shared/companionCareTypes";
@@ -223,18 +223,24 @@ function resolveCompanionScreenTruth(input: ScreenTruthInput) {
   const boards = { published, newest: cycle?.boards?.length ? currentBoardInstance(cycle).boardId : undefined };
   const check = { report: input.screenReport ?? null, boards, activityNodeId: input.snapshot?.nodeId };
   const activityOnScreen = !reported || screenShowsActivity(check);
+  // Review S1: an unconfirmed screen hides the open problem from the prompt, but help on a live item still counts.
+  const phase = String(input.snapshot?.phase ?? "");
+  const helpUnconfirmed = !activityOnScreen && Boolean(input.snapshot?.nodeId) && !["complete", "closed", "won", "lost"].includes(phase) && screenUnconfirmed(check);
+  const helpCounts = activityOnScreen || helpUnconfirmed;
   // The problem she has open, as saved (never its answer), so the companion knows what is really there (BUGS.md 2026-11-09).
   // The open item: the screen report's, else the one the game last reported to the attempt record (2026-11-29).
   // An id that names nothing in her record (a game-local id) gives way to the game's own opened item (2026-11-29).
   const nodeContract = cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.evidenceContract;
   const inRecord = (id?: string) => Boolean(id && (nodeContract?.itemContracts?.[id] || nodeContract?.spellingItems?.[id]));
   const lastOpened = lastOpenedItem(input.childId, input.snapshot?.nodeId);
-  const openItemId = activityOnScreen ? [input.snapshot?.itemId, lastOpened].find(inRecord) ?? input.snapshot?.itemId ?? lastOpened : undefined;
+  const helpItemId = helpCounts ? [input.snapshot?.itemId, lastOpened].find(inRecord) ?? input.snapshot?.itemId ?? lastOpened : undefined;
+  const openItemId = activityOnScreen ? helpItemId : undefined;
   // 2026-11-28: a built spelling game's open word counts as the open problem too (the companion was told Sunny
   // could not see the screen and refused help four times on one word).
   const openWord = openItemId ? nodeContract?.spellingItems?.[openItemId]?.word : undefined;
   const openProblem = openItemId ? nodeContract?.itemContracts?.[openItemId]?.prompt ?? (openWord ? `Spell the word "${openWord}"` : undefined) : undefined;
-  return { reported, chart, cycle, check, activityOnScreen, nodeContract, lastOpened, openItemId, openWord, openProblem };
+  const helpItemKnown = Boolean(helpItemId && (nodeContract?.itemContracts?.[helpItemId] || nodeContract?.spellingItems?.[helpItemId]));
+  return { reported, chart, cycle, check, activityOnScreen, helpCounts, helpUnconfirmed, helpItemId: helpItemKnown ? helpItemId : undefined, nodeContract, lastOpened, openItemId, openWord, openProblem };
 }
 
 /** The homework board kiosk reports its screen; only there does the report decide what the companion is told and what counts as help. */
@@ -246,8 +252,10 @@ export function companionScreenReport(options: { homeworkId?: string } | undefin
 export function companionActivityOnScreen(input: { childId: string; screenReport?: ScreenReport | null; activityNodeId?: string; quiet?: boolean }): boolean {
   if (input.screenReport === undefined) return true;
   const nodeId = input.activityNodeId;
-  const onScreen = resolveCompanionScreenTruth({ childId: input.childId, screenReport: input.screenReport,
-    snapshot: nodeId ? { nodeId } as CurrentBoardSnapshot : null }).activityOnScreen;
+  const truth = resolveCompanionScreenTruth({ childId: input.childId, screenReport: input.screenReport,
+    snapshot: nodeId ? { nodeId } as CurrentBoardSnapshot : null });
+  const onScreen = truth.helpCounts;
+  if (truth.helpUnconfirmed && !input.quiet) console.log(` 🎮 [companion-help] [counted] child=${input.childId} node=${nodeId ?? "none"} reason=screen_unknown_counted_as_help`);
   if (!onScreen && !input.quiet) console.log(` 🎮 [companion-help] [skipped] child=${input.childId} node=${nodeId ?? "none"} reason=no_activity_on_screen`);
   return onScreen;
 }
@@ -260,11 +268,12 @@ export function resolveCompanionHelpTarget(input: ScreenTruthInput & { presence:
   const none = { childId: input.childId, source: input.source, activityOnScreen: false };
   if (input.presence !== "summoned" || !nodeId) return none;
   const truth = resolveCompanionScreenTruth(input);
-  if (!truth.activityOnScreen) {
+  if (!truth.helpCounts) {
     console.log(` 🎮 [companion-help] [skipped] child=${input.childId} node=${nodeId} reason=no_activity_on_screen`);
     return none;
   }
-  return { ...none, activityOnScreen: true, nodeId, openItemId: truth.openProblem ? truth.openItemId : undefined };
+  if (truth.helpUnconfirmed) console.log(` 🎮 [companion-help] [counted] child=${input.childId} node=${nodeId} reason=screen_unknown_counted_as_help`);
+  return { ...none, activityOnScreen: true, nodeId, openItemId: truth.helpItemId };
 }
 
 /**

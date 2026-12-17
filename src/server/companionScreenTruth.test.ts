@@ -192,3 +192,41 @@ describe("a summon on the board is not a spelling help request", () => {
     expect(assessment.supportIds).toHaveLength(1);
   });
 });
+
+// Review S1 (12/16 branch): with no screen report yet (session start, reconnect) or an unconfirmed one (loading, a board
+// not yet published), every help write was skipped, so a hinted answer was saved as hers. Hiding the open problem from
+// the prompt is right; losing help is not. An unknown screen with a live item counts help; the board does not.
+describe("an unknown screen still records help on a live item", () => {
+  for (const [label, report] of [["no report yet", null], ["loading", { screen: "loading" }],
+    ["an unpublished board", { screen: "activity", boardId: "hw-lab:board:9", nodeId: "radar" }]] as const) {
+    it(`counts help and pace with ${label}`, async () => {
+      const { gamePaceFacts } = await import("./gamePace");
+      const { takeCompanionHelpItemIds } = await import("./companionItemHelp");
+      const child = `s1-${label.replace(/\W+/g, "-")}`;
+      const session = await sessionHarness({ childId: child, nodeId: "radar", itemId: "i-lantern", report });
+      session.setCompanionPresence("summoned", "voice");
+      session.recordCompanionHelpTurn("How do I spell it?", "Listen to the first sound.");
+      expect(takeCompanionHelpItemIds(child, "radar")).toEqual(["i-lantern"]);
+      expect(gamePaceFacts(child, "radar")).toMatch(/help asked 1 time\b/);
+    });
+  }
+  it("marks the open math item assisted when she summons her companion before the first screen report", async () => {
+    const math = await sessionHarness({ childId: "s1-math", nodeId: "sum", itemId: "p1", report: null });
+    math.setCompanionPresence("summoned", "voice");
+    expect(math.mathDiscoverySupport.supportIds).toHaveLength(1);
+  });
+  it("still hides the open problem from the prompt while the screen is unknown", async () => {
+    const { buildActivityCompanionContext } = await import("./urgentLearningSupport");
+    const context = buildActivityCompanionContext({ childId: "s1-prompt", companionId: "Elli", presence: "summoned",
+      snapshot: snapshot("radar", "i-lantern"), screenReport: null });
+    expect(context).not.toContain("[The problem she has open");
+  });
+  it("records no help on a closed item while the screen is unknown", async () => {
+    const { takeCompanionHelpItemIds } = await import("./companionItemHelp");
+    const session = await sessionHarness({ childId: "s1-closed", nodeId: "radar", itemId: "i-lantern", report: null });
+    Object.assign(session, { currentBoardSnapshot: { ...(snapshot("radar", "i-lantern") as object), phase: "complete" } });
+    session.setCompanionPresence("summoned", "voice");
+    session.recordCompanionHelpTurn("How do I spell it?", "Listen to the first sound.");
+    expect(takeCompanionHelpItemIds("s1-closed", "radar")).toEqual([]);
+  });
+});
