@@ -29,6 +29,7 @@ import { todaysPlanSectionForChild } from "../utils/sessionPlanInjection";
 import { readLivingProfile } from "./livingProfileFacts";
 import { todaysPlayLines } from "./todaysPlayFacts";
 import { companionActivityOnScreen, companionScreenReport, describeLiveBoardForCompanion, describeTutorPlanForCompanion } from "./urgentLearningSupport";
+import { companionChartWriteBlocked } from "../chart/companionMemory";
 
 /** Where the companion is when it looks something up or notes it. Code fills this in; the model never names a child. */
 export type CompanionPlace = {
@@ -133,12 +134,12 @@ export function lookUpForCompanion(place: CompanionPlace, input: unknown, reader
 
 export type NoteResult = { saved: boolean; kind?: string; reason?: string };
 
-const chartReady = () => Boolean(process.env.SUNNY_CHART_DIR?.trim());
 
 /** about_her: a dated fact in her chart, the store every companion and the Planner read. Never a child signal. */
 function noteAboutHer(place: CompanionPlace, note: z.infer<typeof noteInputSchema>, now: Date): NoteResult {
   if (!place.persist) return { saved: false, reason: "preview_run" };
-  if (!chartReady()) return { saved: false, reason: "no_chart_dir" };
+  const blocked = companionChartWriteBlocked(place.childId);
+  if (blocked) return { saved: false, reason: blocked };
   const statement = clip(note.text, 600);
   const herWords = clip(note.herWords, 600);
   const at = now.toISOString();

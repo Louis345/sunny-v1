@@ -3,6 +3,7 @@ import { openChart } from "../chart/db";
 import { readLivingProfile } from "../chart/livingProfile";
 export { livingProfileLines, readLivingProfile } from "../chart/livingProfile";
 import { recordFact } from "../chart/spelling/record";
+import { companionChartWriteBlocked } from "../chart/companionMemory";
 import { ROOM_LINE, extractChildFactsWithHaiku, type ChildFactsExtractor, type ChildFactsTurn } from "./childFactExtractor";
 import type { RoomLine } from "./roomTalk";
 
@@ -14,7 +15,6 @@ type CallEvent = { id: string; questionText: string; createdAt: string; activity
 
 const KINDS = new Set(["like", "dislike", "life_event", "school", "friends", "family", "feeling", "health", "other"]);
 const plain = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const chartReady = () => Boolean(process.env.SUNNY_CHART_DIR?.trim());
 
 /**
  * Keeps each proposed fact only when its quote is found in the words heard in this talk. Who said it is decided by code
@@ -28,8 +28,9 @@ export function recordLivingFactsFromCall(input: { childId: string; companionId:
   // AC6: every fact the extractor may return (its tool allows 8) is considered; none is cut for count.
   const proposed = Array.isArray(input.proposed) ? input.proposed as ProposedChildFact[] : [];
   if (!proposed.length) return 0;
-  if (!chartReady()) {
-    console.log(` 🎮 [living-profile] [facts] [skipped] child=${input.childId} reason=no_chart_dir proposed=${proposed.length}`);
+  const blocked = companionChartWriteBlocked(input.childId);
+  if (blocked) {
+    console.log(` 🎮 [living-profile] [facts] [skipped] child=${input.childId} reason=${blocked} proposed=${proposed.length}`);
     return 0;
   }
   const spoken = input.events.filter(event => !event.activityContext && event.questionText.trim());

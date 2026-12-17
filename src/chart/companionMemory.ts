@@ -4,6 +4,7 @@ import { openChart } from './db';
 import type { ChartEvent } from './eventTypes';
 import { decodeRow } from './exportEvents';
 import { chartPath } from './guard';
+import { shouldPersistSessionData } from '../utils/runtimeMode';
 import { recordFact } from './spelling/record';
 import { factId, type Payloads } from './spelling/schemas';
 
@@ -20,6 +21,19 @@ export const COMPANION_MEMORY_TYPES = ['companion.turn', 'companion.memory_summa
 const MAX_NAMES_SHOWN = 5;
 
 const chartReady = () => Boolean(process.env.SUNNY_CHART_DIR?.trim());
+
+/**
+ * Why a companion-memory chart write (turns, summaries, names, game results, notes and facts about her) must not happen,
+ * or null when it may. Review S5: the same rule as other chart writers (originalResponses.ts, ledgerWrite.ts): no chart
+ * folder, a stateless or preview run, a certification run; and the showroom, which has no child.
+ */
+export function companionChartWriteBlocked(childId: string): 'no_chart_dir' | 'stateless_run' | 'certification_run' | 'no_child' | null {
+  if (!chartReady()) return 'no_chart_dir';
+  if (!shouldPersistSessionData()) return 'stateless_run';
+  if (process.env.SUNNY_CERTIFICATION_RUN_ID?.trim()) return 'certification_run';
+  if (!childId.trim() || childId.trim().toLowerCase() === 'showroom') return 'no_child';
+  return null;
+}
 
 const TYPE_LIST = `(${COMPANION_MEMORY_TYPES.map(() => '?').join(',')})`;
 /** Review S2: a turn reads her companion rows from several places; rows only append, so they are decoded again only
@@ -142,8 +156,9 @@ export const chartPlain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) 
  * Never throws; returns how many were new, or null when there is no chart directory.
  */
 export function writeCompanionMemoryRows(childId: string, rows: readonly CompanionMemoryRow[], what: string): { written: number; duplicates: number; failed: number } | null {
-  if (!chartReady()) {
-    console.log(` 🎮 [companion-memory] [write] [skipped] child=${childId} what=${what} reason=no_chart_dir rows=${rows.length}`);
+  const blocked = companionChartWriteBlocked(childId);
+  if (blocked) {
+    console.log(` 🎮 [companion-memory] [write] [skipped] child=${childId} what=${what} reason=${blocked} rows=${rows.length}`);
     return null;
   }
   let db: ReturnType<typeof openChart> | undefined;
