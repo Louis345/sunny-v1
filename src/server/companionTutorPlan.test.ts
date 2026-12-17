@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 
 /**
- * 2026-11-09 Ila: the Planner decided "stop re-teaching; make her produce the words herself", and Elli, who never
+ * 2026-11-09 Kit: the Planner decided "stop re-teaching; make her produce the words herself", and Elli, who never
  * saw that plan, spelled carnivore letter by letter for her all morning. The owner caught it reading the journal
  * beside the session ("the teacher and the aide must be in sync"); the logs had both halves but nothing joined
  * them; the lab tested Elli's context for the board and the test date, never for the Planner's plan.
@@ -9,7 +9,7 @@ import { expect, it, vi } from "vitest";
  * Part 6 (12/16): she reads it through lookUp tutor_plan when her judgment says it matters; it is not pushed each turn.
  */
 const cycle = {
-  childId: "ila-lab", homeworkId: "hw-lab", domain: "spelling", lifecycle: "baseline_ready", createdAt: "2026-11-06T00:00:00.000Z", boards: [],
+  childId: "kit-lab", homeworkId: "hw-lab", domain: "spelling", lifecycle: "baseline_ready", createdAt: "2026-11-06T00:00:00.000Z", boards: [],
   nodes: [{ nodeId: "rush", title: "Type It Fast", role: "baseline", state: "ready", evidenceIds: [], focus: "the n in carnivore",
     openingScreen: { title: "Type It Fast", purpose: "Typed production of her six stuck words" }, evidenceContract: { spellingItems: {} } }],
   observations: [],
@@ -24,7 +24,7 @@ vi.mock("./companionInteractionMemory", () => ({ maybeCompactCompanionInteractio
 
 const tutorPlan = async () => {
   const { lookUpForCompanion } = await import("./companionCoreTools");
-  return lookUpForCompanion({ childId: "ila-lab", companionId: "Elli", surface: "board", heardBy: "room_mic", persist: false,
+  return lookUpForCompanion({ childId: "kit-lab", companionId: "Elli", surface: "board", heardBy: "room_mic", persist: false,
     activityOnScreen: true, nodeId: "rush" }, { what: "tutor_plan" });
 };
 

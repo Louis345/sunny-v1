@@ -63,10 +63,10 @@ describe("companion interaction memory", () => {
         type: "tool_use",
         name: "save_companion_memory_summary",
         input: {
-          lastSessionSummary: "Ila kept trying during spelling.",
+          lastSessionSummary: "Kit kept trying during spelling.",
           lastEmotionalMoment: "She asked for help and recovered.",
           reunionLineSeed: "Ask how the next word challenge feels.",
-          relationshipFacts: ["Ila asks Elli for spelling help"],
+          relationshipFacts: ["Kit asks Elli for spelling help"],
           favoriteMoments: ["Recovering after a difficult word"],
           emotionalTone: "determined",
           companionSelfNotes: ["Use concise encouragement"],
@@ -74,7 +74,7 @@ describe("companion interaction memory", () => {
       },
     ]);
 
-    expect(patch.lastSessionSummary).toBe("Ila kept trying during spelling.");
+    expect(patch.lastSessionSummary).toBe("Kit kept trying during spelling.");
     expect(() => readCompanionMemorySummaryToolResult([
       { type: "text", text: '{"lastSessionSummary":"free-form JSON"}' },
     ])).toThrow("companion_memory_compaction_missing_tool_result");
@@ -83,7 +83,7 @@ describe("companion interaction memory", () => {
   it("records each interaction as a chart row without raw screenshot data, and no ledger file", () => {
     const result = recordCompanionInteractionEvent(
       {
-        childId: "Ila",
+        childId: "Kit",
         companionId: "Elli",
         callSource: "showroom",
         relationshipState: "previewing",
@@ -109,7 +109,7 @@ describe("companion interaction memory", () => {
     expect(result.record).toMatchObject({
       type: "companion_interaction_event",
       version: 1,
-      childId: "ila",
+      childId: "kit",
       companionId: "elli",
       callSource: "showroom",
       relationshipState: "previewing",
@@ -122,15 +122,15 @@ describe("companion interaction memory", () => {
       },
     });
     expect(JSON.stringify(result.record)).not.toContain("raw-image-data-must-not-be-written");
-    expect(readCompanionInteractionEvents("ila", "elli", { rootDir: root })).toHaveLength(1);
+    expect(readCompanionInteractionEvents("kit", "elli", { rootDir: root })).toHaveLength(1);
 
     // Part 5b: the turn is a row in her chart; no ledger file is written any more.
-    expect(fs.existsSync(path.join(root, "src", "context", "ila", "companion_interactions"))).toBe(false);
-    expect(fs.readFileSync(path.join(root, "charts", "ila.db")).toString("latin1")).not.toContain("raw-image-data-must-not-be-written");
+    expect(fs.existsSync(path.join(root, "src", "context", "kit", "companion_interactions"))).toBe(false);
+    expect(fs.readFileSync(path.join(root, "charts", "kit.db")).toString("latin1")).not.toContain("raw-image-data-must-not-be-written");
   });
 
   it("compacts recent events into the companion's memory with a fake Haiku provider", async () => {
-    writeCarePlan("ila", "elli");
+    writeCarePlan("kit", "elli");
     for (const [idx, questionText] of [
       "Can we talk?",
       "Look at my drawing.",
@@ -138,7 +138,7 @@ describe("companion interaction memory", () => {
     ].entries()) {
       recordCompanionInteractionEvent(
         {
-          childId: "ila",
+          childId: "kit",
           companionId: "elli",
           callSource: idx === 0 ? "showroom" : "mystery_box",
           relationshipState: idx === 0 ? "previewing" : "earned_reward",
@@ -154,7 +154,7 @@ describe("companion interaction memory", () => {
     }
 
     const result = await maybeCompactCompanionInteractionMemory(
-      { childId: "ila", companionId: "elli" },
+      { childId: "kit", companionId: "elli" },
       {
         rootDir: root,
         summarize: async ({ events, existingMemory }) => {
@@ -163,11 +163,11 @@ describe("companion interaction memory", () => {
           expect(existingMemory.firstMetAt).toBe("2026-05-27T12:00:00.000Z");
           return {
             lastSessionSummary:
-              "Ila met Elli in the showroom, then earned a playful call after a mystery reward.",
-            lastEmotionalMoment: "Ila was proud to show a drawing.",
-            reunionLineSeed: "Ask whether Ila wants another brave-color art check.",
-            relationshipFacts: ["Ila likes video calls with Elli"],
-            favoriteMoments: ["Elli dancing after Ila asked for a move"],
+              "Kit met Elli in the showroom, then earned a playful call after a mystery reward.",
+            lastEmotionalMoment: "Kit was proud to show a drawing.",
+            reunionLineSeed: "Ask whether Kit wants another brave-color art check.",
+            relationshipFacts: ["Kit likes video calls with Elli"],
+            favoriteMoments: ["Elli dancing after Kit asked for a move"],
             emotionalTone: "playful, proud, and connected",
           };
         },
@@ -175,19 +175,19 @@ describe("companion interaction memory", () => {
     );
 
     expect(result).toMatchObject({ compacted: true, eventCount: 3 });
-    const memory = readCompanionCareMemoryForPrompt("ila", "elli", { rootDir: root })!;
+    const memory = readCompanionCareMemoryForPrompt("kit", "elli", { rootDir: root })!;
     expect(memory).toMatchObject({
       lastSessionSummary:
-        "Ila met Elli in the showroom, then earned a playful call after a mystery reward.",
-      lastEmotionalMoment: "Ila was proud to show a drawing.",
-      relationshipFacts: ["Ila likes video calls with Elli"],
-      favoriteMoments: ["Elli dancing after Ila asked for a move"],
+        "Kit met Elli in the showroom, then earned a playful call after a mystery reward.",
+      lastEmotionalMoment: "Kit was proud to show a drawing.",
+      relationshipFacts: ["Kit likes video calls with Elli"],
+      favoriteMoments: ["Elli dancing after Kit asked for a move"],
       lastCompanionInteractionCompactedAt: "2026-05-27T12:02:00.000Z",
     });
     expect(memory.reunionLineSeed).toBeUndefined();
     expect(memory.emotionalTone).toBeUndefined();
     // The care plan holds coins and vitals only.
-    expect(JSON.parse(fs.readFileSync(path.join(root, "src", "context", "ila", "companion_care", "elli.json"), "utf8"))).not.toHaveProperty("memory");
+    expect(JSON.parse(fs.readFileSync(path.join(root, "src", "context", "kit", "companion_care", "elli.json"), "utf8"))).not.toHaveProperty("memory");
   });
 
   it("ships a dev inspection script for ledger rows and compacted memory", () => {

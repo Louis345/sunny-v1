@@ -64,7 +64,7 @@ describe("Suite 1 — The today plan is one lookUp away, not in the system promp
   });
 
   it("the board system prompt carries no care plan section", async () => {
-    const prompt = await buildSessionPrompt("Ila", companionIla, "", [], "free", {});
+    const prompt = await buildSessionPrompt("lab-plan-child" as never, companionIla, "", [], "free", {});
     expect(prompt).not.toContain("## What you know about today");
     expect(prompt.length).toBeGreaterThan(100);
   });
@@ -72,7 +72,7 @@ describe("Suite 1 — The today plan is one lookUp away, not in the system promp
   it("lookUp tutor_plan returns the persisted today plan section", () => {
     const file = path.join(root, "src", "context", "lab-plan-child", "todays_plan.json");
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    writePersistedTodaysPlan("Ila", samplePlan, file);
+    writePersistedTodaysPlan("lab-plan-child", samplePlan, file);
     const section = todaysPlanSectionForChild("lab-plan-child", { rootDir: root });
     expect(section).toBe(buildCarePlanSection(samplePlan));
     expect(section).toContain("flower, sun");

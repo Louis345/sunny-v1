@@ -110,8 +110,8 @@ describe("buildSessionPrompt — ADVENTURE_MAP voice slim", () => {
   it("does not seed adventure-map companion chatter", async () => {
     vi.stubEnv("ADVENTURE_MAP", "true");
     const prompts = [
-      await buildSessionPrompt("Ila", companionIla, "", [], "free", {}),
-      await buildSessionPrompt("Reina", companionReina, "", [], "free", {}),
+      await buildSessionPrompt("lab-slim-a" as never, companionIla, "", [], "free", {}),
+      await buildSessionPrompt("lab-slim-b" as never, companionReina, "", [], "free", {}),
     ];
 
     for (const prompt of prompts) {
