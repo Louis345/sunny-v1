@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyCompanionGameResult,
   maybeCompactCompanionInteractionMemory,
   recordCompanionGameResult,
   recordCompanionInteractionEvent,
+  readCompanionCareMemoryForPrompt,
   readCompanionInteractionEvents,
 } from "./companionInteractionMemory";
 import { buildShowroomTalkMemoryPrompt } from "./companionShowroomTalk";
@@ -17,10 +18,12 @@ const roots: string[] = [];
 function makeRoot(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-game-memory-"));
   roots.push(root);
+  // Part 5b: companion memory (game results included) is her chart, kept in a temp folder here.
+  vi.stubEnv("SUNNY_CHART_DIR", path.join(root, "charts"));
   return root;
 }
 
-function seedCarePlan(root: string, childId = "ila", companionId = "elli"): string {
+function seedCarePlan(root: string, childId = "kit", companionId = "elli"): string {
   const dir = path.join(root, "src", "context", childId, "companion_care");
   fs.mkdirSync(dir, { recursive: true });
   const filePath = path.join(dir, `${companionId}.json`);
@@ -29,7 +32,6 @@ function seedCarePlan(root: string, childId = "ila", companionId = "elli"): stri
     childId,
     companionId,
     state: {},
-    memory: { firstMetAt: new Date().toISOString() },
     inventory: { food: [], careItems: [] },
     economy: {},
     updatedAt: new Date().toISOString(),
@@ -38,11 +40,14 @@ function seedCarePlan(root: string, childId = "ila", companionId = "elli"): stri
   return filePath;
 }
 
+/** Part 5b: memory is read from her chart; the care file path is kept only to show it is never the memory store. */
 function readMemory(filePath: string) {
-  return JSON.parse(fs.readFileSync(filePath, "utf8")).memory;
+  expect(JSON.parse(fs.readFileSync(filePath, "utf8"))).not.toHaveProperty("memory");
+  return readCompanionCareMemoryForPrompt("kit", "elli", { rootDir: path.resolve(filePath, "../../../../..") })!;
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -112,13 +117,13 @@ describe("companion game memory", () => {
     expect(record.connect_four.companionWins).toBe(1);
   });
 
-  it("persists a finished round into companion care memory", () => {
+  it("persists a finished round into the companion's memory in her chart", () => {
     const root = makeRoot();
     const filePath = seedCarePlan(root);
 
     const result = recordCompanionGameResult(
       {
-        childId: "ila",
+        childId: "kit",
         companionId: "elli",
         activityId: "connect_four",
         result: "child_win",
@@ -127,20 +132,20 @@ describe("companion game memory", () => {
     );
 
     expect(result.recorded).toBe(true);
-    expect(readMemory(filePath).gameRecord.connect_four).toMatchObject({
+    expect(readMemory(filePath).gameRecord!.connect_four).toMatchObject({
       played: 1,
       childWins: 1,
     });
   });
 
-  // 2026-11-10: a missing care plan used to drop the round ("missing_care_plan"); that is how Hikari forgot Ila.
-  // First contact now creates the relationship, so a round with a new companion is counted, not lost.
+  // 2026-11-10: a missing care plan used to drop the round ("missing_care_plan"); that is how Hikari forgot Kit.
+  // A round with a new companion is a row in her chart (Part 5b), so it is counted, not lost.
   it("counts a round with a companion that has no care plan yet", () => {
     const root = makeRoot();
     expect(
       recordCompanionGameResult(
         {
-          childId: "ila",
+          childId: "kit",
           companionId: "elli",
           activityId: "connect_four",
           result: "draw",
@@ -148,11 +153,8 @@ describe("companion game memory", () => {
         { rootDir: root },
       ),
     ).toEqual({ recorded: true });
-    const saved = JSON.parse(
-      fs.readFileSync(path.join(root, "src/context/ila/companion_relationships/elli.json"), "utf8"),
-    );
-    expect(saved.memory.gameRecord.connect_four).toMatchObject({ played: 1, draws: 1 });
-    expect(saved.economy).toBeUndefined();
+    expect(readCompanionCareMemoryForPrompt("kit", "elli", { rootDir: root })!.gameRecord!.connect_four).toMatchObject({ played: 1, draws: 1 });
+    expect(fs.existsSync(path.join(root, "src/context/kit"))).toBe(false);
   });
 
   it("never files a machine-authored game prompt as something the child said", () => {
@@ -161,7 +163,7 @@ describe("companion game memory", () => {
 
     recordCompanionInteractionEvent(
       {
-        childId: "ila",
+        childId: "kit",
         companionId: "elli",
         callSource: "dev_preview",
         relationshipState: "selected",
@@ -179,7 +181,7 @@ describe("companion game memory", () => {
       { rootDir: root },
     );
 
-    const events = readCompanionInteractionEvents("ila", "elli", { rootDir: root });
+    const events = readCompanionInteractionEvents("kit", "elli", { rootDir: root });
     expect(events).toHaveLength(1);
     expect(events[0].questionText).toBe("");
     expect(events[0].activityContext).toMatchObject({
@@ -194,7 +196,7 @@ describe("companion game memory", () => {
 
     recordCompanionInteractionEvent(
       {
-        childId: "ila",
+        childId: "kit",
         companionId: "elli",
         callSource: "dev_preview",
         relationshipState: "selected",
@@ -207,7 +209,7 @@ describe("companion game memory", () => {
       { rootDir: root },
     );
 
-    const events = readCompanionInteractionEvents("ila", "elli", { rootDir: root });
+    const events = readCompanionInteractionEvents("kit", "elli", { rootDir: root });
     expect(events[0].questionText).toBe("what did you dream about?");
     expect(events[0].activityContext).toBeUndefined();
   });
@@ -243,7 +245,7 @@ describe("companion game memory", () => {
 
     recordCompanionGameResult(
       {
-        childId: "ila",
+        childId: "kit",
         companionId: "elli",
         activityId: "connect_four",
         result: "child_win",
@@ -253,7 +255,7 @@ describe("companion game memory", () => {
     for (let i = 0; i < 4; i += 1) {
       recordCompanionInteractionEvent(
         {
-          childId: "ila",
+          childId: "kit",
           companionId: "elli",
           callSource: "dev_preview",
           relationshipState: "selected",
@@ -268,7 +270,7 @@ describe("companion game memory", () => {
     }
 
     await maybeCompactCompanionInteractionMemory(
-      { childId: "ila", companionId: "elli" },
+      { childId: "kit", companionId: "elli" },
       {
         rootDir: root,
         // A hostile summarizer: claims the companion is undefeated.
@@ -293,7 +295,7 @@ describe("companion game memory", () => {
     // The narrative field is accepted; the arithmetic is not.
     const memory = readMemory(filePath);
     expect(memory.rivalryNote).toBe("I have never lost.");
-    expect(memory.gameRecord.connect_four).toMatchObject({
+    expect(memory.gameRecord!.connect_four).toMatchObject({
       played: 1,
       childWins: 1,
       companionWins: 0,

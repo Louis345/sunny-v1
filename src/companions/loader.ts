@@ -18,12 +18,6 @@ export function readCompanionBaseMarkdown(): string {
   return fs.readFileSync(basePath, "utf-8").trim();
 }
 
-/** One `## heading` section of the shared base, heading included, for rooms that do not read the whole base. "" if absent. */
-export function readCompanionBaseSection(heading: string): string {
-  const section = readCompanionBaseMarkdown().split(/^(?=## )/m).find((part) => part.startsWith(`## ${heading}`));
-  return section?.trim() ?? "";
-}
-
 /**
  * Assembled companion markdown for prompts: **base** (`companion-base.md`) then **individual**
  * (`relativeToSrc` under `src/`). Use for any companion path — no per-id branching here.
@@ -161,4 +155,23 @@ export const COMPANION_WAKE_NAMES: readonly string[] = [
 
 export function getCompanionConfig(childName: ChildName): CompanionConfig {
   return COMPANIONS_BY_CHILD[childName];
+}
+
+function readUnderSrcIfPresent(relativePath: string): string {
+  const absolute = path.resolve(DIR, relativePath);
+  return fs.existsSync(absolute) ? fs.readFileSync(absolute, "utf-8").trim() : "";
+}
+
+/**
+ * Her one persona, the same on every surface (board, activity, video call, showroom): the shared base, her identity
+ * sheet when she has one, and her personality. What is on her screen and which tools she has belong to the surface.
+ */
+export function companionPersonaMarkdown(companionId: string): string {
+  const id = companionId.trim().toLowerCase();
+  if (!/^[a-z0-9_-]+$/.test(id)) return readCompanionBaseMarkdown();
+  return [
+    readCompanionBaseMarkdown(),
+    readUnderSrcIfPresent(`companions/${id}.md`),
+    readUnderSrcIfPresent(`prompts/companions/${id}/personality.md`),
+  ].filter(Boolean).join("\n\n");
 }

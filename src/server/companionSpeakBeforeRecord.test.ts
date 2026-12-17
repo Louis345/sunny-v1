@@ -77,8 +77,34 @@ describe("the companion speaks before she records", () => {
     expect(doStream).toHaveBeenCalledTimes(2);
   });
 
-  it("tells her a record call ends her turn, so she speaks first", () => {
-    expect(COMPANION_SPOKEN_TURN_PROMPT).toMatch(/recordChildSignal.*recordProductIssue|recordProductIssue.*recordChildSignal/);
-    expect(COMPANION_SPOKEN_TURN_PROMPT).toMatch(/anything you say comes before those calls/i);
+  // 12/16 (one companion, Part 2): the line "your turn ends when you call recordChildSignal" invited a record call
+  // on conversation turns. Words-before-tools is enforced by the runtime above, not by the prompt.
+  it("does not tell her a record call ends her turn", () => {
+    expect(COMPANION_SPOKEN_TURN_PROMPT).not.toMatch(/turn ends when you call|recordChildSignal|recordProductIssue/i);
+  });
+
+  // Part 4b (12/16): lookUp's description says speak first, then look up. On the board the result must reach her:
+  // a step with words and a lookUp is not record-only, so the model gets the result and continues. A note still ends it.
+  it("continues after words + lookUp (one more model call, its words spoken after hers); words + note ends the turn", async () => {
+    const lookUp = tool({ description: "lookUp", inputSchema: z.object({ what: z.string() }), execute: async () => "Her pet Pickle Moon is napping." });
+    const note = tool({ description: "note", inputSchema: z.object({ kind: z.string(), text: z.string() }), execute: async () => ({ saved: true }) });
+    const call = (toolName: string, input: Record<string, unknown>) => ({ type: "tool-call", toolCallId: `call-${toolName}`, toolName, input: JSON.stringify(input) });
+    const doStream = vi.fn()
+      .mockResolvedValueOnce(modelStep([...text("t1", "Let me check! "), call("lookUp", { what: "pets" })], "tool-calls"))
+      .mockResolvedValueOnce(modelStep(text("t2", "Pickle Moon is napping."), "stop"));
+    model.current = new MockLanguageModelV3({ doStream });
+    const spoken: string[] = [];
+    await runAgent({ history: [], userMessage: "How are my pets?", profile: { systemPrompt: "Talk to her." } as never,
+      tools: { lookUp, note } as never, quiet: true, onToken: (chunk) => spoken.push(chunk) });
+    expect(doStream).toHaveBeenCalledTimes(2);
+    expect(spoken.join("")).toBe("Let me check! Pickle Moon is napping.");
+
+    const noteStream = vi.fn()
+      .mockResolvedValueOnce(modelStep([...text("t1", "Snow forts are the best!"), call("note", { kind: "about_her", text: "She likes snow forts." })], "tool-calls"))
+      .mockResolvedValueOnce(modelStep(text("t2", "I noted that."), "stop"));
+    model.current = new MockLanguageModelV3({ doStream: noteStream });
+    await runAgent({ history: [], userMessage: "I built a snow fort", profile: { systemPrompt: "Talk to her." } as never,
+      tools: { lookUp, note } as never, quiet: true, onToken: () => undefined });
+    expect(noteStream).toHaveBeenCalledOnce();
   });
 });

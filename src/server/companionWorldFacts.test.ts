@@ -139,6 +139,8 @@ describe("companion world facts from her records", () => {
   beforeEach(() => {
     vi.stubEnv("SUNNY_FAMILY_TIME_ZONE", "America/New_York");
     root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-world-facts-"));
+    // Part 5b: her turns with every companion are rows in her chart, kept in a temp folder here.
+    vi.stubEnv("SUNNY_CHART_DIR", path.join(root, "charts"));
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -151,7 +153,7 @@ describe("companion world facts from her records", () => {
       eventType: "companion_talk_completed", questionText: "hi", companionText: "hello", commandCount: 0, visionUsed: false, createdAt,
     }, { rootDir: root });
 
-  it("reads each companion's last talk from the call ledger and never throws into a call", () => {
+  it("reads each companion's last talk from her one companion memory and never throws into a call", () => {
     talk("elli", "2026-11-12T23:00:00.000Z");
     talk("matilda", "2026-11-15T14:00:00.000Z");
     const text = companionWorldLines("ila", "elli", { rootDir: root, now: NOW, weather: null })!;

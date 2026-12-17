@@ -1,8 +1,7 @@
 import { closetFactLines, resolveClosetFacts, type ShowroomClosetFacts } from "./companionClosetFacts";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { readCompanionBaseSection } from "../companions/loader";
-import { sideTalkAnthropicTool } from "./companionSideTalk";
+import { companionPersonaMarkdown } from "../companions/loader";
 import {
   type CompanionCommand,
   type AnimationName,
@@ -87,7 +86,9 @@ export type CompanionCallSource =
   | "mystery_box"
   | "game_reward"
   | "dev_preview"
-  | "activity_help";
+  | "activity_help"
+  /** Homework-session talk with no activity-help request behind it (never offered to call requests). */
+  | "conversation";
 export type CompanionRelationshipState = "previewing" | "selected" | "earned_reward";
 export type CompanionRewardContext = {
   nodeId?: string;
@@ -306,43 +307,6 @@ export function getShowroomCompanionActTools() {
         additionalProperties: false,
       },
     },
-  ];
-}
-
-export const REMEMBER_CHILD_GIVEN_NAME_TOOL = "rememberWhatChildCallsMe";
-export const RECALL_ABOUT_HER_TOOL = "recallAboutHer";
-
-/** The companion's own way to keep a name or role the child gives it; code stores it, the companion decides. */
-export function getShowroomRelationshipTools() {
-  return [
-    {
-      name: REMEMBER_CHILD_GIVEN_NAME_TOOL,
-      description:
-        "Remember a nickname or a role the child just gave you, so you keep it in this call and every later call. Use it when she names you or casts you as someone; do not use it for names she gives to other things.",
-      input_schema: {
-        type: "object" as const,
-        properties: {
-          name: { type: "string", description: "The nickname or role, in her words." },
-          kind: { type: "string", enum: ["nickname", "role"] },
-          childWords: { type: "string", description: "What she said when she gave it." },
-        },
-        required: ["name", "kind"],
-        additionalProperties: false,
-      },
-    },
-    {
-      name: RECALL_ABOUT_HER_TOOL,
-      description:
-        "Look up something older she told you or any of her other companions: a topic, a person, a place, a word. Returns dated facts (current or replaced by something newer) and her own words from earlier calls. Use it when she mentions something you might already know about.",
-      input_schema: {
-        type: "object" as const,
-        properties: { query: { type: "string", description: "A word or short phrase, like wrestling or her teacher." } },
-        required: ["query"],
-        additionalProperties: false,
-      },
-    },
-    // Shared with every companion in every room (owner 2026-11-15).
-    sideTalkAnthropicTool,
   ];
 }
 
@@ -856,15 +820,14 @@ export function buildShowroomTalkSystemPrompt(input: {
     `Current showroom room: ${input.showroomTheme}.`,
     `Call source: ${callSource}.`,
     `Relationship state: ${relationshipState}.`,
-    `Persona notes: ${input.personality}`,
-    // The shared base every companion inherits: where she is and how Sunny works (owner 11/23: personas, no rules).
-    readCompanionBaseSection("Where you are"),
-    readCompanionBaseSection("How Sunny works"),
+    // Her one persona, the same text her board gets (owner 12/16: one companion everywhere). Board tools stay on the board.
+    companionPersonaMarkdown(input.companionId),
+    ...((input.personality ?? "").trim() ? [`Showroom display notes only; your persona above decides who you are: ${input.personality.trim()}`] : []),
     ...(isVideoCall ? ["You are on a call now."] : []),
     // Owner 2026-11-24: persona plus the facts of the moment; no style rules (prompt sweep).
     "Your voice starts as soon as your first sentence is ready, so a short first sentence is heard sooner.",
     "She may be playing, chatting, joking, testing the call, or asking for help.",
-    `${RECALL_ABOUT_HER_TOOL} looks up what she told you or her other companions before. If she gives you a nickname or a role, ${REMEMBER_CHILD_GIVEN_NAME_TOOL} keeps it.`,
+    "lookUp reads her records (what she told you or her other companions, her pets, her schoolwork). note keeps what you noticed, including a nickname or a role she gives you.",
     "companionAct moves your body (a wave, a nod, a dance).",
     `openCompanionActivity with activityId (${COMPANION_ACTIVITY_IDS.join(", ")}) and surface=video_call_overlay opens a game on the call: ${describeCompanionActivityChoices()}.`,
     "A reply can be words, a movement, both, or nothing.",
@@ -914,7 +877,7 @@ export function buildShowroomTalkSystemPrompt(input: {
     lines.push(input.companionMemory);
   }
   if (isVideoCall) {
-    lines.push("The controls listed in What is on her screen right now are the only ones that exist.");
+    lines.push("Her call screen has exactly the controls listed in What is on her screen right now.");
   }
   if (input.closetFacts) lines.push(...closetFactLines(input.closetFacts));
   if (input.shoppingEvent?.type === "item_reviewed") {
@@ -1050,7 +1013,7 @@ function formatChildGivenNames(names: CompanionCareMemory["childGivenNames"]): s
 
 function formatMemoryList(label: string, values: string[] | undefined): string | null {
   const clean = Array.isArray(values)
-    ? values.map((value) => value.trim()).filter(Boolean).slice(0, 5)
+    ? values.map((value) => value.trim()).filter(Boolean).slice(-5) // newest five; memory keeps them all (AC5)
     : [];
   return clean.length ? `${label}: ${clean.join("; ")}` : null;
 }
@@ -1124,11 +1087,14 @@ export function shouldRunShowroomToolFollowup(input: {
   companionActToolUseCount: number;
   activityToolUseCount: number;
   relationshipToolUseCount?: number;
+  /** lookUp calls: their result matters, so a follow-up runs even after she spoke (Part 4b, 12/16). */
+  lookUpToolUseCount?: number;
   activityReactionEventType?: ShowroomActivityReactionEventType;
 }): boolean {
   const toolUseCount =
     input.companionActToolUseCount + input.activityToolUseCount + (input.relationshipToolUseCount ?? 0);
   if (toolUseCount === 0) return false;
+  if ((input.lookUpToolUseCount ?? 0) > 0) return true;
   if (input.rawText.trim().length > 0) return false;
   if (!input.isActivityReaction) return true;
   return input.activityReactionEventType

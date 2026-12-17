@@ -275,6 +275,8 @@ describe("urgent learning support", () => {
       companionText: "Try comparing the size of one equal part.",
       snapshot: { nodeId: "N1" } as never,
       presence: "summoned" as const,
+      mode: "activity_help" as const,
+      activityOnScreen: true,
     };
     vi.mocked(shouldPersistSessionData).mockReturnValue(false);
     recordActivityCompanionHelp(input);
@@ -287,7 +289,8 @@ describe("urgent learning support", () => {
       companionId: "elli",
       callSource: "activity_help",
     }));
-    expect(maybeCompactCompanionInteractionMemory).toHaveBeenCalledTimes(1);
+    // Review S3 (cost): homework turns are summarized once at session end, never per turn.
+    expect(maybeCompactCompanionInteractionMemory).not.toHaveBeenCalled();
   });
 
   it("applies wake, dismiss, ambient, and game-routing side effects without a model call", () => {

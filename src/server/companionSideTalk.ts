@@ -66,17 +66,3 @@ export function sideTalkAiTool(key: string) {
     execute: async (args: z.infer<typeof sideTalkInputSchema>) => keepTimeOnSideTalk(key, args),
   };
 }
-
-/** The FaceTime call's tool (Anthropic tool schema). */
-export const sideTalkAnthropicTool = {
-  name: SIDE_TALK_TOOL,
-  description: DESCRIPTION,
-  input_schema: {
-    type: "object" as const,
-    properties: {
-      about: { type: "string", description: "A few words: what the side conversation is about." },
-      minutes: { type: "number", description: "How many minutes you mean to give it (0 ends it)." },
-    },
-    required: ["about", "minutes"],
-  },
-};

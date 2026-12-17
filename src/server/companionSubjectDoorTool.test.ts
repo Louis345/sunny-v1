@@ -52,13 +52,15 @@ describe("her companion's door tool", () => {
 });
 
 describe("what her companion is told", () => {
-  it("names her subjects, which boards are ready or building, test dates and the open one, as facts", () => {
-    const facts = describeSubjectDoorsForCompanion([
-      { domain: "spelling", ready: true, building: false, testDate: "2026-12-04", current: true },
-      { domain: "math", ready: false, building: true, testDate: null, current: false },
-    ]);
-    expect(facts).toContain("spelling: board ready, school test 2026-12-04 (open now)");
+  it("names her subjects, which boards are ready or building and the open one; test dates only on lookUp (Part 6)", () => {
+    const doors = [
+      { domain: "spelling" as const, ready: true, building: false, testDate: "2026-12-04", current: true },
+      { domain: "math" as const, ready: false, building: true, testDate: null, current: false },
+    ];
+    const facts = describeSubjectDoorsForCompanion(doors);
+    expect(facts).toContain("spelling: board ready (open now)");
     expect(facts).toContain("math: board still being built");
+    expect(describeSubjectDoorsForCompanion(doors, { detail: true })).toContain("spelling: board ready, school test 2026-12-04 (open now)");
     expect(describeSubjectDoorsForCompanion([{ domain: "spelling", ready: true, building: false, testDate: null, current: true }])).toBe("");
   });
 
