@@ -57,7 +57,7 @@ import {
 import { recordWordRadarAttempts } from "./recordWordRadarAttempts";
 import { recordLearningAttempt } from "./learningAttemptEvents";
 import { type ModelMessage } from "ai";
-import { grantSpellingHelpOnRequest, markCurrentSpellingSupport, recordSpellingAudio, replyGivesSpelling, snapshotOnSpellingItem } from "./spellingSpeechEvidence";
+import { grantSpellingHelpOnRequest, markSpokenSpellingSupport, recordSpellingAudio, snapshotOnSpellingItem, type SpokenHelpTarget } from "./spellingSpeechEvidence";
 import { createSpeechTools, speechScopeFor } from "./companionSpeechTools";
 import { createReplayWordTools } from "./companionReplayTool";
 import { createSubjectDoorTools } from "./companionSubjectDoorTool";
@@ -177,7 +177,7 @@ import {
 } from "./sessionTextHelpers";
 import { buildActivityCompanionContext, companionActivityOnScreen, companionPresenceAfterSpeech, companionScreenReport, dispositionAfterReset,
   handleCompanionPresenceTranscript, routeCompanionPresenceTranscript, prepareInstructionReadRequest, recordActivityCompanionHelp,
-  resolveCompanionHelpTarget, writeCompanionHelpTarget, type CompanionHelpTarget, transitionCompanionPresence } from "./urgentLearningSupport";
+  resolveCompanionHelpTarget, writeCompanionHelpTarget, transitionCompanionPresence } from "./urgentLearningSupport";
 
 export {
   tryPushCreatorDiagPronunciation,
@@ -981,27 +981,18 @@ export class SessionManager {
     });
   }
 
-  /** Who a reply would help, fixed when the turn starts (review M1): the open item, and the spelling item, from screen truth. */
-  public companionHelpTarget(source: "user" | "system"): CompanionHelpTarget & { spelling?: { assessment: gev.SpellingAssessmentState; snapshot: CurrentBoardSnapshot | null } } {
-    const screen = companionScreenReport(this.options, this.screenReport); const assessment = this.spellingAssessment;
-    const spelling = assessment && companionActivityOnScreen({ childId: this.chartChildId, ...screen, activityNodeId: assessment.nodeId }) ? { assessment, snapshot: this.currentBoardSnapshot } : undefined;
-    return { ...resolveCompanionHelpTarget({ childId: this.chartChildId, snapshot: this.currentBoardSnapshot, ...screen, presence: this.companionPresence, source }), spelling };
+  /** Who a reply would help, fixed when the turn starts (review M1): the open item and the spelling item, from screen truth. */
+  public companionHelpTarget(source: "user" | "system"): SpokenHelpTarget {
+    const screen = companionScreenReport(this.options, this.screenReport), assessment = this.spellingAssessment;
+    return { ...resolveCompanionHelpTarget({ childId: this.chartChildId, snapshot: this.currentBoardSnapshot, ...screen, presence: this.companionPresence, source }),
+      spelling: assessment && companionActivityOnScreen({ childId: this.chartChildId, ...screen, activityNodeId: assessment.nodeId }) ? { assessment, snapshot: this.currentBoardSnapshot } : undefined };
   }
-
-  /** Her companion spoke (`spoken` so far): help on the target, once; a measured word is assisted only when the words give its spelling. */
-  public noteCompanionHelpSpoken(target: ReturnType<SessionManager["companionHelpTarget"]>, spoken: string): boolean {
-    const word = target.spelling;
-    if (word && (word.assessment.instrument === "practice" || replyGivesSpelling(spoken, word.assessment.word)))
-      markCurrentSpellingSupport(word.assessment, this.currentBoardSnapshot?.itemId === word.assessment.itemId ? this.currentBoardSnapshot : word.snapshot);
-    return writeCompanionHelpTarget(target);
-  }
-
+  /** Her companion spoke (`spoken` so far): help on the target, once; a measured word only when the words give its spelling. */
+  public noteCompanionHelpSpoken(target: SpokenHelpTarget, spoken: string): boolean { markSpokenSpellingSupport(target.spelling, spoken, this.currentBoardSnapshot); return writeCompanionHelpTarget(target); }
   /** Any reply of hers, child-asked or game-invited; true if an activity was on screen when the turn started. */
-  public recordCompanionReplySupport(companionText: string, source: "user" | "system" = "system", target = this.companionHelpTarget(source)): boolean {
-    return this.noteCompanionHelpSpoken(target, companionText);
-  }
+  public recordCompanionReplySupport(companionText: string, source: "user" | "system" = "system", target = this.companionHelpTarget(source)): boolean { return this.noteCompanionHelpSpoken(target, companionText); }
 
-  public recordCompanionHelpTurn(userMessage: string, companionText: string, target?: ReturnType<SessionManager["companionHelpTarget"]>): void {
+  public recordCompanionHelpTurn(userMessage: string, companionText: string, target?: SpokenHelpTarget): void {
     const activityOnScreen = companionText.trim() ? this.recordCompanionReplySupport(companionText, "user", target) : false; // a silent reply is no help given
     recordActivityCompanionHelp({ childId: this.chartChildId, companionId: this.companion.name, userMessage, companionText,
       snapshot: this.currentBoardSnapshot, presence: this.companionPresence, mode: this.companionInteractionMode, activityOnScreen, sessionId: this.sessionId });
