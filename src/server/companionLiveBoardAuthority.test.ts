@@ -47,8 +47,10 @@ const cycle = {
   decisionHistory: [],
 };
 
-vi.mock("../profiles/childChart", () => ({ getChildChart: () => ({ learningCycle: cycle }) }));
-const rememberedMemory = {
+// Part 5d: the position filter names the active child, never a name written into code.
+let activeName = "Lab Child";
+vi.mock("../profiles/childChart", () => ({ getChildChart: () => ({ learningCycle: cycle, identity: { displayName: activeName, ttsName: activeName } }) }));
+let rememberedMemory: Record<string, unknown> = {
   lastSessionSummary: "Ila and Elli played Word Island: Trophy Hunt and she reached Round 7. They laughed a lot.",
   relationshipFacts: ["Ila's favorite color is green", "Ila left off at Word Island: Trophy Hunt on Round 7"],
   favoriteMoments: ["Ila's cookie joke landing perfectly"],
@@ -86,5 +88,20 @@ describe("Elli's live board is the only source of where Ila is", () => {
     // Personality and personal details from memory stay.
     expect(context).toContain("favorite color is green");
     expect(context).toContain("They laughed a lot");
+  });
+
+  it("drops a remembered stopping point said with the active child's name (Part 5d)", async () => {
+    activeName = "Juniper";
+    rememberedMemory = { relationshipFacts: ["Juniper likes owls", "Where Juniper stopped was the bridge game"] };
+    try {
+      const { buildActivityCompanionContext } = await import("./urgentLearningSupport");
+      const { normalizeScreenReport } = await import("./screenReport");
+      const context = buildActivityCompanionContext({
+        snapshot: null, childId: "juniper-lab", companionId: "Elli", presence: "summoned", childSpeech: "hi",
+        screenReport: normalizeScreenReport({ screen: "board", boardId: BOARD_ID, boardTitle: "Spelling Quest Trail" }),
+      });
+      expect(context).toContain("Juniper likes owls");
+      expect(context).not.toContain("bridge game");
+    } finally { activeName = "Lab Child"; }
   });
 });

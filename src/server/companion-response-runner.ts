@@ -673,12 +673,13 @@ export async function runCompanionResponseForSession(
 
       session.inFlightReply = null;
       session.conversationHistory.push({ role: source, content: userMessage });
+      // Part 5d: her own turn reaches companion memory even when the reply was silent (an expression tag, or nothing).
+      if (source === "user") session.recordCompanionHelpTurn?.(userMessage, fullResponse.trim() ? fullResponse : "");
       if (fullResponse.trim()) {
         session.conversationHistory.push({ role: "assistant", content: fullResponse });
         session.recordDebugTranscript?.("assistant", fullResponse);
         // A game-invited reply can give letters too (audit 2026-11-13 c); only her own turn is her help request.
-        if (source === "user") session.recordCompanionHelpTurn?.(userMessage, fullResponse);
-        else session.recordCompanionReplySupport?.(fullResponse);
+        if (source !== "user") session.recordCompanionReplySupport?.(fullResponse);
         if (session.chartChildId) {
           const said = noteCompanionReply(String(session.chartChildId), fullResponse);
           console.log(` 🎮 [companion] [reply] [said] child=${session.chartChildId} words=${said.words} repeat=${said.repeat}`);

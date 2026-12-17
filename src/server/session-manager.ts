@@ -991,7 +991,7 @@ export class SessionManager {
   }
 
   public recordCompanionHelpTurn(userMessage: string, companionText: string): void {
-    const activityOnScreen = this.recordCompanionReplySupport(companionText, "user");
+    const activityOnScreen = companionText.trim() ? this.recordCompanionReplySupport(companionText, "user") : false; // a silent reply is no help given
     recordActivityCompanionHelp({ childId: this.chartChildId, companionId: this.companion.name, userMessage, companionText,
       snapshot: this.currentBoardSnapshot, presence: this.companionPresence, mode: this.companionInteractionMode, activityOnScreen, sessionId: this.sessionId });
   }

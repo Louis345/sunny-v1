@@ -20,7 +20,8 @@ const chartReady = () => Boolean(process.env.SUNNY_CHART_DIR?.trim());
  * Keeps each proposed fact only when its quote is found in the words heard in this talk. Who said it is decided by code
  * from where the words came from (Part 5c): her own call turn is caller_child; anything the room mic heard is speaker
  * "unknown", whatever the model judged, so an adult's words never become her own fact. A model's "someone_else" is
- * still dropped. One spoken event becomes at most one fact: an event already behind a fact is not used again. Never
+ * still dropped. The same fact from the same spoken event is saved once (Part 5d: a fact is the same when its topic or
+ * its statement matches one already drawn from that event); a sentence carrying two different facts keeps both. Never
  * throws into the call.
  */
 export function recordLivingFactsFromCall(input: { childId: string; companionId: string; events: CallEvent[]; proposed: unknown; sessionId?: string }): number {
@@ -35,14 +36,17 @@ export function recordLivingFactsFromCall(input: { childId: string; companionId:
   let db: ReturnType<typeof openChart> | undefined, kept = 0;
   try {
     db = openChart(input.childId);
-    // Every spoken event already behind a fact (retracted ones too, so a retracted fact is never re-extracted).
-    const used = new Set((db.sql.prepare("SELECT json_extract(payload,'$.sourceEventIds') AS ids FROM events WHERE type='child.fact_learned'").all() as Array<{ ids: string }>)
-      .flatMap(row => JSON.parse(row.ids) as string[]));
+    // Every fact already drawn from each spoken event, by topic and by statement (retracted ones too, so a retracted
+    // fact is never re-extracted). Part 5d: identity is event + fact, so a second, different fact from one sentence stays.
+    const used = new Set<string>();
+    const markUsed = (ids: string[], topic: string, statement: string) => { for (const id of ids) used.add(`${id}|t|${plain(topic)}`).add(`${id}|s|${plain(statement)}`); };
+    for (const row of db.sql.prepare("SELECT json_extract(payload,'$.sourceEventIds') AS ids, json_extract(payload,'$.topic') AS topic, json_extract(payload,'$.statement') AS statement FROM events WHERE type='child.fact_learned'").all() as Array<{ ids: string; topic: string; statement: string }>)
+      markUsed(JSON.parse(row.ids) as string[], String(row.topic ?? ""), String(row.statement ?? ""));
     for (const fact of proposed) {
       const quote = typeof fact?.quote === "string" ? fact.quote.trim() : "";
       const sources = quote ? spoken.filter(event => plain(event.questionText).includes(plain(quote))) : [];
       const why = fact?.speaker !== "child" ? "someone_else" : !quote || !sources.length ? "quote_not_in_her_words" : !KINDS.has(fact.kind) || !fact.topic?.trim() || !fact.statement?.trim() ? "malformed"
-        : sources.some(event => used.has(event.id)) ? "already_extracted" : null;
+        : sources.some(event => used.has(`${event.id}|t|${plain(fact.topic)}`) || used.has(`${event.id}|s|${plain(fact.statement)}`)) ? "already_extracted" : null;
       if (why) { console.log(` 🎮 [living-profile] [fact] [dropped] child=${input.childId} reason=${why} topic=${JSON.stringify(fact?.topic ?? "")}`); continue; }
       const heardBy = sources.every(event => event.heardBy === "call") ? "call" : sources.every(event => event.heardBy === "room_mic") ? "room_mic" : undefined;
       const factId = `fact:${crypto.createHash("sha256").update(`${input.childId}:${fact.topic.trim().toLowerCase()}:${plain(quote)}:${sources[0].id}`).digest("hex").slice(0, 20)}`;
@@ -57,7 +61,7 @@ export function recordLivingFactsFromCall(input: { childId: string; companionId:
         continue;
       }
       kept += 1;
-      for (const event of sources) used.add(event.id);
+      markUsed(sources.map(event => event.id), fact.topic, fact.statement);
       console.log(` 🎮 [living-profile] [fact] [recorded] child=${input.childId} companion=${input.companionId} speaker=${heardBy === "call" ? "caller_child" : "unknown"} sources=${sources.map(event => event.id).join(",")} topic=${JSON.stringify(fact.topic)}`);
     }
   } catch (error) {

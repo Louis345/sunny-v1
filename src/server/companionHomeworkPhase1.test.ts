@@ -156,6 +156,19 @@ describe("one factual homework turn path", () => {
     expect(s.recordCompanionReplySupport).toHaveBeenCalledWith("It starts with n, i, g.");
   });
 
+  it("saves her own turn to companion memory even when the reply was only an expression tag or empty (Part 5d)", async () => {
+    // Part 5d: a turn whose reply was silent ([smile] only, or nothing) was never stored, so her words were lost.
+    for (const chunks of [["[smile]"], []]) {
+      const s = await session();
+      provider(chunks);
+      s.recordCompanionHelpTurn = vi.fn();
+      s.recordCompanionReplySupport = vi.fn();
+      await s.runCompanionResponse("I drew a dragon today", "user");
+      expect(s.recordCompanionHelpTurn).toHaveBeenCalledWith("I drew a dragon today", "");
+      expect(s.recordCompanionReplySupport).not.toHaveBeenCalled();
+    }
+  });
+
   it("retains factual status without legacy tutor agenda even after a tool call", async () => {
     const s = await session();
     const status = await hostSessionStatus(s);

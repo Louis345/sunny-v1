@@ -8,7 +8,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 // fact twice. Why the logs did not: each save logged `[fact] [recorded]` with no speaker evidence and no source id, so a
 // duplicate and an adult quote looked like two good facts. Why the lab missed it: the test that "proved" adult talk is
 // dropped used a fake extractor that already answered someone_else, and no test sent one utterance down both paths.
-// Invariant: the code, not the model, decides who said it, and one spoken event becomes at most one fact.
+// Invariant: the code, not the model, decides who said it, and the same fact from one spoken event is saved once.
+// Part 5d (review catch): "one event, one fact" over-corrected and lost the second fact in "I have a turtle and I hate
+// broccoli"; no lab sent a two-fact sentence. Identity is now event + fact.
 const extract = vi.hoisted(() => vi.fn());
 vi.mock("./childFactExtractor", async (original) => ({ ...(await original<object>()), extractChildFactsWithHaiku: extract }));
 
@@ -69,13 +71,27 @@ it("A7: one utterance through both paths (turn memory and session end) becomes o
   expect(extract).toHaveBeenCalledOnce();
 });
 
-it("a spoken event already behind a fact is never extracted into a second one (logged)", () => {
+it("the same fact from the same spoken event is saved once, however often it is proposed (logged)", () => {
   const events = [{ id: "turn-1", createdAt: "2026-12-16T18:00:00.000Z", questionText: "I have a turtle named Pebble", heardBy: "call" as const }];
-  expect(recordLivingFactsFromCall({ childId: CHILD, companionId: "elli", events,
-    proposed: [{ topic: "pets", kind: "other", statement: "She has a turtle.", quote: "I have a turtle", speaker: "child" }] })).toBe(1);
+  const fact = { topic: "pets", kind: "other", statement: "She has a turtle.", quote: "I have a turtle", speaker: "child" };
+  expect(recordLivingFactsFromCall({ childId: CHILD, companionId: "elli", events, proposed: [fact] })).toBe(1);
   const log = vi.spyOn(console, "log");
   expect(recordLivingFactsFromCall({ childId: CHILD, companionId: "elli", events,
-    proposed: [{ topic: "turtle", kind: "other", statement: "Her turtle is Pebble.", quote: "turtle named Pebble", speaker: "child" }] })).toBe(0);
+    proposed: [fact, { ...fact, statement: "She has a pet turtle.", quote: "turtle" }, { ...fact, topic: "Pets " }] })).toBe(0);
   expect(log.mock.calls.flat().join("\n")).toMatch(/\[living-profile\] \[fact\] \[dropped\].*reason=already_extracted/);
   expect(readLivingProfile(CHILD)!.history).toHaveLength(1);
+});
+
+it("one sentence carrying two different facts keeps both (Part 5d)", () => {
+  const events = [{ id: "turn-2", createdAt: "2026-12-16T18:05:00.000Z", questionText: "I have a turtle named Pebble and I hate broccoli", heardBy: "call" as const }];
+  expect(recordLivingFactsFromCall({ childId: CHILD, companionId: "elli", events, proposed: [
+    { topic: "pets", kind: "other", statement: "She has a turtle named Pebble.", quote: "turtle named Pebble", speaker: "child" },
+    { topic: "food", kind: "dislike", statement: "She hates broccoli.", quote: "I hate broccoli", speaker: "child" },
+  ] })).toBe(2);
+  // A later run over the same sentence adds a third, different fact and repeats neither.
+  expect(recordLivingFactsFromCall({ childId: CHILD, companionId: "elli", events, proposed: [
+    { topic: "food", kind: "dislike", statement: "She hates broccoli.", quote: "hate broccoli", speaker: "child" },
+    { topic: "pet name", kind: "other", statement: "Her turtle is called Pebble.", quote: "named Pebble", speaker: "child" },
+  ] })).toBe(1);
+  expect(readLivingProfile(CHILD)!.history).toHaveLength(3);
 });

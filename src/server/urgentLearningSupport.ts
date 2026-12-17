@@ -307,7 +307,8 @@ export function buildActivityCompanionContext(input: {
   // Who she is, the same block her video calls get; where she left off stays the live board's (2026-11-05).
   const remembered = buildCompanionWhoSheIsContext(
     { childId: input.childId, companionId: input.companionId },
-    { chart: chart ?? readCompanionChart(input.childId), shapeMemory: withoutRememberedPosition, petTool: true },
+    { chart: chart ?? readCompanionChart(input.childId), petTool: true,
+      shapeMemory: memory => withoutRememberedPosition(memory, (chart ?? readCompanionChart(input.childId))?.identity?.displayName ?? input.childId) },
   );
   const memory = remembered && [remembered,
     "That memory is from past sessions. Where she is now, what she just did and what is next are on the live board and screen above."].join("\n");
@@ -449,11 +450,13 @@ export function describeLiveBoardForCompanion(cycle: CompanionCycle): string {
   }
 }
 
-/** A remembered round, level or stopping point is stale the moment a new board opens. */
-const REMEMBERED_POSITION = /\b(?:round|level|stage|wave|chapter)\s+\d+\b|\bleft off\b|\bresume\b|\bpick(?:ed)? up where\b|\bwhere (?:she|you|we|ila) (?:stopped|was|were)\b/i;
+/** A remembered round, level or stopping point is stale the moment a new board opens. Part 5d: "where <name> stopped"
+ * uses the active child's name, never one written into code. */
+const rememberedPosition = (name: string) => new RegExp(String.raw`\b(?:round|level|stage|wave|chapter)\s+\d+\b|\bleft off\b|\bresume\b|\bpick(?:ed)? up where\b|\bwhere (?:she|you|we|` + (escapeRegExp(name.trim()) || "she") + String.raw`) (?:stopped|was|were)\b`, "i");
 
-function withoutRememberedPosition(memory: CompanionCareMemory | undefined): CompanionCareMemory | undefined {
+function withoutRememberedPosition(memory: CompanionCareMemory | undefined, childName: string): CompanionCareMemory | undefined {
   if (!memory) return memory;
+  const REMEMBERED_POSITION = rememberedPosition(childName);
   const keep = (text: string) => !REMEMBERED_POSITION.test(text);
   const sentences = (text: string | undefined) => text?.split(/(?<=[.!?])\s+/).filter(keep).join(" ") || undefined;
   const list = (values: string[] | undefined) => values?.filter(keep);
