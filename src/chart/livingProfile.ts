@@ -10,7 +10,7 @@ export type LivingProfile = { current: LivingFact[]; history: LivingFact[]; retr
 
 /**
  * Her living profile, computed from her chart on every read. Topics compare case-insensitively; the newest fact on a
- * topic is current and names the older ones it replaces. Retracted facts leave every view except `retracted`.
+ * topic is current and names the older ones it replaces (an overheard fact sits beside her own words; topicCurrent). Retracted facts leave every view except `retracted`.
  */
 export function projectLivingProfile(input: readonly ChartEvent[]): LivingProfile {
     const events = orderedFacts(input);
@@ -25,9 +25,25 @@ export function projectLivingProfile(input: readonly ChartEvent[]): LivingProfil
         .map(({ sequence: _sequence, ...fact }) => fact);
     const byTopic = new Map<string, LivingFact[]>();
     for (const fact of history) byTopic.set(fact.topic, [...(byTopic.get(fact.topic) ?? []), fact]);
-    const current = [...byTopic.values()].map(list => ({ ...list.at(-1)!, replaces: list.slice(0, -1).map(f => f.factId) }))
-        .sort((a, b) => b.learnedAt.localeCompare(a.learnedAt));
+    const current = [...byTopic.values()].flatMap(topicCurrent).sort((a, b) => b.learnedAt.localeCompare(a.learnedAt));
     return { current, history, retracted };
+}
+
+/**
+ * The current fact(s) on one topic (oldest first in `list`). Review S6: a fact the room mic heard (speaker unknown: it
+ * may be an adult or a sibling) never replaces her own words or her companion's note; the newest one sits beside it.
+ * Her own newer words (or a note) replace every older fact on the topic.
+ */
+function topicCurrent(list: LivingFact[]): LivingFact[] {
+    const known = list.filter(f => f.speaker !== 'unknown');
+    const latestKnown = known.at(-1);
+    const newest = list.at(-1)!;
+    const ids = (facts: LivingFact[]) => facts.map(f => f.factId);
+    if (!latestKnown) return [{ ...newest, replaces: ids(list.slice(0, -1)) }];
+    const knownAt = list.indexOf(latestKnown);
+    const kept = [{ ...latestKnown, replaces: ids(list.slice(0, knownAt)) }];
+    if (newest === latestKnown) return kept;
+    return [...kept, { ...newest, replaces: ids(list.slice(knownAt + 1, -1)) }];
 }
 
 const chartReady = () => Boolean(process.env.SUNNY_CHART_DIR?.trim());
