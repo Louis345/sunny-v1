@@ -345,6 +345,7 @@ import { advanceCanonicalCycleFromEvidence, retryCutOffDecisionAtStart, pageTime
 import { getActiveVoiceSessionManagerForChild, getVoiceSessionManagerForChildSession } from "./voice-session-registry";
 import { autoRepairNotReadyStops, prepareSuccessorBoard } from "../engine/canonicalProgressionGenerator";
 import { successorPreparationStatus, successorResumeAction } from "../engine/learningBoardInstances";
+import { recordBoardSeen } from "../chart/boardSeen";
 import { checkCompanionBodies } from "./companionBodyCheck";
 import {
   canonicalJourneyFrontier,
@@ -883,6 +884,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       const status = (cycle ? successorPreparationStatus(cycle) : undefined) ?? getMathGenerationStatus(childId, homeworkId);
       if (!status) return res.status(404).json({ error: "math_generation_job_not_found" });
       console.log(` 🎮 [adaptive-math-status] [read] [ok] child=${childId} homework=${homeworkId} phase=${status.phase}`);
+      // SPEED-01: her waiting screen's first read of a ready board is when it reaches her screen (one chart row).
+      if (cycle) recordBoardSeen(cycle, status.phase);
       return res.json(status);
     } catch (error) {
       console.error(` 🎮 [adaptive-math-status] [read] [failed] child=${childId} homework=${homeworkId}`, error);

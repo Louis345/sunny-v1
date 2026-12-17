@@ -35,6 +35,7 @@ const samples: Record<FactType, Record<string, unknown>> = {
     'game.placed': { homeworkId: 'synthetic-hw', nodeId: 'p2', title: 'Counter Camp', role: 'baseline', action: 'reuse', from: 'hw-0/p1' },
     'game.judged': { homeworkId: 'synthetic-hw', nodeId: 'p1', verdict: 'enhance', why: 'she is coasting', change: 'a harder level' },
     'game.retired': { homeworkId: 'synthetic-hw', nodeId: 'p1', why: 'no gain in two plays' },
+    'board.seen': { homeworkId: 'synthetic-hw', boardId: 'synthetic-hw:board:2', subject: 'math', publishedAt: '2026-12-16T15:00:00.000Z' },
     'math.answer_observed': { homeworkId: 'hw', observationId: 'o1', itemId: 'p1', nodeId: 'b1', sourceId: 'activity:s:b1', prompt: '2 + 2 = ?', childResponse: '4', correct: true, score: 1, assistance: { status: 'unassisted', scaffolds: [] }, exposure: 'unseen', provenance: 'independent_probe', measurementRole: 'fresh_checkpoint', observedAt: '2026-12-03T15:00:00.000Z', confounds: ['first_response'] },
     'companion.turn': { turnId: 't1', companionId: 'elli', surface: 'call', callSource: 'showroom', relationshipState: 'selected', eventType: 'companion_talk_completed', childWords: 'I like kites', companionWords: 'Me too!', heardBy: 'call', commandCount: 0, visionUsed: true },
     'companion.memory_summarized': { summaryId: 'elli:compaction:1', companionId: 'elli', source: 'compaction', revision: 1, coversThroughTurnId: 't1', coversThroughAt: '2026-12-03T15:00:00.000Z', memory: { lastSessionSummary: 'Kites.' } },

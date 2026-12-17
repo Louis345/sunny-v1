@@ -461,18 +461,25 @@ export async function prepareGeneratedSpellingGame(input: {
   // A reply that cost nothing came from a recorded game (the free demo, a prebuilt kit), not a model build.
   const builtBy = outputTokens > 0 ? "model" : "recorded";
   let html = game.html;
-  // Her board builds its stops one after another while she waits: all its looks share one time budget (PR #91 review).
+  // All the looks on her board share one time budget while she waits (PR #91 review).
   const boardKey = `${rootDir}|${cycle.childId}|${cycle.homeworkId}|${boardOwningNode(cycle, node.nodeId)?.boardId ?? "none"}`;
   const budgetLeft = (Number(process.env.SUNNY_GAME_LOOK_BOARD_BUDGET_MS) || 6 * 60_000) - (lookSpentMs.get(boardKey) ?? 0);
   const skip = process.env.SUNNY_GAME_SELF_LOOK === "off" ? "off" : cycle.domain === "spelling" ? "spelling" : builtBy !== "model" ? "recorded_game"
     : !layout.screenshots.length ? "no_screenshot" : budgetLeft <= 0 ? "board_budget" : "";
   if (skip) console.log(` 🎮 [game-builder] [self-look] [skipped] node=${node.nodeId} reason=${skip}`);
   else {
+    // SPEED-01: her games build side by side, so looks can overlap: each reserves its time before it starts and gives
+    // back what it did not use, so two looks never spend the same remaining budget.
+    const reserved = Math.min(Number(process.env.SUNNY_GAME_LOOK_TIMEOUT_MS) || 3 * 60_000, budgetLeft);
+    lookSpentMs.set(boardKey, (lookSpentMs.get(boardKey) ?? 0) + reserved);
     const lookStarted = Date.now();
-    const look = await lookAtOwnGame({ client, draftDir: input.draftDir, model, prompt, html, layout, domain: cycle.domain, nodeId: node.nodeId, params,
-      brief: audienceBrief(getChildChart(cycle.childId, { rootDir })), timeoutMs: Math.min(Number(process.env.SUNNY_GAME_LOOK_TIMEOUT_MS) || 3 * 60_000, budgetLeft) });
-    lookSpentMs.set(boardKey, (lookSpentMs.get(boardKey) ?? 0) + Date.now() - lookStarted);
-    html = look.html; inputTokens += look.inputTokens; outputTokens += look.outputTokens;
+    try {
+      const look = await lookAtOwnGame({ client, draftDir: input.draftDir, model, prompt, html, layout, domain: cycle.domain, nodeId: node.nodeId, params,
+        brief: audienceBrief(getChildChart(cycle.childId, { rootDir })), timeoutMs: reserved });
+      html = look.html; inputTokens += look.inputTokens; outputTokens += look.outputTokens;
+    } finally {
+      lookSpentMs.set(boardKey, (lookSpentMs.get(boardKey) ?? 0) - reserved + Math.min(reserved, Date.now() - lookStarted));
+    }
   }
   captureGame(node.nodeId, html);
   return bindGameFile({ cycle, node, html: withSunnyContract(html), creatorPromptHash: sha256(prompt), elapsedMs: Date.now() - started, inputTokens, outputTokens, builtBy }, opts);

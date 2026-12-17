@@ -809,6 +809,27 @@ async function buildSuccessorBoard(
       console.warn(` 🎮 [learning-board] [successor-preparation] [not-ready] board=${board.boardId} node=${held.nodeId} reason=${heldReason}`);
       cycle = transitionLearningCycle(input.childId, input.homeworkId, cycle.revision, { type: "artifact_generation_attention_required", nodeId: held.nodeId, reason: heldReason, notReady: true }, opts);
     }
+    // SPEED-01 (owner, 2026-12-16): the Planner has already decided from her answers, and no stop's build reads another
+    // stop's game, so her own games build side by side. Each bind re-reads the latest cycle before it saves; a game that
+    // fails is one Not ready stop and the board still publishes. Settled before anything else is bound (Law 4).
+    const own = cycle.nodes.filter((node) => board.nodeIds.includes(node.nodeId) && node.state === "generating" && node.generationPrompt
+      && !node.libraryGame && node.implementationType === "generated-game" && !node.reusedFrom);
+    if (own.length > 1) console.log(` 🎮 [learning-board] [successor-preparation] [side-by-side] board=${board.boardId} games=${own.length}`);
+    const settled = await Promise.allSettled(own.map(async (node) => {
+      const latest = getLearningCycle(input.childId, input.homeworkId, opts)!;
+      try {
+        await prepareGeneratedSpellingGame({ cycle: latest, node, client: input.spellingGameClient ?? (await import("../scripts/questBossDemo")).freeDemoGameClientFor(input.childId, input.homeworkId) ?? prebuiltGameClient(input.childId, input.homeworkId, node.nodeId, opts), draftDir: qualityDiagnosticsDir(opts.rootDir ?? process.cwd(), latest, node) }, opts);
+      } catch (error) {
+        const failure = error instanceof Error ? error.message : String(error);
+        console.warn(` 🎮 [learning-board] [successor-preparation] [not-ready] board=${board.boardId} node=${node.nodeId} reason=${failure}`);
+        transitionLearningCycle(input.childId, input.homeworkId, getLearningCycle(input.childId, input.homeworkId, opts)!.revision, {
+          type: "artifact_generation_attention_required", nodeId: node.nodeId, reason: `successor_node_failed:${failure}`, notReady: true,
+        }, opts);
+      }
+    }));
+    const lost = settled.find((row): row is PromiseRejectedResult => row.status === "rejected");
+    if (lost) throw lost.reason;
+    cycle = getLearningCycle(input.childId, input.homeworkId, opts)!;
     for (let attempt = 0; attempt <= board.nodeIds.length; attempt += 1) {
       const pending = cycle.nodes.find((node) => board.nodeIds.includes(node.nodeId) && node.state === "generating" && node.generationPrompt);
       if (!pending) return cycle;

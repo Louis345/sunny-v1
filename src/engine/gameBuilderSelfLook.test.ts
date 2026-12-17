@@ -253,9 +253,11 @@ describe("GAME-01 review guards: the look never makes her game worse or her wait
     expect(textOf(look)).toMatch(/her first problem/);
   });
 
-  it("spends at most the board's look budget; later stops keep their passing game unseen", async () => {
-    const f = await built({ build: FULL, look: { delayMs: 600, text: "What I see: fine.\nKEEP" } }, { layout: "on", look: "on", stops: 2, vars: { SUNNY_GAME_LOOK_BOARD_BUDGET_MS: "300" } });
-    expect(f.kinds).toEqual(["build", "look", "build"]);
+  // SPEED-01: her games now build side by side, so their looks can overlap; each look reserves its time from the
+  // board's budget before it starts, so two looks never both spend the same remaining time.
+  it("spends at most the board's look budget, even when two looks would overlap; later stops keep their passing game unseen", async () => {
+    const f = await built({ build: FULL, look: { delayMs: 3000, text: "What I see: fine.\nKEEP" } }, { layout: "on", look: "on", stops: 2, vars: { SUNNY_GAME_LOOK_BOARD_BUDGET_MS: "2000" } });
+    expect(f.kinds).toEqual(["build", "build", "look"]);
     expect(f.logs.some(line => line.includes("[self-look] [skipped]") && line.includes("reason=board_budget"))).toBe(true);
     expect(f.cycle.nodes.filter(node => node.implementationType === "generated-game").every(node => !node.notReadyReason && node.artifactBinding)).toBe(true);
   });

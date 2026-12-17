@@ -117,6 +117,8 @@ export const schemas = {
     'game.placed': z.strictObject({ homeworkId: text, nodeId: text, title: text, role: text, action: z.enum(['new', 'reuse', 'repair', 'enhance']), from: text.nullable() }),
     'game.judged': z.strictObject({ homeworkId: text, nodeId: text, verdict: z.enum(['new', 'reuse', 'repair', 'enhance', 'retire', 'watch']), why: text, change: text.nullable() }),
     'game.retired': z.strictObject({ homeworkId: text, nodeId: text, why: text }),
+    // SPEED-01 (owner, 2026-12-16): the first time her kiosk read her new board as ready to play (occurred_at).
+    'board.seen': z.strictObject({ homeworkId: text, boardId: text, subject: text, publishedAt: instant }),
     // One memory for every companion (Part 5b, 12/16): each turn with her on any surface, each summary a companion kept,
     // each name she gave a companion and each game result. Interaction facts, never learning evidence. heardBy says
     // whether the words came from her own call turn or a room mic that cannot tell who spoke.
@@ -151,6 +153,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
     'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
     'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner'],
+    'board.seen': ['system'],
     'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
@@ -238,6 +241,7 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'game.placed': key = [p.homeworkId, p.nodeId]; break;
         case 'game.judged': key = [p.homeworkId, p.nodeId, p.verdict, p.why, p.change]; break;
         case 'game.retired': key = [p.homeworkId, p.nodeId, p.why]; break;
+        case 'board.seen': key = [p.homeworkId, p.boardId]; break;
         case 'companion.turn': key = p.turnId; break;
         case 'companion.memory_summarized': key = p.summaryId; break;
         case 'companion.name_given': key = [p.companionId, p.name, p.givenAt]; break;
