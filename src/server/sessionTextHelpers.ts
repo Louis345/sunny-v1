@@ -118,6 +118,7 @@ export function normalizeToolName(tool: string): string {
   if (tool === "record_product_issue") return "recordProductIssue";
   if (tool === "express_companion") return "expressCompanion";
   if (tool === "companion_act") return "companionAct";
+  if (tool === "look_up") return "lookUp";
   if (tool === "request_pause_for_check_in") return "requestPauseForCheckIn";
   if (tool === "request_resume_activity") return "requestResumeActivity";
   return tool;

@@ -18,7 +18,7 @@ import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 import { getChildChart } from "../profiles/childChart";
 import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
 import type { CompanionCarePlan, GiftQuestion, PendingCreatureEncounter } from "../shared/companionCareTypes";
-import { canRecall, denRoster, type DenFoodId } from "../shared/creatureDenRules";
+import { canRecall, denRoster, MAX_BOND, type DenFoodId } from "../shared/creatureDenRules";
 import type { CreatureScene } from "../shared/creatureEncounters";
 import { kioskSkyClockInput, seasonOf, skyMoodForTime } from "../shared/skyClock";
 import { familyDay } from "../utils/familyCalendar";
@@ -229,19 +229,25 @@ function namePet(childId: string, roster: DenRosterRow[], input: { newName?: str
 }
 
 /**
- * A pet she caught and has not named yet, as a fact for her companion each turn (Ila 11/22). No line to say: the
- * companion decides whether and when to ask, and saves her answer with the pet tool. Empty when every pet has her name.
+ * Every pet in her den, named and unnamed, as facts for her companion (owner 12/16: she asked about pets she had named
+ * and her companion said they were not real). Read from the care record's den roster, her own den only. The pet-tool
+ * line goes only where the pet tool exists (the board). Empty when she has no pets or the record cannot be read.
  */
-export function unnamedPetFacts(childId: string, chart?: Pick<ReturnType<typeof getChildChart>, "companionCare">): string {
+export function petFacts(childId: string, opts: { chart?: Pick<ReturnType<typeof getChildChart>, "companionCare">; rootDir?: string; petTool?: boolean } = {}): string {
   try {
     // The turn's own chart when the caller has one, so one companion turn reads one snapshot.
-    const unnamed = unnamedOf(denRoster(denStateOf((chart ?? getChildChart(childId)).companionCare.plan)));
-    if (!unnamed.length) return "";
-    return ["[Her pets she has not named yet]",
-      ...unnamed.map((row) => `- A ${row.species.speciesName} she caught${row.creature.caughtAt ? ` on ${familyDay(new Date(row.creature.caughtAt))}` : ""}; it is called "${row.species.defaultNickname}" only because that is its kind's starting name.`),
-      "She has not chosen its name. When she says a name for it, save it with your pet tool: action name, newName = her name for it."].join("\n");
+    const roster = denRoster(denStateOf((opts.chart ?? getChildChart(childId, { rootDir: opts.rootDir })).companionCare.plan));
+    if (!roster.length) return "";
+    const unnamed = new Set(unnamedOf(roster));
+    const caught = (row: DenRosterRow) => (row.creature.caughtAt ? `caught on ${familyDay(new Date(row.creature.caughtAt))}` : "caught");
+    return ["[Her pets in her Sunny den: she caught them and cares for them]",
+      ...roster.map((row) => `- ${unnamed.has(row)
+        ? `A ${row.species.speciesName} she has not named yet, ${caught(row)}; it is called "${row.species.defaultNickname}" only because that is its kind's starting name.`
+        : `"${row.creature.nickname || row.species.defaultNickname}", her name for her ${row.species.speciesName}, ${caught(row)}.`} Bond ${row.creature.bond} of ${MAX_BOND}.${row.isSidekick ? " Out with her now." : ""}`),
+      ...(opts.petTool && unnamed.size ? ["When she says a name for an unnamed pet, save it with your pet tool: action name, newName = her name for it."] : []),
+    ].join("\n");
   } catch (error) {
-    console.warn(` 🎮 [pet] [unnamed-facts] [unavailable] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`);
+    console.warn(` 🎮 [pet] [facts] [unavailable] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`);
     return "";
   }
 }

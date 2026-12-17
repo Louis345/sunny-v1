@@ -51,7 +51,7 @@ describe("companion call personas", () => {
       personality: "Melty persona",
       mode: "video_call",
     });
-    expect(prompt).toContain("**On a call.**");
+    expect(prompt).toContain("**With her.**");
     expect(prompt).toMatch(/own life/);
   });
 });

@@ -50,6 +50,7 @@ const builder: SpellingGameClient = { messages: { stream: () => ({ finalMessage:
 async function ilaShapedRounding() {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-readback-")); roots.push(rootDir);
   vi.stubEnv("SUNNY_CONTEXT_ROOT", path.join(rootDir, "src/context"));
+  vi.stubEnv("SUNNY_CHART_DIR", path.join(rootDir, "charts")); // Part 5b: companion talk is read from her chart
   vi.stubGlobal("fetch", () => { throw Error("lab_forbids_network"); });
   seedSpellingLab(rootDir, ["night"], "", childId);
   const sourceFile = path.join(rootDir, "rounding.txt");

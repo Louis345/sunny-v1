@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { expandJourneySequence } from "../shared/adventureBoardDefinition";
 
 /**
- * Lab invariant (child session 2026-11-05, Ila + Elli): Ila asked "where did I
+ * Lab invariant (child session 2026-11-05, Kit + Elli): Kit asked "where did I
  * leave off?" and Elli answered "Word Island: Trophy Hunt, Round 7", then told
- * her to tap a Word Island icon that was not on her board. Ila caught it
+ * her to tap a Word Island icon that was not on her board. Kit caught it
  * because she went looking for a game that does not exist ("Ellie, you're
  * bad"). Logs showed a normal companion turn: nothing compared Elli's answer
  * with the live board. The lab missed it because no test built Elli's per-turn
@@ -34,7 +34,7 @@ const definition = expandJourneySequence({
 }, nodes.map((node) => ({ id: node.nodeId, title: node.title })));
 
 const cycle = {
-  childId: "ila-lab",
+  childId: "kit-lab",
   homeworkId: "hw-lab",
   domain: "spelling",
   lifecycle: "board_ready",
@@ -47,11 +47,13 @@ const cycle = {
   decisionHistory: [],
 };
 
-vi.mock("../profiles/childChart", () => ({ getChildChart: () => ({ learningCycle: cycle }) }));
-const rememberedMemory = {
-  lastSessionSummary: "Ila and Elli played Word Island: Trophy Hunt and she reached Round 7. They laughed a lot.",
-  relationshipFacts: ["Ila's favorite color is green", "Ila left off at Word Island: Trophy Hunt on Round 7"],
-  favoriteMoments: ["Ila's cookie joke landing perfectly"],
+// Part 5d: the position filter names the active child, never a name written into code.
+let activeName = "Lab Child";
+vi.mock("../profiles/childChart", () => ({ getChildChart: () => ({ learningCycle: cycle, identity: { displayName: activeName, ttsName: activeName } }) }));
+let rememberedMemory: Record<string, unknown> = {
+  lastSessionSummary: "Kit and Elli played Word Island: Trophy Hunt and she reached Round 7. They laughed a lot.",
+  relationshipFacts: ["Kit's favorite color is green", "Kit left off at Word Island: Trophy Hunt on Round 7"],
+  favoriteMoments: ["Kit's cookie joke landing perfectly"],
 };
 vi.mock("./companionInteractionMemory", () => ({
   maybeCompactCompanionInteractionMemory: vi.fn(),
@@ -61,13 +63,13 @@ vi.mock("./companionInteractionMemory", () => ({
   readCompanionCareMemoryForPrompt: () => rememberedMemory,
 }));
 
-describe("Elli's live board is the only source of where Ila is", () => {
+describe("Elli's live board is the only source of where Kit is", () => {
   it("presents the live Quest board as current and never the remembered Word Island round", async () => {
     const { buildActivityCompanionContext } = await import("./urgentLearningSupport");
     const { normalizeScreenReport } = await import("./screenReport");
     const context = buildActivityCompanionContext({
       snapshot: null,
-      childId: "ila-lab",
+      childId: "kit-lab",
       companionId: "Elli",
       presence: "summoned",
       childSpeech: "Ellie, so do remember where I left off. Can we do that again where I left off?",
@@ -86,5 +88,20 @@ describe("Elli's live board is the only source of where Ila is", () => {
     // Personality and personal details from memory stay.
     expect(context).toContain("favorite color is green");
     expect(context).toContain("They laughed a lot");
+  });
+
+  it("drops a remembered stopping point said with the active child's name (Part 5d)", async () => {
+    activeName = "Juniper";
+    rememberedMemory = { relationshipFacts: ["Juniper likes owls", "Where Juniper stopped was the bridge game"] };
+    try {
+      const { buildActivityCompanionContext } = await import("./urgentLearningSupport");
+      const { normalizeScreenReport } = await import("./screenReport");
+      const context = buildActivityCompanionContext({
+        snapshot: null, childId: "juniper-lab", companionId: "Elli", presence: "summoned", childSpeech: "hi",
+        screenReport: normalizeScreenReport({ screen: "board", boardId: BOARD_ID, boardTitle: "Spelling Quest Trail" }),
+      });
+      expect(context).toContain("Juniper likes owls");
+      expect(context).not.toContain("bridge game");
+    } finally { activeName = "Lab Child"; }
   });
 });

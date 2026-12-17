@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 // 2026-11-10 Ila (impulsive, answers fast): on "29, 26, 23, 20, ?" she typed 34 three times. Elli did not know she had
 // already tried, what she typed, or that the game said it was wrong, so it could not judge whether to wait or help.
 // Human caught it watching; logs held the answers but nothing gave them to the companion; the lab's children answer
-// once. The companion now gets the attempt facts for the open problem and pace facts from her chart. Facts only.
+// once. The companion now gets the attempt facts for the open problem; pace facts from her chart via lookUp. Facts only.
 const item = { id: "p1", prompt: "29, 26, 23, 20, ?", lineage: { measurementRole: "practice" }, response: { mode: "numeric", expected: 17 } };
 const retry = (id: string, itemId: string, childResponse: string, correct: boolean, first: boolean) => ({ observationId: id, itemId, childResponse, result: { correct }, assistance: { status: "unassisted", scaffolds: [] }, provenance: "practice", observedAt: "2026-11-10T15:00:00Z", constructLinks: [], confounds: [first ? "first_try" : "retry"] });
 const cycle = { childId: "lab-kid", homeworkId: "hw-math", domain: "math", lifecycle: "baseline_ready", boards: [], decisionHistory: [],
@@ -26,16 +26,21 @@ describe("attempt facts for the open problem", () => {
       "This problem: on her screen 40 seconds; her answers so far: 34 (not right), 34 (not right), 34 (not right); her last answer 9 seconds ago, 3 seconds after the one before.");
   });
 
-  it("gives the companion her attempts and her chart's pace facts while a problem is open", async () => {
+  it("gives the companion her attempts on the open problem each turn; her chart's pace facts through lookUp (Part 6)", async () => {
     const { noteItemOpened, noteItemAnswer } = await import("./itemAttemptFacts");
     const { buildActivityCompanionContext } = await import("./urgentLearningSupport");
+    const { lookUpForCompanion } = await import("./companionCoreTools");
     noteItemOpened("lab-kid", "kappa", "p1", Date.now() - 30_000);
     noteItemAnswer("lab-kid", "kappa", "p1", "17", cycle as never, Date.now() - 5_000);
     const context = buildActivityCompanionContext({ childId: "lab-kid", companionId: "Elli", presence: "summoned",
       snapshot: { childId: "lab-kid", sessionId: "s", nodeId: "kappa", itemId: "p1", game: "generated-game", targetIsSpeakable: true, answerVisibility: "hidden", allowedActivities: [], updatedAt: new Date().toISOString() } as never });
     expect(context).toContain("17 (right)");
-    expect(context).toContain("Her chart: diagnoses ADHD; attention span short");
-    expect(context).toContain("first tries 2, right 1; she tried again after her first try on 1 problem; the same wrong answer twice in a row on 1 problem");
+    expect(context).not.toContain("Her chart: diagnoses");
+    const pace = lookUpForCompanion({ childId: "lab-kid", companionId: "Elli", surface: "board", heardBy: "room_mic", persist: false,
+      activityOnScreen: true, nodeId: "kappa", itemId: "p1" }, { what: "schoolwork" });
+    expect(pace).toContain("17 (right)");
+    expect(pace).toContain("Her chart: diagnoses ADHD; attention span short");
+    expect(pace).toContain("first tries 2, right 1; she tried again after her first try on 1 problem; the same wrong answer twice in a row on 1 problem");
   });
 
   // 2026-11-13 Reina (AI-caught: 22 answers given, 18 saved): on problem 2 she typed 6, 6, then 8. Code logged

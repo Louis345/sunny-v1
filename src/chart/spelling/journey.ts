@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { ChartDatabase } from '../db';
 import { getChildChart } from '../../profiles/childChart';
 import { exportEvents } from '../exportEvents';
-import { buildPlannerPacket, buildReportCard, evaluatePriors, orderedFacts, projectAssignment } from './projections';
+import { buildPlannerPacket, buildReportCard, evaluatePriors, learningAsOfSequence, orderedFacts, projectAssignment } from './projections';
 import { recordAssignment, recordFact, recordForecast, recordPlan, recordPresentation, recordResponse, recordSchoolTest, recordTags, recordPriors } from './record';
 import { schemas, teachingProgram } from './schemas';
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -120,7 +120,7 @@ export function createSpellingJourney(db: ChartDatabase, provider: SpellingProvi
         const proposal=readPlannerToolReceipt(raw, 'submit_spelling_proposal', z.toJSONSchema(stage === 'prior' ? priorProposal : stage === 'plan' ? planProposal : schemas['readiness.forecast']));
         const request=metadata as {packet:SpellingPacket;model?:string};
         db.sql.transaction(() => {
-            if (Math.max(0, ...facts().map(e => e.sequence)) !== request.packet.asOfSequence)
+            if (learningAsOfSequence(facts()) !== request.packet.asOfSequence)
                 throw new Error('planner_stale_chart');
             if (state(id).stage !== stage)
                 throw new Error('planner_stale_stage');

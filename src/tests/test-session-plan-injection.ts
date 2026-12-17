@@ -6,6 +6,7 @@ import {
   formatTodaysPlanInjection,
   getTodaysPlanInjectionSuffix,
   appendPlanSuffixToSessionPrompt,
+  todaysPlanSectionForChild,
 } from "../utils/sessionPlanInjection";
 import {
   readPersistedTodaysPlan,
@@ -49,27 +50,34 @@ const samplePlan: PsychologistStructuredOutput = {
   rewardPolicy: "Game after 3 correct attempts.",
 };
 
-describe("Suite 1 — Plan injection (buildSessionPrompt)", () => {
-  it("with todaysPlan, prompt contains care plan section", async () => {
-    const prompt = await buildSessionPrompt(
-      "Ila",
-      companionIla,
-      "",
-      [],
-      "free",
-      { carePlan: samplePlan },
-    );
-    expect(prompt).toContain("## What Elli knows about today");
-    expect(prompt).toContain("flower, sun");
-    expect(prompt).toContain(samplePlan.childProfile);
+describe("Suite 1 — The today plan is one lookUp away, not in the system prompt (Part 6)", () => {
+  const prev = process.env.SUNNY_STATELESS;
+  let root: string;
+  beforeEach(() => {
+    delete process.env.SUNNY_STATELESS;
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "plan-lookup-"));
+  });
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+    if (prev === undefined) delete process.env.SUNNY_STATELESS;
+    else process.env.SUNNY_STATELESS = prev;
   });
 
-  it("with carePlan null, no care plan section and no throw", async () => {
-    const prompt = await buildSessionPrompt("Ila", companionIla, "", [], "free", {
-      carePlan: null,
-    });
-    expect(prompt).not.toContain("## What Elli knows about today");
+  it("the board system prompt carries no care plan section", async () => {
+    const prompt = await buildSessionPrompt("lab-plan-child" as never, companionIla, "", [], "free", {});
+    expect(prompt).not.toContain("## What you know about today");
     expect(prompt.length).toBeGreaterThan(100);
+  });
+
+  it("lookUp tutor_plan returns the persisted today plan section", () => {
+    const file = path.join(root, "src", "context", "lab-plan-child", "todays_plan.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    writePersistedTodaysPlan("lab-plan-child" as never, samplePlan, file);
+    const section = todaysPlanSectionForChild("lab-plan-child", { rootDir: root });
+    expect(section).toBe(buildCarePlanSection(samplePlan));
+    expect(section).toContain("flower, sun");
+    process.env.SUNNY_STATELESS = "true";
+    expect(todaysPlanSectionForChild("lab-plan-child", { rootDir: root })).toBe("");
   });
 });
 
@@ -81,7 +89,7 @@ describe("Suite 2 — Care plan language", () => {
 
   it("contains context-only framing", () => {
     const n = section.toLowerCase();
-    expect(n).toContain("what elli knows about today");
+    expect(n).toContain("what you know about today");
     expect(n).toContain("context only — not a checklist");
     expect(n).toContain("follow the child");
   });
@@ -145,18 +153,6 @@ describe("Suite 5 — Child-agnostic", () => {
     expect(buildCarePlanSection(samplePlan)).toBe(buildCarePlanSection(samplePlan));
   });
 
-  it("same care plan string embedded for Ila vs Reina when same plan", async () => {
-    const care = buildCarePlanSection(samplePlan);
-    const pIla = await buildSessionPrompt("Ila", companionIla, "", [], "free", {
-      carePlan: samplePlan,
-    });
-    const pReina = await buildSessionPrompt("Reina", companionReina, "", [], "free", {
-      carePlan: samplePlan,
-    });
-    expect(pIla).toContain(care);
-    expect(pReina).toContain(care);
-  });
-
   it("buildCarePlanSection source has no Ila-only branches", () => {
     const src = fs.readFileSync(
       path.join(repoRoot, "src/agents/prompts/buildCarePlanSection.ts"),
@@ -169,7 +165,7 @@ describe("Suite 5 — Child-agnostic", () => {
 describe("formatTodaysPlanInjection (compat)", () => {
   it("delegates to care plan section shape", () => {
     const s = formatTodaysPlanInjection(samplePlan, "Ila");
-    expect(s).toContain("## What Elli knows about today");
+    expect(s).toContain("## What you know about today");
     expect(s.toLowerCase()).toContain("context only — not a checklist");
   });
 });
@@ -226,7 +222,7 @@ describe("getTodaysPlanInjectionSuffix", () => {
     writePersistedTodaysPlan("Ila", samplePlan, tmp);
     const s = getTodaysPlanInjectionSuffix("Ila", tmp);
     expect(s.length).toBeGreaterThan(0);
-    expect(s).toContain("## What Elli knows about today");
+    expect(s).toContain("## What you know about today");
     expect(s).toContain("flower, sun");
   });
 });
@@ -240,20 +236,5 @@ describe("appendPlanSuffixToSessionPrompt", () => {
 
   it("returns base when suffix empty", () => {
     expect(appendPlanSuffixToSessionPrompt("base", "")).toBe("base");
-  });
-});
-
-describe("character counts: care plan injection", () => {
-  it("reports longer prompt when care plan present vs null", async () => {
-    const without = await buildSessionPrompt("Ila", companionIla, "", [], "free", {
-      carePlan: null,
-    });
-    const withPlan = await buildSessionPrompt("Ila", companionIla, "", [], "free", {
-      carePlan: samplePlan,
-    });
-    expect(withPlan.length).toBeGreaterThan(without.length);
-    expect(withPlan.length - without.length).toBeGreaterThan(
-      buildCarePlanSection(samplePlan).length * 0.9,
-    );
   });
 });

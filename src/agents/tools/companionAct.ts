@@ -36,7 +36,7 @@ const companionActInputSchema = z.object({
 export function createCompanionActTool(host: CompanionActHost) {
   return tool({
     description:
-      "Drive the on-screen VRM companion’s body, camera and available actions. Facial expressions use inline tags. Read [Companion Capabilities] in the session manifest for valid `type` and `payload` keys. During requested activity help, presenceAfterSpeech may keep one useful follow-up open; otherwise Elli returns to standby.",
+      "Drive the on-screen VRM companion’s body, camera and available actions. Facial expressions use inline tags. Read [Companion Capabilities] in the session manifest for valid `type` and `payload` keys. During requested activity help, presenceAfterSpeech may keep one useful follow-up open; otherwise you return to standby.",
     inputSchema: companionActInputSchema,
     execute: async (args) =>
       host.companionAct(args as Record<string, unknown>),

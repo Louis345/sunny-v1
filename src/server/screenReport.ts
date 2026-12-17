@@ -58,6 +58,17 @@ export function screenShowsActivity(input: ScreenCheck): boolean {
   return Boolean(report.nodeId) && report.nodeId === input.activityNodeId;
 }
 
+/**
+ * For help writes only (review S1): the kiosk has not confirmed what is on screen: no report yet, loading, waiting,
+ * unavailable, a board the server has not published, or an activity report that does not name this node yet. A
+ * reported board, hallway or resting screen is known: no activity is open.
+ */
+export function screenUnconfirmed(input: ScreenCheck): boolean {
+  const { report } = input;
+  if (!report || ["loading", "waiting", "unavailable"].includes(report.screen) || boardUnknown(report, input.boards)) return true;
+  return (report.screen === "activity" || report.screen === "evaluation") && report.nodeId !== input.activityNodeId;
+}
+
 /** The received-report log line, with the look the companion is told she wears (W8: provable from the log). */
 export function screenReportLogLine(report: ScreenReport): string {
   const look = report.companionLook ? `${JSON.stringify(report.companionLook.outfit)}/${JSON.stringify(report.companionLook.accessory)}` : "unknown";
