@@ -17,7 +17,7 @@ vi.mock("../profiles/companionCarePlan", () => ({
   mirrorCompanionCareToLearningProfile: vi.fn(),
   loadCompanionCarePlanForChart: vi.fn(),
 }));
-import { awardBirthdayGiftOnCompletion, awardCreatureEncounterOnCompletion, countBoardForCreatures, summonPetForChild, unnamedPetFacts } from "./creatureCare";
+import { awardBirthdayGiftOnCompletion, awardCreatureEncounterOnCompletion, countBoardForCreatures, summonPetForChild, petFacts } from "./creatureCare";
 import { COMPANION_CAPABILITIES } from "../shared/companions/registry";
 import { setupRoutes } from "./routes";
 
@@ -262,15 +262,17 @@ describe("she names a pet she just caught, by voice", () => {
 
   it("her companion knows a newly caught pet has no name from her yet", async () => {
     await caught();
-    expect(unnamedPetFacts("demo-pashley")).toMatch(/not named yet/i);
-    expect(unnamedPetFacts("demo-pashley")).toMatch(/Lumipuff/);
+    expect(petFacts("demo-pashley")).toMatch(/Lumipuff she has not named yet/i);
+    expect(petFacts("demo-pashley", { petTool: true })).toMatch(/pet tool: action name/);
   });
 
-  it("the pet tool saves the name she says; the fact goes away once named", async () => {
+  it("the pet tool saves the name she says; her companion then knows it by her name", async () => {
     await caught();
     expect(summonPetForChild("demo-pashley", { action: "name", newName: "Sparkle Bean" })).toMatchObject({ ok: true, pet: "Sparkle Bean" });
     expect(denStateOf(saved.at(-1)!).creatures[0]).toMatchObject({ creatureId: "lumipuff", nickname: "Sparkle Bean" });
-    expect(unnamedPetFacts("demo-pashley")).toBe("");
+    // Owner 12/16: a named pet stays in her companion's facts under her name; only the naming nudge goes away.
+    expect(petFacts("demo-pashley", { petTool: true })).toContain('"Sparkle Bean", her name for her Lumipuff');
+    expect(petFacts("demo-pashley", { petTool: true })).not.toMatch(/not named yet|pet tool/);
     // She can rename it later by voice too, by its current name; at most 16 letters are kept (the Den's rule).
     expect(summonPetForChild("demo-pashley", { action: "name", name: "sparkle bean", newName: "Princess Sparkle Moonbeam" })).toMatchObject({ ok: true, pet: "Princess Sparkle" });
   });

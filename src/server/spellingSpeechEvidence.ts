@@ -1,5 +1,6 @@
 import type { CurrentBoardSnapshot } from "./currentBoardSnapshot";
 import type { SpellingAssessmentState } from "./game-event-handler";
+import type { CompanionHelpTarget } from "./urgentLearningSupport";
 import { recordPresentedAudio, withOriginalSpellingChart } from "../chart/spelling/originalResponses";
 
 /** Help binds to the actual item; practice can receive teaching before response entry. */
@@ -49,6 +50,15 @@ export function markCurrentSpellingSupport(assessment: SpellingAssessmentState |
     console.log(` 🎮 [spelling-assessment] [support] [recorded] item=${assessment.itemId}`);
   }
   return matches;
+}
+
+/** A reply's help target (review M1): the open item, plus the spelling item open when the turn started. */
+export type SpokenHelpTarget = CompanionHelpTarget & { spelling?: { assessment: SpellingAssessmentState; snapshot: CurrentBoardSnapshot | null } };
+
+/** The words spoken so far assist the spelling item open when she asked, only when they give its spelling (or it is practice). */
+export function markSpokenSpellingSupport(word: SpokenHelpTarget["spelling"], spoken: string, current: CurrentBoardSnapshot | null): void {
+  if (word && (word.assessment.instrument === "practice" || replyGivesSpelling(spoken, word.assessment.word)))
+    markCurrentSpellingSupport(word.assessment, current?.itemId === word.assessment.itemId ? current : word.snapshot);
 }
 
 /** She asked for help on the word on screen (contract 54): record it as helped now, whatever the companion then

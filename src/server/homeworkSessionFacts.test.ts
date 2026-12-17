@@ -13,6 +13,8 @@ import { readLivingProfile, saveSessionChildFacts } from "./livingProfileFacts";
 // reaches her chart. Invariant: what she says in a homework session, to her companion or in the room, goes through the
 // same fact extractor and recorder as FaceTime talk, and the Planner reads a newer fact above the older profile.
 const extract = vi.hoisted(() => vi.fn());
+const summary = vi.hoisted(() => vi.fn());
+vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create: summary }; } }));
 const persist = vi.hoisted(() => ({ on: false }));
 vi.mock("./childFactExtractor", async (original) => ({ ...(await original<object>()), extractChildFactsWithHaiku: extract }));
 // Only the end-of-session wiring test turns persistence on; the session's other writers are stubbed so nothing real is written.
@@ -39,7 +41,10 @@ const DISLIKE = "I don't like turnips, can we do something else?";
 const ids = { childId: "lab-child", companionId: "Elli", sessionId: "lab-session-1" };
 const logged = (log: { mock: { calls: unknown[][] } }) => log.mock.calls.map((call) => call.join(" ")).join("\n");
 
-it("a dislike she tells her companion during homework becomes a dated chart fact in her words; adult room talk does not", async () => {
+// Part 5c: the kiosk mic cannot tell who spoke, so a homework fact is kept with speaker "unknown" (heard by the room mic),
+// never stamped as her own words; a line the extractor marks someone_else is still dropped.
+it("a dislike said during homework becomes a dated chart fact marked as heard by the room mic; adult room talk does not", async () => {
+  persist.on = true; // S5: fact writes follow the run's persistence rule, like every chart writer
   const log = vi.spyOn(console, "log");
   extract.mockResolvedValue([
     { topic: "turnips", kind: "dislike", judgment: "contradicts", statement: "She doesn't like turnips.", quote: "I don't like turnips", speaker: "child" },
@@ -55,7 +60,7 @@ it("a dislike she tells her companion during homework becomes a dated chart fact
     .toEqual([[DISLIKE, ""], ["Dad here, she loves pears", "(room, companion minimized)"]]);
   const profile = readLivingProfile("lab-child")!;
   expect(profile.current).toHaveLength(1);
-  expect(profile.current[0]).toMatchObject({ topic: "turnips", kind: "dislike", quote: "I don't like turnips", speaker: "caller_child",
+  expect(profile.current[0]).toMatchObject({ topic: "turnips", kind: "dislike", quote: "I don't like turnips", speaker: "unknown", heardBy: "room_mic",
     companionId: "elli", sessionId: "lab-session-1", judgment: "contradicts", learnedAt: "2026-12-09T00:25:38.000Z" });
   expect(logged(log)).toMatch(/\[living-profile\] \[facts\] \[saved\] child=lab-child source=homework_session facts=1/);
 });
@@ -78,6 +83,7 @@ it("complaining about the work is not a dislike: the extractor is told so, and n
 });
 
 it("the Planner's read of her lists the newer homework dislike above the older profile favorite", async () => {
+  persist.on = true; // S5: fact writes follow the run's persistence rule
   const { getChildChart } = await import("../profiles/childChart");
   const dir = path.join(root, "src/context/lab-child");
   fs.mkdirSync(dir, { recursive: true });
@@ -89,21 +95,27 @@ it("the Planner's read of her lists the newer homework dislike above the older p
   await saveSessionChildFacts([{ at: "2026-12-09T00:25:38.000Z", text: DISLIKE }], [], ids);
 
   const aboutHer = getChildChart("lab-child", { rootDir: root }).childVoice.aboutHer ?? "";
-  expect(aboutHer).toContain('She doesn\'t like turnips. Her words: "I don\'t like turnips"');
+  expect(aboutHer).toContain('She doesn\'t like turnips. Words heard: "I don\'t like turnips"');
   expect(aboutHer.indexOf("doesn't like turnips")).toBeLessThan(aboutHer.indexOf("turnip soup"));
 });
 
 // The wiring itself (review of PR #78): a real session hears her line, ends, and the extractor gets that line. Fails if
-// either the transcript path stops keeping her line or end() stops saving it.
+// either the turn stops reaching the one companion memory or end() stops extracting it (Part 5c: by the memory's
+// compaction, the one path for her companion turns).
 it("a real session that heard her dislike sends that line to the fact extractor when it ends", async () => {
   const { SessionManager } = await import("./session-manager");
   extract.mockResolvedValue([]);
+  summary.mockResolvedValue({ content: [{ type: "tool_use", name: "save_companion_memory_summary", input: { lastSessionSummary: "Turnip talk." } }] });
   const ws = { readyState: WebSocket.OPEN, OPEN: WebSocket.OPEN, send: vi.fn() } as unknown as WebSocket;
   const session = new SessionManager(ws, "creator");
   Object.assign(session, { companionPresence: "summoned", companionInteractionMode: "conversation" });
-  await (session as unknown as { handleEndOfTurn: (text: string) => Promise<void> }).handleEndOfTurn(DISLIKE);
   persist.on = true;
+  await (session as unknown as { handleEndOfTurn: (text: string) => Promise<void> }).handleEndOfTurn(DISLIKE);
   await session.end();
   await vi.waitFor(() => expect(extract).toHaveBeenCalledOnce());
   expect(extract.mock.calls[0][0].events.map((event: { questionText: string }) => event.questionText)).toEqual([DISLIKE]);
+  // One spoken event, one identity (Part 5c): the extractor sees her turn by its memory id, once, never a session-line copy.
+  expect(extract.mock.calls[0][0].events.map((event: { id: string; heardBy?: string }) => [event.id.split("_")[0], event.heardBy])).toEqual([["companion", "room_mic"]]);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  expect(extract).toHaveBeenCalledOnce();
 }, 30_000); // loading the whole session module takes seconds

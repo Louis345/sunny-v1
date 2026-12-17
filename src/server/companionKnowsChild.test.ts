@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const anthropicCreate = vi.hoisted(() =>
   vi.fn(async (_request: Record<string, unknown>) => ({
-    content: [{ type: "text", text: "Hi Ila, so good to see you!" }],
+    content: [{ type: "text", text: "Hi Kit, so good to see you!" }],
   })),
 );
 
@@ -31,12 +31,12 @@ import {
   readCompanionCareMemoryForPrompt,
 } from "./companionInteractionMemory";
 
-// Human-caught 2026-11-10 ~7:26pm: Ila won a FaceTime call with Hikari (callSource game_reward) and Hikari opened
-// with "What's your name?". Why the human caught it: Ila heard a friend she had just earned treat her like a
-// stranger. Why the logs half-caught it: `[companion-memory] [compact_skip] [missing_care_plan] child=ila
+// Human-caught 2026-11-10 ~7:26pm: Kit won a FaceTime call with Hikari (callSource game_reward) and Hikari opened
+// with "What's your name?". Why the human caught it: Kit heard a friend she had just earned treat her like a
+// stranger. Why the logs half-caught it: `[companion-memory] [compact_skip] [missing_care_plan] child=kit
 // companion=hikari` was printed, but as a routine skip, not a failure — nothing said the call ran with no facts
 // about the child. Why the lab missed it: every companion-talk test used Elli, who already has a care plan for
-// Ila; no test called a companion that had never met the child. Invariant: any companion she calls knows her
+// Kit; no test called a companion that had never met the child. Invariant: any companion she calls knows her
 // chart facts and gets a relationship memory on first contact.
 function writeJson(file: string, value: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -46,8 +46,8 @@ function writeJson(file: string, value: unknown): void {
 function seedIlaChart(root: string): void {
   writeJson(path.join(root, "children.config.json"), {
     defaultCompanionId: "elli",
-    childCompanionIds: { ila: "elli" },
-    childProfiles: { ila: { ttsName: "EYE-lah" } },
+    childCompanionIds: { kit: "elli" },
+    childProfiles: { kit: { ttsName: "KIT" } },
     companions: {
       elli: {
         name: "Elli",
@@ -58,7 +58,7 @@ function seedIlaChart(root: string): void {
       },
     },
   });
-  writeJson(path.join(root, "src/context/ila/learning_profile.json"), {
+  writeJson(path.join(root, "src/context/kit/learning_profile.json"), {
     demographics: { age: 8, grade: 3, diagnoses: [], learningStyle: "mixed", attentionSpan: "moderate", iepActive: false },
     rewardPreferences: { favoriteGames: ["tic tac toe"] },
     sessionStats: { totalSessions: 0, totalWordsMastered: 0, currentStreak: 0 },
@@ -66,8 +66,8 @@ function seedIlaChart(root: string): void {
     companionCurrency: 10,
   });
   fs.writeFileSync(
-    path.join(root, "src/context/ila/soul.md"),
-    "# Ila\n\n## Favorite Things\n\n- Food: French toast with syrup\n- Shows: Doraemon\n\n## Her Brain\n\nprivate clinical notes\n",
+    path.join(root, "src/context/kit/soul.md"),
+    "# Kit\n\n## Favorite Things\n\n- Food: French toast with syrup\n- Shows: Doraemon\n\n## Her Brain\n\nprivate clinical notes\n",
   );
 }
 
@@ -82,6 +82,8 @@ describe("every companion knows the child", () => {
     process.env.ELEVENLABS_API_KEY = "test-key";
     root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-companion-knows-child-"));
     roots.push(root);
+    // Part 5b: every companion's memory of her is her chart, kept in a temp folder here.
+    process.env.SUNNY_CHART_DIR = path.join(root, "charts");
     seedIlaChart(root);
     process.chdir(root);
   });
@@ -105,7 +107,7 @@ describe("every companion knows the child", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        childId: "ila",
+        childId: "kit",
         question,
         mode: "video_call",
         showroomTheme: "crystal",
@@ -124,15 +126,15 @@ describe("every companion knows the child", () => {
     return (system as Array<{ text: string }> | undefined)?.map((block) => block.text).join("\n") ?? "";
   }
 
-  it("a companion that has never met her gets her chart facts and a relationship memory", async () => {
-    expect(fs.existsSync(path.join(root, "src/context/ila/companion_care/hikari.json"))).toBe(false);
+  it("a companion that has never met her gets her chart facts, and remembers her from the first turn", async () => {
+    expect(fs.existsSync(path.join(root, "src/context/kit/companion_care/hikari.json"))).toBe(false);
 
     const result = await talkTo("hikari", "Hi!");
     expect(result.status).toBe(200);
 
     const system = systemPromptOf(0);
-    expect(system).toContain("Ila");
-    expect(system).toContain("EYE-lah");
+    expect(system).toContain("Kit");
+    expect(system).toContain("KIT");
     expect(system).toMatch(/age 8/i);
     expect(system).toMatch(/grade 3/i);
     expect(system).toContain("French toast");
@@ -140,34 +142,39 @@ describe("every companion knows the child", () => {
     // Clinical notes stay out of a FaceTime friend's prompt.
     expect(system).not.toContain("private clinical notes");
 
-    const memory = readCompanionCareMemoryForPrompt("ila", "hikari");
+    const memory = readCompanionCareMemoryForPrompt("kit", "hikari");
     expect(memory?.firstMetAt).toBeTruthy();
   });
 
   it("compaction builds memory for a first-contact companion instead of skipping it", async () => {
     await talkTo("hikari", "Hi!");
     const summarize = vi.fn(async () => ({
-      lastSessionSummary: "Ila and Hikari said hello.",
-      lastEmotionalMoment: "Ila was excited.",
-      relationshipFacts: ["Ila loves French toast"],
+      lastSessionSummary: "Kit and Hikari said hello.",
+      lastEmotionalMoment: "Kit was excited.",
+      relationshipFacts: ["Kit loves French toast"],
       favoriteMoments: [],
     }));
     const compacted = await maybeCompactCompanionInteractionMemory(
-      { childId: "ila", companionId: "hikari" },
+      { childId: "kit", companionId: "hikari" },
       { summarize, minEvents: 1 },
     );
     expect(compacted.compacted).toBe(true);
-    expect(readCompanionCareMemoryForPrompt("ila", "hikari")?.relationshipFacts).toEqual(["Ila loves French toast"]);
+    expect(readCompanionCareMemoryForPrompt("kit", "hikari")?.relationshipFacts).toEqual(["Kit loves French toast"]);
   });
 
-  it("if she later makes that companion her own, its care plan starts with the memory it already has", async () => {
+  // Part 5b: memory is not in a care plan, so making a companion her own changes nothing about what it remembers.
+  it("if she later makes that companion her own, it still remembers her and its care plan holds no memory", async () => {
     await talkTo("hikari", "Hi!");
-    const chart = getChildChart("ila", { rootDir: root });
+    const firstMetAt = readCompanionCareMemoryForPrompt("kit", "hikari")?.firstMetAt;
+    const chart = getChildChart("kit", { rootDir: root });
     const loaded = loadCompanionCarePlanForChart(
       { ...chart, companion: { presetId: "hikari" } },
       { persistOnCreate: false },
     );
     expect(loaded.created).toBe(true);
-    expect(loaded.plan.memory.firstMetAt).toBe(readCompanionCareMemoryForPrompt("ila", "hikari")?.firstMetAt);
+    expect(loaded.plan).not.toHaveProperty("memory");
+    expect(firstMetAt).toBeTruthy();
+    expect(chart.companionMemory("hikari").memory?.firstMetAt).toBe(firstMetAt);
+    expect(fs.existsSync(path.join(root, "src/context/kit/companion_relationships"))).toBe(false);
   });
 });

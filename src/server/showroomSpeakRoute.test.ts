@@ -55,6 +55,7 @@ describe("showroom companion speak route", () => {
     expect(personality).toContain("Likes: riddles, word games, silly ideas");
     // 11/22 audit: catchphrases made every call repeat stock lines; they never reach the call prompt.
     expect(personality).not.toContain("Catchphrases:");
-    expect(personality).toContain("Role: The child's best friend and learning buddy");
+    // Part 6: the showroom.json role ("learning buddy") never reaches a call; her persona says who she is.
+    expect(personality).not.toContain("Role:");
   });
 });

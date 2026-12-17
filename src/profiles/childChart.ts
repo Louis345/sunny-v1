@@ -1,4 +1,6 @@
 import { readTeachingNotes, type TeachingNote } from "../engine/teachingNotes";
+import { projectCompanionMemory, readCompanionMemoryEvents, type CompanionMemoryView } from "../chart/companionMemory";
+import { ensureCompanionMemoryImported } from "../server/companionMemoryImport";
 import { currentDemographics } from "./currentDemographics";
 import {createHash} from "node:crypto";
 import type {WordRadarNodeConfig} from "../shared/adventureTypes";
@@ -203,6 +205,11 @@ export type ChildChart = {
     filePath: string;
     existed: boolean;
   };
+  /**
+   * One memory for every companion (Part 5b): her turns with any companion on any surface, and one companion's own
+   * view of her (summary, names she gave, game record). Read from her chart when called; null = every companion's turns.
+   */
+  companionMemory: (companionId: string | null) => CompanionMemoryView;
 };
 
 export type ChildChartOptions = {
@@ -640,6 +647,10 @@ export function getChildChart(childIdRaw: string, opts: ChildChartOptions | Spel
       view: companionCareToView(companionCareLoaded.plan, companion.displayName),
       filePath: companionCareLoaded.filePath,
       existed: !companionCareLoaded.created,
+    },
+    companionMemory: (companionId) => {
+      ensureCompanionMemoryImported(childId, { rootDir });
+      return projectCompanionMemory(readCompanionMemoryEvents(childId), companionId);
     },
   };
 }

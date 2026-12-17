@@ -2,6 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, it } from "vitest";
 import * as talk from "./companionShowroomTalk";
+import { companionPersonaMarkdown } from "../companions/loader";
+
+// Her persona (12/16: in every call prompt) is her own voice; the checks below are on the text code adds around it.
+const withoutPersona = (prompt: string, id: string) => prompt.replace(companionPersonaMarkdown(id), "");
 
 // Owner 2026-11-24 (prompt sweep): "I don't like this heavy-handed... it should be fun." On a call the companion is
 // her persona plus the facts of the moment. Code decided her opinion of a store item ("Code-owned companion verdict…
@@ -19,7 +23,7 @@ it("the store gives her the item's facts and lets her persona decide what she th
   expect(prompt).not.toMatch(/verdict|opinion reasons|preference_match/i);
   // No mood line: moods were hash-picked by code, never hers (owner, 2026-12-06).
   expect(prompt).not.toMatch(/mood/i);
-  expect(prompt).not.toMatch(/\b(Always|Never|Do not|Celebrate|thank them)\b/);
+  expect(withoutPersona(prompt, "matilda")).not.toMatch(/\b(Always|Never|Do not|Celebrate|thank them)\b/);
   // Kept: the child controls spending and is never pressured (child safety).
   expect(prompt).toMatch(/The child controls spending/);
 });
@@ -35,10 +39,10 @@ it("the call prompt, the live-talk facts and call moments state facts, not rules
   const { buildCallMomentTurn } = await import("./companionCallMoment");
   const rule = /\b(never|always|do not|don't|must|keep it short|warmly|in your own words|follow (her|their) lead)\b/i;
   const prompts = [
-    talk.buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "meadow", personality: "", mode: "video_call",
+    ...[talk.buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "meadow", personality: "", mode: "video_call",
       callSource: "game_reward", relationshipState: "earned_reward", callClock: { event: "time_up", minutesLeft: 0, coins: 10, price: 5, minutes: 1 } } as never),
     talk.buildShowroomTalkSystemPrompt({ companionId: "elli", companionName: "Elli", showroomTheme: "meadow", personality: "", mode: "showroom",
-      callSource: "showroom", relationshipState: "previewing", conversationIntent: "repeat_after" } as never),
+      callSource: "showroom", relationshipState: "previewing", conversationIntent: "repeat_after" } as never)].map(prompt => withoutPersona(prompt, "elli")),
     COMPANION_SPOKEN_TURN_PROMPT, companionAbilitiesLine(["companionAct"]),
     ...(["showroom_intro", "showroom_plead", "opening", "goodbye"] as const).map(moment => buildCallMomentTurn({ moment } as never)),
   ];
