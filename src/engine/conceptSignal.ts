@@ -1,4 +1,6 @@
 import { familyClock } from "../utils/familyCalendar";
+import { projectCompanionMemory, readCompanionMemoryEvents } from "../chart/companionMemory";
+import { ensureCompanionMemoryImported } from "../server/companionMemoryImport";
 /**
  * The concept signal (docs/specs/child-knowledge-store.md, stage 1; owner + Saori 2026-11-22): how she thinks, kept
  * apart from right/wrong counts. Code lays out three kinds of fact, each with an id the Planner can cite:
@@ -23,28 +25,13 @@ export const observationEvidenceId = (observationId: string): string => `ans-${c
 
 type Said = { id: string; at: string; words: string; source?: string };
 
-/** Her words to her companions since this assignment began (companion_interactions, one file per day). */
+/** Her words to her companions since this assignment began, from the one companion store in her chart (Part 5b). */
 function herWords(cycle: Pick<LearningCycleRecordV2, "childId" | "createdAt">, opts: LearningCycleRepositoryOptions): Said[] {
-  const dir = path.join(resolveChildContextDir(cycle.childId, { rootDir: opts.rootDir }), "companion_interactions");
-  const since = cycle.createdAt.slice(0, 10);
-  let files: string[] = [];
-  try { files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => /^\d{4}-\d{2}-\d{2}\.ndjson$/.test(name) && name.slice(0, 10) >= since).sort() : []; }
-  catch (error) { console.warn(` 🎮 [concept-signal] [her-words] [unreadable] child=${cycle.childId} reason=${error instanceof Error ? error.message : String(error)}`); }
-  const said: Said[] = [];
-  for (const file of files) {
-    let lines: string[] = [];
-    try { lines = fs.readFileSync(path.join(dir, file), "utf8").split("\n"); } catch { continue; }
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      try {
-        const row = JSON.parse(line) as { id?: unknown; questionText?: unknown; createdAt?: unknown; callSource?: unknown };
-        if (typeof row.id !== "string" || typeof row.questionText !== "string" || typeof row.createdAt !== "string") continue;
-        if (row.createdAt < cycle.createdAt) continue;
-        said.push({ id: row.id, at: row.createdAt, words: row.questionText, ...(typeof row.callSource === "string" ? { source: row.callSource } : {}) });
-      } catch { /* one unreadable line never hides the rest */ }
-    }
-  }
-  return said.sort((a, b) => a.at.localeCompare(b.at)).slice(-MAX_WORDS);
+  ensureCompanionMemoryImported(cycle.childId, { rootDir: opts.rootDir });
+  return projectCompanionMemory(readCompanionMemoryEvents(cycle.childId), null).turns
+    .filter(turn => turn.childWords.trim() && turn.at >= cycle.createdAt)
+    .map(turn => ({ id: turn.turnId, at: turn.at, words: turn.childWords, source: turn.callSource }))
+    .slice(-MAX_WORDS);
 }
 
 /** Room-talk digests since this assignment began (room_talk, one file per day; 2026-11-23): her words heard while her

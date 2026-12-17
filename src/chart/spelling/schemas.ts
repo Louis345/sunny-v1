@@ -55,8 +55,11 @@ export const schemas = {
     // The newest fact on a topic is what companions and the Planner read; a parent can retract a wrong one.
     'child.fact_learned': z.strictObject({ factId: text, topic: z.string().trim().min(1).max(80), statement: text,
         kind: z.enum(['like', 'dislike', 'life_event', 'school', 'friends', 'family', 'feeling', 'health', 'other']),
-        quote: z.string().trim().min(1).max(600), speaker: z.literal('caller_child'), sessionId: text, companionId: text, sourceEventIds: strings.min(1),
-        judgment: z.enum(['consistent', 'new', 'contradicts', 'playful']).optional() }),
+        quote: z.string().trim().min(1).max(600), speaker: z.enum(['caller_child', 'companion_observation', 'unknown']), sessionId: text, companionId: text, sourceEventIds: strings.min(1),
+        judgment: z.enum(['consistent', 'new', 'contradicts', 'playful']).optional(),
+        // A companion's own note (12/16, Part 4): where it was noticed, and whether the mic could tell who spoke.
+        // speaker 'unknown' (Part 5c): words the room mic heard, which cannot be told apart from an adult's or a sibling's.
+        screen: z.string().trim().min(1).max(40).optional(), itemId: text.optional(), heardBy: z.enum(['room_mic', 'call']).optional() }),
     'child.fact_retracted': z.strictObject({ factId: text, reason: text }),
     'school_test.recorded': z.strictObject({ ...aid, testDate: date, photoHash: hash, sourceKind: z.enum(['image','parent_transcription']).optional(), results: z.array(z.strictObject({ word, correct: z.boolean(), writtenResponse: z.string().max(4096).nullable() })).min(1).max(1000),
         // TRACK-01: the conditions she took the paper under, as the parent records them (same field as graded_test.recorded); absent on older rows.
@@ -120,6 +123,17 @@ export const schemas = {
     'game.placed': z.strictObject({ homeworkId: text, nodeId: text, title: text, role: text, action: z.enum(['new', 'reuse', 'repair', 'enhance']), from: text.nullable() }),
     'game.judged': z.strictObject({ homeworkId: text, nodeId: text, verdict: z.enum(['new', 'reuse', 'repair', 'enhance', 'retire', 'watch']), why: text, change: text.nullable() }),
     'game.retired': z.strictObject({ homeworkId: text, nodeId: text, why: text }),
+    // One memory for every companion (Part 5b, 12/16): each turn with her on any surface, each summary a companion kept,
+    // each name she gave a companion and each game result. Interaction facts, never learning evidence. heardBy says
+    // whether the words came from her own call turn or a room mic that cannot tell who spoke.
+    'companion.turn': z.strictObject({ turnId: text, companionId: text, surface: z.enum(['call', 'showroom', 'homework']), callSource: text,
+        relationshipState: text, eventType: text, childWords: z.string().max(4096), companionWords: z.string().max(4096), heardBy: z.enum(['call', 'room_mic']),
+        commandCount: z.number().int().min(0), visionUsed: z.boolean(), sessionId: text.optional(),
+        activityContext: z.record(z.string(), z.unknown()).optional(), visual: z.record(z.string(), z.unknown()).optional(), rewardContext: z.record(z.string(), z.unknown()).optional() }),
+    'companion.memory_summarized': z.strictObject({ summaryId: text, companionId: text, source: z.enum(['compaction', 'import']), revision: z.number().int().min(0),
+        coversThroughTurnId: text.nullable(), coversThroughAt: instant.nullable(), importedFrom: text.optional(), memory: z.record(z.string(), z.unknown()) }),
+    'companion.name_given': z.strictObject({ companionId: text, name: z.string().trim().min(1).max(60), kind: z.enum(['nickname', 'role']), childWords: text.optional(), givenAt: instant }),
+    'companion.game_result': z.strictObject({ companionId: text, activityId: z.string().trim().min(1).max(60), result: z.enum(['child_win', 'companion_win', 'draw']), at: instant }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -143,6 +157,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
     'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
     'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner'],
+    'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -231,6 +246,10 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'game.placed': key = [p.homeworkId, p.nodeId]; break;
         case 'game.judged': key = [p.homeworkId, p.nodeId, p.verdict, p.why, p.change]; break;
         case 'game.retired': key = [p.homeworkId, p.nodeId, p.why]; break;
+        case 'companion.turn': key = p.turnId; break;
+        case 'companion.memory_summarized': key = p.summaryId; break;
+        case 'companion.name_given': key = [p.companionId, p.name, p.givenAt]; break;
+        case 'companion.game_result': key = [p.companionId, p.activityId, p.at]; break;
     }
     return eventId(type, key);
 }

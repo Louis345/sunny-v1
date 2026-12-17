@@ -25,8 +25,9 @@ describe("a companion is told exactly what it can do, from its live tools", () =
 describe("on a call she answers what the child said and leaves room, instead of adding something every turn", () => {
   it("the call section no longer demands an addition every turn, and says to leave room", () => {
     const base = fs.readFileSync(path.join(process.cwd(), "src/souls/companion-base.md"), "utf8");
-    const call = base.slice(base.indexOf("**On a call.**"), base.indexOf("## How Sunny works"));
-    expect(call).toContain("time with a friend");
+    // 12/16: one "With her." paragraph for every surface replaced the separate call section.
+    const call = base.slice(base.indexOf("**With her.**"), base.indexOf("## How Sunny works"));
+    expect(call).toContain("You're her friend first");
     expect(call).not.toMatch(/always adds something|\b\d+ words\b/);
   });
 });

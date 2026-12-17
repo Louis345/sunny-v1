@@ -14,6 +14,7 @@ import { familyDay } from "../utils/familyCalendar";
 import { getLearningCycle, transitionLearningCycle } from "../engine/learningCycleRepository";
 import { getChildChart } from "../profiles/childChart";
 import { saveSessionChildFacts as saveChildFacts } from "./livingProfileFacts";
+import { maybeCompactCompanionInteractionMemory } from "./companionInteractionMemory";
 
 export type RoomLine = { at: string; text: string };
 type Quote = { quote: string; shows?: string; what?: string; helps_answer?: boolean };
@@ -28,10 +29,6 @@ const plain = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\
 /** One line per thing said: speech-to-text re-sends a growing transcript, and the longest version replaces the rest. */
 export class RoomTalkBuffer {
   private rows: RoomLine[] = [];
-  /** SES-1209-07: what she said to her companion, kept apart from room talk; both reach her chart facts at session end. */
-  private toCompanion?: RoomTalkBuffer;
-  addToCompanion(at: string, text: string): void { (this.toCompanion ??= new RoomTalkBuffer()).add(at, text); }
-  companionLines(): RoomLine[] { return this.toCompanion?.lines() ?? []; }
   add(at: string, text: string): void {
     const clean = text.replace(/\s+/g, " ").trim();
     if (!clean) return;
@@ -44,10 +41,17 @@ export class RoomTalkBuffer {
   lines(): RoomLine[] { return [...this.rows]; }
 }
 
-/** Session end: her companion turns and the room talk go through the same fact path as FaceTime talk. Never throws. */
-export function saveSessionChildFacts(talk: RoomTalkBuffer, ids: { childId: string; companionId: string; sessionId: string }): void {
-  void saveChildFacts(talk.companionLines(), talk.lines(), ids)
+/**
+ * Session end: the room talk goes through the same fact path as FaceTime talk, and her turns with her companion (already
+ * in the one companion memory) are summarized and extracted once by its compaction, whatever their count. Each spoken
+ * event reaches the fact recorder by one path only (Part 5c). Never throws.
+ */
+export function saveSessionChildFacts(talk: RoomTalkBuffer, ids: { childId: string; companionId: string; sessionId: string }): Promise<void> {
+  const room = saveChildFacts([], talk.lines(), ids)
     .catch((error: unknown) => console.error(` 🔴 [living-profile] [facts] [failed] child=${ids.childId} source=homework_session`, error));
+  const turns = maybeCompactCompanionInteractionMemory({ childId: ids.childId, companionId: ids.companionId }, { minEvents: 1 })
+    .catch((error: unknown) => console.error(` 🔴 [companion-memory] [session-end-compact] [failed] child=${ids.childId}`, error));
+  return Promise.all([room, turns]).then(() => undefined);
 }
 
 const DIGEST_TOOL = "save_room_talk_digest";

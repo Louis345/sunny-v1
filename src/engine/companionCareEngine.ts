@@ -137,9 +137,6 @@ export function createStarterCompanionCarePlan(opts: {
       thoughtClarity: clamp01(seed.intellect ?? 0.5),
       lastSeenAt: seed.lastSeenAt ?? nowIso,
     },
-    memory: {
-      firstMetAt: nowIso,
-    },
     inventory: {
       food: STARTER_FOOD.map(publicFood),
       careItems: [],
@@ -630,10 +627,6 @@ export function applyCompanionAbsenceDecay(
     plan: {
       ...plan,
       state: nextState,
-      memory: {
-        ...plan.memory,
-        ...(daysAway >= 1 ? { previousSeenAt } : {}),
-      },
       updatedAt: nowIso,
     },
     reunion: {

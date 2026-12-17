@@ -1830,7 +1830,7 @@ describe("direct math experience", () => {
     expect(responseRunner).toContain("injecting game context into Claude call");
   });
 
-  it("keeps generated math audio semantic and gives Elli guided teaching authority without contaminating checkpoints", () => {
+  it("keeps generated math audio semantic and gives Elli guided teaching authority without contaminating checkpoints", async () => {
     const prompt = buildDirectActivityCreatorPrompt({
       activity: parseDirectLearningExperiencePlan(plan(2)).activities[0]!,
       artworkUrl: "/generated/math-world.jpeg",
@@ -1856,8 +1856,10 @@ describe("direct math experience", () => {
     expect(prompt).toContain("right-side companion safe area");
     expect(prompt).toContain("essential instructions, mathematical representations, and primary controls outside it");
 
-    // Teaching and evidence duties live in the shared mission every companion inherits.
-    const base = fs.readFileSync(path.join(process.cwd(), "src/souls/companion-base.md"), "utf8");
+    // Teaching and evidence duties live in the board facts every board companion gets (12/16: calls no longer get them).
+    const { buildSessionPrompt } = await import("../agents/prompts");
+    const base = await buildSessionPrompt("synthetic-prompt-probe" as never, path.join(process.cwd(), "src/companions/matilda.md"),
+      "Assigned spelling words", [], "homework", {});
     expect(base).toContain("stimulus_only");
     expect(base).toContain("pronunciation_model");
     expect(base).toContain("Anything you tell her about that problem is recorded as help");

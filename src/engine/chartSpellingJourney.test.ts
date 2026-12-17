@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { openChart, type ChartDatabase } from '../chart/db';
 import { exportEvents } from '../chart/exportEvents';
+import { recordFact } from '../chart/spelling/record';
 import { createSpellingJourney, type SpellingProvider } from '../chart/spelling/journey';
 let root: string;
 let db: ChartDatabase;
@@ -145,4 +146,18 @@ it.each(['max_tokens','refusal'])('checkpoints the full %s message before reject
  const response=fs.readdirSync(dir).find(f=>f.endsWith('.response.json'))!;
  expect(JSON.parse(fs.readFileSync(path.join(dir,response),'utf8'))).toEqual(message);
  expect(exportEvents(db)).toEqual(before);expect(calls).toHaveBeenCalledTimes(1);
+});
+// Review M2: a companion turn (a conversation row) during the Planner call is not a change to her learning evidence.
+it('commits a Planner proposal when only a companion turn landed while the request ran', async () => {
+    let release!: (p: unknown) => void;
+    const waiting: SpellingProvider = async () => new Promise(r => { release = r; });
+    const j = setup(waiting);
+    const a = j.ingest({ words: ['knee'], testDate: '2026-10-10', sourceText: 'knee' });
+    const pending = j.advance(a.assignmentId);
+    await new Promise(r => setImmediate(r));
+    recordFact(db, 'companion.turn', { turnId: 't1', companionId: 'pal', surface: 'homework', callSource: 'conversation', relationshipState: 'selected',
+        eventType: 'companion_talk_completed', childWords: 'I like kites', companionWords: 'Kites are great.', heardBy: 'room_mic', commandCount: 0, visionUsed: false });
+    release({ tags: { assignmentId: a.assignmentId, taxonomyVersion: 1, tags: [{ word: 'knee', patterns: ['spelling.silent_letters'] }] }, priors: [{ assignmentId: a.assignmentId, word: 'knee', pCorrect: .5, confidence: .2, expectedError: 'Unknown' }] });
+    await pending;
+    expect(exportEvents(db).filter(e => e.type === 'prediction.prior')).toHaveLength(1);
 });

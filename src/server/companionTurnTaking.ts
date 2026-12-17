@@ -7,7 +7,6 @@ export const COMPANION_SPOKEN_TURN_PROMPT = [
   "## Talking live",
   "Every word you write is spoken aloud, and your voice starts as soon as your first sentence is written.",
   "She can talk over you: your reply stops there, and her words come to you next.",
-  "Your turn ends when you call recordChildSignal or recordProductIssue, so anything you say comes before those calls.",
 ].join("\n");
 
 /**

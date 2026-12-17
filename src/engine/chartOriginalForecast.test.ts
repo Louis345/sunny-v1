@@ -58,3 +58,26 @@ it('lets a later recall check try again after a failure, without buying a call f
  expect(model).toHaveBeenCalledTimes(2);
  expect(exportEvents(db).some(e=>e.type==='readiness.forecast')).toBe(true);
 });
+
+// Review M2 (12/16 branch): every companion turn now writes a chart row. A forecast is a long Planner call; talking to
+// her companion while it ran moved the chart's newest sequence and the forecast was refused as planner_stale_chart.
+// Conversation rows are not learning evidence; a new answer still makes the forecast stale.
+const held=()=>{let release!:()=>void;const gate=new Promise<void>(r=>{release=r;});const model=vi.fn(async(stage:any,packet:any)=>{await gate;return provider()(stage,packet);});return {model,release};};
+it('saves the forecast when she talks to her companion while it runs',async()=>{
+ const {model,release}=held();const work=forecastOriginalSpelling(db,'a',model);
+ await new Promise(r=>setImmediate(r));
+ recordFact(db,'companion.turn',{turnId:'t1',companionId:'pal',surface:'homework',callSource:'conversation',relationshipState:'selected',eventType:'companion_talk_completed',childWords:'I like kites',companionWords:'Kites are great.',heardBy:'room_mic',commandCount:0,visionUsed:false});
+ recordFact(db,'child.fact_learned',{factId:'f1',topic:'kites',statement:'She likes kites.',kind:'like',quote:'I like kites',speaker:'unknown',sessionId:'s',companionId:'pal',sourceEventIds:['t1']});
+ release();await work;
+ expect(exportEvents(db).some(e=>e.type==='readiness.forecast')).toBe(true);
+});
+it('still refuses the forecast when a new answer lands while it runs',async()=>{
+ const {model,release}=held();const work=forecastOriginalSpelling(db,'a',model);
+ await new Promise(r=>setImmediate(r));
+ answer('late','recall_check','nee');
+ release();await expect(work).rejects.toThrow('planner_stale_chart');
+});
+it('names every companion memory row type as not learning evidence',async()=>{
+ const {COMPANION_MEMORY_TYPES}=await import('../chart/companionMemory');const {NOT_LEARNING_EVIDENCE}=await import('../chart/spelling/projections');
+ for(const type of COMPANION_MEMORY_TYPES)expect(NOT_LEARNING_EVIDENCE.has(type)).toBe(true);
+});

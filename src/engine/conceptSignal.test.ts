@@ -11,7 +11,7 @@ import { conceptSignalSection, observationEvidenceId } from "./conceptSignal";
 // logged one by one as "not-right". Why the lab missed it: no lab Planner question was checked for a concept signal.
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
 
 const item = (id: string, prompt: string, expected: number) => ({ id, prompt, response: { mode: "numeric", expected },
   lineage: { sourceEvidenceIds: [], exposure: "unseen", measurementRole: "fresh_checkpoint" } });
@@ -43,6 +43,8 @@ function ilaShapedCycle() {
 
 function contextRoot(lines: Array<Record<string, unknown>>) {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-concept-")); roots.push(rootDir);
+  // Part 5b: her old ledger files are moved into her chart (temp folder here) and read from there.
+  vi.stubEnv("SUNNY_CHART_DIR", path.join(rootDir, "charts"));
   const dir = path.join(rootDir, "src/context/lab-child/companion_interactions");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "2026-11-22.ndjson"), lines.map(line => JSON.stringify(line)).join("\n") + "\n");

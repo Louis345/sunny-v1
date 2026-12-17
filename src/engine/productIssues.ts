@@ -37,6 +37,8 @@ export type ProductIssueInput = {
   screenshotId?: string;
   turnState?: string;
   activityState?: Record<string, unknown> | null;
+  /** Who could have said it: the kiosk room mic hears everyone near it; a call hears the caller. */
+  heardBy?: "room_mic" | "call";
   createdAt?: string;
 };
 
@@ -154,6 +156,7 @@ function normalizeProductIssue(input: ProductIssueInput, opts: ProductIssueOptio
     ...(input.screenshotId ? { screenshotId: input.screenshotId } : {}),
     ...(input.turnState ? { turnState: input.turnState } : {}),
     ...(activityState ? { activityState } : {}),
+    ...(input.heardBy ? { heardBy: input.heardBy } : {}),
     createdAt,
   };
 }

@@ -10,7 +10,7 @@ it("preserves every legacy tool alias and leaves other names unchanged", () => {
     ["canvas_status", "canvasStatus"], ["session_log", "sessionLog"],
     ["session_status", "sessionStatus"], ["session_end", "sessionEnd"],
     ["record_child_signal", "recordChildSignal"], ["record_product_issue", "recordProductIssue"],
-    ["express_companion", "expressCompanion"], ["companion_act", "companionAct"],
+    ["express_companion", "expressCompanion"], ["companion_act", "companionAct"], ["look_up", "lookUp"],
     ["request_pause_for_check_in", "requestPauseForCheckIn"], ["request_resume_activity", "requestResumeActivity"],
   ];
   for (const [alias, canonical] of aliases) {

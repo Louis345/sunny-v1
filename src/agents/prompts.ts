@@ -7,10 +7,7 @@ import {
   childContextFolder,
   type ChildName,
 } from "../utils/childContextPaths";
-import { getTodaysPlanInjectionSuffix } from "../utils/sessionPlanInjection";
 import { buildNamePrefix } from "../utils/childNamePrefix";
-import type { PsychologistStructuredOutput } from "./psychologist/today-plan";
-import { buildCarePlanSection } from "./prompts/buildCarePlanSection";
 import { getCanvasCapabilities } from "../utils/generateCanvasCapabilities";
 import {
   generateCanvasCapabilitiesManifest,
@@ -23,14 +20,12 @@ import {
 } from "./elli/tools/generateToolDocs";
 import { generateGameConfigDocs } from "../profile/generateGameConfigDocs";
 import {
-  readCompanionBaseMarkdown,
+  companionPersonaMarkdown,
   readCompanionSoulMarkdownFromAbsolute,
 } from "../companions/loader";
 import { readSoulWithCurrentFacts } from "../profiles/soulCurrentFacts";
 
-const TEMPLATE_VERSION = "v28"; // bump this when prompt changes
-
-const SRC_DIR = path.resolve(__dirname, "..");
+const TEMPLATE_VERSION = "v29"; // bump this when prompt changes
 
 /** Soul markdown under `src/context/{childId}/soul.md` (childId lowercased). */
 export function readSoul(childId: string): string {
@@ -39,44 +34,12 @@ export function readSoul(childId: string): string {
 }
 
 export type BuildSessionPromptOptions = {
-  /** Explicit plan for tests; `null` skips injection; omit reads persisted plan. */
-  carePlan?: PsychologistStructuredOutput | null;
   worksheetMode?: boolean;
 };
 
-function resolveCarePlanSuffix(
-  childName: ChildName,
-  options?: BuildSessionPromptOptions,
-): string {
-  if (options?.carePlan === null) return "";
-  if (options?.carePlan) return buildCarePlanSection(options.carePlan);
-  if (childName === "creator") return "";
-  return getTodaysPlanInjectionSuffix(childName);
-}
-
-/** Care-plan / today-plan injection; empty for diagnostic sessions. */
-export function getCarePlanBlock(
-  subject: SessionSubject,
-  childName: ChildName,
-  options?: BuildSessionPromptOptions,
-): string {
-  if (subject === "diag") return "";
-  return resolveCarePlanSuffix(childName, options);
-}
-
-function logSessionPromptLengths(
-  beforeCareChars: number,
-  careSuffix: string,
-): void {
-  if (careSuffix) {
-    console.log(
-      `  📋 Session prompt: ${beforeCareChars} chars before care plan + ${careSuffix.length} chars care = ${beforeCareChars + 2 + careSuffix.length} chars (before manifest)`,
-    );
-  } else {
-    console.log(
-      `  📋 Session prompt: ${beforeCareChars} chars (no care plan section, before manifest)`,
-    );
-  }
+/** Part 6: the today plan is no longer in the system prompt; her companion reads it through lookUp tutor_plan. */
+function logSessionPromptLengths(chars: number): void {
+  console.log(`  📋 Session prompt: ${chars} chars (before manifest)`);
 }
 
 /**
@@ -504,13 +467,28 @@ function useAdventureMapVoiceSlimPrompt(subject: SessionSubject, worksheetMode =
   return shouldUseAdventureMapVoiceSlimToolkit({ worksheetMode, sessionType: sessionTypeFromSubject(subject) });
 }
 
+/** What is true on her board, where activities and checks open; calls never get these lines. */
+const BOARD_SURFACE_FACTS = [
+  "## On her board",
+  "- The activity on screen asks the questions, holds the answer and scores her. Speech-to-text often mishears spoken letters and numbers, so the activity's result, not the transcript, says whether she was right.",
+  "- On a check, what she does is recorded as what she can do on her own. Anything you tell her about that problem is recorded as help. On practice, help is the point.",
+  "- On a spelling check the test word is kept out of what you see; spellingHelp replay plays it for her. The live spelling support mode says which: pronunciation_model (you can teach the word) or stimulus_only (replay only).",
+  "- setSpeechRate changes how fast your next audio plays; wording alone does not.",
+].join("\n");
+
 function adaptiveMicroProbeInstructions(): string {
   return [
     "## Adaptive micro-probes",
-    "recordChildSignal saves something you noticed about how she learns into her record: a choice, a strong reaction, a repeated error, a hint request, a stop or change request, a parent comment, or frustration. What she says is stated_preference; what you see her do is observed_behavior. A stated preference is evidence, not truth.",
+    "recordChildSignal saves something you noticed about how she learns into her record: a choice, a repeated error, a hint request, a stop or change request, or a parent comment. What she says is stated_preference; what you see her do is observed_behavior. A stated preference is evidence, not truth. A feeling she shares belongs to your conversation; it is not a learning signal.",
     "recordProductIssue saves a Sunny bug, confusing flow, lag, content mismatch or UI blocker for the grown-ups.",
   ].join("\n");
 }
+
+/** The kiosk's two record tools (12/16, Part 4): what she shares is about her; what Sunny got wrong goes to the grown-ups. */
+const KIOSK_RECORD_TOOLS = [
+  "## Looking things up and noting",
+  "lookUp reads her records when it helps: what she told you or her other companions, her pets, her schoolwork, her tutor's plan, her test goal. note keeps what you noticed: something about her (a feeling she shares is about her, not about a game), a Sunny problem for the grown-ups, a name she gave you, or time on a side conversation. Speak to her first.",
+].join("\n");
 
 /** Canvas manifest + companion capabilities, or adventure-map voice tail without canvas manifest. */
 function sessionPromptCapabilitiesTail(subject: SessionSubject, options?: BuildSessionPromptOptions): string {
@@ -519,7 +497,7 @@ function sessionPromptCapabilitiesTail(subject: SessionSubject, options?: BuildS
       "\n\n" +
       "The adventure map controls which activities appear on screen. " +
       "Runtime records activity answers and completions.\n\n" +
-      adaptiveMicroProbeInstructions() +
+      KIOSK_RECORD_TOOLS +
       "\n\n" +
       "## Your tools\n" +
       generateAdventureMapVoiceToolDocs() +
@@ -622,7 +600,7 @@ When the parent/caregiver asks for an image (explicit request; the server may al
       : "";
 
   const body = `${core}${personaBlock}${imageRequestBlock}${toolsSection}`.trim();
-  logSessionPromptLengths(body.length + manifest.length, "");
+  logSessionPromptLengths(body.length + manifest.length);
   return `${body}${manifest}`;
 }
 
@@ -655,7 +633,6 @@ export async function buildSessionPrompt(
 ): Promise<string> {
   const individualMd = fs.readFileSync(companionMarkdownPath, "utf-8");
   const companionName = parseCompanionNameFromMarkdown(individualMd);
-  const companionBase = readCompanionBaseMarkdown();
 
   if (subject === "diag") {
     const companionSoul = readCompanionSoulMarkdownFromAbsolute(
@@ -675,54 +652,20 @@ export async function buildSessionPrompt(
     );
   }
 
-  if (!homeworkContent || !homeworkContent.trim()) {
-    const namePrefix = buildNamePrefix(childName);
-    const soulBlock = [companionBase, individualMd.trim()].filter(Boolean).join("\n\n");
-    const body = `${namePrefix}\n\n${soulBlock ? `${soulBlock}\n\n` : ""}You are ${companionName}. The child has no homework today; reading, word games and open conversation are all available.`;
-    const careSuffix = getCarePlanBlock(subject, childName, options);
-    const manifest = sessionPromptCapabilitiesTail(subject, options);
-    const beforeCare = `${body}${manifest}`;
-    logSessionPromptLengths(beforeCare.length, careSuffix);
-    return `${body}${
-      careSuffix ? `\n\n${careSuffix}` : ""
-    }${manifest}`;
-  }
-
-  // Spelling mode prompt comes from compact companion files + context files.
-  const companionId = companionName.toLowerCase();
-  const personalityPath = path.resolve(
-    SRC_DIR,
-    "prompts",
-    "companions",
-    companionId,
-    "personality.md",
-  );
-  const namePrefix = buildNamePrefix(childName);
-
-  const personality = fs.existsSync(personalityPath)
-    ? fs.readFileSync(personalityPath, "utf-8").trim()
-    : "";
-
-  void homeworkContent;
-
-  const individualSoul = individualMd.trim();
+  // Her one persona (the same text her calls get), then what is true on her board.
   const promptText = [
-    namePrefix,
-    companionBase,
-    individualSoul,
-    personality,
+    buildNamePrefix(childName),
+    companionPersonaMarkdown(companionName),
+    BOARD_SURFACE_FACTS,
   ].filter(Boolean).join("\n\n");
-  console.log(`  🧩 Session prompt template ${TEMPLATE_VERSION}`);
+  const body = homeworkContent?.trim()
+    ? promptText
+    : `${promptText}\n\nYou are ${companionName}. The child has no homework today; reading, word games and open conversation are all available.`;
+  if (homeworkContent?.trim()) console.log(`  🧩 Session prompt template ${TEMPLATE_VERSION}`);
 
-  const careSuffix = getCarePlanBlock(subject, childName, options);
   const manifest = sessionPromptCapabilitiesTail(subject, options);
-  const beforeCare = `${promptText}${manifest}`;
-  logSessionPromptLengths(beforeCare.length, careSuffix);
-  return (
-    promptText +
-    (careSuffix ? `\n\n${careSuffix}` : "") +
-    manifest
-  );
+  logSessionPromptLengths(`${body}${manifest}`.length);
+  return `${body}${manifest}`;
 }
 
 /** DEBUG_CLAUDE — replaces the normal psychologist session prompt (see SessionManager.start). */

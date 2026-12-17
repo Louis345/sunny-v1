@@ -160,7 +160,8 @@ export interface CompanionCarePlan {
    * fast"). Starts every later game and session; absent means normal pace. */
   speechPace?: number;
   state: CompanionCareState;
-  memory: CompanionCareMemory;
+  // Memory is not here (Part 5b, 12/16): every companion's memory of her is in her chart (src/chart/companionMemory.ts).
+  // The care plan holds coins, vitals, inventory and pets only.
   inventory: {
     food: CompanionCareItem[];
     careItems: CompanionCareItem[];
