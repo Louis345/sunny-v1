@@ -49,7 +49,8 @@ export function readLivingProfile(childId: string): LivingProfile | null {
 
 /** A fact she said, or one her companion noted in its own words (with the mic caveat when the room mic heard it). */
 function factLine(fact: LivingFact): string {
-  if (fact.speaker !== 'companion_observation') return `- ${fact.learnedOn}, to ${fact.companionId}: ${fact.statement} Her words: "${fact.quote}"`;
+  if (fact.speaker === 'caller_child') return `- ${fact.learnedOn}, to ${fact.companionId}: ${fact.statement} Her words: "${fact.quote}"`;
+  if (fact.speaker === 'unknown') return `- ${fact.learnedOn}, heard near ${fact.companionId} (the kiosk mic cannot tell who spoke): ${fact.statement} Words heard: "${fact.quote}"`;
   const words = fact.quote === fact.statement ? '' : ` Words heard${fact.heardBy === 'room_mic' ? " (the kiosk mic cannot tell who spoke)" : ''}: "${fact.quote}"`;
   return `- ${fact.learnedOn}, ${fact.companionId} noticed: ${fact.statement}${words}`;
 }

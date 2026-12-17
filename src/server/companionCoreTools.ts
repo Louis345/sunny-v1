@@ -66,8 +66,8 @@ function readHerWords(place: CompanionPlace, query?: string): string {
   const profile = readLivingProfile(place.childId);
   const current = new Set(profile?.current.map(fact => fact.factId) ?? []);
   const facts = (profile?.history ?? []).filter(fact => matches(`${fact.topic} ${fact.statement} ${fact.quote}`)).reverse().slice(0, 8)
-    .map(fact => `- ${fact.learnedOn}, ${fact.speaker === "companion_observation" ? `${fact.companionId} noticed` : `to ${fact.companionId}`}: ${fact.statement}`
-      + (fact.quote !== fact.statement ? ` Her words: "${fact.quote}"` : "") + (current.has(fact.factId) ? "" : " (replaced by something newer she said)"));
+    .map(fact => `- ${fact.learnedOn}, ${fact.speaker === "companion_observation" ? `${fact.companionId} noticed` : fact.speaker === "unknown" ? `heard near ${fact.companionId} (the mic cannot tell who spoke)` : `to ${fact.companionId}`}: ${fact.statement}`
+      + (fact.quote !== fact.statement ? ` ${fact.speaker === "caller_child" ? "Her words" : "Words heard"}: "${fact.quote}"` : "") + (current.has(fact.factId) ? "" : " (replaced by something newer she said)"));
   const said = readCompanionInteractionEvents(place.childId, null, { rootDir: place.rootDir }).filter(event => event.questionText?.trim() && matches(event.questionText))
     .reverse().slice(0, 8)
     .map(event => `- ${familyDay(event.createdAt)}, ${event.heardBy === "room_mic" ? "heard by the room mic (it cannot tell who spoke)" : "she said"} to ${event.companionId}${event.surface === "homework" ? " during her schoolwork" : ""}: "${event.questionText.slice(0, 300)}"`);

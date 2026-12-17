@@ -126,7 +126,9 @@ it("AC6: one fact id clash skips only that fact; every other fact the tool retur
     proposed: [fact(0, "She likes thing0 very much."), ...Array.from({ length: 7 }, (_, index) => fact(index + 1))] });
   expect(kept).toBe(7);
   expect(readLivingProfile(CHILD)!.current.map(row => row.topic).sort()).toEqual(Array.from({ length: 8 }, (_, index) => `thing${index}`));
-  expect(log.mock.calls.flat().join("\n")).toMatch(/\[living-profile\] \[fact\] \[skipped\].*topic="thing0"/);
+  // Part 5c: the reworded fact from an already-used spoken event is now dropped before the write (already_extracted);
+  // the per-fact try that skipped an id clash stays as the last guard.
+  expect(log.mock.calls.flat().join("\n")).toMatch(/\[living-profile\] \[fact\] \[(skipped|dropped)\].*topic="thing0"/);
 });
 
 it("a care save is atomic: a write that dies half way leaves the saved plan whole", () => {
