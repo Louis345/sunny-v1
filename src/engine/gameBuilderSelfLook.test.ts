@@ -295,6 +295,16 @@ describe("GAME-02: nothing she needs sits off her screen, and spelling games get
     expect(check.problems.some(row => row.includes('"Go"'))).toBe(true);
   }, 60_000);
 
+  it("sees her typed letters below the bottom of a page that cannot scroll, though they are not a control", async () => {
+    const check = await layoutOf(shell(FULL_PAGE, '<div style="height:900px">key</div><div style="font-size:64px;color:#fff">n i g</div>'));
+    expect(check.problems.some(row => /px below the bottom/.test(row) && /cannot scroll/.test(row))).toBe(true);
+  }, 60_000);
+
+  it("does not call content below the bottom unreachable when she can scroll to it", async () => {
+    const check = await layoutOf(shell("html,body{margin:0;background:linear-gradient(#a3e,#36f)}", '<div style="height:900px">key</div><div style="font-size:64px;color:#fff">n i g</div>'));
+    expect(check.problems.some(row => /cannot scroll/.test(row))).toBe(false);
+  }, 60_000);
+
   it("does not flag a game that fits her screen", async () => {
     const check = await layoutOf(shell(FULL_PAGE, '<p>Type the word</p><button style="position:absolute;bottom:40px;left:600px;width:200px;height:60px">Go</button>'));
     expect(check.problems).toEqual([]);
@@ -310,7 +320,7 @@ describe("GAME-02: nothing she needs sits off her screen, and spelling games get
     vi.stubEnv("SUNNY_GAME_SELF_LOOK", "on");
     const { prepareGeneratedSpellingGame } = await import("./spellingGameBuilder");
     const cycle = { ...math.cycle, domain: "spelling" } as typeof math.cycle;
-    const node = { ...math.node, artifactBinding: undefined, academicTarget: { ...math.node.academicTarget, targets: ["night"] } } as typeof math.node;
+    const node = { ...math.node, artifactBinding: null, academicTarget: { ...math.node.academicTarget, targets: ["night"] } } as typeof math.node;
     await prepareGeneratedSpellingGame({ cycle: { ...cycle, nodes: cycle.nodes.map(row => row.nodeId === node.nodeId ? node : row) }, node, client: recorded.client,
       draftDir: fs.mkdtempSync(path.join(math.rootDir, "draft-")) }, { rootDir: math.rootDir })
       // The fixture's stop already holds the math game, so binding refuses; the look is decided before binding.

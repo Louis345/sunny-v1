@@ -5,6 +5,8 @@
  */
 export type LayoutBox = { x: number; y: number; w: number; h: number; label: string };
 export type CoveredControl = { target: string; coveredBy: string };
+/** GAME-02: a control or key piece that runs past the bottom or right edge of her window, and how many pixels do. */
+export type OffscreenControl = { target: string; below: number; right: number };
 
 function overlapArea(a: LayoutBox, b: LayoutBox): number {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
@@ -41,32 +43,42 @@ export function pickPortraitLift(
 // Browser objects are typed loosely here: this file is shared with the server, which compiles without DOM types.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type PageNode = any;
-export function collectGameLayout(root?: PageNode): { controls: LayoutBox[]; covered: CoveredControl[] } {
+export function collectGameLayout(root?: PageNode): { controls: LayoutBox[]; covered: CoveredControl[]; offscreen: OffscreenControl[] } {
   const doc: PageNode = root ?? (globalThis as PageNode).document;
   const view: PageNode = doc?.defaultView;
-  if (!view) return { controls: [], covered: [] };
+  if (!view) return { controls: [], covered: [], offscreen: [] };
   const name = (element: PageNode): string => String(element.innerText || element.textContent || element.getAttribute?.("aria-label") || element.getAttribute?.("title")
     || element.placeholder || String(element.tagName).toLowerCase()).replace(/\s+/g, " ").trim().slice(0, 80);
   const selector = "button, input:not([type=hidden]), select, textarea, a[href], [role=button], [data-sunny-key]";
   const controls: LayoutBox[] = [];
   const covered: CoveredControl[] = [];
+  const offscreen: OffscreenControl[] = [];
   for (const element of Array.from(doc.querySelectorAll(selector) as ArrayLike<PageNode>).slice(0, 200)) {
     const style = view.getComputedStyle(element);
     const rect = element.getBoundingClientRect();
     if (style.visibility === "hidden" || style.display === "none" || Number(style.opacity) === 0 || rect.width < 4 || rect.height < 4) continue;
-    if (rect.bottom <= 0 || rect.right <= 0 || rect.top >= view.innerHeight || rect.left >= view.innerWidth) continue;
+    // Wholly above, left of or right of the window is a game hiding a piece on purpose. Past the bottom is not (GAME-02:
+    // a Go button and her typed letters sat below a page that could not scroll, and this check used to drop them).
+    if (rect.bottom <= 0 || rect.right <= 0 || rect.left >= view.innerWidth) continue;
     const label = name(element);
+    const below = Math.round(rect.bottom - view.innerHeight), right = Math.round(rect.right - view.innerWidth);
+    if (below > 1 || right > 1) offscreen.push({ target: label, below: Math.max(0, below), right: Math.max(0, right) });
+    if (rect.top >= view.innerHeight) continue;
     controls.push({ x: rect.left, y: rect.top, w: rect.width, h: rect.height, label });
     const hit: PageNode = doc.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
     if (!hit || hit === element || element.contains(hit) || hit.contains(element)) continue;
     const coveringText = name(hit);
     if (coveringText && coveringText !== String(hit.tagName).toLowerCase()) covered.push({ target: label, coveredBy: coveringText });
   }
-  return { controls, covered };
+  return { controls, covered, offscreen };
 }
 
-/** The builder's repair feedback, one line per hidden control or key piece. */
-export function layoutCoverageProblems(covered: readonly CoveredControl[]): string[] {
+/** The builder's repair feedback, one line per hidden control or key piece, and per one that runs off her window. */
+export function layoutCoverageProblems(covered: readonly CoveredControl[], offscreen: readonly OffscreenControl[] = [], screen?: { w: number; h: number }): string[] {
   const clip = (text: string) => (text.length > 50 ? `${text.slice(0, 50)}…` : text);
-  return covered.map(row => `the text "${clip(row.coveredBy)}" covers "${clip(row.target)}"; move it so nothing she needs is hidden`);
+  const size = screen ? ` ${screen.w}×${screen.h}` : "";
+  return [
+    ...covered.map(row => `the text "${clip(row.coveredBy)}" covers "${clip(row.target)}"; move it so nothing she needs is hidden`),
+    ...offscreen.map(row => `"${clip(row.target)}" is off her${size} screen: ${[row.below ? `${row.below} px of it are below the bottom` : "", row.right ? `${row.right} px of it are past the right edge` : ""].filter(Boolean).join(" and ")}, so she cannot see or tap all of it`),
+  ];
 }
