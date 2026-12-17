@@ -161,3 +161,16 @@ it('commits a Planner proposal when only a companion turn landed while the reque
     await pending;
     expect(exportEvents(db).filter(e => e.type === 'prediction.prior')).toHaveLength(1);
 });
+// SPEED-01: a board.seen row (the kiosk reading a ready board) during the Planner call is not a change to her learning evidence.
+it('commits a Planner proposal when only a board.seen row landed while the request ran', async () => {
+    let release!: (p: unknown) => void;
+    const waiting: SpellingProvider = async () => new Promise(r => { release = r; });
+    const j = setup(waiting);
+    const a = j.ingest({ words: ['knee'], testDate: '2026-10-10', sourceText: 'knee' });
+    const pending = j.advance(a.assignmentId);
+    await new Promise(r => setImmediate(r));
+    recordFact(db, 'board.seen', { homeworkId: 'synthetic-hw', boardId: 'synthetic-hw:board:2', subject: 'math', publishedAt: '2026-12-16T15:00:00.000Z' });
+    release({ tags: { assignmentId: a.assignmentId, taxonomyVersion: 1, tags: [{ word: 'knee', patterns: ['spelling.silent_letters'] }] }, priors: [{ assignmentId: a.assignmentId, word: 'knee', pCorrect: .5, confidence: .2, expectedError: 'Unknown' }] });
+    await pending;
+    expect(exportEvents(db).filter(e => e.type === 'prediction.prior')).toHaveLength(1);
+});
