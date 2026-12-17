@@ -4,6 +4,7 @@ import { dateTime } from "./dateTime";
 import { createCompanionActTool } from "../../tools/companionAct";
 import { createSixTools } from "../../tools/six-tools";
 import { SixToolsMemoryHarness } from "../../tools/six-tools-apply";
+import { CORE_TOOL_DOCS } from "../../../server/companionCoreToolSpec";
 
 /** Default host for docs + rare CLI paths (single-session). */
 const _defaultSixHost = new SixToolsMemoryHarness();
@@ -41,8 +42,6 @@ export function generateToolNamesLine(): string {
 
 const ADVENTURE_MAP_VOICE_TOOL_KEYS = [
   "companionAct",
-  "recordChildSignal",
-  "recordProductIssue",
 ] as const satisfies ReadonlyArray<keyof typeof ALL_TOOLS>;
 
 /** Markdown tool docs when canvas tools are omitted (ADVENTURE_MAP voice companion). */
@@ -51,5 +50,6 @@ export function generateAdventureMapVoiceToolDocs(): string {
     const tool = ALL_TOOLS[name];
     return `### ${name}\n${getDescription(tool as Tool)}`;
   });
-  return blocks.join("\n\n");
+  // The kiosk's lookUp and note (12/16, Part 4) replace recordChildSignal and recordProductIssue there.
+  return [...blocks, CORE_TOOL_DOCS].join("\n\n");
 }

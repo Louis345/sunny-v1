@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHILD_EVIDENCE_SOURCES, FROZEN_RECORD_SECTIONS, LIVE_RECORD_SECTIONS, readChildEvidenceSection } from "../profiles/childEvidence";
 
 // Owner 2026-11-23: "I need to ensure that it reflects and has entire system accessible." The Planner judged rounding
@@ -53,11 +53,12 @@ describe("every recorded child source has a Planner read path, or a stated reaso
 });
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
 
 describe("live sections read her files as of the question's time, newest first", () => {
   it("skips what was written after the question and reads every kind of file", () => {
     const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-evidence-")); roots.push(rootDir);
+    vi.stubEnv("SUNNY_CHART_DIR", path.join(rootDir, "charts")); // Part 5b: her talk is read from her chart (old files moved once)
     const dir = path.join(rootDir, "src/context/lab-child");
     const write = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
     write("companion_interactions/2026-11-22.ndjson", [
@@ -70,7 +71,7 @@ describe("live sections read her files as of the question's time, newest first",
     write("session_notes/2026-11-22.md", "# Session Note\n");
     write("teaching_notes.md", "## 2026-11-22 Parent\nMeaning first.\n");
     const input = { childId: "lab-child", asOf: "2026-11-23T00:00:00.000Z", rootDir };
-    expect(readChildEvidenceSection("her_talk", input)).toEqual([{ id: "a", at: "2026-11-22T23:23:36.000Z", call: "activity_help", she_said: "I don't understand the concept.", companion_said: "Let's slow down." }]);
+    expect(readChildEvidenceSection("her_talk", input)).toEqual([{ id: "a", at: "2026-11-22T23:23:36.000Z", call: "activity_help", surface: "homework", heard_by: "room_mic", companion: "unknown", she_said: "I don't understand the concept.", companion_said: "Let's slow down." }]);
     expect(readChildEvidenceSection("child_signals", input)).toMatchObject([{ id: "s1", type: "frustration", observed: "upset" }]);
     expect(readChildEvidenceSection("about_her", input)).toEqual([{ file: "soul.md", part: 1, text: "## Who she is\nLoves Fuji.\n" }, { file: "lab-child_context.md", part: 1, text: "IEP: extended time.\n" }]);
     expect(readChildEvidenceSection("session_notes", input)).toEqual([{ date: "2026-11-22", text: "# Session Note" }]);

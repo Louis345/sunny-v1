@@ -482,7 +482,7 @@ export function createSixTools(host: SixToolsHost) {
     }),
     expressCompanion: tool({
       description:
-        "Make the companion react expressively. Use to show emotion intentionally alongside speech. Never describe emotion in words — show it through Elli's body and face.",
+        "Make the companion react expressively. Use to show emotion intentionally alongside speech. Never describe emotion in words — show it through your body and face.",
       inputSchema: z.object({
         emote: companionEmoteSchema.describe(
           "Facial/body expression to show on the companion.",

@@ -68,6 +68,12 @@ describe("adaptive math generation status route", () => {
     expect(response.status).toBe(404);
   });
 
+  // SPEED-01: the waiting screen's first read of a ready board is recorded (board.seen), from this one status read.
+  it("records when her kiosk first reads a published board, from the status read", () => {
+    const source = fs.readFileSync(path.join(__dirname, "routes.ts"), "utf8");
+    expect(source).toMatch(/if \(cycle\) recordBoardSeen\(cycle, status\.phase\);/);
+  });
+
   it("keeps detached worker output in the assignment checkpoint instead of discarding it", () => {
     const source = fs.readFileSync(path.join(__dirname, "routes.ts"), "utf8");
     expect(source).toContain("adaptive-generation-worker.log");

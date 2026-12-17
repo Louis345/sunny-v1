@@ -2,25 +2,22 @@ import { extractAndRecordChildFacts } from "./livingProfileFacts";
 import type { ChildFactsExtractor } from "./childFactExtractor";
 import Anthropic from "@anthropic-ai/sdk";
 import crypto from "crypto";
-import fs from "fs";
-import path from "path";
-import type { CompanionCareMemory, CompanionCarePlan, CompanionChildGivenName } from "../shared/companionCareTypes";
+import type { CompanionCareMemory, CompanionChildGivenName } from "../shared/companionCareTypes";
 import type {
   CompanionCallSource,
   CompanionRelationshipState,
   CompanionRewardContext,
   ShowroomVisualSnapshot,
 } from "./companionShowroomTalk";
-import { resolveChildContextDir } from "../utils/contextRoot";
 import { requestForModel } from "../engine/plannerTransport";
-import { inLegacyHikariWindow, readsLegacyHikariData, resolveMatildaReadPath } from "../profiles/legacyHikariRead";
+import { applyGameResult, chartPlain, projectCompanionMemory, readCompanionMemoryEvents, writeCompanionMemoryRows, type CompanionTurn } from "../chart/companionMemory";
+import { ensureCompanionMemoryImported, turnPayload, type TurnSurface } from "./companionMemoryImport";
 
 const COMPANION_MEMORY_HAIKU_MODEL = "claude-haiku-4-5-20251001";
 const DEFAULT_COMPACT_EVENT_THRESHOLD = 3;
 const DEFAULT_COMPACT_CHARACTER_THRESHOLD = 1_800;
 const MAX_LEDGER_TEXT_LENGTH = 1_500;
 const MAX_MEMORY_FIELD_LENGTH = 360;
-const MAX_MEMORY_LIST_ITEMS = 8;
 const COMPANION_MEMORY_SUMMARY_TOOL = "save_companion_memory_summary";
 
 export type CompanionInteractionEventType =
@@ -52,6 +49,9 @@ export type CompanionInteractionEventInput = {
   visualSnapshot?: ShowroomVisualSnapshot;
   rewardContext?: CompanionRewardContext;
   activityContext?: CompanionInteractionActivityContext;
+  /** Where the turn happened; homework when the call source is homework talk, else a call. */
+  surface?: TurnSurface;
+  sessionId?: string;
   createdAt?: string;
 };
 
@@ -64,6 +64,10 @@ export type CompanionInteractionEventRecord = {
   callSource: CompanionCallSource;
   relationshipState: CompanionRelationshipState;
   eventType: CompanionInteractionEventType;
+  surface: TurnSurface;
+  /** "room_mic": the kiosk mic heard it and cannot tell who spoke; "call": her own call turn. */
+  heardBy: "call" | "room_mic";
+  sessionId?: string;
   questionText: string;
   companionText: string;
   commandCount: number;
@@ -118,147 +122,14 @@ function normalizeIso(value: string | undefined): string {
   return Number.isNaN(date.valueOf()) ? new Date().toISOString() : date.toISOString();
 }
 
-function dayFromIso(value: string): string {
-  return value.slice(0, 10);
-}
-
-function interactionDir(childId: string, opts: CompanionInteractionMemoryOptions = {}): string {
-  return path.join(resolveChildContextDir(childId, { rootDir: opts.rootDir }), "companion_interactions");
-}
-
-function companionCarePath(
-  childId: string,
-  companionId: string,
-  opts: CompanionInteractionMemoryOptions = {},
-): string {
-  return path.join(
-    resolveChildContextDir(childId, { rootDir: opts.rootDir }),
-    "companion_care",
-    `${companionId}.json`,
-  );
-}
-
 function hashRecordSeed(value: string): string {
   return crypto.createHash("sha1").update(value).digest("hex").slice(0, 12);
 }
 
-function safeJsonParse<T>(raw: string): T | null {
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Where a companion's memory of a child lives (2026-11-10). The child's own companion keeps it inside her care plan;
- * any other companion she calls (Hikari on FaceTime) keeps it in a relationship file that holds memory only — never
- * coins or vitals, so a second companion can never fork her one coin balance.
- */
-type CompanionRelationship = {
-  memory: CompanionCareMemory;
-  filePath: string;
-  save: (memory: CompanionCareMemory) => void;
-};
-
-export function companionRelationshipPath(
-  childId: string,
-  companionId: string,
-  opts: CompanionInteractionMemoryOptions = {},
-): string {
-  return path.join(
-    resolveChildContextDir(childId, { rootDir: opts.rootDir }),
-    "companion_relationships",
-    `${companionId}.json`,
-  );
-}
-
-type CompanionRelationshipFile = {
-  version: 1;
-  childId: string;
-  companionId: string;
-  memory: CompanionCareMemory;
-  updatedAt: string;
-};
-
-function writeJsonFile(filePath: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, JSON.stringify(value, null, 2), "utf8");
-}
-
-/**
- * Only memory is replaced, against the file as it is now: a slow summary never rolls back coins earned meanwhile.
- * `readFrom` differs from `filePath` only for Matilda's 11/10 hikari.json (legacyHikariRead); the old file is kept.
- */
-function saveMemoryInto(filePath: string, memory: CompanionCareMemory, readFrom: string = filePath): void {
-  const current = fs.existsSync(readFrom)
-    ? safeJsonParse<Record<string, unknown>>(fs.readFileSync(readFrom, "utf8"))
-    : null;
-  if (!current) throw new Error(`companion_memory_file_unreadable:${readFrom}`);
-  writeJsonFile(filePath, {
-    ...current,
-    ...(readFrom !== filePath && { companionId: path.basename(filePath, ".json") }),
-    memory,
-    updatedAt: new Date().toISOString(),
-  });
-}
-
-function readRelationship(
-  childId: string,
-  companionId: string,
-  opts: CompanionInteractionMemoryOptions = {},
-): CompanionRelationship | null {
-  const carePath = companionCarePath(childId, companionId, opts);
-  const readPath = resolveMatildaReadPath(childId, companionId, carePath);
-  const plan = fs.existsSync(readPath)
-    ? safeJsonParse<CompanionCarePlan>(fs.readFileSync(readPath, "utf8"))
-    : null;
-  if (plan) {
-    return {
-      memory: plan.memory,
-      filePath: carePath,
-      // Re-resolved at save time so a coin save to matilda.json in between is never rolled back.
-      save: (memory) => saveMemoryInto(carePath, memory, resolveMatildaReadPath(childId, companionId, carePath)),
-    };
-  }
-  const relationPath = companionRelationshipPath(childId, companionId, opts);
-  const file = fs.existsSync(relationPath)
-    ? safeJsonParse<CompanionRelationshipFile>(fs.readFileSync(relationPath, "utf8"))
-    : null;
-  if (!file?.memory) return null;
-  return {
-    memory: file.memory,
-    filePath: relationPath,
-    save: (memory) => saveMemoryInto(relationPath, memory),
-  };
-}
-
-/** First contact creates the relationship; a companion never meets a child without remembering it. */
-export function ensureCompanionRelationship(
-  childIdInput: string,
-  companionIdInput: string,
-  opts: CompanionInteractionMemoryOptions & { nowIso?: string } = {},
-): CompanionRelationship & { created: boolean } {
-  const childId = normalizeId(childIdInput, "showroom");
-  const companionId = normalizeId(companionIdInput, "companion");
-  const existing = readRelationship(childId, companionId, opts);
-  if (existing) return { ...existing, created: false };
-  const nowIso = normalizeIso(opts.nowIso);
-  const file: CompanionRelationshipFile = {
-    version: 1,
-    childId,
-    companionId,
-    memory: { firstMetAt: nowIso },
-    updatedAt: nowIso,
-  };
-  const filePath = companionRelationshipPath(childId, companionId, opts);
-  writeJsonFile(filePath, file);
-  console.log(
-    ` 🎮 [companion-memory] [relationship_created] [ok] child=${childId} companion=${companionId}`,
-  );
-  const created = readRelationship(childId, companionId, opts);
-  if (!created) throw new Error(`companion_relationship_unreadable:${filePath}`);
-  return { ...created, created: true };
+/** Her chart rows, after the one-time move of any old memory files (Part 5b). */
+function memoryView(childId: string, companionId: string | null, opts: CompanionInteractionMemoryOptions) {
+  ensureCompanionMemoryImported(childId, opts);
+  return projectCompanionMemory(readCompanionMemoryEvents(childId), companionId);
 }
 
 function sanitizeMemoryField(value: unknown): string | undefined {
@@ -271,37 +142,12 @@ export function applyCompanionGameResult(
   record: CompanionCareMemory["gameRecord"],
   input: { activityId: string; result: "child_win" | "companion_win" | "draw"; at?: string },
 ): NonNullable<CompanionCareMemory["gameRecord"]> {
-  const activityId = normalizeText(input.activityId, 60) || "unknown";
-  const next = { ...(record ?? {}) };
-  const previous = next[activityId] ?? {
-    played: 0,
-    childWins: 0,
-    companionWins: 0,
-    draws: 0,
-    lastPlayedAt: "",
-    currentStreak: 0,
-  };
-  // Positive streak = consecutive child wins, negative = companion wins.
-  const currentStreak =
-    input.result === "child_win"
-      ? Math.max(0, previous.currentStreak) + 1
-      : input.result === "companion_win"
-        ? Math.min(0, previous.currentStreak) - 1
-        : 0;
-  next[activityId] = {
-    played: previous.played + 1,
-    childWins: previous.childWins + (input.result === "child_win" ? 1 : 0),
-    companionWins: previous.companionWins + (input.result === "companion_win" ? 1 : 0),
-    draws: previous.draws + (input.result === "draw" ? 1 : 0),
-    lastPlayedAt: normalizeIso(input.at),
-    currentStreak,
-  };
-  return next;
+  return applyGameResult(record, { activityId: normalizeText(input.activityId, 60) || "unknown", result: input.result, at: normalizeIso(input.at) });
 }
 
 /**
- * Records a finished round straight into companion memory. Deliberately plain
- * arithmetic: a model must never be the thing that counts a child's wins.
+ * Records a finished round as one row in her chart. Deliberately plain
+ * arithmetic when read back: a model must never be the thing that counts a child's wins.
  */
 export function recordCompanionGameResult(
   input: {
@@ -315,21 +161,17 @@ export function recordCompanionGameResult(
 ): { recorded: boolean; reason?: string } {
   const childId = normalizeId(input.childId, "showroom");
   const companionId = normalizeId(input.companionId, "companion");
-  const relationship = ensureCompanionRelationship(childId, companionId, opts);
-  const gameRecord = applyCompanionGameResult(relationship.memory.gameRecord, {
-    activityId: input.activityId,
-    result: input.result,
-    at: input.at,
-  });
-  relationship.save({ ...relationship.memory, gameRecord });
-  return { recorded: true };
+  ensureCompanionMemoryImported(childId, opts);
+  const at = normalizeIso(input.at);
+  const written = writeCompanionMemoryRows(childId, [{ type: "companion.game_result", at,
+    payload: { companionId, activityId: normalizeText(input.activityId, 60) || "unknown", result: input.result, at } }], "game_result");
+  if (!written) return { recorded: false, reason: "no_chart_dir" };
+  return written.failed ? { recorded: false, reason: "write_failed" } : { recorded: true };
 }
-
-const MAX_CHILD_GIVEN_NAMES = 5;
 
 /**
  * Keeps a nickname or role the child gave her companion. The companion decides when she has given one (its own tool
- * call); code only stores it, newest last, without duplicates.
+ * call); code only stores it. The newest five are shown, without duplicates.
  */
 export function recordChildGivenCompanionName(
   input: { childId: string; companionId: string; name: unknown; kind: unknown; childWords?: unknown; at?: string },
@@ -345,16 +187,14 @@ export function recordChildGivenCompanionName(
     ...(childWords && { childWords }),
     givenAt: normalizeIso(input.at),
   };
-  const relationship = ensureCompanionRelationship(input.childId, input.companionId, opts);
-  const kept = (relationship.memory.childGivenNames ?? []).filter(
-    (row) => row.name.toLowerCase() !== name.toLowerCase(),
-  );
-  relationship.save({
-    ...relationship.memory,
-    childGivenNames: [...kept, entry].slice(-MAX_CHILD_GIVEN_NAMES),
-  });
+  const childId = normalizeId(input.childId, "showroom");
+  const companionId = normalizeId(input.companionId, "companion");
+  ensureCompanionMemoryImported(childId, opts);
+  const written = writeCompanionMemoryRows(childId, [{ type: "companion.name_given", at: entry.givenAt, payload: { companionId, ...entry } }], "name_given");
+  if (!written) return { recorded: false, reason: "no_chart_dir" };
+  if (written.failed) return { recorded: false, reason: "write_failed" };
   console.log(
-    ` 🎮 [companion-memory] [child_given_name] [ok] child=${input.childId} companion=${input.companionId} kind=${kind} name="${name}"`,
+    ` 🎮 [companion-memory] [child_given_name] [ok] child=${childId} companion=${companionId} kind=${kind} name="${name}"`,
   );
   return { recorded: true, entry };
 }
@@ -363,10 +203,12 @@ function sanitizeMemoryList(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const items = value
     .map((item) => sanitizeMemoryField(item))
-    .filter((item): item is string => Boolean(item))
-    .slice(0, MAX_MEMORY_LIST_ITEMS);
+    .filter((item): item is string => Boolean(item));
   return items.length ? items : undefined;
 }
+
+/** One compaction per child and companion at a time (two would summarize the same talk and race their writes). */
+const compactionsInFlight = new Set<string>();
 
 function sanitizeMemoryPatch(patch: CompanionMemorySummaryPatch): CompanionMemorySummaryPatch {
   return {
@@ -386,108 +228,85 @@ function sanitizeMemoryPatch(patch: CompanionMemorySummaryPatch): CompanionMemor
       rivalryNote: sanitizeMemoryField(patch.rivalryNote),
     }),
     ...(sanitizeMemoryList(patch.companionSelfNotes) && {
-      companionSelfNotes: sanitizeMemoryList(patch.companionSelfNotes)?.slice(0, 3),
+      companionSelfNotes: sanitizeMemoryList(patch.companionSelfNotes),
     }),
     // gameRecord and childGivenNames are deliberately absent: the model may read them but never write them, so a
     // summarizer can never rewrite a child's win/loss history or the names she gave her companion.
   };
 }
 
+/** One turn with her, from any surface, as one row in her chart (Part 5b: no JSON file holds companion memory). */
 export function recordCompanionInteractionEvent(
   input: CompanionInteractionEventInput,
   opts: CompanionInteractionMemoryOptions = {},
-): { persisted: true; filePath: string; record: CompanionInteractionEventRecord } {
+): { persisted: boolean; record: CompanionInteractionEventRecord } {
   const childId = normalizeId(input.childId, "showroom");
   const companionId = normalizeId(input.companionId, "companion");
   const createdAt = normalizeIso(input.createdAt);
-  const record: CompanionInteractionEventRecord = {
-    type: "companion_interaction_event",
-    version: 1,
-    id: `companion_interaction_${hashRecordSeed(
-      `${childId}:${companionId}:${createdAt}:${input.questionText}:${input.commandCount}`,
-    )}`,
-    childId,
+  const id = `companion_interaction_${hashRecordSeed(`${childId}:${companionId}:${createdAt}:${input.questionText}:${input.commandCount}`)}`;
+  const payload = turnPayload({
+    ...input,
+    id,
     companionId,
-    callSource: input.callSource,
-    relationshipState: input.relationshipState,
-    eventType: input.eventType,
-    // A machine-authored game prompt is never "what the child said".
-    questionText: input.activityContext ? "" : normalizeText(input.questionText),
-    companionText: normalizeText(input.companionText),
-    ...(input.activityContext && {
-      activityContext: {
-        activityId: normalizeText(input.activityContext.activityId, 60),
-        eventType: normalizeText(input.activityContext.eventType, 60),
-        ...(input.activityContext.result && { result: input.activityContext.result }),
-        ...(input.activityContext.machinePrompt && {
-          machinePrompt: normalizeText(input.activityContext.machinePrompt, 200),
-        }),
-      },
-    }),
-    commandCount: Math.max(0, Math.floor(Number(input.commandCount) || 0)),
-    visionUsed: Boolean(input.visionUsed),
-    ...(input.visualSnapshot && {
-      visual: {
-        mimeType: input.visualSnapshot.mimeType,
-        reason: normalizeText(input.visualSnapshot.reason, 120),
-        capturedAt: input.visualSnapshot.capturedAt,
-        width: input.visualSnapshot.width,
-        height: input.visualSnapshot.height,
-      },
-    }),
-    ...(input.rewardContext && { rewardContext: input.rewardContext }),
-    createdAt,
-  };
-  const dir = interactionDir(childId, opts);
-  fs.mkdirSync(dir, { recursive: true });
-  const filePath = path.join(dir, `${dayFromIso(createdAt)}.ndjson`);
-  fs.appendFileSync(filePath, `${JSON.stringify(record)}\n`, "utf8");
+    ...(input.visualSnapshot && { visual: {
+      mimeType: input.visualSnapshot.mimeType,
+      reason: normalizeText(input.visualSnapshot.reason, 120),
+      capturedAt: input.visualSnapshot.capturedAt,
+      width: input.visualSnapshot.width,
+      height: input.visualSnapshot.height,
+    } }),
+    ...(input.activityContext && { activityContext: {
+      activityId: normalizeText(input.activityContext.activityId, 60),
+      eventType: normalizeText(input.activityContext.eventType, 60),
+      ...(input.activityContext.result && { result: input.activityContext.result }),
+      ...(input.activityContext.machinePrompt && { machinePrompt: normalizeText(input.activityContext.machinePrompt, 200) }),
+    } }),
+  });
+  ensureCompanionMemoryImported(childId, opts);
+  const written = writeCompanionMemoryRows(childId, [{ type: "companion.turn", at: createdAt, payload }], "turn");
+  const persisted = Boolean(written && !written.failed);
   console.log(
-    ` 🎮 [companion-memory] [ledger_append] [ok] child=${childId} companion=${companionId} source=${record.callSource} relation=${record.relationshipState}`,
+    ` 🎮 [companion-memory] [turn] [${persisted ? "ok" : "not_saved"}] child=${childId} companion=${companionId} surface=${payload.surface} source=${payload.callSource} heard_by=${payload.heardBy}`,
   );
-  return { persisted: true, filePath, record };
+  return { persisted, record: recordFromTurn(childId, { ...payload, eventId: id, at: createdAt }) };
 }
 
+function recordFromTurn(childId: string, turn: CompanionTurn): CompanionInteractionEventRecord {
+  return {
+    type: "companion_interaction_event",
+    version: 1,
+    id: turn.turnId,
+    childId,
+    companionId: turn.companionId,
+    callSource: turn.callSource as CompanionCallSource,
+    relationshipState: turn.relationshipState as CompanionRelationshipState,
+    eventType: turn.eventType as CompanionInteractionEventType,
+    surface: turn.surface,
+    heardBy: turn.heardBy,
+    ...(turn.sessionId && { sessionId: turn.sessionId }),
+    questionText: turn.childWords,
+    companionText: turn.companionWords,
+    commandCount: turn.commandCount,
+    visionUsed: turn.visionUsed,
+    ...(turn.visual && { visual: turn.visual as CompanionInteractionEventRecord["visual"] }),
+    ...(turn.rewardContext && { rewardContext: turn.rewardContext as CompanionRewardContext }),
+    ...(turn.activityContext && { activityContext: turn.activityContext as CompanionInteractionActivityContext }),
+    createdAt: turn.at,
+  };
+}
+
+/** Her turns with one companion, or with every companion (null: shared recall), oldest first. */
 export function readCompanionInteractionEvents(
   childIdInput: string,
   companionIdInput: string | null,
   opts: CompanionInteractionMemoryOptions = {},
 ): CompanionInteractionEventRecord[] {
   const childId = normalizeId(childIdInput, "showroom");
-  // null: every companion's calls with her (shared recall).
   const companionId = companionIdInput === null ? null : normalizeId(companionIdInput, "companion");
-  const dir = interactionDir(childId, opts);
-  if (!fs.existsSync(dir)) return [];
-  // Matilda's calls were logged as "hikari" during the 11/10 merge; she reads them as hers (legacyHikariRead).
-  const legacyHikariLedger = companionId !== null && readsLegacyHikariData(childId, companionId);
-  const records = fs
-    .readdirSync(dir)
-    .filter((file) => file.endsWith(".ndjson"))
-    .sort()
-    .flatMap((file) =>
-      fs
-        .readFileSync(path.join(dir, file), "utf8")
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => safeJsonParse<CompanionInteractionEventRecord>(line))
-        .filter((record): record is CompanionInteractionEventRecord =>
-          Boolean(
-            record &&
-              (companionId === null ||
-                record.companionId === companionId ||
-                (legacyHikariLedger && record.companionId === "hikari" && inLegacyHikariWindow(record.createdAt))),
-          ),
-        ),
-    )
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const legacyCount = legacyHikariLedger ? records.filter((record) => record.companionId === "hikari").length : 0;
-  if (legacyCount > 0) {
-    console.log(` 🎮 [companion] [legacy-hikari-read] [ledger] child=${childId} companion=${companionId} hikari_records=${legacyCount}`);
-  }
-  return records;
+  return memoryView(childId, companionId, opts).turns.map((turn) => recordFromTurn(childId, turn));
 }
 
+/** This companion's own relationship memory of her (summary, names she gave, game record), from her chart. */
 export function readCompanionCareMemoryForPrompt(
   childIdInput: string,
   companionIdInput: string,
@@ -495,7 +314,7 @@ export function readCompanionCareMemoryForPrompt(
 ): CompanionCareMemory | undefined {
   const childId = normalizeId(childIdInput, "showroom");
   const companionId = normalizeId(companionIdInput, "companion");
-  return readRelationship(childId, companionId, opts)?.memory;
+  return memoryView(childId, companionId, opts).memory;
 }
 
 function eventsAfterLastCompaction(
@@ -577,10 +396,10 @@ async function summarizeCompanionInteractionsWithHaiku(input: {
             rivalryNote:
               "one short line about the games they play, consistent with gameRecord; omit if no games played",
             companionSelfNotes: [
-              "up to 3 short traits the companion has shown through real interaction",
+              "up to 3 new short traits the companion has shown in these events (existing notes are kept by the app)",
             ],
-            relationshipFacts: ["stable facts to remember"],
-            favoriteMoments: ["warm moments worth recalling"],
+            relationshipFacts: ["new stable facts from these events (existing facts are kept by the app; do not repeat them)"],
+            favoriteMoments: ["new warm moments from these events worth recalling (existing ones are kept by the app)"],
           },
         }),
       },
@@ -624,20 +443,39 @@ export async function maybeCompactCompanionInteractionMemory(
   input: { childId: string; companionId: string },
   opts: CompanionInteractionCompactionOptions = {},
 ): Promise<
-  | { compacted: true; eventCount: number; filePath: string; memory: CompanionCareMemory }
+  | { compacted: true; eventCount: number; memory: CompanionCareMemory }
   | { compacted: false; reason: string; eventCount: number }
 > {
   const childId = normalizeId(input.childId, "showroom");
   const companionId = normalizeId(input.companionId, "companion");
-  const relationship = ensureCompanionRelationship(childId, companionId, opts);
-  const events = eventsAfterLastCompaction(
-    readCompanionInteractionEvents(childId, companionId, opts),
-    relationship.memory,
-  );
+  const key = `${childId}:${companionId}`;
+  if (compactionsInFlight.has(key)) {
+    console.log(` 🎮 [companion-memory] [compact_skip] [in_flight] child=${childId} companion=${companionId}`);
+    return { compacted: false, reason: "in_flight", eventCount: 0 };
+  }
+  compactionsInFlight.add(key);
+  try {
+    return await compactOnce(childId, companionId, opts);
+  } finally {
+    compactionsInFlight.delete(key);
+  }
+}
+
+async function compactOnce(
+  childId: string,
+  companionId: string,
+  opts: CompanionInteractionCompactionOptions,
+): Promise<
+  | { compacted: true; eventCount: number; memory: CompanionCareMemory }
+  | { compacted: false; reason: string; eventCount: number }
+> {
+  const before = memoryView(childId, companionId, opts);
+  const memoryBefore: CompanionCareMemory = before.memory ?? { firstMetAt: new Date().toISOString() };
+  const events = eventsAfterLastCompaction(before.turns.map((turn) => recordFromTurn(childId, turn)), memoryBefore);
   const minEvents = opts.minEvents ?? DEFAULT_COMPACT_EVENT_THRESHOLD;
   const minCharacters = opts.minCharacters ?? DEFAULT_COMPACT_CHARACTER_THRESHOLD;
   const charCount = interactionCharacterCount(events);
-  if (events.length < minEvents && charCount < minCharacters) {
+  if (!events.length || (events.length < minEvents && charCount < minCharacters)) {
     console.log(
       ` 🎮 [companion-memory] [compact_skip] [below_threshold] child=${childId} companion=${companionId} events=${events.length} chars=${charCount}`,
     );
@@ -646,7 +484,7 @@ export async function maybeCompactCompanionInteractionMemory(
 
   const summarize = opts.summarize ?? summarizeCompanionInteractionsWithHaiku;
   // Old records remain intact; prospective dialogue is not evidence for a new summary.
-  const { reunionLineSeed: _seed, emotionalTone: _tone, ...existingMemory } = relationship.memory;
+  const { reunionLineSeed: _seed, emotionalTone: _tone, ...existingMemory } = memoryBefore;
   const summary = await summarize({
     childId,
     companionId,
@@ -655,26 +493,27 @@ export async function maybeCompactCompanionInteractionMemory(
   });
   const patch = sanitizeMemoryPatch(summary);
   const latestEvent = events[events.length - 1];
-  const nextMemory: CompanionCareMemory = {
-    ...relationship.memory,
-    ...patch,
-    lastCompanionInteractionCompactedAt: latestEvent.createdAt,
-    lastCompanionInteractionId: latestEvent.id,
-    interactionSummaryRevision: (relationship.memory.interactionSummaryRevision ?? 0) + 1,
-  };
-  relationship.save(nextMemory);
+  // A summary is its own row: it adds to her memory and never deletes or caps what was kept (AC5). The revision is
+  // read at write time, after the summarizer, so a nickname or game result saved meanwhile is never touched.
+  const revision = (memoryView(childId, companionId, opts).memory?.interactionSummaryRevision ?? 0) + 1;
+  const written = writeCompanionMemoryRows(childId, [{ type: "companion.memory_summarized", at: new Date().toISOString(), payload: {
+    summaryId: `${companionId}:compaction:${revision}`, companionId, source: "compaction", revision,
+    coversThroughTurnId: latestEvent.id, coversThroughAt: latestEvent.createdAt, memory: chartPlain(patch) } }], "summary");
+  if (!written || written.failed) {
+    console.log(` 🎮 [companion-memory] [compact_skip] [not_saved] child=${childId} companion=${companionId} events=${events.length}`);
+    return { compacted: false, reason: written ? "write_failed" : "no_chart_dir", eventCount: events.length };
+  }
   // Her living profile: what she said about herself, extracted by its own step (the relationship summary left it out
   // 3 of 3 times in a replay of a real call), then kept only when her own words in this call carry it.
   if (events.some((event) => !event.activityContext && event.questionText.trim())) {
     await extractAndRecordChildFacts({ childId, companionId, events, source: "companion_call" }, opts.extractFacts);
   }
   console.log(
-    ` 🎮 [companion-memory] [compact] [ok] child=${childId} companion=${companionId} events=${events.length}`,
+    ` 🎮 [companion-memory] [compact] [ok] child=${childId} companion=${companionId} events=${events.length} revision=${revision}`,
   );
   return {
     compacted: true,
     eventCount: events.length,
-    filePath: relationship.filePath,
-    memory: nextMemory,
+    memory: memoryView(childId, companionId, opts).memory!,
   };
 }

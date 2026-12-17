@@ -41,3 +41,28 @@ it("refuses a fact without her words, from anyone but the caller, or a retractio
   expect(() => recordFact(db, "child.fact_learned", { factId: "y", topic: "t", kind: "like", statement: "s", quote: "q", speaker: "parent", sessionId: "c", companionId: "elli", sourceEventIds: ["e"] } as never)).toThrow("chart_payload_invalid");
   expect(() => recordFact(db, "child.fact_retracted", { factId: "missing", reason: "wrong" } as never)).toThrow("chart_fact_missing");
 });
+
+// Review S6 (12/16 branch): room-mic facts are saved as speaker "unknown" (an adult or sibling may have spoken). The
+// newest fact on a topic became current whoever spoke, so an adult's line overheard in the room replaced the child's
+// own words from a call. An unknown-speaker fact never supersedes her own words or a companion's note; it sits beside.
+const heard = (factId: string, topic: string, statement: string, at: string, speaker = "unknown") =>
+  recordFact(db, "child.fact_learned", { factId, topic, kind: "like", statement, quote: statement, speaker, sessionId: "room-1", companionId: "pal", sourceEventIds: ["turn_1"] } as never, { occurred_at: at });
+it("an overheard fact sits beside her own words on the same topic and never replaces them", () => {
+  learned("own", "kites", "Tess loves kites.", "I love kites", "2026-11-01T22:00:00.000Z");
+  heard("room", "Kites", "She doesn't like kites anymore.", "2026-11-11T22:00:00.000Z");
+  const profile = projectLivingProfile(exportEvents(db));
+  expect(profile.current.map(fact => fact.factId).sort()).toEqual(["own", "room"]);
+  expect(profile.current.find(fact => fact.factId === "own")!.replaces).toEqual([]);
+  expect(profile.current.find(fact => fact.factId === "room")!.replaces).toEqual([]);
+});
+it("an overheard fact does not replace a companion's own note either; her newer words still replace older overheard ones", () => {
+  heard("note", "kites", "She lit up talking about kites.", "2026-11-01T22:00:00.000Z", "companion_observation");
+  heard("room-old", "kites", "She flies kites at the park.", "2026-11-02T22:00:00.000Z");
+  heard("room-new", "kites", "She is bored of kites.", "2026-11-03T22:00:00.000Z");
+  learned("own", "kites", "Tess still loves kites.", "I still love kites", "2026-11-04T22:00:00.000Z");
+  const profile = projectLivingProfile(exportEvents(db));
+  expect(profile.current.map(fact => fact.factId)).toEqual(["own"]);
+  heard("room-latest", "kites", "She hates kites.", "2026-11-05T22:00:00.000Z");
+  const after = projectLivingProfile(exportEvents(db));
+  expect(after.current.map(fact => fact.factId).sort()).toEqual(["own", "room-latest"]);
+});

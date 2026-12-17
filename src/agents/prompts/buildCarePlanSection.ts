@@ -14,7 +14,7 @@ const FORBIDDEN = [
 
 /** Must appear in the companion-facing block (normalizeForScan lowercases). */
 const REQUIRED = [
-  "what elli knows about today",
+  "what you know about today",
   "context only — not a checklist",
   "follow the child",
 ] as const;
@@ -103,7 +103,7 @@ export function buildCarePlanSection(plan: TodaysPlan): string {
     ? `Psychologist note (one line, for context): ${truncateAtWord(topReason, 220)}`
     : `Psychologist note (one line, for context): ${truncateAtWord(plan.stopAfter.trim(), 220)}`;
 
-  const section = `## What Elli knows about today
+  const section = `## What you know about today
 
 Context only — not a checklist. Nothing here assigns your next move; follow the child.
 

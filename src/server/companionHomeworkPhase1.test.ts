@@ -22,7 +22,7 @@ import { SessionManager } from "./session-manager";
 import { createSessionContext } from "./session-context";
 import { TurnStateMachine } from "./session-state";
 import { WsTtsBridge } from "./ws-tts-bridge";
-import { maybeCompactCompanionInteractionMemory, recordCompanionInteractionEvent } from "./companionInteractionMemory";
+import { maybeCompactCompanionInteractionMemory, readCompanionCareMemoryForPrompt, recordCompanionInteractionEvent } from "./companionInteractionMemory";
 import { COMPANION_SPOKEN_TURN_PROMPT } from "./companionTurnTaking";
 
 // 11/24 prompt sweep: the live-talk facts replaced the old brevity rule.
@@ -40,6 +40,8 @@ beforeEach(() => {
   vi.stubEnv("SUNNY_RUNTIME_CONFIG", JSON.stringify({subject:"homework", sessionMode:"real", childId:child, homeworkDomain:"spelling", previewMode:"off", nodeAccess:"normal", voiceMode:"normal"}));
   root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-homework-phase1-"));
   vi.stubEnv("SUNNY_CONTEXT_ROOT", path.join(root, "src/context"));
+  // Part 5b: companion memory is her chart (the old care-file memory below is moved into it once).
+  vi.stubEnv("SUNNY_CHART_DIR", path.join(root, "charts"));
   const dir = path.join(root, "src/context", child, "companion_care");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "elli.json"), JSON.stringify({
@@ -72,7 +74,7 @@ async function session() {
   };
   s.ctx.enginePlan = {focusWords:["LEGACY_FOCUS"],reviewWords:[],newWords:[],sessionRecommendation:"forced_agenda"};
   s.companion = { name: "Elli", systemPrompt: await buildSessionPrompt(child as any,
-    path.resolve(__dirname, "../companions/elli.md"), "A synthetic saved assignment is available.", [], "homework", { carePlan: null }) };
+    path.resolve(__dirname, "../companions/elli.md"), "A synthetic saved assignment is available.", [], "homework", {}) };
   s.turnSM = new TurnStateMachine((text) => s.ttsBridge.sendText(text), vi.fn());
   s.buildCurrentBoardContextForTurn = SessionManager.prototype.buildCurrentBoardContextForTurn.bind(s);
   s.buildAgentToolkit = SessionManager.prototype.buildAgentToolkit.bind(s);
@@ -104,7 +106,10 @@ describe("one factual homework turn path", () => {
     expect(request.messages[0].content).toContain(liveTalk);
     expect(request.messages[0].content).not.toMatch(/one or two short sentences|gets genuinely excited|never re-introduces/i);
     expect(request.tools).toHaveProperty("companionAct");
-    expect(request.tools).toHaveProperty("recordProductIssue");
+    // 12/16 (Part 4): lookUp and note replace the record tools on the kiosk.
+    expect(request.tools).toHaveProperty("note");
+    expect(request.tools).toHaveProperty("lookUp");
+    expect(request.tools).not.toHaveProperty("recordProductIssue");
     expect(stream).toHaveBeenCalledTimes(1);
 
   });
@@ -148,7 +153,20 @@ describe("one factual homework turn path", () => {
     s.recordCompanionReplySupport = vi.fn();
     await s.runCompanionResponse("[System event: the game asked for help on this word]", "system");
     expect(s.recordCompanionHelpTurn).not.toHaveBeenCalled();
-    expect(s.recordCompanionReplySupport).toHaveBeenCalledWith("It starts with n, i, g.");
+    expect(s.recordCompanionReplySupport).toHaveBeenCalledWith("It starts with n, i, g.", "system", undefined);
+  });
+
+  it("saves her own turn to companion memory even when the reply was only an expression tag or empty (Part 5d)", async () => {
+    // Part 5d: a turn whose reply was silent ([smile] only, or nothing) was never stored, so her words were lost.
+    for (const chunks of [["[smile]"], []]) {
+      const s = await session();
+      provider(chunks);
+      s.recordCompanionHelpTurn = vi.fn();
+      s.recordCompanionReplySupport = vi.fn();
+      await s.runCompanionResponse("I drew a dragon today", "user");
+      expect(s.recordCompanionHelpTurn).toHaveBeenCalledWith("I drew a dragon today", "", undefined);
+      expect(s.recordCompanionReplySupport).not.toHaveBeenCalled();
+    }
   });
 
   it("retains factual status without legacy tutor agenda even after a tool call", async () => {
@@ -285,7 +303,9 @@ describe("one factual homework turn path", () => {
     } }] });
     await maybeCompactCompanionInteractionMemory({ childId: child, companionId: "elli" }, { rootDir: root, minEvents: 1 });
     expect(JSON.stringify(compact.mock.calls[0][0])).not.toMatch(/reunionLineSeed|emotionalTone|LEGACY_REUNION|LEGACY_IMPOSED/);
-    const memory = JSON.parse(fs.readFileSync(path.join(root, "src/context", child, "companion_care/elli.json"), "utf8")).memory;
+    const memory = readCompanionCareMemoryForPrompt(child, "elli", { rootDir: root })!;
+    // The old file is moved, never rewritten.
+    expect(JSON.parse(fs.readFileSync(path.join(root, "src/context", child, "companion_care/elli.json"), "utf8")).memory.lastSessionSummary).toBeUndefined();
     expect(memory.lastSessionSummary).toBe("The demo discussed drawing.");
     expect(memory.reunionLineSeed).toBe("LEGACY_REUNION_PERFORMANCE");
     expect(memory.emotionalTone).toBe("LEGACY_IMPOSED_TONE");

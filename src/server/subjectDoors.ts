@@ -143,13 +143,16 @@ export function openSubjectDoor(
   return { ok: true, domain: door.domain, switched: !door.current };
 }
 
-/** The facts her companion gets about her subjects: which she has, whether each board is ready, test dates, which is open. */
-export function describeSubjectDoorsForCompanion(doors: SubjectDoor[]): string {
+/**
+ * The facts her companion gets about her subjects: which she has, whether each board is ready, which is open. Each turn
+ * gets that much; `detail` (lookUp test_goal, Part 6) adds test dates and today's goal reps.
+ */
+export function describeSubjectDoorsForCompanion(doors: SubjectDoor[], opts: { detail?: boolean } = {}): string {
   if (doors.length < 2) return "";
   const rows = doors.map((door) => [
     `- ${door.domain}: board ${door.ready ? "ready" : door.building ? "still being built" : "not made yet"}`,
-    door.testDate ? `, school test ${door.testDate}` : "",
-    door.goal ? `, today ${door.repsToday ?? 0} of her own right answers toward the Planner's goal of ${door.goal.reps}` : "",
+    opts.detail && door.testDate ? `, school test ${door.testDate}` : "",
+    opts.detail && door.goal ? `, today ${door.repsToday ?? 0} of her own right answers toward the Planner's goal of ${door.goal.reps}` : "",
     door.current ? " (open now)" : "",
   ].join(""));
   return ["[Her subjects: each has its own door and its own board]", ...rows].join("\n");

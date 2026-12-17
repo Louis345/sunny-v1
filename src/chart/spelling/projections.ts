@@ -96,7 +96,14 @@ export function buildReportCard(events: readonly ChartEvent[], through = Infinit
             return { assignmentId, prior: evaluatePriors(events, assignmentId, through), forecast: evaluateForecast(events, assignmentId, through) };
         }), patternHistory: projectPatternHistory(events, through) };
 }
+/** Conversation rows (companion memory, facts about her) and kiosk timing rows (board.seen) are not learning evidence
+ * and no packet reads them, so they never make a Planner packet stale (review M2, 12/16: a companion turn during a
+ * forecast lost the forecast). */
+export const NOT_LEARNING_EVIDENCE: ReadonlySet<string> = new Set(['companion.turn', 'companion.memory_summarized', 'companion.name_given', 'companion.game_result', 'child.fact_learned', 'child.fact_retracted', 'board.seen']);
+/** The chart position a Planner packet is "as of": the newest learning-evidence row (checked again before a save). */
+export const learningAsOfSequence = (events: readonly ChartEvent[], through = Infinity) =>
+    Math.max(0, ...events.filter(e => e.sequence <= through && !NOT_LEARNING_EVIDENCE.has(e.type)).map(e => e.sequence));
 export function buildPlannerPacket(events: readonly ChartEvent[], assignmentId: string, through = Infinity) {
     const v = projectAssignment(events, assignmentId, through);
-    return { version: 1, asOfSequence: Math.max(0, ...events.filter(e => e.sequence <= through).map(e => e.sequence)), assignment: v, patternHistory: projectPatternHistory(events, through), accuracy: buildReportCard(events, through).weeks, trackRecord: packetTrackRecord(events, through), missingEvidence: [...(!v.assignment ? ['assignment'] : []), ...((v.coverage.eligible < v.coverage.assigned) ? ['incomplete_independent_discovery'] : []), ...(!v.forecast ? ['readiness_forecast'] : []), ...(!v.schoolResult ? ['school_test'] : [])] };
+    return { version: 1, asOfSequence: learningAsOfSequence(events, through), assignment: v, patternHistory: projectPatternHistory(events, through), accuracy: buildReportCard(events, through).weeks, trackRecord: packetTrackRecord(events, through), missingEvidence: [...(!v.assignment ? ['assignment'] : []), ...((v.coverage.eligible < v.coverage.assigned) ? ['incomplete_independent_discovery'] : []), ...(!v.forecast ? ['readiness_forecast'] : []), ...(!v.schoolResult ? ['school_test'] : [])] };
 }
