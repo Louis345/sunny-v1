@@ -102,4 +102,11 @@ describe("lookUp: the active child's records, never her sister's", () => {
     expect(result.content).toContain("Captain Fizz");
     expect(result.content).not.toContain("Pickle Moon");
   });
+
+  it("answers every lookUp a call turn made, past the limit too, so the follow-up request stays valid (review N1)", () => {
+    const content = ["t1", "t2", "t3"].map(id => ({ type: "tool_use", id, name: "lookUp", input: { what: "pets" } }));
+    const results = applyCompanionCoreToolUses({ childId: "lab-tova", companionId: "elli", mode: "video_call", content }, { rootDir: root });
+    expect(results.map(result => result.tool_use_id)).toEqual(["t1", "t2", "t3"]);
+    expect(results[2]).toMatchObject({ is_error: true, content: "skipped: limit" });
+  });
 });

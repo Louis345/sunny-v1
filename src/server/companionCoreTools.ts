@@ -263,14 +263,19 @@ export function showroomCallTools(input: { mode?: ShowroomTalkMode | string; vis
 
 type ToolUseBlockLike = { type: string; id?: string; name?: string; input?: unknown };
 
-/** Answers every lookUp and note a call turn made (two each at most), so a follow-up request stays valid. Never throws. */
+/** Answers every lookUp and note a call turn made (two each run, the rest skipped), so a follow-up request stays valid. Never throws. */
 export function applyCompanionCoreToolUses(
   input: { childId: string; companionId: string; mode?: string; content: ReadonlyArray<ToolUseBlockLike> },
   opts: { rootDir?: string } = {},
 ): Array<{ type: "tool_result"; tool_use_id: string; is_error: boolean; content: string }> {
   const place: CompanionPlace = { childId: input.childId, companionId: input.companionId, surface: "call", screen: input.mode ?? "call",
     activityOnScreen: false, heardBy: "call", persist: shouldPersistSessionData(), rootDir: opts.rootDir };
-  const uses = (name: string) => input.content.filter(block => block.type === "tool_use" && block.name === name && block.id).slice(0, 2);
+  const all = (name: string) => input.content.filter(block => block.type === "tool_use" && block.name === name && block.id);
+  const uses = (name: string) => all(name).slice(0, 2);
+  // Review N1: a use past the limit still gets a result, or the follow-up request is invalid.
+  const skipped = [LOOK_UP_TOOL, NOTE_TOOL].flatMap(name => all(name).slice(2)).map(block => ({ type: "tool_result" as const,
+    tool_use_id: block.id as string, is_error: true, content: "skipped: limit" }));
+  if (skipped.length) console.log(` 🎮 [companion] [core-tools] [skipped] reason=limit count=${skipped.length}`);
   return [
     ...uses(LOOK_UP_TOOL).map(block => ({ type: "tool_result" as const, tool_use_id: block.id as string, is_error: false,
       content: `${lookUpForCompanion(place, block.input)}\n(Answer with the exact short words you say aloud.)` })),
@@ -279,6 +284,7 @@ export function applyCompanionCoreToolUses(
       return { type: "tool_result" as const, tool_use_id: block.id as string, is_error: !result.saved,
         content: JSON.stringify({ type: "note_result", ...result, instruction: "Answer with the exact short words you say aloud." }) };
     }),
+    ...skipped,
   ];
 }
 
