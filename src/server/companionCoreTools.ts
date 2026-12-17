@@ -145,7 +145,10 @@ function noteAboutHer(place: CompanionPlace, note: z.infer<typeof noteInputSchem
   const at = now.toISOString();
   const companionId = place.companionId.trim().toLowerCase();
   const noteId = `note:${companionId}:${at}`;
-  const topic = note.feeling ? "feeling" : plain(statement).split(" ").slice(0, 6).join(" ").slice(0, 80) || "note";
+  // Review N3: the topic is what the note is about (her words for it, else the statement), so different feelings and
+  // facts sit side by side and only the same thing noted again replaces the older note.
+  const about = plain(clip(note.about, 80)) || plain(statement);
+  const topic = `${note.feeling ? "feeling: " : ""}${about}`.slice(0, 80) || "note";
   const factId = `fact:${crypto.createHash("sha256").update(`${place.childId}:${topic}:${plain(statement)}:${noteId}`).digest("hex").slice(0, 20)}`;
   const db = openChart(place.childId);
   try {

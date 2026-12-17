@@ -41,6 +41,19 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); fs.rmSync(root, { recursive: true, force: true }); });
 
 describe("note: one write tool, each kind to the store its readers use", () => {
+  // Review N3 (12/16 branch): every feeling note shared the topic "feeling", so the living profile kept only the newest
+  // feeling and her companion forgot the earlier ones. Distinct feelings coexist; the same one noted again is one fact.
+  it("about_her: two different feelings on different days both stay; the same feeling noted again is one", () => {
+    noteForCompanion(place(), { kind: "about_her", text: "She is sad her cat Momo is at the vet.", herWords: "Momo is sick", feeling: true, about: "her cat Momo" }, new Date("2026-12-10T18:00:00.000Z"));
+    noteForCompanion(place(), { kind: "about_her", text: "She is excited about the school trip.", feeling: true }, new Date("2026-12-12T18:00:00.000Z"));
+    const both = readLivingProfile("lab-juno")!.current.map(fact => fact.statement);
+    expect(both).toEqual(expect.arrayContaining(["She is sad her cat Momo is at the vet.", "She is excited about the school trip."]));
+    expect(livingProfileLines(readLivingProfile("lab-juno"))).toContain("Momo is at the vet");
+    noteForCompanion(place(), { kind: "about_her", text: "She is excited about the school trip.", feeling: true }, new Date("2026-12-13T18:00:00.000Z"));
+    noteForCompanion(place(), { kind: "about_her", text: "Momo is home and she is happy.", feeling: true, about: "Her cat  Momo" }, new Date("2026-12-14T18:00:00.000Z"));
+    const current = readLivingProfile("lab-juno")!.current;
+    expect(current.map(fact => fact.statement).sort()).toEqual(["Momo is home and she is happy.", "She is excited about the school trip."]);
+  });
   it("about_her: a feeling becomes a fact about her, never an activity signal, with where it was noticed", () => {
     const traitFile = path.join(root, "src/context/lab-juno/learning_profile.json");
     fs.writeFileSync(traitFile, JSON.stringify({ activityTraitModel: { word_radar: { help: 0 } } }));

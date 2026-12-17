@@ -37,6 +37,7 @@ export const noteInputSchema = z.object({
   text: z.string().describe("What you noticed, in your own words. For a name: the name. For side_talk: what the talk is about."),
   herWords: z.string().optional().describe("Her exact words, if she said it."),
   feeling: z.boolean().optional().describe("about_her only: true when it is a feeling she shared."),
+  about: z.string().optional().describe("about_her only: a few words naming what it is about (her cat Momo, the school trip). Use the same words when you note the same thing again."),
   role: z.boolean().optional().describe("name_she_gave_me only: true when she cast you as someone (a role), not a nickname."),
   minutes: z.number().optional().describe("side_talk only: how many minutes you mean to give it (0 ends it)."),
   severity: z.enum(PRODUCT_ISSUE_SEVERITIES).optional().describe("sunny_problem only: how much it got in her way."),
