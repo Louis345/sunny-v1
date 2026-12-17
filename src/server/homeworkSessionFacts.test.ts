@@ -44,6 +44,7 @@ const logged = (log: { mock: { calls: unknown[][] } }) => log.mock.calls.map((ca
 // Part 5c: the kiosk mic cannot tell who spoke, so a homework fact is kept with speaker "unknown" (heard by the room mic),
 // never stamped as her own words; a line the extractor marks someone_else is still dropped.
 it("a dislike said during homework becomes a dated chart fact marked as heard by the room mic; adult room talk does not", async () => {
+  persist.on = true; // S5: fact writes follow the run's persistence rule, like every chart writer
   const log = vi.spyOn(console, "log");
   extract.mockResolvedValue([
     { topic: "turnips", kind: "dislike", judgment: "contradicts", statement: "She doesn't like turnips.", quote: "I don't like turnips", speaker: "child" },
@@ -82,6 +83,7 @@ it("complaining about the work is not a dislike: the extractor is told so, and n
 });
 
 it("the Planner's read of her lists the newer homework dislike above the older profile favorite", async () => {
+  persist.on = true; // S5: fact writes follow the run's persistence rule
   const { getChildChart } = await import("../profiles/childChart");
   const dir = path.join(root, "src/context/lab-child");
   fs.mkdirSync(dir, { recursive: true });
