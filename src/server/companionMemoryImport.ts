@@ -145,29 +145,46 @@ export function legacyCompanionMemoryRows(childId: string, opts: { rootDir?: str
 
 /** The move itself. Idempotent; logs ` 🎮 [companion-memory] [import] [ok] child=… events=…`. Never throws. */
 export function importCompanionMemory(childId: string, opts: { rootDir?: string } = {}): { found: number; written: number } {
+  const { found, written } = runImport(childId, opts);
+  return { found, written };
+}
+
+/** `done`: every old row is in her chart (or there were none). */
+function runImport(childId: string, opts: { rootDir?: string }): { found: number; written: number; done: boolean } {
   try {
     const rows = legacyCompanionMemoryRows(childId, opts);
-    if (!rows.length) return { found: 0, written: 0 };
+    if (!rows.length) return { found: 0, written: 0, done: true };
     const result = writeCompanionMemoryRows(childId, rows, "import");
-    if (!result) return { found: rows.length, written: 0 };
+    if (!result) return { found: rows.length, written: 0, done: false };
     const count = (type: string) => rows.filter((row) => row.type === type).length;
     console.log(` 🎮 [companion-memory] [import] [${result.failed ? "partial" : "ok"}] child=${childId} events=${result.written} found=${rows.length} already=${result.duplicates} failed=${result.failed} turns=${count("companion.turn")} summaries=${count("companion.memory_summarized")} names=${count("companion.name_given")}`);
-    return { found: rows.length, written: result.written };
+    return { found: rows.length, written: result.written, done: result.failed === 0 };
   } catch (error) {
     console.error(` 🎮 [companion-memory] [import] [failed] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`);
-    return { found: 0, written: 0 };
+    return { found: 0, written: 0, done: false };
   }
 }
 
 const imported = new Set<string>();
-/** First companion-memory read or write for a child in this process runs the move once (session or call start). */
+const failedTries = new Map<string, number>();
+const MAX_IMPORT_TRIES = 3;
+/**
+ * First companion-memory read or write for a child in this process runs the move (session or call start). Review S4:
+ * marked done only when every row is in her chart; a failure (a busy chart, a bad row) is retried on the next read,
+ * at most MAX_IMPORT_TRIES times per process (Law 2).
+ */
 export function ensureCompanionMemoryImported(childId: string, opts: { rootDir?: string } = {}): void {
   if (!process.env.SUNNY_CHART_DIR?.trim()) return;
   try {
     const key = `${process.env.SUNNY_CHART_DIR}:${resolveChildContextDir(childId, { rootDir: opts.rootDir })}`;
     if (imported.has(key)) return;
-    imported.add(key);
-    importCompanionMemory(childId, opts);
+    const tries = (failedTries.get(key) ?? 0) + 1;
+    if (runImport(childId, opts).done) { imported.add(key); failedTries.delete(key); return; }
+    failedTries.set(key, tries);
+    if (tries >= MAX_IMPORT_TRIES) {
+      imported.add(key);
+      console.error(` 🎮 [companion-memory] [import] [gave_up] child=${childId} tries=${tries}`);
+    } else console.log(` 🎮 [companion-memory] [import] [retry_next_read] child=${childId} tries=${tries}`);
   } catch (error) {
     console.error(` 🎮 [companion-memory] [import] [failed] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`);
   }
