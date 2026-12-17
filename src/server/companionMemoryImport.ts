@@ -90,7 +90,7 @@ function owner(childId: string, companionId: string, at: string | null): string 
   return companionId === "hikari" && readsLegacyHikariData(childId, "matilda") && inLegacyHikariWindow(at) ? "matilda" : companionId;
 }
 
-function memoryRows(childId: string, companionId: string, file: string, importedFrom: string, fileTime: string | null): CompanionMemoryRow[] {
+function memoryRows(companionId: string, file: string, importedFrom: string, fileTime: string | null): CompanionMemoryRow[] {
   const read = readMemoryFile(file);
   if (!read) return [];
   const { childGivenNames, ...memory } = chartPlain(read.memory);
@@ -137,7 +137,7 @@ export function legacyCompanionMemoryRows(childId: string, opts: { rootDir?: str
       const file = path.join(folder, name);
       const time = fileTime(file);
       const companionId = sub === "companion_care" ? owner(childId, name.replace(/\.json$/, ""), time) : name.replace(/\.json$/, "");
-      rows.push(...memoryRows(childId, companionId, file, `${sub}/${name}`, time));
+      rows.push(...memoryRows(companionId, file, `${sub}/${name}`, time));
     }
   }
   return rows;
