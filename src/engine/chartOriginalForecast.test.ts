@@ -71,6 +71,15 @@ it('saves the forecast when she talks to her companion while it runs',async()=>{
  release();await work;
  expect(exportEvents(db).some(e=>e.type==='readiness.forecast')).toBe(true);
 });
+// SPEED-01: the kiosk records board.seen on its own the first time a board is ready, possibly while a forecast runs.
+// It is a timing fact, not learning evidence, so it never makes the forecast stale.
+it('saves the forecast when her kiosk sees a new board while it runs',async()=>{
+ const {model,release}=held();const work=forecastOriginalSpelling(db,'a',model);
+ await new Promise(r=>setImmediate(r));
+ recordFact(db,'board.seen',{homeworkId:'synthetic-hw',boardId:'synthetic-hw:board:2',subject:'math',publishedAt:'2026-12-16T15:00:00.000Z'});
+ release();await work;
+ expect(exportEvents(db).some(e=>e.type==='readiness.forecast')).toBe(true);
+});
 it('still refuses the forecast when a new answer lands while it runs',async()=>{
  const {model,release}=held();const work=forecastOriginalSpelling(db,'a',model);
  await new Promise(r=>setImmediate(r));
