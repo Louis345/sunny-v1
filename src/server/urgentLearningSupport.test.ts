@@ -289,7 +289,8 @@ describe("urgent learning support", () => {
       companionId: "elli",
       callSource: "activity_help",
     }));
-    expect(maybeCompactCompanionInteractionMemory).toHaveBeenCalledTimes(1);
+    // Review S3 (cost): homework turns are summarized once at session end, never per turn.
+    expect(maybeCompactCompanionInteractionMemory).not.toHaveBeenCalled();
   });
 
   it("applies wake, dismiss, ambient, and game-routing side effects without a model call", () => {
