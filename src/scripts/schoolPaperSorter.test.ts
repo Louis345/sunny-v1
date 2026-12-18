@@ -123,6 +123,9 @@ it("finds the Sunny folder in Google Drive when it is there, otherwise the Deskt
 it("files a homework paper: original kept by fingerprint, full text and per-question skill codes in her chart, library copy, inbox emptied, logs written", async () => {
   const s = setup();
   drop(s.inbox, "2026-12-09 Ada math homework.pdf");
+  // The sorter's clock is fixed, so the dropped file must be older than it or it reads as still copying on any later day.
+  const dropped = new Date("2026-12-09T19:00:00.000Z");
+  fs.utimesSync(path.join(s.inbox, "2026-12-09 Ada math homework.pdf"), dropped, dropped);
   const results = await sortInbox({ root: s.sunny, dataDir: s.dataDir, chartDir: s.chartDir, children: CHILDREN, reader: reader(reading()),
     homeworkIncomingDir: s.incoming, now: new Date("2026-12-09T20:00:00.000Z") });
   expect(results).toHaveLength(1);
