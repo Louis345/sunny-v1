@@ -982,7 +982,7 @@ const ARTIST_BRIEF = `You are the artist here, not a compliance function. Sunny 
 
 Two things this Planner has gotten wrong before, stated plainly so you can avoid them:
 - Do not name a stake and then remove it in the same breath. Phrases like "no penalty", "no hard fail", "not punitive", or "low-pressure" attached to a tension you just introduced produce an experience with nothing at risk, which children read as boring. If you want a real stake, let it cost something. If you want no stake, say so deliberately and own it — do not do both.
-- Do not treat the engagement context as a list of things to avoid. It is observation with sample sizes attached, and dimensions too weakly evidenced to act on have already been withheld from you. A presentation that has not been seen to work is untested, not forbidden. Nothing in that context constrains stakes, difficulty, or consequence.`;
+- Do not treat the engagement context as a list of things to avoid. It is observation with sample sizes attached, and dimensions with too few observations are marked weak. A presentation that has not been seen to work is untested, not forbidden. Nothing in that context constrains stakes, difficulty, or consequence.`;
 
 /** Spelling: the Planner is the doctor writing orders; Sunny runs each order with a tested built-in activity. */
 
@@ -1235,7 +1235,7 @@ export async function askPlanner(
       "On the menu, a hidden-word Radar is an independent check; the rest are practice.",
       facts.activities!.some(row=>row.id==="generated-game")?"generated-game is a new game Sunny builds for her from her chart and the story you write for that step. It can be aimed at one specific error you name in its focus. What she picks and replays shows what she enjoys.":"",
       facts.builtIns.length?`She played ${facts.builtIns.length} tested built-in activities you may re-run (add_step with its id): read_record built_ins lists them.`:"",
-      actions.some(action=>action==="generate_quest"||action==="generate_boss")?"Quest and Boss check her own list words. Boss opens from her Quest results and always ends awaiting the graded test. When you choose generate_quest or generate_boss, add exactly one step with that encounter: a hidden-word check or her generated-game, where each word is hidden and she types it without help.":""]);
+      actions.some(action=>action==="generate_quest"||action==="generate_boss")?"Quest and Boss check her own list words. Boss opens from her Quest results and always ends awaiting the graded test. When you choose generate_quest or generate_boss, add exactly one step with that encounter, where her own list words stay hidden and she spells them without help.":""]);
     // The question is frozen when its evidence batch closes: a restart asks the same question and replays
     // the saved turns at no cost, whatever has been recorded since.
     const frozenFile=path.join(draftDir,`${decisionStage}-tools.question.json`);

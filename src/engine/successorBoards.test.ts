@@ -276,20 +276,17 @@ describe("successor boards (contract 21)", () => {
 
   });
 
-  // Owner 2026-12-07: a Quest or Boss is always a new game built for her, even when an older saved decision replays a
-  // library game, a shelf game to build from, or a menu mechanic there.
-  it("builds a new game on the Quest even when a saved decision names an old one there", async () => {
+  // FREE-01 (owner 2026-12-15): a Quest or Boss may build on a game she played; another child's library game never
+  // stands there (contract 64), and the Planner's build_from and repair are kept on the node as its lineage.
+  it("keeps the Planner's build_from and repair on a Quest, and refuses another child's library game there", async () => {
     const rootDir = root();
     await finishBaselineBoard(rootDir);
     const quest = { ...instrument("lantern", "Lantern Rescue", ["q-1", "b-1"], "quest"), libraryGame: "opus-reina", buildFrom: "hw-old/p1", repairChange: "a harder level" };
     const decided = await advanceCanonicalCycleFromEvidence({ childId: CHILD, homeworkId: HW, decide: async () => decision("generate_quest", { instruments: [questSuccessor.instruments[0]!, quest as never] }) }, { rootDir });
     const node = decided.nodes.find(row => row.role === "quest")!;
-    // A math Quest is written fresh by the math creator (Opus for Quest/Boss): no library, menu or re-run type stands on it.
-    expect(node.implementationType).toBeUndefined();
-    expect(node).not.toHaveProperty("reusedFrom");
     expect(node).not.toHaveProperty("libraryGame");
-    expect(node).not.toHaveProperty("buildFrom");
-    expect(node).not.toHaveProperty("repairChange");
+    expect(node).not.toHaveProperty("reusedFrom");
+    expect(node).toMatchObject({ buildFrom: "hw-old/p1", repairChange: "a harder level" });
   });
 
   it("test 6: an authorized Quest is visible and follows its authored warmup", async () => {

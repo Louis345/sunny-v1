@@ -266,6 +266,14 @@ export function withInitialBoard<T extends Pick<LearningCycleRecordV2, "homework
 }
 
 /**
+ * The one rule for "nothing comes next" (DONE-01, 2026-12-18): the assignment is fully played and waits for graded work,
+ * or is complete. No board is being built and none will be until new homework comes in. Anything else: null.
+ */
+export function nothingLeftToBuild(cycle: Pick<LearningCycleRecordV2, "lifecycle">): "waiting_for_graded_work" | "assignment_complete" | null {
+  return cycle.lifecycle === "awaiting_calibration" ? "waiting_for_graded_work" : cycle.lifecycle === "complete" ? "assignment_complete" : null;
+}
+
+/**
  * Operational status for the one successor being prepared. updatedAt stays fixed
  * from decision to publication so a polling session never refreshes into the new
  * board on its own; she opens it from the waiting screen, or on a later session.

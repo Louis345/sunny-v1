@@ -33,6 +33,7 @@ const samples: Record<FactType, Record<string, unknown>> = {
     'voice_usage.recorded': { sessionId: 's', provider: 'elevenlabs', kind: 'tts', requests: 1, characters: 10, seconds: null },
     'planner.decision_recorded': { homeworkId: 'hw', decisionId: 'hw:r1', decidedAt: '2026-12-03T15:00:00.000Z', modelId: 'claude-opus-5-5', promptHash: 'a'.repeat(64), requestHash: 'b'.repeat(64), turns: 1 },
     'reward.recorded': { companionId: 'elli', receiptId: 'chest:hw:n1', kind: 'chest_opened', at: '2026-12-03T15:00:00.000Z', receipt: { coins: 5 } },
+    'encounter.rated': { homeworkId: 'synthetic-hw', nodeId: 'q1', role: 'quest', rating: 'yes', ratedBy: 'owner', ratedOn: '2026-12-16', note: null },
     'teaching.source': { childId: 'synthetic-schema', subject: 'spelling', isoWeek: '2026-W49', who: 'sunny', note: null, recordedAt: '2026-12-03T15:00:00.000Z' },
     'game.created': { homeworkId: 'synthetic-hw', nodeId: 'b1', artifactId: 'b1-v1', title: 'Moon Titan', role: 'boss', subject: 'math', builderModel: 'claude-opus-5-5' },
     'game.placed': { homeworkId: 'synthetic-hw', nodeId: 'p2', title: 'Counter Camp', role: 'baseline', action: 'reuse', from: 'hw-0/p1' },

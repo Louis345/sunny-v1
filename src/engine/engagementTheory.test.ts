@@ -104,7 +104,7 @@ describe("engagement theory", () => {
     expect(next).toEqual(theory);
   });
 
-  it("withholds a barely-evidenced dimension instead of letting it read as a prohibition", () => {
+  it("shows a barely-evidenced dimension with its count and confidence, labelled weak, as a fact and never an instruction", () => {
     const theory = buildInitialEngagementTheory({ childId: "reina", domain: "math" });
     theory.dimensions.competition.negativeWeight = 0.25;
     theory.dimensions.competition.evidenceCount = 1;
@@ -122,13 +122,16 @@ describe("engagement theory", () => {
 
     const context = engagementTheoryPromptContext(theory);
 
-    // A single skipped competitive route is noise. Shown to a model it became
-    // "(avoid competition/control pressure per her chart)" in the prescription,
-    // which stripped the stakes out of every generated Quest.
-    expect(context).not.toContain('"dimension": "competition"');
-    expect(context).not.toContain('"negativeWeight": 0.25');
-    expect(context).toContain('"unmeasuredDimensions"');
-    expect(context).toContain('"competition"');
+    // A single skipped competitive route once read as a ban and stripped the stakes out of every generated Quest.
+    // FREE-01 (owner A8, 12/14): hiding it hid a fact. It is shown with its count and confidence, labelled weak,
+    // under a line that says these are facts, not instructions.
+    expect(context).toContain('"dimension": "competition"');
+    expect(context).toContain('"negativeWeight": 0.25');
+    expect(context).toContain('"evidenceCount": 1');
+    expect(context).toContain('"confidence": 0.25');
+    expect(context).toContain('"weak": true');
+    expect(context).toContain("facts, not instructions");
+    expect(context).not.toContain("withheld");
     expect(context).toContain('"id": "choice-one"');
     expect(context).toContain("not a prohibition");
     expect(context).not.toContain("promptDirectives");

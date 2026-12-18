@@ -5,7 +5,8 @@ import path from "node:path";
  * S39: every folder Sunny grows has a lifetime. The kiosk enforces this table once at startup and logs one size line.
  * Records (learning profiles, attempts, word banks, post-session truth, the databases) are not in the table: they are
  * kept forever. Planner requests and receipts are records too (contract 70): a committed decision's request copies
- * are gzipped, never deleted. Deploy backups keep the newest 5 in scripts/deploy-saori.sh. No alerts (owner, 2026-11-18).
+ * are gzipped, never deleted. A game build's full ask (`provider-receipts/generated-game-1.ask.txt`, FREE-01) lives beside its
+ * provider receipt in her private draft folder and has the receipt's lifetime: kept, with no rule here. Deploy backups keep the newest 5 in scripts/deploy-saori.sh. No alerts (owner, 2026-11-18).
  */
 export type StorageRule = {
   name: string;

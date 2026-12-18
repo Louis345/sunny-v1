@@ -50,6 +50,7 @@
     "sunny:ledger:check": "npx tsx src/scripts/ledgerCheck.ts",
     "sunny:teaching:who": "npx tsx src/scripts/recordTeachingSource.ts",
     "sunny:report:value": "npx tsx src/scripts/valueReport.ts",
+    "sunny:rate:encounter": "npx tsx src/scripts/rateEncounter.ts",
     "sunny:child:forget": "npx tsx src/scripts/forgetChildFact.ts",
     "sunny:ingest:scan": "npx tsx src/scripts/ingestScanResult.ts --child=ila",
     "sunny:ingest:tutoring": "npx tsx src/scripts/ingestTutoring.ts",
