@@ -1,6 +1,7 @@
 import { getChildChart } from "../profiles/childChart";
 import { callSecondsOf, purchaseWithCoins, spendPaidMinute, type PaidMinuteKind } from "../engine/companionCareEngine";
-import { ARCADE_RULES, CALL_RULES, PRICE_LIST, REWARD_CATALOG } from "../shared/rewardCatalog";
+import { ARCADE_RULES, CALL_RULES } from "../shared/rewardCatalog";
+import { PRICE_LIST, REWARD_CATALOG } from "../shared/itemLedger";
 import type { CoinOffer, CompanionWearing } from "../shared/companionCareTypes";
 import {
   loadCompanionCarePlanForChart,
@@ -136,9 +137,9 @@ export function purchaseForChild(
 }
 
 /** The outfit shop's wallet: her saved coins, the rewards she owns, and what each companion is wearing. */
-export function walletForChild(childId: string, opts: { rootDir?: string } = {}): { coins: number; ownedRewardIds: string[]; wearing: Record<string, CompanionWearing> } {
+export function walletForChild(childId: string, opts: { rootDir?: string } = {}): { coins: number; ownedRewardIds: string[]; unlockedRewardIds: string[]; wearing: Record<string, CompanionWearing> } {
   const plan = getChildChart(childId, opts.rootDir ? { rootDir: opts.rootDir } : {}).companionCare.plan;
-  return { coins: plan.economy.coins, ownedRewardIds: [...(plan.inventory.rewards ?? [])], wearing: { ...(plan.inventory.wearing ?? {}) } };
+  return { coins: plan.economy.coins, ownedRewardIds: [...(plan.inventory.rewards ?? [])], unlockedRewardIds: [...(plan.economy.unlockedItemIds ?? [])], wearing: { ...(plan.inventory.wearing ?? {}) } };
 }
 
 /**

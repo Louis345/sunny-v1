@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, expect, it } from "vitest";
-import { offeredValues } from "./plannerTransport";
+import { afterEach, expect, it, vi } from "vitest";
+import { plannerCanSee, readDoorRequest } from "../scripts/fixtures/plannerDoorRequest";
 import { linearJourneyFixture } from "../scripts/fixtures/authoredJourney";
 import { seedSpellingLab } from "../scripts/fixtures/spellingEvidenceFirst";
 import { plainDraw, successorToolReply } from "../scripts/fixtures/successorToolConversation";
@@ -151,7 +151,7 @@ it("aims her game at the one error the Planner names", async () => {
   const f = fixture();
   (f.decision.nextInstruments[0] as Record<string, unknown>).focus = "the m before p in import";
   const planned = await plannedBoard(f);
-  expect(plannerRequests.at(-1).tools.find((tool: any) => tool.name === "add_step").input_schema.properties.focus).toBeTruthy();
+  expect(readDoorRequest(plannerRequests.at(-1)).properties("add_step")?.focus).toBeTruthy();
   expect(planned.nodes.find(row => row.implementationType === "generated-game")).toMatchObject({ focus: "the m before p in import" });
   const builder = recordedBuilder([GOOD]);
   await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
@@ -217,16 +217,34 @@ it("offers the narrator as the designer's choice, not a requirement", async () =
   }
 });
 
-// BUGS.md 2026-11-09 (Ila board 8, human-caught): she typed dormant and one more dashed box remained; she and her
-// parent counted eight spaces for seven letters and read it as a missing letter. The builder learns this as a fact
-// about her, not as a rule: what she and her parent do with boxes on screen.
-it("tells the spelling builder that she and her parent count boxes and dashes as letters", async () => {
+// BUGS.md 2026-11-09 (human-caught): a child typed a word and one more dashed box remained; she and her parent counted
+// the boxes as letters and read it as a missing letter. Steering audit 2026-12-13: the ask carried that day as a dated
+// table scene with a child's name and one of her list words, in every child's prompt (public repo). The builder keeps
+// the fact about how boxes on screen are read; no child's name, word or day rides along.
+it("states the box fact to the spelling builder without any child's name, list word or dated scene", async () => {
   const { buildSpellingGameAsk } = await import("./spellingGameBuilder");
   const f = fixture();
   const cycle = getLearningCycle(f.childId, f.homeworkId, { rootDir: f.rootDir })!;
   const ask = buildSpellingGameAsk({ cycle, node: cycle.nodes[0], rootDir: f.rootDir });
-  expect(ask).toMatch(/children and their parent count (each )?(dash|box)/i);
-  expect(ask).toContain("dormant");
+  expect(ask).toMatch(/count each dash or box on screen as one letter/i);
+  expect(ask).not.toContain("dormant");
+  expect(ask).not.toMatch(/Seen at this family/);
+});
+
+// Steering audit 2026-12-13 (owner: "feel free to use the companion in any type of game if it's warranted"). Both asks
+// told the builder only that the companion can react to events; nothing said she may take part in the game, so no
+// built game ever considered it. Both asks also asserted one diagnosis for every child, beside the chart that already
+// states her demographics when they are recorded. The door is open, named from her chart; the diagnosis line is gone.
+it("opens the companion door in both game asks and states no diagnosis for every child", async () => {
+  const { buildSpellingGameAsk, buildMathGameAsk } = await import("./spellingGameBuilder");
+  const f = fixture();
+  const cycle = getLearningCycle(f.childId, f.homeworkId, { rootDir: f.rootDir })!;
+  for (const ask of [buildSpellingGameAsk({ cycle, node: cycle.nodes[0], rootDir: f.rootDir }), buildMathGameAsk({ cycle, node: cycle.nodes[0], rootDir: f.rootDir })]) {
+    expect(ask).toMatch(/Feel free to use her in the game if it is warranted/);
+    expect(ask).toContain("window.GAME_PARAMS.companionName");
+    expect(ask).toMatch(/never write her lines on screen/);
+    expect(ask).not.toMatch(/She is dyslexic/);
+  }
 });
 
 // BUGS.md 2026-11-08 / owner 2026-11-13 ("garbage in, garbage out"): built games never reported hints, and the ask told
@@ -260,10 +278,10 @@ it("builds her next game from a game she played when the Planner names it, keepi
   fs.writeFileSync(path.join(f.rootDir, "src/context", f.childId, playedPath), `<!doctype html><html><body data-sunny-no-help><div id="door">Voice Gate door</div></body></html>`);
   (f.decision.nextInstruments[0] as Record<string, unknown>).buildFrom = "practice";
   const planned = await plannedBoard(f);
-  const prompt = plannerRequests.at(-1).messages[0].content[0].text as string;
-  expect(prompt).toMatch(/Games Sunny built for her that she played[^\n]*build_from/);
+  const prompt = plannerCanSee(plannerRequests.at(-1), f.rootDir);
+  expect(prompt).toMatch(/games Sunny built for her[^\n]*build_from/);
   expect(prompt).toContain('"title":"Spelling Voice Gate"');
-  expect(offeredValues(plannerRequests.at(-1).tools.find((tool: any) => tool.name === "add_step").input_schema.properties.build_from)).toContain("practice");
+  expect(readDoorRequest(plannerRequests.at(-1)).offered("add_step", "build_from")).toContain("practice");
   expect(planned.nodes.find(row => row.implementationType === "generated-game" && row.nodeId !== "practice")).toMatchObject({ buildFrom: "practice" });
   const builder = recordedBuilder([GOOD]);
   await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
@@ -285,12 +303,12 @@ it("gives the Planner and the builder each played game's track record and the Pl
   fs.mkdirSync(path.join(f.rootDir, "src/context", f.childId, "homework/scorecards"), { recursive: true });
   fs.writeFileSync(path.join(f.rootDir, "src/context", f.childId, "homework/scorecards/school-words.ndjson"),
     `${JSON.stringify({ sessionId: "s1", startedAt: "2026-11-10T00:22:00Z", homeworkId: "school-words", answers: {}, games: [{ title: "Spelling Voice Gate", answers: 11, right: 5, finished: true, minutesToFirstAnswer: 14.9 }], helpRequests: 4, bugsReported: 1, predictions: { checked: 0, inRange: 0 } })}\n`);
-  (f.decision as Record<string, unknown>).gameNotes = [{ game: "practice", verdict: "keep", why: "She loved the doors once she understood them." }];
+  (f.decision as Record<string, unknown>).gameNotes = [{ game: "practice", verdict: "reuse", why: "She loved the doors once she understood them." }];
   await plannedBoard(f);
-  const prompt = plannerRequests.at(-1).messages[0].content[0].text as string;
+  const prompt = plannerCanSee(plannerRequests.at(-1), f.rootDir);
   expect(prompt).toContain('"minutesToFirstAnswer":14.9');
   // Contract 64: the note is its own small write, note_game, not part of decide.
-  expect(plannerRequests.at(-1).tools.map((tool: any) => tool.name)).toContain("note_game");
+  expect(readDoorRequest(plannerRequests.at(-1)).names).toContain("note_game");
   const builder = recordedBuilder([GOOD]);
   await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
   const ask = builder.requests[0].messages[0].content as string;
@@ -340,3 +358,64 @@ it("publishes the game when only a covered piece survives the repair", async () 
     expect(ready.nodes.find(row => row.implementationType === "generated-game")!.notReadyReason).toBeUndefined();
   } finally { if (before === undefined) delete process.env.SUNNY_GAME_LAYOUT_CHECK; else process.env.SUNNY_GAME_LAYOUT_CHECK = before; }
 }, 60_000);
+
+// COST-02 (owner 2026-12-14, "reuse games she already played well, isn't that the point"): math games she played come
+// back with new problems at no cost since 11/24, but a spelling game never could: replaySourceFor refused every spelling
+// game, so the Planner saw "a full build" on every spelling game she loved and each reuse bought a new build. Why the
+// human caught it: the credit ran out in a day. Why logs did not: a reuse logged as an ordinary [build] [received]. Why
+// the lab missed it: the build_from test above checks the builder SAW the old game, never that no build was bought.
+// Same rule as math: a game that reads her words at play time, with none of its old words in its code, comes back as it is.
+const WRITTEN_IN = GOOD.replace("const words = window.GAME_PARAMS.words;", 'const words = ["night", "light"];');
+function playedSpellingGame(html: string) {
+  const playedPath = "/homework/games/school-words/lantern-harbor.html";
+  const f = fixture({ title: "Lantern Harbor", path: playedPath });
+  fs.mkdirSync(path.join(f.rootDir, "src/context", f.childId, "homework/games/school-words"), { recursive: true });
+  fs.writeFileSync(path.join(f.rootDir, "src/context", f.childId, playedPath), html);
+  (f.decision.nextInstruments[0] as Record<string, unknown>).buildFrom = "practice";
+  return { f, played: path.join(f.rootDir, "src/context", f.childId, playedPath) };
+}
+
+it("tells the spelling builder her words arrive at play time, so the game can come back later with new words (COST-02)", async () => {
+  const f = fixture();
+  await plannedBoard(f);
+  const builder = recordedBuilder([GOOD]);
+  await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
+  const ask = builder.requests[0].messages[0].content as string;
+  expect(ask).toMatch(/read (them|her words) from (there|window\.GAME_PARAMS)/i);
+  expect(ask).toMatch(/never write them into the game's code/i);
+  expect(ask).toMatch(/new words/i);
+});
+
+it("shows the Planner a played spelling game that reads its words at play time comes back with no build cost (COST-02)", async () => {
+  const { f } = playedSpellingGame(GOOD);
+  await plannedBoard(f);
+  expect(plannerCanSee(plannerRequests.at(-1), f.rootDir)).toContain("no build cost");
+});
+
+it("brings back a played spelling game with this step's words and buys no build (COST-02)", async () => {
+  const { f, played } = playedSpellingGame(GOOD);
+  const planned = await plannedBoard(f);
+  const step = planned.nodes.find(row => row.implementationType === "generated-game" && row.nodeId !== "practice")!;
+  expect(step.buildFrom).toBe("practice");
+  const log = vi.spyOn(console, "log");
+  const builder = recordedBuilder([GOOD]);
+  const ready = await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
+  expect(builder.requests).toHaveLength(0);
+  expect(log.mock.calls.flat().join("\n")).toMatch(/\[library\] \[replay\] \[bound\][^\n]*provider_calls=0/);
+  const bound = ready.nodes.find(row => row.nodeId === step.nodeId)!;
+  expect(bound.artifactBinding?.validationStatus).toBe("passed");
+  const contextDir = path.join(f.rootDir, "src/context", f.childId);
+  expect(fs.readFileSync(path.join(contextDir, bound.artifactBinding!.localArtifactPath), "utf8")).toBe(fs.readFileSync(played, "utf8"));
+  // Her answers bind to this step's words: the step's own spelling items are what the game is served.
+  expect(Object.values(bound.evidenceContract.spellingItems ?? {}).map(item => item.word).sort()).toEqual([...bound.academicTarget.targets].sort());
+  log.mockRestore();
+});
+
+it("rebuilds a played spelling game whose old words are written into its code, so no answer lands under the wrong word (COST-02)", async () => {
+  const { f } = playedSpellingGame(WRITTEN_IN);
+  await plannedBoard(f);
+  expect(plannerCanSee(plannerRequests.at(-1), f.rootDir)).toContain("a full build");
+  const builder = recordedBuilder([GOOD]);
+  await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, { rootDir: f.rootDir });
+  expect(builder.requests).toHaveLength(1);
+});

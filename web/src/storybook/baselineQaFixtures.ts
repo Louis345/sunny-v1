@@ -58,7 +58,7 @@ const spellingHard = [
   "common",
 ];
 const readingWords = [
-  "Ila",
+  "Kit",
   "spotted",
   "the",
   "shiny",

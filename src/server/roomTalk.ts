@@ -13,6 +13,8 @@ import { resolveChildContextDir } from "../utils/contextRoot";
 import { familyDay } from "../utils/familyCalendar";
 import { getLearningCycle, transitionLearningCycle } from "../engine/learningCycleRepository";
 import { getChildChart } from "../profiles/childChart";
+import { saveSessionChildFacts as saveChildFacts } from "./livingProfileFacts";
+import { maybeCompactCompanionInteractionMemory } from "./companionInteractionMemory";
 
 export type RoomLine = { at: string; text: string };
 type Quote = { quote: string; shows?: string; what?: string; helps_answer?: boolean };
@@ -37,6 +39,19 @@ export class RoomTalkBuffer {
     if (this.rows.length > MAX_LINES) this.rows.shift();
   }
   lines(): RoomLine[] { return [...this.rows]; }
+}
+
+/**
+ * Session end: the room talk goes through the same fact path as FaceTime talk, and her turns with her companion (already
+ * in the one companion memory) are summarized and extracted once by its compaction, whatever their count. Each spoken
+ * event reaches the fact recorder by one path only (Part 5c). Never throws.
+ */
+export function saveSessionChildFacts(talk: RoomTalkBuffer, ids: { childId: string; companionId: string; sessionId: string }): Promise<void> {
+  const room = saveChildFacts([], talk.lines(), ids)
+    .catch((error: unknown) => console.error(` 🔴 [living-profile] [facts] [failed] child=${ids.childId} source=homework_session`, error));
+  const turns = maybeCompactCompanionInteractionMemory({ childId: ids.childId, companionId: ids.companionId }, { minEvents: 1 })
+    .catch((error: unknown) => console.error(` 🔴 [companion-memory] [session-end-compact] [failed] child=${ids.childId}`, error));
+  return Promise.all([room, turns]).then(() => undefined);
 }
 
 const DIGEST_TOOL = "save_room_talk_digest";

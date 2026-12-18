@@ -91,7 +91,7 @@ describe("buildSessionPrompt — ADVENTURE_MAP voice slim", () => {
       "",
       [],
       "free",
-      { carePlan: null },
+      {},
     );
     expect(prompt).not.toContain("[Canvas Capabilities]");
     expect(prompt).toContain("The adventure map controls which activities appear on screen");
@@ -103,19 +103,15 @@ describe("buildSessionPrompt — ADVENTURE_MAP voice slim", () => {
 
   it("keeps the worksheet manifest when the same subject is hosted as a worksheet", async () => {
     vi.stubEnv("ADVENTURE_MAP", "true");
-    const prompt = await buildSessionPrompt("synthetic" as any, companionIla, "Synthetic worksheet", [], "homework", {carePlan:null,worksheetMode:true});
+    const prompt = await buildSessionPrompt("synthetic" as any, companionIla, "Synthetic worksheet", [], "homework", {worksheetMode:true});
     expect(prompt).toContain("[Canvas Capabilities]");
   });
 
   it("does not seed adventure-map companion chatter", async () => {
     vi.stubEnv("ADVENTURE_MAP", "true");
     const prompts = [
-      await buildSessionPrompt("Ila", companionIla, "", [], "free", {
-        carePlan: null,
-      }),
-      await buildSessionPrompt("Reina", companionReina, "", [], "free", {
-        carePlan: null,
-      }),
+      await buildSessionPrompt("lab-slim-a" as never, companionIla, "", [], "free", {}),
+      await buildSessionPrompt("lab-slim-b" as never, companionReina, "", [], "free", {}),
     ];
 
     for (const prompt of prompts) {
@@ -133,7 +129,7 @@ describe("buildSessionPrompt — ADVENTURE_MAP voice slim", () => {
       "zorbular\nquendle\nplimsy",
       [],
       "spelling",
-      { carePlan: null },
+      {},
     );
 
     expect(prompt).not.toContain("## Context: words in today's adventure");
@@ -150,7 +146,7 @@ describe("buildSessionPrompt — ADVENTURE_MAP voice slim", () => {
       "zorbular",
       [],
       "spelling",
-      { carePlan: null },
+      {},
     );
 
     expect(prompt).not.toContain("AI Challenge");
@@ -167,7 +163,7 @@ describe("buildSessionPrompt — ADVENTURE_MAP voice slim", () => {
       "",
       [],
       "free",
-      { carePlan: null },
+      {},
     );
     expect(prompt).toContain("[Canvas Capabilities]");
   });
@@ -180,7 +176,7 @@ describe("buildSessionPrompt — ADVENTURE_MAP voice slim", () => {
       "cat\nbat",
       [],
       "reading",
-      { carePlan: null },
+      {},
     );
     expect(prompt).toContain("[Canvas Capabilities]");
   });

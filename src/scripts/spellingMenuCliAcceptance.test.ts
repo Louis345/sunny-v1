@@ -91,7 +91,7 @@ it("runs the real menu and ingestion subprocess twice with one local recorded pr
     expect(cycle.nodes.map((node: any) => node.role)).toEqual(["evaluation"]);
     expect(cycle.observations).toEqual([]);
     // 2026-10-24: the single intake form was retired for small locked tools; every tool is strict.
-    expect(capturedRequests.map(row => row.input.tools.map((tool: any) => tool.name))).toEqual([["record_words", "choose_discovery", "finish_intake"], ["preview_board", "adjust_board", "submit_board"]]);
+    expect(capturedRequests.map(row => row.input.tools.map((tool: any) => tool.name))).toEqual([["decide", "finish"], ["preview_board", "adjust_board", "submit_board"]]);
     expect(capturedRequests.flatMap(row => row.input.tools).every((tool: any) => tool.strict === true)).toBe(true);
     expect(cycle.nodes[0].evidenceContract.diagnosticSelection.decision.action).toBe("select");
     const report = fs.readFileSync(path.join(root, "src/context/lab-child/homework/pending", new Date().toISOString().slice(0, 10), "ingest-report.md"), "utf8");

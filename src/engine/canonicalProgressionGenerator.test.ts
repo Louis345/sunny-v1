@@ -189,7 +189,8 @@ describe("spelling Creator assignment-scoped checkpoints", () => {
 
   it.each(["baseline", "quest"] as const)("does not regenerate or relabel a completed legacy %s request after the configured provider changes", async role => {
     const value = await legacyFixture(role), legacy = bytes(quality());
-    vi.stubEnv("SUNNY_GENERATION_MODEL", "gpt-recorded-other-provider");
+    // A Quest or Boss reads SUNNY_QUEST_BOSS_MODEL (Opus 5.5 by default, owner 2026-12-07); other stops SUNNY_GENERATION_MODEL.
+    vi.stubEnv(role === "quest" ? "SUNNY_QUEST_BOSS_MODEL" : "SUNNY_GENERATION_MODEL", "gpt-recorded-other-provider");
     await expect(value.resume()).rejects.toThrow("provider_stage_request_changed:creator-1");
     expect(value.generateHtml).toHaveBeenCalledOnce();
     expect(value.generateArtwork).toHaveBeenCalledOnce();

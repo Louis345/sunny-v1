@@ -83,7 +83,7 @@ function Stage(args: Args): ReactElement {
 }
 
 export const Playground: Story = { render: (args) => <Stage {...args} /> };
-export const IlaYokaiEgg: Story = { render: (args) => <Stage {...args} />, args: { child: "ila", theme: "yokai-night", subject: "spelling", creatureId: "glowmoth", timeOfDay: "now", alreadyProven: 1 } };
-export const ReinaChampionshipEgg: Story = { render: (args) => <Stage {...args} />, args: { child: "reina", theme: "championship", subject: "math", creatureId: "emberleaf", timeOfDay: "now", alreadyProven: 2 } };
+export const KidAYokaiEgg: Story = { render: (args) => <Stage {...args} />, args: { child: "ila", theme: "yokai-night", subject: "spelling", creatureId: "glowmoth", timeOfDay: "now", alreadyProven: 1 } };
+export const KidBChampionshipEgg: Story = { render: (args) => <Stage {...args} />, args: { child: "reina", theme: "championship", subject: "math", creatureId: "emberleaf", timeOfDay: "now", alreadyProven: 2 } };
 export const OneWordFromHatching: Story = { render: (args) => <Stage {...args} />, args: { child: "ila", theme: "yokai-night", subject: "spelling", creatureId: "glowmoth", timeOfDay: "now", alreadyProven: 3 } };
 export const SameDayDoesNotCount: Story = { render: (args) => <Stage {...args} />, args: { checkDay: "same day", alreadyProven: 1 } };

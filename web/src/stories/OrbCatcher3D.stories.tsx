@@ -90,13 +90,13 @@ export const Meadow: Story = { name: "Day meadow", render: (args) => <Stage {...
 export const Night: Story = { name: "Night (fireflies, glow)", args: { timeOfDay: "night", season: "summer", creatureId: "glowmoth" }, render: (args) => <Stage {...args} /> };
 export const Snow: Story = { name: "Winter snow", args: { timeOfDay: "golden", season: "winter", creatureId: "frostkit" }, render: (args) => <Stage {...args} /> };
 
-export const ReinaChampionshipDrill: Story = {
-  name: "Reina: Championship drill (math, catch planned for round 4)",
+export const KidBChampionshipDrill: Story = {
+  name: "Kid B: Championship drill (math, catch planned for round 4)",
   args: { child: "reina", theme: "championship", plannedRounds: 4, subject: "math", creatureId: "emberleaf", timeOfDay: "now", season: "autumn" },
   render: (args) => <Stage {...args} />,
 };
-export const IlaYokaiNightDrill: Story = {
-  name: "Ila: Yokai Night drill (spelling, catch planned for round 3)",
+export const KidAYokaiNightDrill: Story = {
+  name: "Kid A: Yokai Night drill (spelling, catch planned for round 3)",
   args: { child: "ila", theme: "yokai-night", plannedRounds: 3, subject: "spelling", creatureId: "glowmoth", timeOfDay: "now", season: "autumn" },
   render: (args) => <Stage {...args} />,
 };

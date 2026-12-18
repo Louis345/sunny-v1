@@ -160,7 +160,8 @@ export interface CompanionCarePlan {
    * fast"). Starts every later game and session; absent means normal pace. */
   speechPace?: number;
   state: CompanionCareState;
-  memory: CompanionCareMemory;
+  // Memory is not here (Part 5b, 12/16): every companion's memory of her is in her chart (src/chart/companionMemory.ts).
+  // The care plan holds coins, vitals, inventory and pets only.
   inventory: {
     food: CompanionCareItem[];
     careItems: CompanionCareItem[];
@@ -207,6 +208,8 @@ export interface CompanionCarePlan {
     chestsSinceBonus?: number;
     /** Everything bought with coins, newest last. */
     coinPurchases?: CoinPurchase[];
+    /** Goal items she has unlocked by her own work (the surprise room), oldest first; buyable once here. */
+    unlockedItemIds?: string[];
   };
   /** Her creatures; absent until her first encounter. */
   creatures?: CreaturePlanState;

@@ -7,6 +7,7 @@ import { seedSpellingLab } from "../scripts/fixtures/spellingEvidenceFirst";
 import { builtInWordRadar } from "../scripts/fixtures/builtInSpellingActivity";
 import { ilaLikeIntrospectionCycle } from "../scripts/fixtures/ilaLikeIntrospectionCycle";
 import { plainDraw, successorToolReply } from "../scripts/fixtures/successorToolConversation";
+import { plannerCanSee, readDoorRequest } from "../scripts/fixtures/plannerDoorRequest";
 import { buildSpellingRecallItems } from "./learningCycleIngest";
 import { createLearningCycle, getLearningCycle } from "./learningCycleRepository";
 import { currentBoardInstance } from "./learningBoardInstances";
@@ -78,12 +79,12 @@ it("shows the next-board Planner her track record and its experiment ledger, off
   const f = liveFixture();
   f.play("radar", new Date(Date.now() - 3_600_000).toISOString());
   await runtime.advanceCanonicalCycleFromEvidence(f.request, f.opts);
-  const first = promptOf(f.requests[0]);
+  const first = plannerCanSee(f.requests[0], f.rootDir);
   expect(first).toContain(`- import: on her own 0 of 1 right, wrote "inport" x1;`);
   expect(first).toContain(`word-radar on board 1 ("Radar Run")`);
   expect(first).toContain("Your experiments, and what reality said");
   expect(first).toContain("- No experiments yet.");
-  const decide = f.requests[0].tools.find((tool: any) => tool.name === "decide").input_schema;
+  const decide = readDoorRequest(f.requests[0]).schema("decide");
   // Contract 63 (2026-11-23): only status, reason and progression_action are the decision; the experiment is offered.
   expect(decide.required).toEqual(["status", "reason", "progression_action"]);
   expect(Object.keys(decide.properties.experiment.properties)).toEqual(["trying", "why", "conclusion_on_last", "experience_bet"]);
@@ -103,7 +104,7 @@ it("shows the next-board Planner her track record and its experiment ledger, off
   f.play(built.nodeIds[0], new Date().toISOString());
   const asked = f.requests.length;
   await runtime.advanceCanonicalCycleFromEvidence(f.request, f.opts);
-  const second = promptOf(f.requests[asked]);
+  const second = plannerCanSee(f.requests[asked], f.rootDir);
   expect(second).toContain(`- import: on her own 0 of 2 right, wrote "inport" x2;`);
   expect(second).toContain(`- Board 2 (decided `);
   expect(second).toContain(`trying "Aim at the m before p."; why "She hears n before p."`);
@@ -175,7 +176,7 @@ it("shows the next-board Planner what she said about Sunny's games, in her words
     childUtterance: "session transcript contained product complaint", evidenceText: "Audit.", createdAt: "2026-11-08T22:49:00Z" }, f.opts);
   f.play("radar", new Date(Date.now() - 3_600_000).toISOString());
   await runtime.advanceCanonicalCycleFromEvidence(f.request, f.opts);
-  const prompt = promptOf(f.requests[0]);
+  const prompt = plannerCanSee(f.requests[0], f.rootDir);
   expect(prompt).toContain("What she (or a parent) said about Sunny's games, in her own words (recorded by code, most recent last):");
   expect(prompt).toContain(`- 2026-11-08, at "Radar Run": "the hints were too long, they didn't make sense"`);
   expect(prompt).not.toContain("session transcript contained product complaint");
@@ -213,7 +214,7 @@ it("writes a shift handoff from the session conversation and shows it to the nex
   // Each game's one-line facts are kept by code under the retro, whatever the summary chose to repeat.
   expect(fs.readFileSync(file!, "utf8")).toContain("Games, counted by code:");
   await runtime.advanceCanonicalCycleFromEvidence(f.request, f.opts);
-  const prompt = promptOf(f.requests[0]);
+  const prompt = plannerCanSee(f.requests[0], f.rootDir);
   expect(prompt).toContain("Shift handoffs from her sessions (a small model's summary of each session's conversation with her companion; her answers above are counted by code):");
   expect(prompt).toContain(`- import: Elli spelled every letter ("i, m, p, o, r, t"); she wrote inport on her own.`);
   // A provider failure is logged and never throws into the session's end.
@@ -253,13 +254,13 @@ it("scores the Planner's per-word bets on the board its experiment built, and sh
   const wordId = (word: string) => Object.values(node.evidenceContract.spellingItems!).find(item => item.word === word)!.wordId;
   f.decision.expectations = [{ item: wordId("import"), right: true }, { item: wordId("pardon"), right: true }];
   await runtime.advanceCanonicalCycleFromEvidence(f.request, f.opts);
-  expect(f.requests[0].tools.find((tool: any) => tool.name === "decide").input_schema.properties.expect_on_her_own).toBeTruthy();
+  expect(readDoorRequest(f.requests[0]).properties("decide")!.expect_on_her_own).toBeTruthy();
   expect(getLearningCycle(childId, homeworkId, f.opts)!.decisionHistory.at(-1)).toMatchObject({ expectations: [{ itemId: wordId("import"), onHerOwn: true }, { itemId: wordId("pardon"), onHerOwn: true }] });
   const cycle = await f.prepare();
   f.play(currentBoardInstance(cycle).nodeIds[0], new Date().toISOString());
   const asked = f.requests.length;
   await runtime.advanceCanonicalCycleFromEvidence(f.request, f.opts);
-  const prompt = promptOf(f.requests[asked]);
+  const prompt = plannerCanSee(f.requests[asked], f.rootDir);
   expect(prompt).toContain("Your experiments, and what reality said (bets scored by code only on the board each experiment built):");
   expect(prompt).toContain("- All experiments: 1 of 2 scored bets came true; 0 not enough evidence.");
   expect(prompt).toContain(`import right -> missed ("inport")`);
@@ -279,7 +280,7 @@ it("saves the Planner's ready-on-paper calls, logs a ready one for the parent, a
   const logs: string[] = [];
   const spy = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { logs.push(args.join(" ")); });
   try { await runtime.advanceCanonicalCycleFromEvidence(f.request, f.opts); } finally { spy.mockRestore(); }
-  expect(f.requests[0].tools.find((tool: any) => tool.name === "decide").input_schema.properties.ready_on_paper).toBeTruthy();
+  expect(readDoorRequest(f.requests[0]).properties("decide")!.ready_on_paper).toBeTruthy();
   expect(getLearningCycle(childId, homeworkId, f.opts)!.decisionHistory.filter(row => row.eventType === "theory_decided").at(-1)).toMatchObject({
     readyOnPaper: [{ concept: "Prefix words", chance: 0.85, items: prefixWords, baseline: { tries: expect.any(Number), chance: expect.any(Number) } }, { concept: "Silent letters", chance: 0.4 }] });
   // Arithmetic's guess is locked only where the Planner named the items; it counts her first tries before the decision.
@@ -291,7 +292,7 @@ it("saves the Planner's ready-on-paper calls, logs a ready one for the parent, a
   f.play(currentBoardInstance(cycle).nodeIds[0], new Date().toISOString());
   const asked = f.requests.length;
   await runtime.advanceCanonicalCycleFromEvidence(f.request, f.opts);
-  expect(promptOf(f.requests[asked])).toContain("Prefix words: you said 0.85; no paper done alone on it yet");
+  expect(plannerCanSee(f.requests[asked], f.rootDir)).toContain("Prefix words: you said 0.85; no paper done alone on it yet");
 }, 120000);
 
 // 2026-11-10, both audits: a FaceTime call with no homework got a lesson retro ("plan the next lesson to start with
@@ -328,7 +329,7 @@ it("lets the owner close her current board for one fresh decision, with the reas
   expect(successorResumeAction(cycle)).toBe("decide");
   const asked = f.requests.length;
   await runtime.advanceCanonicalCycleFromEvidence(f.request, f.opts);
-  expect(promptOf(f.requests[asked])).toContain("The owner closed her current board early for this fresh decision: \"Board built on a misread of Elli's help.\"");
+  expect(plannerCanSee(f.requests[asked], f.rootDir)).toContain("The owner closed her current board early for this fresh decision: \"Board built on a misread of Elli's help.\"");
   // Only from a ready or active board, and only with a reason.
   expect(() => transitionLatestLearningCycle(childId, homeworkId, { type: "owner_replan_requested", reason: "again" }, f.opts)).toThrow("owner_replan_not_eligible");
 }, 120000);
@@ -425,7 +426,7 @@ it("counts a scorecard after each session and shows the recent ones to the next-
   expect(writeSessionScorecard({ childId, homeworkId, sessionDir }, f.opts)!.answers).toMatchObject({ given: 5, total: 2 });
   const alerts = fs.readFileSync(path.join(f.rootDir, "src/context", childId, "sunny_health/parent-alerts.ndjson"), "utf8");
   expect(alerts).toContain("5 answers given in games but 4 saved");
-  const prompt = promptOf(f.requests.at(-1));
+  const prompt = plannerCanSee(f.requests.at(-1), f.rootDir);
   expect(prompt).toContain("Her session scorecards (counted by code after each session, oldest first):");
   // The fixture played Radar Run before this session, so these answers are replays: retries, not new first tries (BUGS.md S11).
   expect(prompt).toMatch(/on her own 1 of 2 right; 2 retries after a first try; with help 0; bugs she reported 1; games: Radar Run first answer after 2\.0 min/);

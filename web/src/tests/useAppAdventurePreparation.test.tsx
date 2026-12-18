@@ -96,7 +96,46 @@ describe("useAppAdventurePreparation", () => {
     expect(within(group("helped")).getByRole("button").textContent).toContain("50");
     expect(within(group("growing")).getByRole("button").textContent).toContain("45");
     expect(screen.queryByTestId("ap-group-practised")).toBeNull();
-    expect(screen.getByTestId("ap-progress").textContent).toContain("1 → 2");
+    expect(screen.queryByTestId("ap-progress")).toBeNull();
+  });
+
+  // 2026-12-08 (owner, approved ticket docs/tickets/growth-flower-ticket.md): the "✓ 1 → 2" line becomes a flower that
+  // grows from her own right answers toward a goal outline. The record decides its height, droop and bloom.
+  describe("growth flower", () => {
+    const board = [
+      { display: "70", spoken: "b", firstTry: true, correct: true, own: true },
+      { display: "36", spoken: "d", firstTry: false, correct: true },
+      { display: "50", spoken: "e", firstTry: true, correct: true, helped: true },
+      { display: "45", spoken: "f", firstTry: false, correct: false },
+    ];
+    const open = (growthFlower?: unknown) => {
+      const math = { activeSessionPlan: { domain: "math" }, mathBoardResults: { "hw:board:5": board }, ...(growthFlower ? { growthFlower } : {}) };
+      const hook = renderHook(() => useAppAdventurePreparation({
+        surface: "chapter", packet: math as never, childId: "lab", homeworkId: "hw", finishedBoardId: "hw:board:5",
+        status: status("successor_preparing", []), finished: false, checkNow: vi.fn(), onFinish: vi.fn(), sendMessage: vi.fn(),
+      }));
+      render(<>{hook.result.current.screen}</>);
+      return hook;
+    };
+
+    it("grows from where it was before this board, one drop per answer on her own (helped and missed send none)", () => {
+      open({ progress: 0.6, bloom: false, thirst: 0, beforeByBoard: { "hw:board:5": 0.4 } });
+      const flower = screen.getByTestId("growth-flower");
+      expect(flower.dataset.before).toBe("0.4");
+      expect(flower.dataset.height).toBe("0.6");
+      expect(screen.getAllByTestId("growth-drop")).toHaveLength(2);
+    });
+
+    it("tells Elli how the flower is doing, as a fact for her own words", () => {
+      const { result } = open({ progress: 0.6, bloom: false, thirst: 1, beforeByBoard: {} });
+      expect(result.current.waiting?.detail).toContain("Her growth flower is thirsty");
+    });
+
+    it("still shows the report card when there is no flower record", () => {
+      open();
+      expect(screen.queryByTestId("growth-flower")).toBeNull();
+      expect(screen.getByTestId("ap-cards")).toBeInTheDocument();
+    });
   });
 
   // 2026-11-01 Ila finished her board and nothing happened: the next board was ready but her screen still said done.

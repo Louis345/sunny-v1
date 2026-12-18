@@ -149,7 +149,7 @@ describe("spelling next-board tools", () => {
     // Her built-ins and evaluations are offered by name, and checked by code rather than the strict grammar (2026-11-10).
     expect(offeredValues(fields("add_step").built_in)).toEqual(expect.arrayContaining(["act-1", "act-6"]));
     expect(offeredValues(fields("decide").prediction_evaluation_ids.items)).toEqual(["eval-1", "eval-2"]);
-    expect(fields("decide").progression_action.enum).toContain("await_calibration");
+    expect(offeredValues(fields("decide").progression_action)).toContain("await_calibration");
     expect(text).not.toContain("generate_quest");
     for (const bookkeeping of ["boardDefinition", "nodeId", "wordIds", "responseMode", "measurementRole", "portals", "edges", "position"]) expect(text).not.toContain(`"${bookkeeping}"`);
   });

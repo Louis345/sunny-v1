@@ -17,8 +17,9 @@ it("runs the layout probe in the page even when the compiled probe calls __name"
   process.env.SUNNY_GAME_LAYOUT_CHECK = "on";
   const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const logs = vi.spyOn(console, "log").mockImplementation(() => undefined);
-  const { gameLayoutProblems } = await import("./spellingGameBuilder");
-  expect(await gameLayoutProblems("<!doctype html><html><body><button>Go</button></body></html>")).toEqual([]);
+  const { gameLayoutCheck } = await import("./spellingGameBuilder");
+  // A full-screen page, so only the coverage probe could report a problem.
+  expect((await gameLayoutCheck("<!doctype html><html><body style=\"margin:0\"><button style=\"width:100vw;height:100vh\">Go</button></body></html>")).problems).toEqual([]);
   expect(errors.mock.calls.some(call => String(call[0]).includes("[layout] [check-failed]"))).toBe(false);
   expect(logs.mock.calls.some(call => String(call[0]).includes("[layout] [checked]"))).toBe(true);
 }, 60_000);

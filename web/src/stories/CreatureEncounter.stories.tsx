@@ -270,7 +270,7 @@ function FullLoopStory(args: CreatureStoryArgs): ReactElement {
     return (
       <SparkOrbLearningShell
         childId="ila"
-        childName="Ila"
+        childName="Kit"
         companion={companion}
         companionName={companionName}
         phase={orbPhase(charged, goal)}

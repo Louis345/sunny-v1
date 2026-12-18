@@ -1,6 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveChildContextDir } from "../utils/contextRoot";
+import { openChart, type ChartDatabase } from "../chart/db";
+import { exportEvents } from "../chart/exportEvents";
+import { factId } from "../chart/spelling/schemas";
+import { recordFact } from "../chart/spelling/record";
+import { projectTestSchedule } from "../chart/spelling/schedule";
+import { shouldPersistSessionData } from "../utils/runtimeMode";
 
 type Row = { homeworkId?: string | null; testDate?: string | null; testDateSource?: string | null; testDateConfirmed?: boolean } | null | undefined;
 type HomeworkFile = { current?: Row; pending?: Row; activeByDomain?: Record<string, Row> };
@@ -10,7 +16,8 @@ type HomeworkFile = { current?: Row; pending?: Row; activeByDomain?: Record<stri
  * was unknown to the Planner). Written to every row of homework/current.json that names that homework, which is where
  * the Planner reads it (schoolTestFacts), and logged with the before and after. Only what the parent gave.
  */
-export function setHomeworkTestDate(childId: string, homeworkId: string, testDate: string, source: string, opts: { rootDir?: string } = {}): void {
+export type ChartTestDateResult = { chart: "recorded" | "already" | "skipped" | "refused" };
+export function setHomeworkTestDate(childId: string, homeworkId: string, testDate: string, source: string, opts: { rootDir?: string; chart?: ChartDatabase } = {}): ChartTestDateResult {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(testDate) || Number.isNaN(Date.parse(`${testDate}T00:00:00Z`))) throw new Error("test_date_must_be_yyyy_mm_dd");
   if (!source.trim()) throw new Error("source_required");
   const dir = resolveChildContextDir(childId, { rootDir: opts.rootDir });
@@ -25,4 +32,41 @@ export function setHomeworkTestDate(childId: string, homeworkId: string, testDat
   fs.mkdirSync(path.dirname(log), { recursive: true });
   fs.appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), source: source.trim(), homeworkId, changes: { testDate: { from, to: testDate } } })}\n`);
   console.log(` 🎮 [homework-test-date] [set] child=${childId} homework=${homeworkId} testDate=${testDate} from=${from ?? "none"} rows=${rows.length}`);
+  return { chart: recordTestDateInChart(childId, homeworkId, testDate, opts.chart) };
+}
+
+/**
+ * The same date as a parent fact in her chart (2026-12-02 chart clock): the chart dates every lock against it and refuses
+ * one made on or after the test day. Weeks not in the chart (math) are skipped and said so; a refusal is logged, never
+ * thrown, because the date the Planner reads is already saved. Re-running with the same date adds nothing, so this is
+ * also the backfill for a date that is in homework/current.json but not yet in the chart.
+ */
+function recordTestDateInChart(childId: string, homeworkId: string, testDate: string, given?: ChartDatabase): ChartTestDateResult["chart"] {
+  const tag = `child=${childId} homework=${homeworkId} testDate=${testDate}`;
+  if (!given && !(process.env.SUNNY_CHART_DIR?.trim() && shouldPersistSessionData() && !process.env.SUNNY_CERTIFICATION_RUN_ID)) {
+    console.log(` 🎮 [homework-test-date] [chart] [skipped] ${tag} reason=chart_writes_disabled`);
+    return "skipped";
+  }
+  let db: ChartDatabase | undefined;
+  try {
+    db = given ?? openChart(childId);
+    if (!db.sql.prepare("SELECT 1 FROM events WHERE event_id=?").get(factId("assignment.ingested", { assignmentId: homeworkId }))) {
+      console.log(` 🎮 [homework-test-date] [chart] [skipped] ${tag} reason=assignment_not_in_chart`);
+      return "skipped";
+    }
+    const schedule = projectTestSchedule(exportEvents(db), homeworkId);
+    if (schedule.scheduleFactId !== null && schedule.testDate === testDate) {
+      console.log(` 🎮 [homework-test-date] [chart] [already] ${tag} fact=${schedule.scheduleFactId}`);
+      return "already";
+    }
+    const at = new Date().toISOString();
+    const fact = recordFact(db, "test_schedule.set", { changeId: `homework-test-date:${homeworkId}:${testDate}:${at}`, kind: "assignment", assignmentId: homeworkId, testDate }, { actor: "parent", occurred_at: at });
+    console.log(` 🎮 [homework-test-date] [chart] [recorded] ${tag} from=${schedule.testDate ?? "none"} fact=${fact.event_id}`);
+    return "recorded";
+  } catch (error) {
+    console.error(` 🎮 [homework-test-date] [chart] [refused] ${tag} reason=${error instanceof Error ? error.message : String(error)}`);
+    return "refused";
+  } finally {
+    if (!given) db?.close();
+  }
 }

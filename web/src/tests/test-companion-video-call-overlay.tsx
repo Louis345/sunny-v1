@@ -37,7 +37,7 @@ describe("CompanionVideoCallOverlay", () => {
     );
 
     expect(screen.getByRole("dialog", { name: "Video Chat with Elli" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Go Shopping" }));
+    fireEvent.click(screen.getByRole("button", { name: "Closet" }));
     expect(onGoShopping).toHaveBeenCalledTimes(1);
   });
 

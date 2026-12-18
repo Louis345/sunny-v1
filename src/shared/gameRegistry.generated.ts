@@ -140,6 +140,11 @@ export const REWARD_GAMES: Record<string, GameDefinition> = {
     },
     "voiceEnabled": true
   },
+  "chess": {
+    "url": "/games/chess.html",
+    "defaultConfig": {},
+    "voiceEnabled": true
+  },
   "space-frogger": {
     "url": "/games/space-frogger.html",
     "defaultConfig": {

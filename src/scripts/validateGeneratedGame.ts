@@ -29,22 +29,12 @@ function hasSunnyCompanionAnchor(html: string): boolean {
   return /<[^>]+\bid=(["'])sunny-companion\1[^>]*>/i.test(html);
 }
 
-function hasSelfOwnedCompanionChrome(html: string): boolean {
-  const hardMarkers = [
-    /\bquest-giver\b/i,
-    /\bquest-avatar\b/i,
-    /\belli-corner\b/i,
-    /\bcompanion-bubble\b/i,
-    /\bcompanion-avatar\b/i,
-    /\bcompanion-panel\b/i,
-    /\bid=(["'])questGiver\1/i,
-  ];
-  if (hardMarkers.some((marker) => marker.test(html))) return true;
-
+/** Steering audit 2026-12-13: a game may draw her companion as a character (the builder is told so). The one truth
+ * rule left in code: her words are hers, spoken in her own voice through fireCompanionEvent, so a speech bubble
+ * beside her is the game writing her lines. */
+function writesCompanionLines(html: string): boolean {
   const hasSpeechBubble = /\bspeech-bubble\b|\bid=(["'])speechBubble\1/i.test(html);
-  const speechBubbleLooksLikeCompanion =
-    hasSpeechBubble && /\b(Elli|Matilda|companion|quest\s+giver|helper)\b/i.test(visibleText(html));
-  return speechBubbleLooksLikeCompanion;
+  return hasSpeechBubble && /\b(Elli|Matilda|companion|quest\s+giver|helper)\b/i.test(visibleText(html));
 }
 
 function visibleText(html: string): string {
@@ -173,8 +163,8 @@ export function validateGeneratedGame(
     if (!hasSunnyCompanionAnchor(html)) {
       failures.push("Generated artifacts must include #sunny-companion so Sunny owns companion rendering");
     }
-    if (hasSelfOwnedCompanionChrome(html)) {
-      failures.push("Generated artifacts must not render their own companion chrome; use #sunny-companion plus contract companion events");
+    if (writesCompanionLines(html)) {
+      failures.push("Generated artifacts must not write the companion's lines in a speech bubble; what she says goes through window.fireCompanionEvent");
     }
   }
 
@@ -262,7 +252,7 @@ export function validateGeneratedGame(
       fl.includes("window.sendnodecomplete") ||
       fl.includes("window.firecompanionevent") ||
       fl.includes("sunny-companion") ||
-      fl.includes("own companion chrome") ||
+      fl.includes("companion's lines") ||
       fl.includes("fireattemptevent") ||
       fl.includes("unapproved spelling targets") ||
       fl.includes("visible spelling targets") ||

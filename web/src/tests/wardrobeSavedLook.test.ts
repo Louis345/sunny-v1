@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { WARDROBE_STORE_CATALOG, createInitialWardrobeStoreState, getCompatibleWardrobeItems } from "../lib/wardrobeStore";
-import { rewardForWardrobeItem, withServerWallet } from "../lib/wardrobeWallet";
+import { withServerWallet } from "../lib/wardrobeWallet";
+import { ledgerItemForWardrobe } from "../../../src/shared/itemLedger";
 
 const companion = { id: "elli" };
 
@@ -13,8 +14,8 @@ it("starts a fresh call wearing the outfit she saved, and only one the server sa
   const { equipWardrobeItem } = await import("../lib/wardrobeStore");
   const elliModel = "/companions/elli-wardrobe-identity-preserved-v1.vrm";
   const outfit = getCompatibleWardrobeItems(WARDROBE_STORE_CATALOG, elliModel, companion.id)
-    .find(item => item.asset.kind === "outfit" && rewardForWardrobeItem(item.id)?.price !== undefined)!;
-  const rewardId = rewardForWardrobeItem(outfit.id)!.id;
+    .find(item => item.asset.kind === "outfit" && ledgerItemForWardrobe(item.id)?.price !== undefined)!;
+  const rewardId = ledgerItemForWardrobe(outfit.id)!.id;
   const owned = withServerWallet(createInitialWardrobeStoreState(), { coins: 0, ownedRewardIds: [rewardId] });
   const dressed = equipWardrobeItem(owned, companion.id, outfit.id, elliModel);
   expect(dressed.status).toBe("equipped");

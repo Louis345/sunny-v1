@@ -3,7 +3,7 @@ import { getChildChart } from "../profiles/childChart";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { offeredValues } from "../engine/plannerTransport";
+import { readDoorRequest } from "./fixtures/plannerDoorRequest";
 import { runSpellingDiscoveryIntake } from "./ingestHomework";
 import { runAdaptiveMathGeneration } from "./runAdaptiveMathGeneration";
 import { seedSpellingLab, writeSpellingPdfFixture } from "./fixtures/spellingEvidenceFirst";
@@ -93,8 +93,8 @@ async function playToNextBoard(testDate?: string) {
 // offers every game and mode the Teaching board offers, plus re-runs; every entry must still prepare.
 it("prepares everything the next-board menu offers: re-runs, Discovery included, and every game and mode", async () => {
   const { childId, homeworkId, opts, discovery } = await playToNextBoard();
-  const menu: string[] = offeredValues(lab.planner.requests.find(request => request.tools?.some((tool: any) => tool.name === "add_step"))!
-    .tools.find((tool: any) => tool.name === "add_step").input_schema.properties.built_in)!;
+  // REL-01: the re-runs she played are history ids, read with one look; the request after it offers them.
+  const menu: string[] = readDoorRequest(lab.planner.requests.find(request => readDoorRequest(request).offered("add_step", "built_in").length)!).offered("add_step", "built_in");
   expect(menu).toContain(discovery.nodeId);
   for (const fresh of ["word-radar:visible_read", "word-radar:partial_visual_recall", "word-radar:hidden_word_recall", "letter-rush:read-and-race", "letter-rush:hear-and-spell", "letter-rush:type-and-spell"]) expect(menu).toContain(fresh);
   const after = await prepareSuccessorBoard({ childId, homeworkId }, opts);
@@ -136,7 +136,7 @@ it("prepares a new explainer page on the next board for just the words it teache
 it("tells the Planner and the map artist who she is on every board, without her clinical detail", async () => {
   await playToNextBoard();
   const told = (request: any) => JSON.stringify(request.messages ?? []);
-  const asked = (tool: string) => lab.planner.requests.filter(request => request.tools?.some((row: any) => row.name === tool));
+  const asked = (tool: string) => lab.planner.requests.filter(request => readDoorRequest(request).names.includes(tool));
   for (const tool of ["record_words", "add_activity", "decide", "submit_board"]) {
     expect(asked(tool).length, tool).toBeGreaterThan(0);
     for (const request of asked(tool)) {
@@ -157,7 +157,7 @@ const doNotLine = (line: string) => /\b(do not|don't|never|must not)\b/i.test(li
 it("gives every Planner one goal, that she wants to come back, and no do-not lines", async () => {
   await playToNextBoard();
   const prompts = ["record_words", "add_activity", "decide", "submit_board"].map(tool => {
-    const request = lab.planner.requests.find(row => row.tools?.some((item: any) => item.name === tool))!;
+    const request = lab.planner.requests.find(row => readDoorRequest(row).names.includes(tool))!;
     const first = request.messages[0].content;
     return [tool, typeof first === "string" ? first : first.filter((block: any) => block.type === "text").map((block: any) => block.text).join("\n")] as const;
   });
@@ -176,7 +176,7 @@ it("tells the next-board Planner the school test date, days left and test condit
   const at = new Date(); at.setDate(at.getDate() + 5);
   const testDate = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
   await playToNextBoard(testDate);
-  const request = lab.planner.requests.find(row => row.tools?.some((item: any) => item.name === "decide"))!;
+  const request = lab.planner.requests.find(row => readDoorRequest(row).names.includes("decide"))!;
   const first = request.messages[0].content;
   const prompt: string = typeof first === "string" ? first : first.filter((block: any) => block.type === "text").map((block: any) => block.text).join("\n");
   expect(prompt).toContain("she knows her words by the school test");

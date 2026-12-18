@@ -20,8 +20,10 @@ export function queryRecordTool<S>(childId: string, asOfSequence: number): Plann
     run: (_state, input) => {
       const sql = input.sql.trim().replace(/;\s*$/, "");
       const words = sql.replace(/'(?:[^']|'')*'/g, "''").toUpperCase();
+      // REL-01: her record is read-only to the Planner; a statement that would change it is not permitted.
+      if (/\b(INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|ATTACH|DETACH|VACUUM|REINDEX|LOAD_EXTENSION)\b/.test(words)) return { ok: false, code: "not_permitted", error: "her record is read-only: only one SELECT (or WITH … SELECT) statement" };
       if (!/^(SELECT|WITH)\b/.test(words)) return { ok: false, error: "only one SELECT (or WITH … SELECT) statement" };
-      if (/\b(RECURSIVE|PRAGMA|ATTACH|DETACH|INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|VACUUM|REINDEX|LOAD_EXTENSION)\b/.test(words)) return { ok: false, error: "read-only SELECT only; recursive queries and pragmas are not allowed" };
+      if (/\b(RECURSIVE|PRAGMA)\b/.test(words)) return { ok: false, error: "read-only SELECT only; recursive queries and pragmas are not allowed" };
       let db: Database.Database | undefined;
       try {
         // openChart checks the child's own file (guard, schema, child id); the query runs in a scratch database that
@@ -36,7 +38,7 @@ export function queryRecordTool<S>(childId: string, asOfSequence: number): Plann
         // From here on this connection cannot write anything, the attached chart included.
         db.pragma("query_only = ON");
         const statement = db.prepare(sql);
-        if (!statement.reader || !statement.readonly) return { ok: false, error: "read-only SELECT only" };
+        if (!statement.reader || !statement.readonly) return { ok: false, code: "not_permitted", error: "read-only SELECT only" };
         const rows: unknown[] = [];
         let truncated = false;
         for (const row of statement.iterate()) {

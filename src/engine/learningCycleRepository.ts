@@ -1,6 +1,10 @@
-import { dailyGoalRecord, logDailyGoal, logRepsCounted, type DailyGoal, type DailyGoalOrder } from "./dailyGoals";
+import type { SavedGameVerdict } from "./gameTrackRecord";
+import { logDailyGoal, logRepsCounted, type DailyGoal, type DailyGoalOrder } from "./dailyGoals";
+import { goalsFromOrder, logTestPlan, type TestPlan } from "./testPlan";
 import {journeyChoiceAvailable,unfinishedActivityClosesChoices} from '../shared/adventureBoardDefinition';
 import { schoolForecastPredictions, type SchoolForecast } from "./schoolForecast";
+// Each new lock goes into her chart the moment the cycle records it (2026-12-02 chart-clock audit).
+import { bondLocksAtLockTime } from "./predictionBond";
 import { baselineChance, READY_CHANCE, type PaperReadinessCall } from "./readyOnPaper";
 import { isLibraryPicture } from "./pictureLibrary";
 import { letterRushConfig, spellingExplainerConfig, spellingNativeConfig } from "./spellingNativeSetup";
@@ -8,6 +12,7 @@ import type { BoardCanvasProof } from './adventureBoardCanvas';
 import { renderBoardDefinition, journeyFrontier, journeyStopsLeft, type AdventureBoardDefinition } from '../shared/adventureBoardDefinition';
 import fs from "fs";
 import { mirrorMathAnswers } from "../chart/mathAnswers";
+import { mirrorGameLibrary } from "../chart/gameLibrary";
 import path from "path";
 import { createHash } from "crypto";
 import type {
@@ -27,6 +32,7 @@ import { validateActivityEngineConfig, validateLetterRushConfig } from "./activi
 import { libraryGameForStep, type LibraryGameId } from "./libraryGames";
 import {
   assertPublishedBoardsImmutable,
+  boardFinishRule,
   boardOwningNode,
   boardTopologyHash,
   boardsForWrite,
@@ -316,7 +322,20 @@ export type LearningObservation = {
   provenance: "graded_work" | "delayed_reassessment" | "independent_probe" | "practice" | "teacher_note";
   observedAt: string;
   confounds: string[];
+  /** TIMING-01: how long this answer took, and whose clock said so. A fact for the Planner, never a score. */
+  responseTime?: ResponseTime;
 };
+
+/** sunny_server: Sunny's server saw the problem open (or her try before) and this answer arrive; game: the game's own
+ * timer, start point unknown. */
+export type ResponseTime = { ms: number; since: "item_opened" | "previous_try" | "unknown"; measuredBy: "sunny_server" | "game" };
+/** Longer than an hour is an absence, not an answer time. */
+const MAX_RESPONSE_MS = 3_600_000;
+/** A whole number of milliseconds from 0 to an hour, or undefined; a game's 0 means it did not measure. */
+export function responseMs(value: unknown, measuredBy: ResponseTime["measuredBy"]): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > MAX_RESPONSE_MS || (measuredBy === "game" && value === 0)) return undefined;
+  return Math.round(value);
+}
 
 export type ObservationRescore = {
   rescoreId: string; observationId: string; at: string; reason: string; source: string;
@@ -400,7 +419,7 @@ export type LearningCycleDecision = {
   /** The Planner's calls, item by item: right on her own next time? Code checks them (2026-11-10). */
   expectations?: PlannerExpectation[];
   /** The Planner's keep / fix / retire notes on games she played (2026-11-10). */
-  gameNotes?: Array<{ nodeId: string; verdict: "keep" | "fix" | "retire" | "repair" | "rebuild" | "demote" | "not_enough_yet"; why: string; change?: string; playLine?: string; learningLine?: string }>;
+  gameNotes?: Array<{ nodeId: string; verdict: SavedGameVerdict; why: string; change?: string; playLine?: string; learningLine?: string }>;
   /** Per concept, the Planner's chance she gets it right alone on paper (2026-11-16); scored in readyOnPaper.ts. */
   readyOnPaper?: PaperReadinessCall[];
   /** Which model made this decision and sha256 hashes of what it was asked (contract 70). Older decisions have none. */
@@ -478,6 +497,8 @@ export type LearningCycleRecordV2 = {
   schoolForecasts?: Array<AcademicPrediction & { modelId: string }>;
   /** Today's goal for this subject, set by the Planner at a board decision (subject doors, 2026-12-01). Absent before it. */
   dailyGoals?: DailyGoal[];
+  /** The Planner's plans to the school test, locked with goals (ticket 2026-12-11-plan-to-the-test). Absent before one. */
+  testPlans?: TestPlan[];
   assumptions: LearningAssumption[];
   observations: LearningObservation[];
   predictionEvaluations: PredictionEvaluation[];
@@ -544,6 +565,8 @@ export function paidStopRebuilds(cycle: Pick<LearningCycleRecordV2, "decisionHis
 export const LOST_BIND_STOP_REASON = "successor_node_failed:learning_cycle_revision_conflict:";
 /** A build the provider refused (for example an empty credit balance) was never billed: one owner-approved rebuild (S29). */
 export const REFUSED_STOP_REASON = "successor_node_failed:provider_request_rejected:";
+/** GAME-02: the owner asked for one rebuild of a stop whose bound game is broken on her screen (2026-12-17). */
+export const OWNER_REBUILD_STOP_REASON = "owner_rebuild_requested:";
 const paidRetryReasonPrefix = (nodeId: string) => `One paid rebuild approved for cut-off stop ${nodeId}:`;
 
 /** Blocks an operator may retry: a truncated answer, a decision blocked by the since-fixed
@@ -746,7 +769,7 @@ export type LearningCycleEvent =
   | { type: "finished_board_closed" }
   | { type: "school_forecast_locked" }
   /** A goal the Planner set with a board that is not a next-board decision (Teaching, math intake). */
-  | { type: "daily_goal_set"; goal: DailyGoal }
+  | { type: "daily_goal_set"; goal: DailyGoal; planned?: { goals: DailyGoal[]; plan: TestPlan } }
   | { type: "engagement_noted"; evidenceId: string; summary: string }
   | { type: "observation_rescored"; reason: string; source: string; rescores: Array<{ observationId: string; childResponse?: string; result: LearningObservation["result"]; addConfounds: string[] }> }
   /** Contract 65: help heard in the room. Only support is added; the answer and its score are unchanged. */
@@ -953,9 +976,15 @@ function agencyNodeIds(experiment: LearningCycleAgencyExperiment): Set<string> {
 }
 
 const notReadyNodeIds=(cycle:LearningCycleRecordV2)=>cycle.nodes.filter(node=>unavailableActivityReason(node)).map(node=>node.nodeId);
+/** A Mystery reward break is a treat she may play or skip: it never holds her board open, the Planner's next-board
+ * decision or the call, and never counts in stops left (owner, 2026-12-09). It stays playable while its board is current.
+ * Only boards made under finish rule 1 or later; an older board keeps the rule it was made under (REL-04). */
+const optionalNodeIds=(cycle:LearningCycleRecordV2)=>boardFinishRule(currentBoardInstance(cycle)) >= 1 ? cycle.nodes.filter(node=>node.role==='mystery').map(node=>node.nodeId) : [];
+/** An unplayed stop on her current board that she can open now. */
+const unplayedStopOpen=(cycle:LearningCycleRecordV2)=>currentBoardInstance(cycle).nodeIds.some(nodeId=>cycle.nodes.find(node=>node.nodeId===nodeId)?.state!=='completed'&&canonicalJourneyLaunchable(cycle,nodeId));
 export function canonicalJourneyFrontier(cycle:LearningCycleRecordV2) {
   const definition = currentBoardInstance(cycle).definition;
-  return definition ? journeyFrontier(definition,cycle.routeSelection?.choices ?? {},cycle.nodes.filter(node=>node.state==='completed').map(node=>node.nodeId),notReadyNodeIds(cycle)) : undefined;
+  return definition ? journeyFrontier(definition,cycle.routeSelection?.choices ?? {},cycle.nodes.filter(node=>node.state==='completed').map(node=>node.nodeId),notReadyNodeIds(cycle),optionalNodeIds(cycle)) : undefined;
 }
 
 /** Stops left before this board ends and the FaceTime call is earned (owner, 2026-11-07). Only teaching and successor
@@ -963,7 +992,7 @@ export function canonicalJourneyFrontier(cycle:LearningCycleRecordV2) {
 export function canonicalStopsLeft(cycle:LearningCycleRecordV2):number|undefined {
   const board = currentBoardInstance(cycle);
   if (!board.definition || !['teaching','successor'].includes(board.kind)) return undefined;
-  return journeyStopsLeft(board.definition,cycle.routeSelection?.choices ?? {},cycle.nodes.filter(node=>node.state==='completed').map(node=>node.nodeId),notReadyNodeIds(cycle));
+  return journeyStopsLeft(board.definition,cycle.routeSelection?.choices ?? {},cycle.nodes.filter(node=>node.state==='completed').map(node=>node.nodeId),notReadyNodeIds(cycle),optionalNodeIds(cycle));
 }
 
 // Prepared practice is selectable on any subject's teaching and successor boards (one pipeline, owner
@@ -1001,8 +1030,8 @@ export function assertJourneyChoiceAvailable(cycle:LearningCycleRecordV2,choiceI
   if(unfinishedActivityClosesChoices(allowsReadyActivitySelection(cycle),cycle.nodes.filter(node=>board.nodeIds.includes(node.nodeId)).map(node=>node.state)))throw new Error('journey_choice_activity_in_progress');
   const selections=cycle.routeSelection?.choices??{};
   const completed=cycle.nodes.filter(node=>node.state==='completed').map(node=>node.nodeId);
-  journeyFrontier(definition,{...selections,[choiceId]:optionId},completed,notReadyNodeIds(cycle));
-  if(!journeyChoiceAvailable(definition,selections,completed,choiceId,notReadyNodeIds(cycle),allowsReadyActivitySelection(cycle)))throw new Error('journey_choice_not_reached');
+  journeyFrontier(definition,{...selections,[choiceId]:optionId},completed,notReadyNodeIds(cycle),optionalNodeIds(cycle));
+  if(!journeyChoiceAvailable(definition,selections,completed,choiceId,notReadyNodeIds(cycle),allowsReadyActivitySelection(cycle),optionalNodeIds(cycle)))throw new Error('journey_choice_not_reached');
 }
 
 function normalizeAgencyNodeStates(cycle: LearningCycleRecordV2): void {
@@ -1084,6 +1113,7 @@ export function createLearningCycle(
   normalizeAgencyNodeStates(cycle);
   assertCycle(cycle);
   atomicWrite(file, cycle);
+  bondLocksAtLockTime(null, cycle);
   return cycle;
 }
 
@@ -1478,10 +1508,14 @@ function prepareSuccessorBoard(
     // Decisions saved before the Planner named built-ins re-run the activity whose ID they repeated.
     // A game and mode from the menu is set up fresh for this step's words, the way the Teaching board sets it up.
     // A library game is served as it is: no menu setup and no built-in re-run behind it (owner, 2026-11-11).
-    // Where a library game may stand is one rule (libraryGameForStep): a Quest or Boss game on its encounter, Elli's
-    // Classroom (owner, 2026-11-27) on an ordinary step.
-    const libraryGame = libraryGameForStep(prescription.libraryGame, role);
-    const fresh = libraryGame ? undefined : spelling?.activity;
+    // Where a library game may stand is one rule (libraryGameForStep): an ordinary step, never a Quest or Boss.
+    const libraryGame = libraryGameForStep(prescription.libraryGame, role, next.childId);
+    // Owner 2026-12-07: a Quest or Boss is always a new game built for her, even when an older saved decision replays a
+    // library game, a menu game or a re-run there.
+    const encounterStop = role === "quest" || role === "boss";
+    if (encounterStop && (prescription.libraryGame || prescription.buildFrom || (spelling?.activity && spelling.activity.type !== "generated-game")))
+      console.log(` 🎮 [learning-board] [encounter] [always-new] node=${nodeId} role=${role} replaced=${prescription.libraryGame ?? prescription.buildFrom ?? spelling?.activity?.type}`);
+    const fresh = libraryGame || (encounterStop && spelling?.activity?.type !== "generated-game") ? undefined : spelling?.activity;
     let freshSetup: Record<string, unknown> | undefined, freshReady = Boolean(fresh);
     if (fresh) {
       try {
@@ -1494,7 +1528,7 @@ function prepareSuccessorBoard(
         console.warn(` 🎮 [learning-board] [successor-fresh] [not-ready] node=${nodeId} activity=${fresh.id} reason=${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    const candidate = next.domain === "spelling" && !fresh && !libraryGame ? findReusableBuiltIn(next, spelling?.builtInActivityId ?? prescription.nodeId, spelling?.measurementRole) : undefined;
+    const candidate = next.domain === "spelling" && !fresh && !libraryGame && !encounterStop ? findReusableBuiltIn(next, spelling?.builtInActivityId ?? prescription.nodeId, spelling?.measurementRole) : undefined;
     const reusedSetup = candidate?.evidenceContract.nativeConfig ? repointReusedSetup(candidate, nodeId, spellingItems ?? []) : undefined;
     const source = candidate && (candidate.evidenceContract.nativeConfig ? reusedSetup : sameWordSet(candidate, spellingItems ?? [])) ? candidate : undefined;
     if (candidate && !source) console.warn(` 🎮 [learning-board] [successor-reuse] [not-reusable] node=${nodeId} from=${candidate.nodeId} reason=setup_cannot_be_repointed`);
@@ -1515,14 +1549,14 @@ function prepareSuccessorBoard(
         // No implementationType: the stop launches as its role (Quest/Boss, or an ordinary step for the Classroom), served from where bindGeneratedHtml writes it.
         : libraryGame ? { libraryGame }
         : source ? { implementationType: source.implementationType, reusedFrom: source.nodeId } : fresh && freshReady ? { implementationType: fresh.type as LearningCycleNodeContract["implementationType"] }
-        : builtForHer ? { implementationType: "generated-game" as LearningCycleNodeContract["implementationType"] } : {}),
+        : builtForHer || (encounterStop && spellingItems?.length) ? { implementationType: "generated-game" as LearningCycleNodeContract["implementationType"] } : {}),
       theme: prescription.theme,
       ...(design ? { design } : {}),
       openingScreen: { title: prescription.title, purpose: prescription.openingPurpose },
       ...(prescription.creatureEncounter ? { creatureEncounter: { reason: prescription.creatureEncounter.reason, itemIds: (spellingItems ?? []).map(item => item.id) } } : {}),
       ...(prescription.focus ? { focus: prescription.focus } : {}),
-      ...(prescription.buildFrom ? { buildFrom: prescription.buildFrom } : {}),
-      ...(prescription.buildFrom && prescription.repairChange ? { repairChange: prescription.repairChange } : {}),
+      ...(prescription.buildFrom && !encounterStop ? { buildFrom: prescription.buildFrom } : {}),
+      ...(prescription.buildFrom && prescription.repairChange && !encounterStop ? { repairChange: prescription.repairChange } : {}),
       generationPrompt: prompt,
       ...(role === "mystery" ? {} : { prediction: {
         claim: `This ${role === "baseline" ? "support instrument" : role} follows the Planner decision: ${input.reason}`,
@@ -1590,9 +1624,11 @@ export function lockDailyGoal(childId: string, homeworkId: string, order: DailyG
     if (!cycle) throw new Error(`learning_cycle_missing:${homeworkId}`);
     const goalId = `${homeworkId}:goal:${stage}`;
     if (cycle.dailyGoals?.some((goal) => goal.goalId === goalId)) return null;
-    const goal = dailyGoalRecord({ goalId, domain: cycle.domain, stage, order, at: nowIso(opts) });
-    const locked = transitionLatestLearningCycle(childId, homeworkId, { type: "daily_goal_set", goal }, opts);
-    logDailyGoal(childId, goal);
+    const { goals: [goal, ...days], plan } = goalsFromOrder({ childId, homeworkId, goalId, domain: cycle.domain, stage, order, at: nowIso(opts) });
+    // One save for today's goal, the planned days and the plan: none is recorded without the others.
+    const locked = transitionLatestLearningCycle(childId, homeworkId, { type: "daily_goal_set", goal, ...(plan ? { planned: { goals: days, plan } } : {}) }, opts);
+    for (const row of [goal, ...(plan ? days : [])]) logDailyGoal(childId, row);
+    if (plan) logTestPlan(childId, homeworkId, plan);
     return locked;
   } catch (error) {
     console.error(` 🎮 [subject-door] [goal] [not-recorded] child=${childId} homework=${homeworkId} stage=${stage} reason=${error instanceof Error ? error.message : String(error)}`);
@@ -1616,10 +1652,15 @@ const STUCK_FINISHED_LIFECYCLES = new Set<LearningCycleRecordV2["lifecycle"]>(["
  * A published board whose route is all done but still says ready is closed, so the next board gets made
  * (BUGS.md 2026-11-13: Ila played both sides of a fork by tapping the stops, never the fork, and was left on a
  * finished map). Run at startup before the successor resume; returns the cycle as it now stands.
+ * A board with an unplayed stop she can still open is never closed by a restart (REL-04).
  */
 export function closeStuckFinishedBoard(childId: string, homeworkId: string, opts: LearningCycleRepositoryOptions = {}): LearningCycleRecordV2 | null {
   const cycle = getLearningCycle(childId, homeworkId, opts);
   if (!cycle?.boards || !STUCK_FINISHED_LIFECYCLES.has(cycle.lifecycle) || !currentBoardInstance(cycle).publishedAt || !canonicalJourneyFrontier(cycle)?.complete) return cycle;
+  if (unplayedStopOpen(cycle)) {
+    console.log(` 🎮 [learning-board] [finished-board] [kept-open] child=${childId} homework=${homeworkId} board=${currentBoardInstance(cycle).boardId} reason=unplayed_stop_playable`);
+    return cycle;
+  }
   const closed = transitionLearningCycle(childId, homeworkId, cycle.revision, { type: "finished_board_closed" }, opts);
   console.log(` 🎮 [learning-board] [finished-board] [closed] child=${childId} homework=${homeworkId} board=${currentBoardInstance(cycle).boardId} lifecycle=${closed.lifecycle}`);
   return closed;
@@ -1761,8 +1802,10 @@ export function transitionLearningCycle(
     evidenceIds = next.observations.map((observation) => observation.observationId);
   } else if (event.type === "daily_goal_set") {
     if (next.dailyGoals?.some((goal) => goal.goalId === event.goal.goalId)) throw new Error(`learning_cycle_daily_goal_exists:${event.goal.goalId}`);
-    next.dailyGoals = [...(next.dailyGoals ?? []), structuredClone(event.goal)];
-    reason = `The Planner set today's ${event.goal.domain} goal: ${event.goal.reps} of her own right answers. ${event.goal.why}`;
+    next.dailyGoals = [...(next.dailyGoals ?? []), structuredClone(event.goal), ...structuredClone(event.planned?.goals ?? [])];
+    if (event.planned) next.testPlans = [...(next.testPlans ?? []), structuredClone(event.planned.plan)];
+    reason = `The Planner set today's ${event.goal.domain} goal: ${event.goal.reps} of her own right answers. ${event.goal.why}${event.planned
+      ? ` Its plan to the ${event.planned.plan.testDate} test: ${event.planned.plan.repsToPass} of her own right answers to pass, score ${event.planned.plan.testScore.min}-${event.planned.plan.testScore.max}.` : ""}`;
   } else if (event.type === "school_forecast_locked") {
     next.schoolForecasts = [...(next.schoolForecasts ?? []), ...schoolForecastPredictions(next, undefined, at)];
     reason = "Code's baseline school-test forecast was locked between decisions; nothing about her learning changed.";
@@ -2035,9 +2078,12 @@ export function transitionLearningCycle(
     else if (next.domain === "spelling" || next.domain === "math") next.schoolForecasts = [...(next.schoolForecasts ?? []), ...schoolForecastPredictions(next, event.decision.schoolForecast, at)];
     // Subject doors (owner, 2026-12-01): today's goal, when the Planner set one with this board.
     if (event.decision.dailyGoal) {
-      const goal = dailyGoalRecord({ goalId: `${next.homeworkId}:decision:r${current.revision + 1}:goal`, domain: next.domain, stage: "next-board", order: event.decision.dailyGoal, at });
-      next.dailyGoals = [...(next.dailyGoals ?? []), goal];
-      logDailyGoal(next.childId, goal);
+      // A plan to the test brings one goal per planned day (ticket 2026-12-11-plan-to-the-test).
+      const { goals, plan } = goalsFromOrder({ childId: next.childId, homeworkId: next.homeworkId, goalId: `${next.homeworkId}:decision:r${current.revision + 1}:goal`,
+        domain: next.domain, stage: "next-board", order: event.decision.dailyGoal, at });
+      next.dailyGoals = [...(next.dailyGoals ?? []), ...goals];
+      for (const goal of goals) logDailyGoal(next.childId, goal);
+      if (plan) { next.testPlans = [...(next.testPlans ?? []), plan]; logTestPlan(next.childId, next.homeworkId, plan); }
     }
     // The parent's signal (2026-11-16): a concept the Planner calls 0.8 or more is ready for paper done alone.
     if (event.decision.readyOnPaper?.length) {
@@ -2145,9 +2191,11 @@ export function transitionLearningCycle(
     const tries = current.decisionHistory.filter(row => row.eventType === "not_ready_paid_retry_authorized" && row.reason.startsWith(paidRetryReasonPrefix(node.nodeId))).length;
     const approvals = tries - neverSentRebuilds(current, node.nodeId);
     if (tries >= MAX_STOP_REBUILD_TRIES) throw new Error(`cut_off_stop_retry_not_eligible:${node.nodeId}:too_many_tries`);
-    const refusal = !(node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) || node.notReadyReason?.startsWith(LOST_BIND_STOP_REASON) || node.notReadyReason?.startsWith(REFUSED_STOP_REASON)) ? `reason:${node.notReadyReason ?? "ready"}`
+    // An owner rebuild is asked for by name each time, one per run (the run refuses a stop it already rebuilt).
+    const ownerRebuild = Boolean(node.notReadyReason?.startsWith(OWNER_REBUILD_STOP_REASON));
+    const refusal = !(ownerRebuild || node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) || node.notReadyReason?.startsWith(LOST_BIND_STOP_REASON) || node.notReadyReason?.startsWith(REFUSED_STOP_REASON)) ? `reason:${node.notReadyReason ?? "ready"}`
       : node.artifactBinding ? "already_bound" : !next.boards || !currentBoardInstance(next).nodeIds.includes(node.nodeId) ? "not_on_current_board" : !event.reason.trim() ? "reason_required"
-      : approvals >= 2 ? "already_approved_twice" : approvals === 1 && !node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) ? "already_approved_and_not_cut_off" : "";
+      : ownerRebuild ? "" : approvals >= 2 ? "already_approved_twice" : approvals === 1 && !node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) ? "already_approved_and_not_cut_off" : "";
     if (refusal) throw new Error(`cut_off_stop_retry_not_eligible:${node.nodeId}:${refusal}`);
     node.notReadyReason = `paid_retry_in_progress:r${current.revision + 1}`;
     reason = `${paidRetryReasonPrefix(node.nodeId)} ${event.reason.trim()}`;
@@ -2255,7 +2303,9 @@ export function transitionLearningCycle(
   assertPublishedBoardsImmutable(current, next);
   atomicWrite(cyclePath(next.childId, next.homeworkId, opts), next);
   appendDecisionTrace(next, decision, opts);
+  bondLocksAtLockTime(current, next);
   mirrorMathAnswers(current, next); // contract 71: every math answer also in her chart; never throws
+  mirrorGameLibrary(current, next); // her games built, placed, judged and retired, also in her chart; never throws
   return next;
 }
 
@@ -2407,6 +2457,7 @@ export function projectLearningCycle(
     activities:nodePlan.map(node => ({...node,...encounterOf(boardNodes.find(item => item.nodeId === node.id)),verified:boardNodes.find(item => item.nodeId === node.id)?.artifactBinding?.validationStatus === "passed",wordRadarConfig:node.wordRadarConfig ? {...node.wordRadarConfig} : undefined,state:boardNodes.find(item => item.nodeId === node.id)?.state})),
     selections:cycle.routeSelection?.choices,companion:{id:"elli",name:"Elli"},
     notReady:Object.fromEntries(boardNodes.flatMap(node=> { const reason = node.notReadyReason ?? unavailableActivityReason(node); return reason ? [[node.nodeId,reason]] : []; })),
+    optional:optionalNodeIds(cycle),
   }) : buildAdventureBoardFromActiveSessionPlan({
     plan: {
       ...activeSessionPlan,

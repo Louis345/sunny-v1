@@ -4,11 +4,21 @@ import { resolveChildContextDir } from "../utils/contextRoot";
 import type { LearningCycleRecordV2, LearningCycleRepositoryOptions } from "./learningCycleRepository";
 import { observationNode } from "./observationNode";
 
-/** The Planner's own note on a game she played, and why (2026-11-10). Contract 64 (owner 2026-11-28) adds repair,
- * rebuild, demote and not enough yet, the one change a repair makes, and a two-line bet: a play line (interaction only)
- * and a learning line (scored only by her later first tries on her own). "fix" is kept for notes saved before. */
-export type GameVerdict = "keep" | "fix" | "retire" | "repair" | "rebuild" | "demote" | "not_enough_yet";
-export type GameNote = { nodeId: string; verdict: GameVerdict; why: string; change?: string; playLine?: string; learningLine?: string };
+/** What can happen to a game next: one list for every game (owner, 2026-12-07). new: a game she has never seen (every
+ * Quest and Boss); reuse: the same game with new content behind it; repair: one named problem fixed; enhance: one named
+ * improvement; retire: off her shelf; watch: too little to tell. The Planner picks from her evidence. */
+export const GAME_VERDICTS = ["new", "reuse", "repair", "enhance", "retire", "watch"] as const;
+export type GameVerdict = typeof GAME_VERDICTS[number];
+/** Verdicts saved before 2026-12-07 keep their meaning when read. */
+const LEGACY_VERDICTS: Record<string, GameVerdict> = { keep: "reuse", fix: "repair", rebuild: "new", demote: "retire", not_enough_yet: "watch" };
+export type SavedGameVerdict = GameVerdict | "keep" | "fix" | "rebuild" | "demote" | "not_enough_yet";
+export function normalizeGameVerdict(verdict: unknown): GameVerdict | undefined {
+  const value = String(verdict);
+  return (GAME_VERDICTS as readonly string[]).includes(value) ? value as GameVerdict : LEGACY_VERDICTS[value];
+}
+/** The Planner's own note on a game she played, and why (2026-11-10), with the one change a repair or enhance makes and a
+ * two-line bet: a play line (interaction only) and a learning line (scored only by her later first tries on her own). */
+export type GameNote = { nodeId: string; verdict: SavedGameVerdict; why: string; change?: string; playLine?: string; learningLine?: string };
 type Obs = LearningCycleRecordV2["observations"][number];
 export type FirstTries = { items: number; alone: number; aloneRight: number; helped: number; unknown: number };
 
@@ -50,30 +60,38 @@ export function gameTrackRecord(cycle: LearningCycleRecordV2, opts: Pick<Learnin
     const note = notes.get(node.nodeId);
     return { nodeId: node.nodeId, title: node.title, game: String(node.implementationType ?? node.mechanic), answers: answers.length, right: answers.filter(row => row.result.correct).length,
       firstTries: firstTriesOf(answers), answerForm: answerFormOf(node),
-      minutesToFirstAnswer: minutes.get(node.title) ?? null, ...(note ? { tutorNote: `${note.verdict}: ${note.why}` } : {}) };
+      minutesToFirstAnswer: minutes.get(node.title) ?? null, ...(note ? { tutorNote: `${normalizeGameVerdict(note.verdict) ?? note.verdict}: ${note.why}` } : {}) };
   });
 }
 
 export type ShelfGame = { ref: string; title: string; homeworkId: string; playedOn: string; answerForm: string; answers: number; right: number; firstTries: FirstTries; latestVerdict?: string };
 
 /** Her shelf (contract 64): the games Sunny built for her that she played on her earlier homework in this subject,
- * as a view over her own cycles. Never Quest or Boss (they are the yardstick), never her twin's. Code lists; the
- * Planner chooses. A game is named `<homeworkId>/<nodeId>`. */
+ * as a view over her own cycles, never her twin's. Her finished Quest and Boss games join it (owner, 2026-12-07): they
+ * come back only on practice stops, never as a Quest or Boss. Code lists; the Planner chooses. A game is named
+ * `<homeworkId>/<nodeId>`. */
 export function shelfFrom(cycles: LearningCycleRecordV2[], current: { childId: string; homeworkId: string; domain?: string }): ShelfGame[] {
   return cycles.filter(cycle => cycle.childId === current.childId && cycle.homeworkId !== current.homeworkId && (cycle.domain ?? "") === (current.domain ?? ""))
     .flatMap(cycle => {
       const notes = new Map<string, GameNote>();
       for (const decision of cycle.decisionHistory ?? []) for (const note of decision.gameNotes ?? []) notes.set(note.nodeId, note);
       return cycle.nodes.filter(node => node.state === "completed" && node.implementationType === "generated-game" && node.artifactBinding?.localArtifactPath
-        && !(node as { encounter?: string }).encounter && node.role !== "quest" && node.role !== "boss")
+        && node.role !== "mystery")
         .map(node => {
           const answers = cycle.observations.filter(row => observationNode(cycle, row)?.nodeId === node.nodeId && typeof row.result?.correct === "boolean");
           const note = notes.get(node.nodeId);
           return { ref: `${cycle.homeworkId}/${node.nodeId}`, title: node.title, homeworkId: cycle.homeworkId,
             playedOn: answers.map(row => row.observedAt).sort()[0]?.slice(0, 10) ?? "", answerForm: answerFormOf(node), answers: answers.length,
-            right: answers.filter(row => row.result.correct).length, firstTries: firstTriesOf(answers), ...(note ? { latestVerdict: `${note.verdict}: ${note.why}` } : {}) };
+            right: answers.filter(row => row.result.correct).length, firstTries: firstTriesOf(answers), ...(note ? { latestVerdict: `${normalizeGameVerdict(note.verdict) ?? note.verdict}: ${note.why}` } : {}) };
         });
     }).sort((a, b) => b.playedOn.localeCompare(a.playedOn));
+}
+
+/** The Quest and Boss games she has already had in this subject (her latest 20), so the next one is new (owner, 2026-12-07). */
+export function encounterHistory(cycles: LearningCycleRecordV2[], current: { childId: string; domain?: string }): string[] {
+  return cycles.filter(cycle => cycle.childId === current.childId && (cycle.domain ?? "") === (current.domain ?? ""))
+    .flatMap(cycle => cycle.nodes.filter(node => (node.role === "quest" || node.role === "boss") && node.artifactBinding).map(node => `${node.title} (${node.role})`))
+    .filter((line, index, all) => all.indexOf(line) === index).slice(-20);
 }
 
 /** Her saved cycles in one subject, read from her folder, for the shelf. A damaged file is skipped. */
@@ -95,11 +113,12 @@ export function verdictTrackRecord(cycles: LearningCycleRecordV2[]) {
     if (!node) continue;
     const own = cycle.observations.filter(row => observationNode(cycle, row)?.nodeId === node.nodeId);
     const items = new Set(own.map(row => row.itemId));
-    const row = tally.get(note.verdict) ?? { notes: 0, before: [], after: [] };
+    const verdict = normalizeGameVerdict(note.verdict) ?? note.verdict;
+    const row = tally.get(verdict) ?? { notes: 0, before: [], after: [] };
     row.notes += 1;
     row.before.push(...own.filter(obs => obs.observedAt < decision.createdAt));
     row.after.push(...cycle.observations.filter(obs => items.has(obs.itemId) && obs.observedAt >= decision.createdAt));
-    tally.set(note.verdict, row);
+    tally.set(verdict, row);
   }
   const summary = (rows: Obs[]) => { const t = firstTriesOf(rows); return { alone: t.alone, aloneRight: t.aloneRight, of: t.items }; };
   return [...tally.entries()].map(([verdict, row]) => ({ verdict, notes: row.notes, before: summary(row.before), after: summary(row.after) }));

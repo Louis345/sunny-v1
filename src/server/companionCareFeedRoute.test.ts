@@ -18,11 +18,6 @@ const plan: CompanionCarePlan = {
     thoughtClarity: 0.3,
     lastSeenAt: "2026-05-04T00:00:00.000Z",
   },
-  memory: {
-    firstMetAt: "2026-05-01T00:00:00.000Z",
-    previousSeenAt: "2026-05-03T00:00:00.000Z",
-    lastThingTheyWorkedOn: "spelling",
-  },
   inventory: { food: [], careItems: [] },
   economy: { coins: 12, storeUnlocks: [] },
   updatedAt: "2026-05-04T00:00:00.000Z",

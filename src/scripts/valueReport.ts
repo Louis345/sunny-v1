@@ -6,6 +6,7 @@ import { chartPath } from "../chart/guard";
 import { exportEvents } from "../chart/exportEvents";
 import type { ChartEvent } from "../chart/eventTypes";
 import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
+import { boardWaits, renderBoardWaits } from "../engine/boardWaits";
 import { buildValueReport, renderValueReport } from "../engine/valueReport";
 import { resolveChildContextDir } from "../utils/contextRoot";
 
@@ -13,6 +14,7 @@ import { resolveChildContextDir } from "../utils/contextRoot";
  * Does Sunny work? (contract 71). Read-only: her learning cycles and her chart in, a markdown (or --json) report out.
  *
  *   npm run sunny:report:value -- --child ila [--subject spelling|math] [--since 2026-11-01] [--json]
+ *   npm run sunny:report:value -- --child <id> --board-waits [--since 2026-12-01]   (SPEED-01: the wait between boards)
  */
 export function readCycles(childId: string, rootDir?: string): LearningCycleRecordV2[] {
   const dir = path.join(resolveChildContextDir(childId, { rootDir }), "homework", "cycles");
@@ -49,13 +51,19 @@ if (require.main === module) {
   try {
     const childId = arg("child")?.toLowerCase();
     const since = arg("since");
-    if (!childId) throw new Error("usage: --child <id> [--subject spelling|math] [--since YYYY-MM-DD] [--json]");
+    if (!childId) throw new Error("usage: --child <id> [--subject spelling|math] [--since YYYY-MM-DD] [--json] [--board-waits]");
     if (since && !/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error("--since must be YYYY-MM-DD");
     const cycles = readCycles(childId);
     const chart = readChartEvents(childId);
-    const report = buildValueReport({ childId, cycles, events: chart.events, chartAvailable: chart.available, subject: arg("subject")?.toLowerCase(), since });
-    console.error(` 🎮 [value-report] [built] [ok] child=${childId} assignments=${report.assignments.length} chart=${chart.available}`);
-    process.stdout.write(`${argv.includes("--json") ? JSON.stringify(report, null, 2) : renderValueReport(report)}\n`);
+    if (argv.includes("--board-waits")) {
+      const waits = boardWaits(cycles, chart.events, { since });
+      console.error(` 🎮 [value-report] [board-waits] [ok] child=${childId} boards=${waits.transitions.length} chart=${chart.available}`);
+      process.stdout.write(`${argv.includes("--json") ? JSON.stringify(waits, null, 2) : renderBoardWaits(waits)}\n`);
+    } else {
+      const report = buildValueReport({ childId, cycles, events: chart.events, chartAvailable: chart.available, subject: arg("subject")?.toLowerCase(), since });
+      console.error(` 🎮 [value-report] [built] [ok] child=${childId} assignments=${report.assignments.length} chart=${chart.available}`);
+      process.stdout.write(`${argv.includes("--json") ? JSON.stringify(report, null, 2) : renderValueReport(report)}\n`);
+    }
   } catch (error) {
     console.error(` 🎮 [value-report] [built] [failed] reason=${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

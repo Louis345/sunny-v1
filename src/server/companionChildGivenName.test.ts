@@ -101,11 +101,12 @@ function seedIla(root: string): void {
   });
 }
 
+// 12/16 (Part 4): rememberWhatChildCallsMe became note kind name_she_gave_me; the same store and protection.
 const rememberRole = {
   type: "tool_use",
   id: "tu_name",
-  name: "rememberWhatChildCallsMe",
-  input: { name: "aerospace princess", kind: "role", childWords: "So you are aerospace princess, right?" },
+  name: "note",
+  input: { kind: "name_she_gave_me", text: "aerospace princess", role: true, herWords: "So you are aerospace princess, right?" },
 };
 
 function systemOf(params: Record<string, unknown> | undefined): string {
@@ -131,6 +132,8 @@ describe("the child can name or shape her companion", () => {
     anthropic.nextContent.length = 0;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-child-given-name-"));
     roots.push(root);
+    // Part 5b: what she calls her companion is a row in her chart, kept in a temp folder here.
+    process.env.SUNNY_CHART_DIR = path.join(root, "charts");
     seedIla(root);
     process.chdir(root);
   });
@@ -169,7 +172,8 @@ describe("the child can name or shape her companion", () => {
   it("the companion can record a role she gives it, and the next call honors it", async () => {
     anthropic.nextContent.push([{ type: "text", text: "Yes! Your aerospace princess, reporting for duty!" }, rememberRole]);
     expect(await post("talk", "So you are aerospace princess, right?")).toBe(200);
-    expect(toolNamesOf(anthropic.createCalls[0])).toContain("rememberWhatChildCallsMe");
+    expect(toolNamesOf(anthropic.createCalls[0])).toContain("note");
+    expect(toolNamesOf(anthropic.createCalls[0]).length).toBeLessThanOrEqual(5);
 
     expect(readCompanionCareMemoryForPrompt("ila", "hikari")?.childGivenNames).toEqual([
       expect.objectContaining({ name: "aerospace princess", kind: "role" }),
@@ -184,7 +188,8 @@ describe("the child can name or shape her companion", () => {
   it("the streaming FaceTime route offers and records it too", async () => {
     anthropic.nextContent.push([{ type: "text", text: "Aerospace princess, ready!" }, rememberRole]);
     expect(await post("talk/stream", "So you are aerospace princess, right?")).toBe(200);
-    expect(toolNamesOf(anthropic.streamCalls[0])).toContain("rememberWhatChildCallsMe");
+    expect(toolNamesOf(anthropic.streamCalls[0])).toContain("note");
+    expect(toolNamesOf(anthropic.streamCalls[0]).length).toBeLessThanOrEqual(5);
     expect(readCompanionCareMemoryForPrompt("ila", "hikari")?.childGivenNames?.[0]?.name).toBe("aerospace princess");
   });
 

@@ -1,0 +1,390 @@
+import express from "express";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import type { AddressInfo } from "net";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { registerBonusRoutes, type BonusRouteDeps } from "./bonusRoutes";
+import { generateBlindCheck } from "./blindCheck";
+import { clearFocus, setUrgentFocus } from "./bonusFocus";
+import { readBonusState, writeBonusState } from "./bonusStore";
+
+const okLesson = `<!doctype html><html><body><script>parent.postMessage({ type: "bonus_complete", right: 4, total: 5 }, "*");</script></body></html>`;
+
+describe("bonus routes", () => {
+  const roots: string[] = [];
+  const servers: Array<{ close: () => void }> = [];
+  afterEach(() => {
+    for (const server of servers.splice(0)) server.close();
+    for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function start(overrides: Partial<BonusRouteDeps> = {}) {
+    const contextRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-bonus-"));
+    roots.push(contextRoot);
+    const deps: BonusRouteDeps = {
+      contextRoot,
+      env: { SUNNY_BONUS_NODE: "demo-child" },
+      now: () => new Date("2026-12-09T18:00:00.000Z"),
+      loadChart: () => ({ identity: { displayName: "Kid" }, childVoice: { said: ["likes chess"] } }),
+      deliver: vi.fn(async ({ firstBonus }) => ({
+        ...(firstBonus ? { plan: { plannedBonuses: 3, spacingDays: [0, 0, 0] } } : {}),
+        bet: { plan: "p", why: "w", expectedScore: 7 },
+        lessonHtml: okLesson,
+        usage: { inputTokens: 1000, outputTokens: 2000 },
+      })),
+      grantPrize: vi.fn(),
+      prizeReady: () => true,
+      ...overrides,
+    };
+    const app = express();
+    app.use(express.json({ limit: "2mb" }));
+    registerBonusRoutes(app, deps);
+    const server = app.listen(0);
+    servers.push(server);
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const get = async (route: string) => { const res = await fetch(base + route); return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? await res.json() as any : await res.text() }; };
+    const post = async (route: string, body: unknown) => { const res = await fetch(base + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: res.status, body: await res.json() as any }; };
+    return { deps, get, post, contextRoot };
+  }
+
+  async function answerDay0(post: (r: string, b: unknown) => Promise<{ status: number; body: any }>) {
+    for (const skill of ["rounding", "three-digit-subtraction"] as const) {
+      const check = generateBlindCheck({ childId: "demo-child", skill, checkpoint: "day0" });
+      for (const [i, item] of check.items.entries()) {
+        const res = await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill, itemId: item.id, response: i < 3 ? String(item.answer) : "0" });
+        expect(res.status).toBe(200);
+      }
+    }
+  }
+
+  async function settle(get: (r: string) => Promise<{ status: number; body: any }>) {
+    for (let i = 0; i < 20; i++) {
+      const res = await get("/api/bonus/demo-child");
+      if (res.body.phase !== "building") return res;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error("bonus build never settled");
+  }
+
+  it("is off for a child not listed in SUNNY_BONUS_NODE", async () => {
+    const { get } = start();
+    expect((await get("/api/bonus/other-child")).body).toEqual({ enabled: false });
+  });
+
+  it("starts with the day-0 rounding check and never sends answers to the page", async () => {
+    const { get } = start();
+    const res = await get("/api/bonus/demo-child");
+    expect(res.body).toMatchObject({ enabled: true, phase: "check", checkpoint: "day0", skill: "rounding" });
+    expect(res.body.items).toHaveLength(10);
+    expect(JSON.stringify(res.body.items)).not.toContain("answer");
+  });
+
+  it("grades a check, refuses the wrong one, then builds the first bonus", async () => {
+    const { get, post, deps } = start();
+    const wrong = await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "three-digit-subtraction", itemId: "three-digit-subtraction:day0:1", response: "5" });
+    expect(wrong.status).toBe(409);
+    await answerDay0(post);
+    const ready = await settle(get);
+    expect(ready.body).toMatchObject({ phase: "ready", meter: { filled: 0, total: 3, unlocked: false }, prize: { id: "game:chess" } });
+    expect(ready.body.lessonUrl).toMatch(/^\/api\/bonus\/demo-child\/lesson\//);
+    expect(deps.deliver).toHaveBeenCalledTimes(1);
+    const lesson = await get(ready.body.lessonUrl);
+    expect(lesson.body).toContain("bonus_complete");
+  });
+
+  it("saves each answer as she gives it, so leaving halfway loses nothing", async () => {
+    const { get, post, contextRoot } = start();
+    const items = generateBlindCheck({ childId: "demo-child", skill: "rounding", checkpoint: "day0" }).items;
+    const first = await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: items[0].id, response: String(items[0].answer) });
+    expect(first.body).toMatchObject({ saved: true, finished: false });
+    const back = await get("/api/bonus/demo-child");
+    expect(back.body).toMatchObject({ phase: "check", skill: "rounding", answered: [items[0].id] });
+    const stray = await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: "not-an-item", response: "1" });
+    expect(stray.status).toBe(400);
+    for (const item of items.slice(1)) await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: item.id, response: "0" });
+    const state = JSON.parse(fs.readFileSync(path.join(contextRoot, "demo-child", "bonus", "state.json"), "utf8"));
+    expect(state.partial ?? null).toBeNull();
+    expect(state.checks[0]).toMatchObject({ skill: "rounding", checkpoint: "day0", right: 1, total: 10 });
+    expect(state.checks[0].answers[0]).toMatchObject({ itemId: items[0].id, correct: true });
+    expect(typeof state.checks[0].answers[0].answeredAt).toBe("string");
+    expect((await get("/api/bonus/demo-child")).body).toMatchObject({ phase: "check", skill: "three-digit-subtraction", answered: [] });
+  });
+
+  it("fills one bar per finished bonus whatever the score and grants chess once on the last bar", async () => {
+    const { get, post, deps } = start();
+    await answerDay0(post);
+    for (let i = 1; i <= 3; i++) {
+      const ready = await settle(get);
+      expect(ready.body.phase).toBe("ready");
+      const done = await post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 0, total: 5 });
+      expect(done.status).toBe(200);
+      expect(done.body.meter.filled).toBe(i);
+    }
+    const end = await get("/api/bonus/demo-child");
+    expect(end.body).toMatchObject({ phase: "complete", meter: { filled: 3, total: 3, unlocked: true } });
+    expect(deps.grantPrize).toHaveBeenCalledTimes(1);
+    expect(deps.grantPrize).toHaveBeenCalledWith("demo-child", "game:chess");
+  });
+
+  it("gives the tutor one repair round, then shows not ready instead of breaking", async () => {
+    const deliver = vi.fn(async () => ({ plan: { plannedBonuses: 3, spacingDays: [0, 1, 2] }, bet: { plan: "p", why: "w", expectedScore: 7 }, lessonHtml: "<html>no report</html>", usage: { inputTokens: 1, outputTokens: 1 } }));
+    const { get, post } = start({ deliver });
+    await answerDay0(post);
+    const res = await settle(get);
+    expect(res.body).toMatchObject({ phase: "not-ready" });
+    expect(deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it("speaks a lesson line in her companion's ElevenLabs voice and caches it", async () => {
+    const speak = vi.fn(async () => Buffer.from("ID3-fake-mp3"));
+    const { contextRoot } = start({ speak });
+    const app = express(); app.use(express.json());
+    registerBonusRoutes(app, { contextRoot, env: { SUNNY_BONUS_NODE: "demo-child" }, now: () => new Date(), loadChart: () => ({}), deliver: vi.fn(), grantPrize: vi.fn(), speak });
+    const server = app.listen(0); servers.push(server);
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/bonus/demo-child/say`;
+    const say = () => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "Bo hops to the closest house." }) });
+    const first = await say();
+    expect(first.headers.get("content-type")).toContain("audio/mpeg");
+    expect(Buffer.from(await first.arrayBuffer()).toString()).toBe("ID3-fake-mp3");
+    await say();
+    expect(speak).toHaveBeenCalledTimes(1);
+    const empty = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "" }) });
+    expect(empty.status).toBe(400);
+  });
+
+  it("records each check and bonus in the event log the verdict reads", async () => {
+    const { get, post, contextRoot } = start();
+    await answerDay0(post);
+    const ready = await settle(get);
+    await post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 2, total: 5 });
+    const events = fs.readFileSync(path.join(contextRoot, "demo-child", "bonus", "events.ndjson"), "utf8").trim().split("\n").map((l) => JSON.parse(l).type);
+    expect(events).toEqual(["check_taken", "check_taken", "bonus_built", "bonus_finished"]);
+  });
+
+  it("retries a failed tutor call once (BONUS-02), then shows not ready", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      let calls = 0;
+      const flaky = vi.fn(async () => {
+        calls++;
+        if (calls === 1) throw new Error("planner_stream_stalled silent_ms=120000");
+        return { plan: { plannedBonuses: 3, spacingDays: [0, 0, 0] }, bet: { plan: "p", why: "w", expectedScore: 7 }, lessonHtml: okLesson, usage: { inputTokens: 1, outputTokens: 1 } };
+      });
+      const first = start({ deliver: flaky });
+      await answerDay0(first.post);
+      expect((await settle(first.get)).body.phase).toBe("ready");
+      expect(flaky).toHaveBeenCalledTimes(2);
+
+      const dead = vi.fn(async () => { throw new Error("Request was aborted."); });
+      const second = start({ deliver: dead });
+      await answerDay0(second.post);
+      expect((await settle(second.get)).body.phase).toBe("not-ready");
+      expect(dead).toHaveBeenCalledTimes(2);
+    } finally { err.mockRestore(); }
+  });
+
+  describe("urgent focus (BONUS-02)", () => {
+    const cycle = {
+      homeworkId: "hw-math-demo", domain: "math",
+      assignment: { title: "Chapter practice", targets: ["round to tens"] },
+      observations: [{ observationId: "o1", sourceId: "node-a", itemId: "i1", prompt: "Round 47 to the nearest ten", childResponse: "40", result: { correct: false }, provenance: "independent_probe", observedAt: "2026-12-11T10:00:00.000Z" }],
+      decisionHistory: [{ decisionId: "d1", reason: "rounds 5-9 down", createdAt: "2026-12-11T00:00:00.000Z" }],
+      nodes: [{ nodeId: "node-a", title: "Halfway Hop", focus: "rounds up from 5", state: "completed" }],
+    };
+
+    async function focused(overrides: Partial<BonusRouteDeps> = {}) {
+      const loadCycle = vi.fn(() => cycle as never);
+      const ctx = start({ loadCycle, ...overrides });
+      const state = setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "test soon", setBy: "owner" }, new Date("2026-12-09T17:00:00.000Z"));
+      writeBonusState(state, ctx.contextRoot);
+      return { ...ctx, loadCycle };
+    }
+
+    it("skips the blind checks and asks the tutor with her homework record", async () => {
+      const log = vi.spyOn(console, "log");
+      try {
+        const { get, deps, loadCycle } = await focused();
+        const ready = await settle(get);
+        expect(ready.body).toMatchObject({ phase: "ready", bonusId: "u1-1", meter: { filled: 0, total: 3 } });
+        expect(loadCycle).toHaveBeenCalledWith("demo-child", "hw-math-demo");
+        const ask = (deps.deliver as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+        expect(ask.urgent.wrongAnswers[0]).toMatchObject({ prompt: "Round 47 to the nearest ten", herAnswer: "40" });
+        expect(ask.urgent.why).toBe("test soon");
+        const lines = log.mock.calls.map((c) => String(c[0]));
+        expect(lines.some((l) => l.includes("[bonus] [tutor] [building] child=demo-child focus=urgent homework=hw-math-demo"))).toBe(true);
+        expect(lines.some((l) => l.includes("[bonus] [tutor] [ready] child=demo-child bonus=u1-1 focus=urgent"))).toBe(true);
+      } finally { log.mockRestore(); }
+    });
+
+    it("refuses a check answer while urgent: no extra checks for her", async () => {
+      const { post } = await focused();
+      const item = generateBlindCheck({ childId: "demo-child", skill: "rounding", checkpoint: "day0" }).items[0]!;
+      expect((await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: item.id, response: "1" })).status).toBe(409);
+    });
+
+    // CHESS-01 (owner, 2026-12-12): chess is the reward for finishing a tutor session, so in urgent focus the FIRST
+    // finished lesson grants it and plays the unlock; the rest of the lessons still fill their bars.
+    it("fills one bar per finished urgent lesson, grants the prize on the first one only, and leaves the experiment untouched", async () => {
+      const { get, post, deps, contextRoot } = await focused();
+      const before = readBonusState("demo-child", contextRoot);
+      for (let i = 1; i <= 3; i++) {
+        const ready = await settle(get);
+        expect(ready.body.phase).toBe("ready");
+        await post("/api/bonus/demo-child/start", { bonusId: ready.body.bonusId });
+        const done = await post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 4 });
+        expect(done.body.meter.filled).toBe(i);
+        expect(done.body.unlocked).toBe(i === 1);
+        expect(deps.grantPrize).toHaveBeenCalledTimes(1);
+        expect((await get("/api/bonus/demo-child")).body.prizeCeremony).toBeFalsy(); // it played at the finish, never owed
+      }
+      expect((await get("/api/bonus/demo-child")).body).toMatchObject({ phase: "complete", meter: { filled: 3, total: 3, unlocked: true } });
+      expect(deps.grantPrize).toHaveBeenCalledTimes(1);
+      const after = readBonusState("demo-child", contextRoot);
+      expect({ cycle: after.cycle, plan: after.plan, checks: after.checks, bonuses: after.bonuses }).toEqual({ cycle: before.cycle, plan: before.plan, checks: before.checks, bonuses: before.bonuses });
+      expect(after.focus?.lessons.map((l) => l.bonusId)).toEqual(["u1-1", "u1-2", "u1-3"]);
+    });
+
+    it("records practice answers as practice from the bonus tutor, never as checks", async () => {
+      const { get, post, contextRoot } = await focused();
+      const ready = await settle(get);
+      const res = await post("/api/bonus/demo-child/practice", { bonusId: ready.body.bonusId, correct: false, prompt: "Round 47", response: "40", itemId: "i1" });
+      expect(res.status).toBe(200);
+      const events = fs.readFileSync(path.join(contextRoot, "demo-child", "bonus", "events.ndjson"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+      expect(events.find((e) => e.type === "practice_answer")).toMatchObject({ provenance: "practice", source: "bonus-tutor", bonusId: "u1-1", homeworkId: "hw-math-demo", correct: false, response: "40", itemId: "i1" });
+      expect(readBonusState("demo-child", contextRoot).checks).toEqual([]);
+    });
+
+    it("after the lesson, a code-made transfer check on never-seen numbers, saved one answer at a time, first try only, tagged by its maker", async () => {
+      const log = vi.spyOn(console, "log");
+      try {
+        const divisionCycle = { ...cycle, observations: [
+          { observationId: "o1", sourceId: "node-a", itemId: "i1", prompt: "4 ÷ 4 = ?", childResponse: "1", result: { correct: true }, provenance: "practice", observedAt: "2026-12-11T10:00:00.000Z" },
+          { observationId: "o2", sourceId: "node-a", itemId: "i2", prompt: "3 ÷ 3 = ?", childResponse: "5", result: { correct: false }, provenance: "independent_probe", observedAt: "2026-12-11T10:01:00.000Z" },
+        ] };
+        const ctx = start({ loadCycle: vi.fn(() => divisionCycle as never) });
+        writeBonusState(setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "test soon", setBy: "owner", transferSkill: "division-rules" }, new Date("2026-12-09T17:00:00.000Z")), ctx.contextRoot);
+        const ready = await settle(ctx.get);
+        const done = await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 3, total: 3 });
+        expect(done.body.meter.filled).toBe(1); // prize credit unchanged: the lesson fills the bar
+        const check = await ctx.get("/api/bonus/demo-child");
+        expect(check.body).toMatchObject({ phase: "check", checkpoint: "t1-1", skill: "division-rules", answered: [] });
+        expect(check.body.items).toHaveLength(6);
+        expect(JSON.stringify(check.body.items)).not.toContain("answer");
+        for (const item of check.body.items as Array<{ prompt: string }>) expect(item.prompt).not.toMatch(/(^|\D)[34] ÷/);
+
+        const items = check.body.items as Array<{ id: string }>;
+        const first = await ctx.post("/api/bonus/demo-child/answer", { checkpoint: "t1-1", skill: "division-rules", itemId: items[0]!.id, response: "1" });
+        expect(first.body).toMatchObject({ saved: true, finished: false });
+        const again = await ctx.post("/api/bonus/demo-child/answer", { checkpoint: "t1-1", skill: "division-rules", itemId: items[0]!.id, response: "5" });
+        expect(again.status).toBe(409); // first try only
+        expect((await ctx.get("/api/bonus/demo-child")).body.answered).toEqual([items[0]!.id]);
+        for (const item of items.slice(1)) await ctx.post("/api/bonus/demo-child/answer", { checkpoint: "t1-1", skill: "division-rules", itemId: item.id, response: "0" });
+
+        const state = readBonusState("demo-child", ctx.contextRoot);
+        const record = state.focus!.transferChecks![0]!;
+        expect(record).toMatchObject({ checkId: "t1-1", afterBonusId: "u1-1", homeworkId: "hw-math-demo", maker: "bonus-tutor", total: 6 });
+        expect(record.answers[0]).toMatchObject({ response: "1", correct: true, assistance: "unassisted", attempt: "first", maker: "bonus-tutor", homeworkId: "hw-math-demo", provenance: "independent_transfer_check" });
+        expect(state.checks).toEqual([]); // never mixed into the experiment's blind checks
+        const lines = log.mock.calls.map((c) => String(c[0]));
+        expect(lines.some((l) => new RegExp(`\\[bonus\\] \\[transfer-check\\] \\[graded\\] child=demo-child maker=bonus-tutor right=${record.right}/6`).test(l))).toBe(true);
+        const events = fs.readFileSync(path.join(ctx.contextRoot, "demo-child", "bonus", "events.ndjson"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+        expect(events.find((e) => e.type === "transfer_check_graded")).toMatchObject({ maker: "bonus-tutor", homeworkId: "hw-math-demo", checkId: "t1-1", right: record.right, total: 6 });
+        expect((await settle(ctx.get)).body.phase).toBe("ready"); // then the next urgent lesson
+      } finally { log.mockRestore(); }
+    });
+
+    it("never asks a transfer item with a number from the lesson she just had", async () => {
+      const inLesson = Array.from({ length: 98 }, (_, i) => i + 2).filter((n) => n !== 57); // 2..99 except 57
+      const lessonHtml = `<html><body><script>const items=${JSON.stringify(inLesson)};parent.postMessage({ type: "bonus_complete", right: 1, total: 1 }, "*");</script></body></html>`;
+      const deliver = vi.fn(async () => ({ plan: { plannedBonuses: 3, spacingDays: [0, 0, 0] }, bet: { plan: "p", why: "w", expectedScore: 7 }, lessonHtml, usage: { inputTokens: 1, outputTokens: 1 } }));
+      const ctx = start({ deliver, loadCycle: vi.fn(() => cycle as never) });
+      writeBonusState(setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "w", setBy: "owner", transferSkill: "division-rules" }, new Date("2026-12-09T17:00:00.000Z")), ctx.contextRoot);
+      const ready = await settle(ctx.get);
+      await ctx.post("/api/bonus/demo-child/practice", { bonusId: ready.body.bonusId, correct: true, prompt: "practice", response: "57000" });
+      await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 1 });
+      const check = await ctx.get("/api/bonus/demo-child");
+      expect(check.body.items[0].prompt).toBe("57 ÷ 57 = ?");
+    });
+
+    it("ignores an empty answer on the transfer check", async () => {
+      const ctx = start({ loadCycle: vi.fn(() => cycle as never) });
+      writeBonusState(setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "w", setBy: "owner", transferSkill: "division-rules" }, new Date("2026-12-09T17:00:00.000Z")), ctx.contextRoot);
+      const ready = await settle(ctx.get);
+      await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 1 });
+      const check = await ctx.get("/api/bonus/demo-child");
+      const empty = await ctx.post("/api/bonus/demo-child/answer", { checkpoint: check.body.checkpoint, skill: check.body.skill, itemId: check.body.items[0].id, response: "  " });
+      expect(empty.status).toBe(400);
+      expect((await ctx.get("/api/bonus/demo-child")).body.answered).toEqual([]);
+    });
+
+    describe("prize waits until its game is installed", () => {
+      const oneLesson = vi.fn(async () => ({ plan: { plannedBonuses: 1, spacingDays: [0] }, bet: { plan: "p", why: "w", expectedScore: 7 }, lessonHtml: okLesson, usage: { inputTokens: 1, outputTokens: 1 } }));
+
+      it("fills the meter, grants nothing and logs waiting; later grants once and plays the ceremony once", async () => {
+        const log = vi.spyOn(console, "log");
+        try {
+          let installed = false;
+          const ctx = start({ deliver: oneLesson, prizeReady: () => installed });
+          writeBonusState(setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "w", setBy: "owner" }, new Date("2026-12-09T17:00:00.000Z")), ctx.contextRoot);
+          const ready = await settle(ctx.get);
+          const done = await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 1 });
+          expect(done.body).toMatchObject({ meter: { filled: 1, total: 1, unlocked: false }, unlocked: false });
+          expect(ctx.deps.grantPrize).not.toHaveBeenCalled();
+          expect(log.mock.calls.map((c) => String(c[0])).some((l) => l.includes("[bonus] [prize] [waiting] prize=game:chess reason=game_not_installed"))).toBe(true);
+          expect((await ctx.get("/api/bonus/demo-child")).body.prizeCeremony).toBeFalsy();
+
+          installed = true;
+          const later = await ctx.get("/api/bonus/demo-child");
+          expect(later.body).toMatchObject({ prizeCeremony: true, meter: { filled: 1, total: 1 } });
+          expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1);
+          await ctx.get("/api/bonus/demo-child");
+          expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1);
+          expect((await ctx.post("/api/bonus/demo-child/ceremony-shown", { prizeId: "game:chess" })).status).toBe(200);
+          expect((await ctx.get("/api/bonus/demo-child")).body.prizeCeremony).toBeFalsy();
+        } finally { log.mockRestore(); }
+      });
+
+      it("grants late once a focus has one finished lesson, even with bars left, and the ceremony plays once", async () => {
+        let installed = false;
+        const ctx = await focused({ prizeReady: () => installed });
+        const ready = await settle(ctx.get);
+        const done = await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 1 });
+        expect(done.body).toMatchObject({ meter: { filled: 1, total: 3, unlocked: false }, unlocked: false });
+        expect(ctx.deps.grantPrize).not.toHaveBeenCalled();
+
+        installed = true;
+        expect((await ctx.get("/api/bonus/demo-child")).body).toMatchObject({ prizeCeremony: true, prizeCeremonyId: "game:chess" });
+        await ctx.get("/api/bonus/demo-child");
+        expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1);
+        expect((await ctx.post("/api/bonus/demo-child/ceremony-shown", { prizeId: "game:chess" })).status).toBe(200);
+        expect((await ctx.get("/api/bonus/demo-child")).body.prizeCeremony).toBeFalsy();
+      });
+
+      it("never grants for a focus with no finished lesson", async () => {
+        const ctx = await focused();
+        await settle(ctx.get);
+        await ctx.get("/api/bonus/demo-child");
+        expect(ctx.deps.grantPrize).not.toHaveBeenCalled();
+      });
+
+      it("never plays the unlock twice for the same prize across the two meters", async () => {
+        const ctx = start({ deliver: oneLesson });
+        const state = setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "w", setBy: "owner" }, new Date("2026-12-09T17:00:00.000Z"));
+        writeBonusState({ ...state, prizes: { "game:chess": { grantedAt: "2026-12-01T00:00:00.000Z", ceremonyAt: "2026-12-01T00:00:00.000Z" } } }, ctx.contextRoot);
+        const ready = await settle(ctx.get);
+        const done = await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 1, total: 1 });
+        expect(done.body.unlocked).toBe(false);
+        expect(ctx.deps.grantPrize).not.toHaveBeenCalled();
+        expect((await ctx.get("/api/bonus/demo-child")).body.prizeCeremony).toBeFalsy();
+      });
+    });
+
+    it("resumes the rounding flow exactly when the focus is cleared", async () => {
+      const { get, contextRoot } = await focused();
+      await settle(get);
+      writeBonusState(clearFocus(readBonusState("demo-child", contextRoot), "owner", new Date()), contextRoot);
+      expect((await get("/api/bonus/demo-child")).body).toMatchObject({ phase: "check", checkpoint: "day0", skill: "rounding", meter: { filled: 0, total: 0 } });
+    });
+  });
+});

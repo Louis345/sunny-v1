@@ -5,7 +5,7 @@
 
 import { subjectDoorEventRecord } from "./subjectDoors";
 import { noteGamePace } from "./gamePace";
-import { finishItemAttempts, itemWasHinted, noteItemAnswer, noteItemHint, noteItemOpened, takeServerTries } from "./itemAttemptFacts";
+import { finishItemAttempts, itemWasHinted, noteItemAnswer, noteItemHint, noteItemOpened, serverResponseTimes, takeServerTries } from "./itemAttemptFacts";
 import { takeCompanionHelpItemIds } from "./companionItemHelp";
 import { isSpellingPracticeContinuation } from "../engine/learningCycleRepository";
 import { recordClockAttempt } from "../engine/clockTracker";
@@ -27,6 +27,7 @@ import { schemas } from '../chart/spelling/schemas';
 import { recordFact } from '../chart/spelling/record';
 import { commitOriginalSpellingAttempt } from "./originalSpellingCommit";
 import { typedSpellingForChart } from "./spellingKeyboardInput";
+import { handleBonusGameEvent } from "../bonus/bonusCompanion";
 import {
   recordCompanionVideoCallTraceEvent,
   type CompanionVideoCallTraceEventName,
@@ -288,6 +289,7 @@ function saveMathTriesLeftOpen(childId: string, nodeId: string, launchToken: unk
       completed: false, earlyExit: true, accuracy: 0, timeSpent_ms: 0, companionHelpItemIds: takeCompanionHelpItemIds(childId, nodeId),
       // Code scores each try from the item's frozen contract; no game claim is used.
       targetResults: [...tries].map(([target, list]) => ({ target, correct: false, attemptedValue: list.at(-1)!.attemptedValue, tries: list })),
+      serverResponseTimes: new Map([...tries].map(([target, list]) => [target, list.map(entry => entry.responseTime ?? null)])),
     } });
   } catch (error) {
     console.error(` 🎮 [learning-cycle] [left-early] [failed] child=${childId} node=${nodeId}`, error);
@@ -313,6 +315,9 @@ export function handleGameEventForSession(
   }
 
   const type = event.type as string;
+
+  // The bonus experiment's one companion hook (docs/tickets/bonus-node-ticket.md).
+  if (type === "bonus_event") { handleBonusGameEvent(s, event); return; }
 
   // The kiosk played a Quest or Boss unlock ceremony: proof in the server log (BUGS.md S21; owner never saw one).
   if (type === "unlock_ceremony") {

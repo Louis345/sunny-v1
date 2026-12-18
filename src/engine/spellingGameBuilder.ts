@@ -4,7 +4,8 @@ import fs from "fs";
 import path from "path";
 import vm from "vm";
 import { thumbnailUrlForActivity } from "../shared/activityPresentation";
-import { getChildChart } from "../profiles/childChart";
+import { getChildChart, type ChildChart } from "../profiles/childChart";
+import { mathItemBindings } from "../profiles/childExperiencePacket";
 import { resolveChildContextDir } from "../utils/contextRoot";
 import { runMathProviderStage } from "./adaptiveMathDiscovery";
 import { engagementTheoryEvidenceContext } from "./engagementTheory";
@@ -13,7 +14,8 @@ import { childFeedbackLines } from "./plannerIntrospection";
 import { chromium } from "playwright";
 import { collectGameLayout, layoutCoverageProblems } from "../shared/layoutCoverage";
 import { captureGame } from "./prebuiltBoard";
-import { gameTrackRecord } from "./gameTrackRecord";
+import { childCycles, encounterHistory, gameTrackRecord } from "./gameTrackRecord";
+import { boardOwningNode } from "./learningBoardInstances";
 import {
   getLearningCycle,
   transitionLearningCycle,
@@ -29,13 +31,44 @@ import {
  * contract, keeps the game off the internet, and requires every word to open through `openSpellingItem`
  * so each answer binds to her frozen item. Everything else about the game is the model's.
  */
-export type SpellingGameClient = { messages: { stream: (request: Anthropic.Messages.MessageStreamParams) => { finalMessage: () => Promise<Anthropic.Messages.Message> } } };
+export type SpellingGameClient = { messages: { stream: (request: Anthropic.Messages.MessageStreamParams) => {
+  finalMessage: () => Promise<Anthropic.Messages.Message>; abort?: () => void; on?: (event: "streamEvent", listener: () => void) => unknown } } };
 
-/** The Quest/Boss/generated-game builder model; swap it with SUNNY_SPELLING_GAME_MODEL (see AGENTS.md). */
+/** The builder for every generated game except a Quest or Boss; swap it with SUNNY_SPELLING_GAME_MODEL (see AGENTS.md). */
 export const spellingGameModel = () => process.env.SUNNY_SPELLING_GAME_MODEL?.trim() || "claude-sonnet-5-5";
+/** Owner 2026-12-07, after a five-model Boss bench both children loved: Opus 5.5 builds every Quest and Boss
+ * (swap it with SUNNY_QUEST_BOSS_MODEL); Sonnet 5.5 builds everything else. */
+export const gameBuilderModel = (node: { role: string }) => node.role === "quest" || node.role === "boss"
+  ? process.env.SUNNY_QUEST_BOSS_MODEL?.trim() || "claude-opus-5-5" : spellingGameModel();
 const MAX_OUTPUT = 128_000;
 const CONTRACT_TAG = '<script src="/games/_contract.js"></script>';
-const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'">`;
+/** A game's own security rule removed, whatever version wrote it: games saved before 2026-12-07 carry one that allows no
+ * library, and a rebuild must never keep it (Sunny adds the current one when it binds the game). */
+export const withoutSecurityRule = (html: string) => html.replace(/<meta\s+http-equiv=["']Content-Security-Policy["'][^>]*>/gi, "");
+/** Public code libraries (npm packages such as three.js) a game may load; nothing else outside the page (owner, 2026-12-07). */
+export const LIBRARY_HOSTS = ["https://cdn.jsdelivr.net", "https://unpkg.com", "https://cdnjs.cloudflare.com"] as const;
+const hosts = LIBRARY_HOSTS.join(" ");
+export const GAME_CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' ${hosts}; style-src 'self' 'unsafe-inline' ${hosts}; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: ${hosts}; connect-src 'none'">`;
+/** What a Quest or Boss is for, said to its builder (the 2026-12-06 Boss bench ask the children loved). */
+export const ENCOUNTER_GOAL = {
+  quest: `This is her Quest: a surprise she did not know was coming, and a check of what she can now do on her own with things she has not seen before. Make it an adventure she wants to finish: real stakes, a goal she can feel getting closer, and a reward when she gets there.
+Impress her any way you can: graphics, 3D, motion, sound effects, story. Invent something new for her; she has never seen this game.`,
+  boss: `This is her Boss: the finale, where everything she practiced comes together in one fight against a boss.
+Make it intense and rewarding: real stakes, a boss she wants to beat, and a moment of triumph when she does. It should be the most exciting thing she plays all week, and she should want to play it again.
+Impress her any way you can: graphics, 3D, motion, sound effects, story. Invent something new for her; she has never seen this game.`,
+} as const;
+/** The kiosk's screen in CSS pixels (Saori, 2026-12-12: 2940×1846 device pixels at 2×). */
+export const KIOSK_SCREEN = { width: 1470, height: 923 } as const;
+/** GAME-01 (2026-12-12): "a frame about 900×650" made a game that used 43% of her screen. The game owns the whole window. */
+const WHOLE_WINDOW = `It fills the whole window, with mouse or touch: her kiosk screen is ${KIOSK_SCREEN.width}×${KIOSK_SCREEN.height}. Size the page with viewport units or flex (100vw × 100vh) so it fills any window and grows with it; never give the page a fixed width or height.`;
+const LIBRARY_RULE = `You may load any public code library (npm packages, for example three.js for 3D) from ${LIBRARY_HOSTS.join(", ")}. Nothing else from outside: no other sites, no fetch, no image URLs; draw or generate everything else (CSS, SVG, canvas, WebGL, emoji, Web Audio).`;
+
+/** Her demographics as her records state them (GAME-01): an empty list or an unset flag is a default, not a fact,
+ * and stating it ("diagnoses: []", "iepActive: false") contradicted the records about her in the same brief. */
+export function statedDemographics(facts: ChildChart["demographics"]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(facts ?? {}).filter(([, value]) => value !== false && value !== null && value !== undefined && value !== ""
+    && !(Array.isArray(value) && value.length === 0)));
+}
 
 /** What her chart says about her, how she has played this homework's games so far, and what she said about Sunny's games. */
 function childFacts(cycle: LearningCycleRecordV2, rootDir: string) {
@@ -43,7 +76,10 @@ function childFacts(cycle: LearningCycleRecordV2, rootDir: string) {
   // Each game she played with its track record and her tutor's keep / fix / retire note (2026-11-10).
   const played = gameTrackRecord(cycle, { rootDir }).map(row => ({ stop: row.title, game: row.game, answers: row.answers, correct: row.right,
     minutesToFirstAnswer: row.minutesToFirstAnswer, ...(row.tutorNote ? { tutorNote: row.tutorNote } : {}) }));
-  return { identity: chart.identity, demographics: chart.demographics, childVoice: chart.childVoice, engagementEvidence: engagementTheoryEvidenceContext(chart.engagementTheory), playedThisHomework: played, whatSheSaidAboutSunnysGames: childFeedbackLines(cycle, { rootDir }) };
+  // Her latest wrong answers on this homework, as she gave them: the bench games that worked aimed at exactly these (2026-12-07).
+  const missesThisHomework = cycle.observations.filter(row => row.result?.correct === false && typeof row.childResponse === "string")
+    .slice(-15).map(row => ({ item: row.prompt?.slice(0, 200) || row.itemId, sheGave: row.childResponse!.slice(0, 80) }));
+  return { identity: chart.identity, demographics: statedDemographics(chart.demographics), childVoice: chart.childVoice, engagementEvidence: engagementTheoryEvidenceContext(chart.engagementTheory), playedThisHomework: played, missesThisHomework, whatSheSaidAboutSunnysGames: childFeedbackLines(cycle, { rootDir }) };
 }
 
 /**
@@ -80,7 +116,7 @@ export function buildFromSection(input: { cycle: LearningCycleRecordV2; node: Le
     return "";
   }
   const { source, file } = found;
-  const html = fs.readFileSync(file, "utf8").replace(CSP, "").replace(CONTRACT_TAG, "");
+  const html = withoutSecurityRule(fs.readFileSync(file, "utf8")).replace(CONTRACT_TAG, "");
   const change = input.node.repairChange?.trim();
   console.log(` 🎮 [spelling-game] [build-from] [included] node=${input.node.nodeId} from=${input.node.buildFrom} chars=${html.length}${change ? " repair=yes" : ""}`);
   // Contract 64: a repair is the same game with one change her tutor named; everything else stays as she knows it.
@@ -91,14 +127,19 @@ Start from "${source.title}", a game she already played. She knows how it works,
 ${html}`;
 }
 
+/** The companion door, said to every game builder (owner, 2026-12-13: "feel free to use the companion in any type of game if
+ * it's warranted. Be creative, be thoughtful."). Code keeps one truth rule: her words are hers, spoken in her own voice. */
+export const companionDoor = (companion: string) => `${companion} is her companion and part of Sunny; she sees each step and moment, and window.GAME_PARAMS.companionName holds her name. Feel free to use her in the game if it is warranted: a character in your world, a rival, a guide, a cameo, or no part at all. Be creative, be thoughtful. Anything you want her to say or react to goes through window.fireCompanionEvent("<moment>", {...}): she answers in her own words and voice, so never write her lines on screen.`;
+
 export function buildSpellingGameAsk(input: { cycle: LearningCycleRecordV2; node: LearningCycleNodeContract; rootDir: string }): string {
   const { node } = input;
   const words = node.academicTarget.targets;
+  const companion = getChildChart(input.cycle.childId, { rootDir: input.rootDir }).companion.displayName || "her companion";
   return `Build one spelling game for a child. It runs inside Sunny, her study helper.
 
 About her, from her chart (what she does counts more than what she says, and what she says clearly more than what she is unsure about):
 ${JSON.stringify(childFacts(input.cycle, input.rootDir), null, 2)}
-Seen at this family's table (2026-11-09, with Ila): the children and their parent count each dash or box on screen as one letter. After Ila typed "dormant" correctly, the game still showed one more empty box, and they read it as a missing letter.
+Children and their parents count each dash or box on screen as one letter: a box still empty after the whole word is typed reads as a missing letter.
 
 Her ${words.length} words for this game: ${words.join(", ")}
 This stop on her map, as her tutor wrote it:
@@ -106,23 +147,31 @@ This stop on her map, as her tutor wrote it:
 - Story: ${node.theme}
 - What it is for: ${node.openingScreen.purpose}${node.focus ? `\n- What this game is aimed at: ${node.focus}` : ""}${buildFromSection(input, "her words for this game")}
 
-Make it something she will gasp at and want to play again, and that helps her spell these words without help.${node.buildFrom ? "" : " Invent a world made for her; avoid the first idea anyone would have."}
+${goalSection(input, `Make it something she will gasp at and want to play again, and that helps her spell these words without help.${node.buildFrom ? "" : " Invent a world made for her; avoid the first idea anyone would have."}`)}
 
 How the game must work:
-- One complete, self-contained HTML document: inline CSS and JavaScript only. No external files, no internet, no image URLs; draw with CSS, SVG, canvas or emoji. It fills a frame about 900×650 pixels, with mouse or touch.
-- Sunny's game contract is already loaded in the page. window.GAME_PARAMS.words holds her words.
+- One complete HTML document with inline CSS and JavaScript. ${LIBRARY_RULE} ${WHOLE_WINDOW}
+- Sunny's game contract is already loaded in the page. Her words arrive at play time in window.GAME_PARAMS.words. Read them from there, never write them into the game's code: the words above are this time's, and Sunny can bring the game back later with new words.
 - Before she spells each word, call window.openSpellingItem("<the word>", "<progress, like Lantern 2 of 8>"). The narrator then says the word for her.
 - While she spells a word, do not show that word on screen; give a clue instead: a picture or emoji, or a sentence with a blank.
 - After every spelling attempt, call window.fireAttemptEvent({domain: "spelling", target: "<the word>", attemptedValue: "<what she typed>", correct: true or false}).
-- Sunny has a narrator voice, separate from Elli, that can read text on screen aloud. Whether the game uses it, and for what, is your choice. To have on-screen text read, show it, report it with window.reportStep, then call parent.postMessage({type: "narration_request", text: "<the same on-screen text>", reason: "<why>"}, "*"). Elli is her companion; she sees each step and moment. The page's speechSynthesis is not Sunny's voice.
-- At big moments (a streak, a miss, a win), call window.fireCompanionEvent("<moment>", {word: "<word>"}) so Elli can react.
+- Sunny has a narrator voice, separate from ${companion}, that can read text on screen aloud. Whether the game uses it, and for what, is your choice. To have on-screen text read, show it, report it with window.reportStep, then call parent.postMessage({type: "narration_request", text: "<the same on-screen text>", reason: "<why>"}, "*"). The page's speechSynthesis is not Sunny's voice.
+- ${companionDoor(companion)}
 - She spells each word at least once, by typing or tapping letters. A wrong answer never ends the game.
 - Each time she reaches a new step (for example listen, tap, type, check), call window.reportStep("<short step name>", "<the instruction on screen>"). Her companion and her session retro see the step.
-- Nothing covers what she needs: put data-sunny-key on the pieces she must read to play (a rule sign, a target), and never let instruction text, banners or overlays sit on top of them or of any button or input. She is dyslexic. Sunny renders your game and sends it back if anything is covered.
+- Nothing covers what she needs: put data-sunny-key on the pieces she must read to play (a rule sign, a target), and never let instruction text, banners or overlays sit on top of them or of any button or input. Sunny renders your game and sends it back if anything is covered.
 - Each time the game shows her a hint, a worked example or part of the word, call window.reportHint("<the word>", "<what the hint showed her>") first. Answers after a hint are saved as helped, so her own answers stay honest. A game that shows no hints at all puts data-sunny-no-help on its <body> instead.
 - When she finishes, call window.sendNodeComplete({completed: true}).
 
 Reply with only the HTML document.`;
+}
+
+/** A Quest or Boss is told what it is for and which Quest and Boss games she already has (owner, 2026-12-07). */
+function goalSection(input: { cycle: LearningCycleRecordV2; node: LearningCycleNodeContract; rootDir: string }, practiceGoal: string): string {
+  const role = input.node.role;
+  if (role !== "quest" && role !== "boss") return practiceGoal;
+  const had = encounterHistory(childCycles(input.cycle.childId, { rootDir: input.rootDir }), { childId: input.cycle.childId, domain: input.cycle.domain });
+  return `${ENCOUNTER_GOAL[role]}${had.length ? `\n\nQuest and Boss games she already has. Do not repeat or copy them; invent something new for her:\n${had.map(title => `- ${title}`).join("\n")}` : ""}`;
 }
 
 /** The ask for a math game: her chart, the stop, and how Sunny's contract works; each problem with its answer, as a spelling game knows her words. */
@@ -142,17 +191,17 @@ This stop on her map, as her tutor wrote it:
 - Story: ${node.theme}
 - What it is for: ${node.openingScreen.purpose}${node.focus ? `\n- What this game is aimed at: ${node.focus}` : ""}${buildFromSection(input, "her problems for this game")}
 
-Make it something she will gasp at and want to play again, and that helps her solve these problems on her own.
+${goalSection(input, "Make it something she will gasp at and want to play again, and that helps her solve these problems on her own.")}
 
 How Sunny's game contract works:
-- The game is one self-contained HTML document with inline CSS and JavaScript. The page has no internet, so pictures are CSS, SVG, canvas or emoji. It fills a frame about 900×650 pixels, with mouse or touch.
+- The game is one HTML document with inline CSS and JavaScript. ${LIBRARY_RULE} ${WHOLE_WINDOW}
 - Sunny's contract is already loaded. Her problems arrive at play time in window.GAME_PARAMS.itemBindings, each {itemId, display, answer}, with options [{id, label}] when she picks one. Read them from there, never write them into the game's code: the problems above are this time's, and Sunny can bring the game back later with new problems.
 - window.openItem("<itemId>", "<progress, like Camp 2 of 6>") opens a problem. Sunny keeps what is on screen at that moment; an answer already showing counts as help.
 - window.fireAttemptEvent({target: "<itemId>", attemptedValue: "<her answer: digits, or the option id shown in brackets above, like odd>"}) reports her answer. Report every answer she gives, retries too; Sunny scores each one.
-- Sunny has a narrator voice, separate from ${companion}, that can read text on screen aloud. Whether the game uses it, and for what, is your choice. To have on-screen text read, show it, report it with window.reportStep, then call parent.postMessage({type: "narration_request", text: "<the same on-screen text>", reason: "<why>"}, "*"). ${companion} is her companion; she sees each step and moment.
-- window.fireCompanionEvent("<moment>", {itemId: "<itemId>"}) lets ${companion} react at big moments.
+- Sunny has a narrator voice, separate from ${companion}, that can read text on screen aloud. Whether the game uses it, and for what, is your choice. To have on-screen text read, show it, report it with window.reportStep, then call parent.postMessage({type: "narration_request", text: "<the same on-screen text>", reason: "<why>"}, "*").
+- ${companionDoor(companion)}
 - window.reportStep("<short step name>", "<the instruction on screen>") each time she reaches a new step. Her companion and her session retro see the step.
-- Nothing covers what she needs: put data-sunny-key on the pieces she must read to play (a rule sign, a target), and never let instruction text, banners or overlays sit on top of them or of any button or input. She is dyslexic. Sunny renders your game and sends it back if anything is covered.
+- Nothing covers what she needs: put data-sunny-key on the pieces she must read to play (a rule sign, a target), and never let instruction text, banners or overlays sit on top of them or of any button or input. Sunny renders your game and sends it back if anything is covered.
 - window.reportHint("<itemId>", "<what the hint showed her>") each time the game shows her a hint, a worked example or part of the answer, before she answers. Answers after a hint are saved as helped, so her own answers stay honest. A game that shows no hints at all puts data-sunny-no-help on its <body> instead.
 - window.sendNodeComplete({completed: true}) ends the game.
 
@@ -200,7 +249,9 @@ export function reportsHelpHonestly(html: string): boolean {
 /** Problems code can see in a game before she plays it: each would break her measurement or her safety. */
 export function spellingGameProblems(html: string): string[] {
   if (!html) return ["no HTML document in the reply"];
-  const external = html.match(/(?:src|href)\s*=\s*["']\s*(?:https?:)?\/\/[^"']+|\bfetch\s*\(|XMLHttpRequest|new\s+WebSocket|@import\s+url\(\s*["']?https?:/gi) ?? [];
+  const approved = (found: string) => LIBRARY_HOSTS.some(host => new RegExp(`^(?:src|href)\\s*=\\s*["']\\s*${host.replace(/[.]/g, "\\.")}/`, "i").test(found));
+  const imports = [...html.matchAll(/\b(?:import\s*\(\s*|from\s+)["'](https?:)?\/\/[^"']+["']/gi)].map(match => match[0]).filter(found => !LIBRARY_HOSTS.some(host => found.includes(`"${host}/`) || found.includes(`'${host}/`)));
+  const external = [...imports, ...(html.match(/(?:src|href)\s*=\s*["']\s*(?:https?:)?\/\/[^"']+|\bfetch\s*\(|XMLHttpRequest|new\s+WebSocket|@import\s+url\(\s*["']?https?:/gi) ?? []).filter(found => !approved(found))];
   const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].flatMap((match, index) => {
     try { new vm.Script(match[1]!); return []; } catch (error) { return [`script ${index + 1} does not parse: ${(error as Error).message}`]; }
   });
@@ -216,50 +267,167 @@ export function spellingGameProblems(html: string): string[] {
   ];
 }
 
+/** Less of her screen than this and the game goes back through its repair round (GAME-01: a 900×650 page used 43%). */
+export const MIN_SCREEN_FILL = 0.75;
+const GAME_ORIGIN = "http://sunny-game.local";
+const CONTRACT_FILE = path.resolve(__dirname, "../../web/public/games/_contract.js");
+/** Runs in the page: the box around what the game paints (text, pictures, controls, and any background unlike the
+ * page's), as a share of the window. The page and plain containers do not count: a centred 900×650 stage in a
+ * full-height body is 43%. A picture or gradient behind the whole page paints every pixel, so it counts as full. */
+const FILL_PROBE = `(() => { const vw = innerWidth, vh = innerHeight, clear = c => !c || c === "transparent" || /rgba\\([^)]*,\\s*0\\)$/.test(c);
+  const pageStyles = [document.documentElement, document.body].map(el => getComputedStyle(el));
+  const full = pageStyles.some(s => s.backgroundImage && s.backgroundImage !== "none");
+  const backdrop = clear(pageStyles[1].backgroundColor) ? pageStyles[0].backgroundColor : pageStyles[1].backgroundColor;
+  let x0 = vw, y0 = vh, x1 = 0, y1 = 0, below = 0;
+  // GAME-02: what is painted past the bottom counts too, when nothing she can scroll brings it into view.
+  // The window scrolls by the page's overflow (the html's, or the body's when the html leaves it visible); the body is
+  // its own scroller only when the html is not visible.
+  const htmlVisible = pageStyles[0].overflowY === "visible", windowOverflow = htmlVisible ? pageStyles[1].overflowY : pageStyles[0].overflowY;
+  const windowScrolls = !/hidden|clip/.test(windowOverflow) && document.documentElement.scrollHeight > vh + 1;
+  const reachable = el => { if (windowScrolls) return true; for (let at = el.parentElement; at && at !== document.documentElement; at = at.parentElement) {
+    if ((at !== document.body || !htmlVisible) && /auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight + 1) return true; } return false; };
+  const add = (r, el) => { const a = Math.max(0, r.left), b = Math.max(0, r.top), c = Math.min(vw, r.right), d = Math.min(vh, r.bottom);
+    if (r.right - r.left >= 2 && r.bottom - r.top >= 2 && r.right > 0 && r.bottom - vh > below && !reachable(el)) below = Math.round(r.bottom - vh);
+    if (c - a >= 2 && d - b >= 2) { x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d); } };
+  for (const el of [...document.body.querySelectorAll("*")].slice(0, 4000)) {
+    const s = getComputedStyle(el); if (s.display === "none" || s.visibility === "hidden" || Number(s.opacity) === 0) continue;
+    const painted = /^(canvas|svg|img|video|button|input|select|textarea|progress)$/i.test(el.tagName)
+      || (s.backgroundImage && s.backgroundImage !== "none") || (!clear(s.backgroundColor) && s.backgroundColor !== backdrop);
+    if (painted) add(el.getBoundingClientRect(), el);
+    for (const node of el.childNodes) if (node.nodeType === 3 && node.textContent.trim()) { const range = document.createRange(); range.selectNodeContents(node); add(range.getBoundingClientRect(), el); } }
+  return x1 > x0 && y1 > y0 ? { fill: full ? 1 : ((x1 - x0) * (y1 - y0)) / (vw * vh), width: full ? vw : Math.round(x1 - x0), height: full ? vh : Math.round(y1 - y0), below } : { fill: full ? 1 : 0, width: full ? vw : 0, height: full ? vh : 0, below }; })()`;
+/** Runs before the game: counts each problem the game opens through Sunny's contract, so the check knows it reached one. */
+const OPENED_PROBE = `for (const name of ["openItem", "openSpellingItem"]) { let fn;
+  Object.defineProperty(window, name, { configurable: true, get() { return fn && function () { window.__sunnyOpened = (window.__sunnyOpened || 0) + 1; return fn.apply(this, arguments); }; }, set(value) { fn = value; } }); }`;
+/** Taps the biggest visible button (a Start or Next), to reach her first problem. */
+const TAP_PROBE = `(() => { const all = [...document.querySelectorAll("button, [role=button]")].filter(el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+  return !el.disabled && r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < innerHeight && s.visibility !== "hidden" && Number(s.opacity) !== 0; });
+  const best = all.sort((a, b) => b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height)[0];
+  if (best) best.click(); return Boolean(best); })()`;
+const MAX_TAPS = 5;
+
+export type GameScreenshot = { label: string; file: string };
+export type GameLayoutCheck = { problems: string[]; screenshots: GameScreenshot[]; fill?: number };
+
 /**
- * S40: render the built game once at the kiosk's size (Saori, 1470×956) and list any text that hides a control or a
- * piece the game marks `data-sunny-key`. A check that cannot run logs and returns nothing: it never holds back a board.
+ * S40 + GAME-01: render the built game with Sunny's contract and this time's problems at her kiosk's real size
+ * (1470×923), and list any text that hides a control or a `data-sunny-key` piece, and a game that uses too little of
+ * the screen. With `shotDir`, it also keeps what she will see: the first screen, and her first problem when a few taps
+ * reach it. A check that cannot run logs and returns no `fill`: it never holds back a board.
  */
-export async function gameLayoutProblems(html: string): Promise<string[]> {
-  if (process.env.SUNNY_GAME_LAYOUT_CHECK === "off" || !html) return [];
+export async function gameLayoutCheck(html: string, input: { params?: Record<string, string>; shotDir?: string } = {}): Promise<GameLayoutCheck> {
+  if (process.env.SUNNY_GAME_LAYOUT_CHECK === "off" || !html) return { problems: [], screenshots: [] };
   const started = Date.now();
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
     browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage({ viewport: { width: 1470, height: 956 } });
-    await page.setContent(html, { waitUntil: "load", timeout: 15_000 });
+    const contract = fs.existsSync(CONTRACT_FILE) ? fs.readFileSync(CONTRACT_FILE, "utf8") : "";
+    const page = await browser.newPage({ viewport: KIOSK_SCREEN });
+    await page.route(`${GAME_ORIGIN}/**`, route => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname === "/games/_contract.js") return route.fulfill({ contentType: "application/javascript", body: contract });
+      if (pathname === "/game.html") return route.fulfill({ contentType: "text/html", body: withSunnyContract(html) });
+      return route.fulfill({ status: 404, body: "" });
+    });
+    await page.addInitScript(OPENED_PROBE);
+    await page.goto(`${GAME_ORIGIN}/game.html?${new URLSearchParams({ ...input.params, preview: "true" })}`, { waitUntil: "load", timeout: 15_000 });
     await page.waitForTimeout(1_000);
     // Saori runs Sunny under tsx, which wraps named functions in __name(...); the page needs that helper (11/22).
     await page.evaluate("globalThis.__name = globalThis.__name || ((target) => target)");
-    const layout = await page.evaluate(collectGameLayout);
-    const problems = layoutCoverageProblems(layout.covered);
-    console.log(` 🎮 [spelling-game] [layout] [checked] controls=${layout.controls.length} covered=${layout.covered.length} ms=${Date.now() - started}`);
-    return problems;
+    const screen = `${KIOSK_SCREEN.width}×${KIOSK_SCREEN.height}`;
+    const measure = async (where: string) => {
+      const layout = await page.evaluate(collectGameLayout);
+      const fill = await page.evaluate(FILL_PROBE) as { fill: number; width: number; height: number; below: number };
+      const problems = [...layoutCoverageProblems(layout.covered, layout.offscreen ?? [], { w: KIOSK_SCREEN.width, h: KIOSK_SCREEN.height }),
+        ...(fill.fill < MIN_SCREEN_FILL ? [`it uses only ${Math.round(fill.fill * 100)}% of her ${screen} screen: everything it shows sits in ${fill.width}×${fill.height} pixels and the rest is empty. Make the page fill the whole window (100vw × 100vh) and grow with it`] : []),
+        ...(fill.below > 1 ? [`part of what it shows is ${fill.below} px below the bottom of her ${screen} screen, and she cannot scroll to it`] : [])];
+      console.log(` 🎮 [spelling-game] [layout] [checked] screen=${where} controls=${layout.controls.length} covered=${layout.covered.length} offscreen=${layout.offscreen?.length ?? 0} fill=${Math.round(fill.fill * 100)}% below=${fill.below}px`);
+      return { problems: where === "first" ? problems : problems.map(row => `on her first problem, ${row}`), fill: fill.fill };
+    };
+    const first = await measure("first");
+    // GAME-02: her first problem is checked too, not only a Start page (and its screenshot is kept with `shotDir`).
+    const { screenshots, problem } = await shootScreens(page, input.shotDir, () => measure("problem"));
+    const problems = [...first.problems, ...(problem?.problems ?? [])];
+    console.log(` 🎮 [spelling-game] [layout] [done] problems=${problems.length} screenshots=${screenshots.length} ms=${Date.now() - started}`);
+    return { problems, screenshots, fill: first.fill };
   } catch (error) {
     console.error(` 🎮 [spelling-game] [layout] [check-failed] ${error instanceof Error ? error.message : String(error)}`);
-    return [];
+    return { problems: [], screenshots: [] };
   } finally {
     await browser?.close().catch(error => console.error(" 🎮 [spelling-game] [layout] [close-failed]", error));
   }
 }
 
+/** What she sees first, and her first problem when at most MAX_TAPS taps on a Start or Next reach it, measured there
+ * by `atProblem`. With `dir`, the screens are saved once per game (the folder is named by the game). A restart whose
+ * look request differs (a changed brief or fill) is refused by the receipt check and keeps the passing game; it is
+ * never bought twice. */
+async function shootScreens<T>(page: import("playwright").Page, dir: string | undefined, atProblem: () => Promise<T>): Promise<{ screenshots: GameScreenshot[]; problem?: T }> {
+  const first = dir && path.join(dir, "first-screen.png"), problem = dir && path.join(dir, "problem-screen.png");
+  const label = { first: "Screenshot 1: the first thing she sees.", problem: "Screenshot 2: her first problem, after Sunny tapped through the opening." };
+  const saved = Boolean(first && fs.existsSync(first));
+  const shoot = async (file: string | undefined) => { if (file && !saved) await page.screenshot({ path: file }); };
+  if (dir) fs.mkdirSync(dir, { recursive: true });
+  await shoot(first);
+  const opened = async () => Number(await page.evaluate("window.__sunnyOpened || 0")) > 0;
+  if (await opened()) return { screenshots: first ? [{ label: `${label.first} A problem is already open on it.`, file: first }] : [] };
+  for (let tap = 1; tap <= MAX_TAPS; tap += 1) {
+    if (!await page.evaluate(TAP_PROBE)) break;
+    await page.waitForTimeout(700);
+    if (await opened()) {
+      await shoot(problem);
+      console.log(` 🎮 [spelling-game] [layout] [problem-screen] taps=${tap}`);
+      const measured = await atProblem();
+      return { screenshots: first ? [{ label: label.first, file: first }, ...(fs.existsSync(problem!) ? [{ label: label.problem, file: problem! }] : [])] : [], problem: measured };
+    }
+  }
+  console.log(` 🎮 [spelling-game] [layout] [problem-screen] [not-reached] taps<=${MAX_TAPS}`);
+  return { screenshots: first ? [{ label: label.first, file: first }] : [] };
+}
+
 /** Code's part of every game: Sunny's contract, and nothing reachable outside the page. */
 export function withSunnyContract(html: string): string {
-  const head = `${CSP}${CONTRACT_TAG}`;
+  const head = `${GAME_CSP}${CONTRACT_TAG}`;
   return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, match => `${match}${head}`) : `${head}${html}`;
 }
 
-async function ask(client: SpellingGameClient, draftDir: string, stage: string, messages: Anthropic.Messages.MessageParam[]) {
-  const model = spellingGameModel();
+type StreamBounds = { timeoutMs: number; stallMs: number };
+/** A bounded call: past `timeoutMs`, or with no stream event for `stallMs`, the stream is aborted (so it stops
+ * generating and billing) and the call fails, so an optional step never holds a board longer than its bound. */
+function boundedMessage(stream: ReturnType<SpellingGameClient["messages"]["stream"]>, bounds?: StreamBounds): Promise<Anthropic.Messages.Message> {
+  if (!bounds) return stream.finalMessage();
+  return new Promise((resolve, reject) => {
+    let done = false, quiet: ReturnType<typeof setTimeout> | undefined;
+    const finish = (error?: Error, message?: Anthropic.Messages.Message) => {
+      if (done) return;
+      done = true; clearTimeout(deadline); clearTimeout(quiet);
+      if (!error) return resolve(message!);
+      try { stream.abort?.(); } catch (abortError) { console.error(" 🎮 [game-builder] [stream] [abort-failed]", abortError); }
+      reject(error);
+    };
+    const deadline = setTimeout(() => finish(new Error(`timeout_after_${bounds.timeoutMs}ms`)), bounds.timeoutMs);
+    const heard = () => { clearTimeout(quiet); quiet = setTimeout(() => finish(new Error(`stalled_no_stream_event_for_${bounds.stallMs}ms`)), bounds.stallMs); };
+    heard(); stream.on?.("streamEvent", heard);
+    stream.finalMessage().then(message => finish(undefined, message), error => finish(error instanceof Error ? error : new Error(String(error))));
+  });
+}
+
+async function ask(client: SpellingGameClient, draftDir: string, stage: string, messages: Anthropic.Messages.MessageParam[], model: string, bounds?: StreamBounds) {
   const request = requestForModel({ model, max_tokens: MAX_OUTPUT, output_config: { effort: "high" }, messages } as Anthropic.Messages.MessageStreamParams);
   // A receipt per call: a restart replays what was received and never buys the same game twice.
-  const message = await runMathProviderStage({ draftDir, stage, model, request, execute: () => client.messages.stream(request).finalMessage() });
+  const message = await runMathProviderStage({ draftDir, stage, model, request, execute: () => boundedMessage(client.messages.stream(request), bounds) });
   const text = message.content.flatMap(block => block.type === "text" ? [block.text] : []).join("\n");
   return { text, html: extractHtml(text), inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0, stop: message.stop_reason };
 }
 
-/** A played math game that reads its problems at play time, with none of its old problems (text or ids) in its code. */
+/** A played game that reads its targets at play time (math problems or spelling words), with none of its old ones in its code.
+ * COST-02: one rule for both subjects, so a game she loved comes back with new content instead of a new build. */
 export function replayableGame(html: string, source: LearningCycleNodeContract): boolean {
+  const spelling = Object.values(source.evidenceContract.spellingItems ?? {});
+  if (spelling.length) {
+    const written = (text: string) => new RegExp(`\\b${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(html);
+    return /GAME_PARAMS\.words/.test(html) && !spelling.some(item => written(item.word) || html.includes(item.id));
+  }
   const items = Object.values(source.evidenceContract.itemContracts ?? {});
   const prompts = items.map(item => item.prompt.trim()).filter(Boolean);
   // Ila, 2026-11-25: a game with its old ids written in reports her answers under the old board's problems, and they are lost.
@@ -270,7 +438,7 @@ export function replayableGame(html: string, source: LearningCycleNodeContract):
 /** The played game this step names, when it can come back as it is: its file, or nothing. */
 export function replaySourceFor(cycle: LearningCycleRecordV2, node: LearningCycleNodeContract, rootDir: string): { from: string; html: string } | undefined {
   // A repair changes the game, so it is never served unchanged (contract 64).
-  if (cycle.domain === "spelling" || node.repairChange?.trim()) return undefined;
+  if (node.repairChange?.trim()) return undefined;
   const found = gameSource(cycle, node.buildFrom, rootDir, node);
   const html = found ? fs.readFileSync(found.file, "utf8") : "";
   return found && html && replayableGame(html, found.source) ? { from: found.source.nodeId, html } : undefined;
@@ -286,34 +454,150 @@ export async function prepareGeneratedSpellingGame(input: {
   const replay = replaySourceFor(cycle, node, rootDir);
   if (replay) {
     console.log(` 🎮 [library] [replay] [bound] node=${node.nodeId} from=${replay.from} provider_calls=0`);
-    return bindGameFile({ cycle, node, html: replay.html, creatorPromptHash: `replay:${replay.from}`, elapsedMs: 0, inputTokens: 0, outputTokens: 0 }, opts);
+    return bindGameFile({ cycle, node, html: replay.html, creatorPromptHash: `replay:${replay.from}`, elapsedMs: 0, inputTokens: 0, outputTokens: 0, builtBy: "replay" }, opts);
   }
   const client = input.client ?? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 0 });
   const started = Date.now();
   const prompt = cycle.domain === "spelling" ? buildSpellingGameAsk({ cycle, node, rootDir }) : buildMathGameAsk({ cycle, node, rootDir });
-  const first = await ask(client, input.draftDir, "generated-game-1", [{ role: "user", content: prompt }]);
+  const model = gameBuilderModel(node);
+  // The game is rendered with this time's problems, as the kiosk launches it, so a game that reads them at play time shows them.
+  const params: Record<string, string> = cycle.domain === "spelling" ? { words: node.academicTarget.targets.join(","), nodeId: node.nodeId }
+    : { itemBindings: JSON.stringify(mathItemBindings(node)), nodeId: node.nodeId };
+  const check = (html: string) => gameLayoutCheck(html, { params, shotDir: path.join(input.draftDir, "game-look", sha256(html).slice(0, 16)) });
+  const first = await ask(client, input.draftDir, "generated-game-1", [{ role: "user", content: prompt }], model);
   let game = first, problems = gameProblems(first.html, cycle.domain);
-  let covered = problems.length ? [] : await gameLayoutProblems(first.html);
-  console.log(` 🎮 [spelling-game] [build] [received] node=${node.nodeId} model=${spellingGameModel()} chars=${first.html.length} problems=${problems.length} covered=${covered.length} stop=${first.stop}`);
-  if (problems.length || covered.length) {
-    const feedback = `Sunny checked your game. It has these problems:\n${[...problems, ...covered].map(row => `- ${row}`).join("\n")}\n\nFix them and keep everything else. Reply with only the whole fixed HTML document.`;
-    game = await ask(client, input.draftDir, "generated-game-2", [{ role: "user", content: prompt }, { role: "assistant", content: first.html || first.text || "(no game)" }, { role: "user", content: feedback }]);
+  let layout: GameLayoutCheck = problems.length ? { problems: [], screenshots: [] } : await check(first.html);
+  console.log(` 🎮 [spelling-game] [build] [received] node=${node.nodeId} model=${model} chars=${first.html.length} problems=${problems.length} covered=${layout.problems.length} stop=${first.stop}`);
+  if (problems.length || layout.problems.length) {
+    const feedback = `Sunny checked your game. It has these problems:\n${[...problems, ...layout.problems].map(row => `- ${row}`).join("\n")}\n\nFix them and keep everything else. Reply with only the whole fixed HTML document.`;
+    game = await ask(client, input.draftDir, "generated-game-2", [{ role: "user", content: prompt }, { role: "assistant", content: first.html || first.text || "(no game)" }, { role: "user", content: feedback }], model);
     problems = gameProblems(game.html, cycle.domain);
-    covered = problems.length ? [] : await gameLayoutProblems(game.html);
-    console.log(` 🎮 [spelling-game] [repair] [${problems.length ? "still-broken" : "fixed"}] node=${node.nodeId} problems=${problems.length} covered=${covered.length}`);
+    layout = problems.length ? { problems: [], screenshots: [] } : await check(game.html);
+    console.log(` 🎮 [spelling-game] [repair] [${problems.length ? "still-broken" : "fixed"}] node=${node.nodeId} problems=${problems.length} covered=${layout.problems.length}`);
   }
   if (problems.length) throw new Error(`generated_game_problems:${problems.join(" | ")}`);
-  // A covered piece is a layout flaw, not a broken measurement: her board still publishes (owner: nothing holds it back).
-  if (covered.length) console.warn(` 🎮 [spelling-game] [layout] [still-covered] node=${node.nodeId} ${covered.join(" | ")}`);
-  captureGame(node.nodeId, game.html);
-  return bindGameFile({ cycle, node, html: withSunnyContract(game.html), creatorPromptHash: sha256(prompt), elapsedMs: Date.now() - started,
-    inputTokens: first.inputTokens + (game === first ? 0 : game.inputTokens), outputTokens: first.outputTokens + (game === first ? 0 : game.outputTokens) }, opts);
+  // A covered piece or a low fill is a layout flaw, not a broken measurement: her board still publishes (owner: nothing holds it back).
+  if (layout.problems.length) console.warn(` 🎮 [spelling-game] [layout] [still-covered] node=${node.nodeId} ${layout.problems.join(" | ")}`);
+  let inputTokens = first.inputTokens + (game === first ? 0 : game.inputTokens), outputTokens = first.outputTokens + (game === first ? 0 : game.outputTokens);
+  // A reply that cost nothing came from a recorded game (the free demo, a prebuilt kit), not a model build.
+  const builtBy = outputTokens > 0 ? "model" : "recorded";
+  let html = game.html;
+  // All the looks on her board share one time budget while she waits (PR #91 review).
+  const boardKey = `${rootDir}|${cycle.childId}|${cycle.homeworkId}|${boardOwningNode(cycle, node.nodeId)?.boardId ?? "none"}`;
+  const budgetLeft = (Number(process.env.SUNNY_GAME_LOOK_BOARD_BUDGET_MS) || 6 * 60_000) - (lookSpentMs.get(boardKey) ?? 0);
+  const skip = process.env.SUNNY_GAME_SELF_LOOK === "off" ? "off" : builtBy !== "model" ? "recorded_game"
+    : !layout.screenshots.length ? "no_screenshot" : budgetLeft <= 0 ? "board_budget" : "";
+  if (skip) console.log(` 🎮 [game-builder] [self-look] [skipped] node=${node.nodeId} reason=${skip}`);
+  else {
+    // SPEED-01: her games build side by side, so looks can overlap: each reserves its time before it starts and gives
+    // back what it did not use, so two looks never spend the same remaining budget.
+    const reserved = Math.min(Number(process.env.SUNNY_GAME_LOOK_TIMEOUT_MS) || 3 * 60_000, budgetLeft);
+    lookSpentMs.set(boardKey, (lookSpentMs.get(boardKey) ?? 0) + reserved);
+    const lookStarted = Date.now();
+    try {
+      const look = await lookAtOwnGame({ client, draftDir: input.draftDir, model, prompt, html, layout, domain: cycle.domain, nodeId: node.nodeId, params,
+        brief: audienceBrief(getChildChart(cycle.childId, { rootDir })), timeoutMs: reserved });
+      html = look.html; inputTokens += look.inputTokens; outputTokens += look.outputTokens;
+    } finally {
+      lookSpentMs.set(boardKey, (lookSpentMs.get(boardKey) ?? 0) - reserved + Math.min(reserved, Date.now() - lookStarted));
+    }
+  }
+  captureGame(node.nodeId, html);
+  return bindGameFile({ cycle, node, html: withSunnyContract(html), creatorPromptHash: sha256(prompt), elapsedMs: Date.now() - started, inputTokens, outputTokens, builtBy }, opts);
+}
+
+/** Time each board has spent on looks in this process (a restart starts its budget again). */
+const lookSpentMs = new Map<string, number>();
+const LEARNING_STYLE: Record<string, string> = { visual_kinesthetic: "with pictures and movement", auditory: "by listening", mixed: "with a mix of pictures, sound and movement" };
+
+/**
+ * GAME-01: who will play the game, in a few plain lines, read from her chart when the game is built: her age and
+ * grade, what her chart says about attention and how she learns, her reading settings, and her newest dated notes from
+ * a parent or tutor. Code carries her facts; nothing about any child is written here.
+ */
+export function audienceBrief(chart: ChildChart): string {
+  const facts = chart.demographics ?? ({} as ChildChart["demographics"]);
+  const reading = chart.learningProfile?.readingProfile;
+  const settings = [reading?.fontSize ? `${reading.fontSize} px text` : "", reading?.fontFamily ? `in ${reading.fontFamily}` : "",
+    reading?.wordsPerLine ? `about ${reading.wordsPerLine} words per line` : ""].filter(Boolean).join(", ");
+  const notes = (chart.teachingNotes ?? []).slice(-3).map(note => `- ${note.date}, ${note.source}: ${note.text.replace(/\s+/g, " ").slice(0, 300)}`);
+  return [
+    `A child${facts.age ? `, age ${facts.age}` : ""}${facts.grade ? `, grade ${facts.grade}` : ""}.`,
+    ...(facts.attentionSpan ? [`Her chart says her attention span is ${facts.attentionSpan}.`] : []),
+    ...(facts.learningStyle && LEARNING_STYLE[facts.learningStyle] ? [`Her chart says she learns best ${LEARNING_STYLE[facts.learningStyle]}.`] : []),
+    ...(facts.diagnoses?.length ? [`Her chart records: ${facts.diagnoses.join(", ")}.`] : []),
+    ...(facts.iepActive ? ["She has a school support plan."] : []),
+    ...(reading?.dyslexiaMode ? ["She reads with difficulty: Sunny shows her reading in its dyslexia mode."] : []),
+    ...(settings ? [`Her reading settings: ${settings}.`] : []),
+    ...(notes.length ? ["Her newest notes from a parent or tutor:", ...notes] : []),
+  ].join("\n");
+}
+
+/**
+ * GAME-01 (owner approval 2026-12-12, "AI gets to see an image of its work, like an artist"): the builder gets one look
+ * at its passing game as she will see it, with who will play it. It says what it sees first, then keeps the game or
+ * returns one revised game. Bounded at one look and one revision (Law 2). A revision replaces the game only when it
+ * passes the same code checks and its layout is no worse; any failure keeps the passing game.
+ */
+async function lookAtOwnGame(input: { client: SpellingGameClient; draftDir: string; model: string; prompt: string; html: string; layout: GameLayoutCheck;
+  domain: string; nodeId: string; params: Record<string, string>; brief: string; timeoutMs: number }): Promise<{ html: string; inputTokens: number; outputTokens: number }> {
+  const log = (result: string, saw: string, reason = "") => console.log(` 🎮 [game-builder] [self-look] [${result}] node=${input.nodeId}${reason ? ` reason=${reason.replace(/\s+/g, " ").slice(0, 160)}` : ""} saw="${saw.replace(/\s+/g, " ").slice(0, 300)}"`);
+  const fill = input.layout.fill === undefined ? "" : ` Measured: the game's content uses ${Math.round(input.layout.fill * 100)}% of her screen.`;
+  const lookAsk = `Sunny rendered your game in a browser at her kiosk's real screen size, ${KIOSK_SCREEN.width}×${KIOSK_SCREEN.height}, with this time's problems, exactly as she will see it.${fill}
+
+Who will play it, from her records today:
+${input.brief}
+
+How Sunny makes every child's screen: pictures and motion over words, as few words on screen as possible, big things to tap, and she knows right or wrong the moment she answers.
+
+Look at your own work like an artist before she sees it. Write "What I see:" first and describe what the screenshots actually show, not what you meant to build: how much of the screen the game uses, how much there is to read, whether the picture she needs is on screen without a tap, and whether it fits her. Then end your reply with one of:
+- KEEP, on its own line, if it is ready for her as it is;
+- or the whole revised HTML document, if you change it. Keep every call to Sunny's contract.
+This is your only look.`;
+  let reply: Awaited<ReturnType<typeof ask>>;
+  try {
+    const content: Anthropic.Messages.ContentBlockParam[] = [{ type: "text", text: lookAsk }, ...input.layout.screenshots.flatMap(shot => [{ type: "text" as const, text: shot.label },
+      { type: "image" as const, source: { type: "base64" as const, media_type: "image/png" as const, data: fs.readFileSync(shot.file).toString("base64") } }])];
+    reply = await ask(input.client, input.draftDir, "generated-game-look", [{ role: "user", content: input.prompt }, { role: "assistant", content: input.html }, { role: "user", content }],
+      input.model, { timeoutMs: input.timeoutMs, stallMs: Number(process.env.SUNNY_GAME_LOOK_STALL_MS) || 60_000 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const uncertain = /^provider_outcome_uncertain:(\S+?\.json):\s*(.*)$/s.exec(message);
+    log("kept-original", "", uncertain ? `outcome_uncertain: ${uncertain[2]}` : message);
+    // An aborted or cut-off stream may have been billed for what it generated before it stopped; its receipt says so.
+    if (uncertain) console.log(` 🎮 [game-builder] [self-look] [cost-uncertain] node=${input.nodeId} recorded_tokens=0 receipt=${uncertain[1]}`);
+    return { html: input.html, inputTokens: 0, outputTokens: 0 };
+  }
+  const cost = { inputTokens: reply.inputTokens, outputTokens: reply.outputTokens };
+  const saw = (reply.html ? reply.text.slice(0, Math.max(0, reply.text.indexOf(reply.html))) : reply.text)
+    .replace(/```(?:html)?/gi, "").replace(/^\s*What I see:\s*/i, "").replace(/\bKEEP\s*$/, "").trim();
+  const stop: string | null = reply.stop;
+  if (stop === "refusal") { log("kept-original", saw, "refused"); return { html: input.html, ...cost }; }
+  if (reply.html) {
+    const broken = gameProblems(reply.html, input.domain);
+    if (broken.length) { log("kept-original", saw, `revision_broke_contract: ${broken[0]}`); return { html: input.html, ...cost }; }
+    const after = await gameLayoutCheck(reply.html, { params: input.params });
+    // A revision the check could not render is unknown, not better; "worse" counts problems and screen fill.
+    const worse = after.fill === undefined ? "revision_not_checked"
+      : after.problems.length > input.layout.problems.length || after.fill < (input.layout.fill ?? 0) - 0.02
+        ? `revision_layout_worse: fill ${Math.round(after.fill * 100)}% vs ${Math.round((input.layout.fill ?? 0) * 100)}%, problems ${after.problems.length} vs ${input.layout.problems.length}` : "";
+    if (worse) { log("kept-original", saw, worse); return { html: input.html, ...cost }; }
+    log("revised", saw);
+    return { html: reply.html, ...cost };
+  }
+  if (/^\s*KEEP\s*$/m.test(reply.text)) { log("accepted", saw); return { html: input.html, ...cost }; }
+  log("kept-original", saw, "unreadable");
+  return { html: input.html, ...cost };
 }
 
 const sha256 = (value: unknown) => createHash("sha256").update(typeof value === "string" ? value : JSON.stringify(value)).digest("hex");
 
 /** Writes her game where the kiosk serves it and binds it to its stop: a new build, a saved build, or a game coming back. */
-function bindGameFile(input: { cycle: LearningCycleRecordV2; node: LearningCycleNodeContract; html: string; creatorPromptHash: string; elapsedMs: number; inputTokens: number; outputTokens: number }, opts: LearningCycleRepositoryOptions): LearningCycleRecordV2 {
+/** Who made a bound game, as her chart records it: the model that built it, or "recorded"/"replay" when no model call
+ * made it now. A build whose bind lost the race to her session is still the model's (2026-12-07 review). */
+export const builderModelFor = (builtBy: "model" | "recorded" | "replay", node: { role: string }) => builtBy === "model" ? gameBuilderModel(node) : builtBy;
+
+function bindGameFile(input: { cycle: LearningCycleRecordV2; node: LearningCycleNodeContract; html: string; creatorPromptHash: string; elapsedMs: number; inputTokens: number; outputTokens: number; builtBy: "model" | "recorded" | "replay" }, opts: LearningCycleRepositoryOptions): LearningCycleRecordV2 {
   const { cycle, node, html } = input;
   const filename = `${node.nodeId.replace(/[^a-zA-Z0-9_-]/g, "_")}.html`;
   const file = path.join(resolveChildContextDir(cycle.childId, { rootDir: opts.rootDir ?? process.cwd() }), "homework/games", cycle.homeworkId, filename);
@@ -334,7 +618,7 @@ function bindGameFile(input: { cycle: LearningCycleRecordV2; node: LearningCycle
     localArtworkPath: gameArtwork(node),
     contractFingerprint: sha256({ evidenceContract: node.evidenceContract, html }), validationStatus: "passed",
     creativeProvenance: { rationale: node.openingScreen.purpose, qualityPrediction: node.theme, creatorPromptHash: input.creatorPromptHash, artworkPromptHash: sha256(node.artwork.prompt ?? ""),
-      builderProvider: "anthropic", builderModel: spellingGameModel(), generatedHtmlHash: sha256(html), reportsHints: reportsHelpHonestly(html), generationElapsedMs: input.elapsedMs,
+      builderProvider: "anthropic", builderModel: builderModelFor(input.builtBy, node), generatedHtmlHash: sha256(html), reportsHints: reportsHelpHonestly(html), generationElapsedMs: input.elapsedMs,
       inputTokens: input.inputTokens, outputTokens: input.outputTokens },
   } }, opts);
 }
@@ -365,5 +649,6 @@ export function bindSavedSpellingGame(input: { cycle: LearningCycleRecordV2; nod
   const requestHash = fs.existsSync(stageFile) ? String((JSON.parse(fs.readFileSync(stageFile, "utf8")) as { requestHash?: string }).requestHash ?? "") : "";
   if (!/^[a-f0-9]{64}$/.test(requestHash)) throw new Error(`saved_game_request_unknown:${stageFile}`);
   console.log(` 🎮 [spelling-game] [saved-build] [bound] node=${node.nodeId} file=${filename} provider_calls=0`);
-  return bindGameFile({ cycle, node, html, creatorPromptHash: requestHash, elapsedMs: 0, inputTokens: 0, outputTokens: 0 }, opts);
+  // A game the model built whose bind lost the race to her session (2026-11-11): still the model's build.
+  return bindGameFile({ cycle, node, html, creatorPromptHash: requestHash, elapsedMs: 0, inputTokens: 0, outputTokens: 0, builtBy: "model" }, opts);
 }

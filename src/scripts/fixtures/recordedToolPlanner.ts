@@ -1,5 +1,5 @@
 import { getLearningCycle } from "../../engine/learningCycleRepository";
-import { offeredValues } from "../../engine/plannerTransport";
+import { readDoorRequest } from "./plannerDoorRequest";
 
 /** What the robot knows about its run, and what it saw at the provider boundary. */
 export type RecordedToolLab = {
@@ -27,15 +27,20 @@ document.getElementById("box").addEventListener("change", event => { const typed
 
 export function recordedToolReply(lab: RecordedToolLab, request: any): any {
   lab.requests.push(structuredClone(request));
-  const names: string[] = (request.tools ?? []).map((tool: any) => tool.name);
-  const turn = (request.messages ?? []).filter((row: any) => row.role === "assistant").length;
-  const properties = (name: string) => request.tools.find((tool: any) => tool.name === name).input_schema.properties;
-  const offered = (name: string, field: string): string[] => { const schema = properties(name)[field]; return offeredValues(schema) ?? offeredValues(schema.items) ?? []; };
-  const results: any[] = turn === 0 ? [] : (request.messages.at(-1).content as any[])
-    .filter(block => block.type === "tool_result" && !block.is_error).map(block => JSON.parse(typeof block.content === "string" ? block.content : block.content[0].text));
+  // REL-01: the request offers four doors; the robot reads their actions, the opening's allowed values and the history
+  // ids it looked up, and calls each action through its door.
+  const conv = readDoorRequest(request);
+  const names = conv.names;
+  const properties = (name: string) => conv.properties(name) ?? {};
+  const offered = (name: string, field: string): string[] => conv.offered(name, field);
   const message = (calls: Array<{ name: string; input: unknown }>) => ({ id: `recorded-${lab.requests.length}`, type: "message", role: "assistant", model: request.model,
     stop_reason: "tool_use", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 },
-    content: calls.map((call, index) => ({ type: "tool_use", id: `tool-${lab.requests.length}-${index}`, name: call.name, input: withNoEncounter(call) })) });
+    content: calls.map((call, index) => ({ type: "tool_use", id: `tool-${lab.requests.length}-${index}`, ...conv.call(call.name, withNoEncounter(call)) })) });
+  // A request with history lists: the robot looks them up first, as the model does.
+  const looks = conv.lookFirst();
+  if (looks.length && (names.includes("decide") || names.includes("add_activity"))) return { ...message([]), content: looks.map((call, index) => ({ type: "tool_use", id: `tool-${lab.requests.length}-${index}`, ...call })) };
+  const turn = conv.turn;
+  const results: any[] = conv.results;
   // Like the real Planner, fill the required encounter field with "none" when the tool offers Quest or Boss.
   const withNoEncounter = (call: { name: string; input: any }) => call.name === "add_step" && properties("add_step")?.encounter && !("encounter" in call.input) ? { ...call.input, encounter: "none" } : call.input;
   const pick = (values: string[], wanted: string) => { const value = values.find(row => row === wanted || row.endsWith(wanted)); if (!value) throw new Error(`recorded_planner_offer_missing:${wanted} offered=${values.join(",")}`); return value; };
@@ -87,7 +92,10 @@ export function recordedToolReply(lab: RecordedToolLab, request: any): any {
       preserve: [], change: [], test_next: [], next_evidence_required: ["Independent recall."], prediction_evaluation_ids: offered("decide", "prediction_evaluation_ids"), revised_hypothesis: "",
       // A new question offers the experiment (owner 2026-11-24); a frozen older one asks for the self-review.
       ...(properties("decide").experiment ? { experiment: { trying: "This board.", why: "From her answers.", conclusion_on_last: "From the ledger.", experience_bet: { plays_every_stop: 0.7, comes_back: 0.6, why: "She finished her last boards." } } } : {}),
-      ...(properties("decide").self_review ? { self_review: { what_i_tried: "From my journal.", what_happened: "From her track record.", why: "From her answers.", what_i_keep: "What worked.", what_i_change_now: "This board." } } : {}) } });
+      ...(properties("decide").self_review ? { self_review: { what_i_tried: "From my journal.", what_happened: "From her track record.", why: "From her answers.", what_i_keep: "What worked.", what_i_change_now: "This board." } } : {}),
+      // REL-01: a new question's academic board carries a forecast.
+      ...(properties("decide").school_test_forecast && action !== "await_calibration" ? { school_test_forecast: properties("decide").school_test_forecast.type === "array"
+        ? offered("add_step", "words").slice(0, 1).map(word => ({ word, chance: 0.6, why: "From her recorded answers." })) : { min: 0.5, max: 0.8, why: "From her recorded answers." } } : {}) } });
     if (lab.decisions > 1) return message([decide("inconclusive", "await_calibration"), { name: "finish_board", input: { title: "Waiting", endpoint_label: "Finish", single_path_reason: "Awaiting graded work." } }]);
     if (turn === 0) {
       const cycle = getLearningCycle(lab.childId, lab.homeworkId, { rootDir: lab.root })!;

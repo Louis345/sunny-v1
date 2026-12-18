@@ -14,6 +14,7 @@ import {resolveAdaptiveMathDraftDir} from './adaptiveMathDiscovery';
 import {resolveChildContextDir} from '../utils/contextRoot';
 import * as runtime from './learningCycleRuntime';
 import * as canvas from './adventureBoardCanvas';
+import {readDoorRequest} from '../scripts/fixtures/plannerDoorRequest';
 
 // Owner, 2026-11-05: spelling Quest and Boss use her own list words. Quest is the primer, Boss the final
 // check before the graded test. Until today the spelling Planner was never offered either, so a child
@@ -23,6 +24,13 @@ const roots:string[]=[];
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();vi.unstubAllGlobals();for(const root of roots.splice(0))fs.rmSync(root,{recursive:true,force:true});});
 const childId='quest-lab',homeworkId='quest-assignment',words=['write','island'];
 const sha=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+// A recorded built game: it opens each of her words through the contract and reports what she types.
+const BUILT_GAME=`<!doctype html><html><head><title>Lantern Harbor</title></head><body data-sunny-no-help><p>Spell the word Elli says.</p><input id="box"><script>
+const words = window.GAME_PARAMS.words; let i = 0;
+window.reportStep("listen and type", "Spell the word Elli says."); window.openSpellingItem(words[i], "Lantern 1");
+document.getElementById("box").onchange = event => { window.fireAttemptEvent({ domain: "spelling", target: words[i], attemptedValue: event.target.value, correct: event.target.value === words[i] });
+  i += 1; if (i < words.length) window.openSpellingItem(words[i], "Lantern " + (i + 1)); else window.sendNodeComplete({ completed: true }); };
+</script></body></html>`;
 
 function fixture(){
  const rootDir=fs.mkdtempSync(path.join(os.tmpdir(),'sunny-quest-boss-'));roots.push(rootDir);
@@ -59,9 +67,12 @@ function fixture(){
  const stream=vi.fn((payload:any)=>{requests.push(structuredClone(payload));return {finalMessage:async()=>successorToolReply(decision,payload)};});
  const request={childId,homeworkId,client:{messages:{stream}} as never,draw:plainDraw};
  const plan=(action:string,encounter?:string)=>{decision={status:'supported',reason:'From her checks.',progressionAction:action,preserve:[],change:[],testNext:[],nextEvidenceRequired:['Her typed words'],predictionEvaluationIds:[],
-  ...(action==='await_calibration'?{}:{nextInstruments:[{nodeId:`${homeworkId}:radar-check`,title:encounter??'Radar',academicTarget:'Spelling',openingPurpose:'Check',encounter,spelling:{builtInActivityId:'radar-check',wordIds:items.map(item=>item.wordId)}}],
-   boardDefinition:linearJourneyFixture([`${homeworkId}:radar-check`])})};};
- const build=()=>prepareSuccessorBoard({childId,homeworkId,generateHtml:async()=>'<html></html>',generateArtwork:async()=>'/generated/world.jpeg',validate:async()=>({passed:true,failures:[]})},opts);
+  // Owner 2026-12-07: a Quest or Boss is always a new game built for her.
+  ...(action==='await_calibration'?{}:(()=>{const step=encounter&&encounter!=='none'?'generated-game':'radar-check';return {nextInstruments:[{nodeId:`${homeworkId}:${step}`,title:encounter??'Radar',academicTarget:'Spelling',openingPurpose:'Check',encounter,spelling:{builtInActivityId:step,wordIds:items.map(item=>item.wordId)}}],
+   boardDefinition:linearJourneyFixture([`${homeworkId}:${step}`])};})())};};
+ // A recorded game builder: the Quest or Boss game is built for her without reaching the network.
+ const builder={messages:{stream:()=>({finalMessage:async()=>({content:[{type:'text',text:BUILT_GAME}],usage:{input_tokens:10,output_tokens:10},stop_reason:'end_turn'}) as never})}};
+ const build=()=>prepareSuccessorBoard({childId,homeworkId,spellingGameClient:builder,generateHtml:async()=>'<html></html>',generateArtwork:async()=>'/generated/world.jpeg',validate:async()=>({passed:true,failures:[]})},opts);
  // She types every word of a node herself, then finishes it.
  const play=(nodeId:string,session:string)=>{
   const cycle=getLearningCycle(childId,homeworkId,opts)!;
@@ -79,13 +90,15 @@ it('runs a spelling cycle through Quest and Boss to the graded test',async()=>{
  // Quest: offered because her first check had a fresh word right, and marked on exactly one step.
  f.plan('generate_quest','quest');
  await runtime.advanceCanonicalCycleFromEvidence(f.request,f.opts);
- const tools=f.requests[0].tools;
- expect(tools.find((tool:any)=>tool.name==='decide').input_schema.properties.progression_action.enum).toEqual(['generate_support','generate_quest','collect_more_evidence']);
- expect(tools.find((tool:any)=>tool.name==='add_step').input_schema.properties.encounter.enum).toEqual(['none','quest']);
+ const conv=readDoorRequest(f.requests[0]);
+ expect(conv.offered('decide','progression_action')).toEqual(['generate_support','generate_quest','collect_more_evidence']);
+ expect(conv.properties('add_step')!.encounter.enum).toEqual(['none','quest']);
  const quest=await f.build();
  expect(quest.lifecycle).toBe('quest_ready');
  const questNode=quest.nodes.find(row=>currentBoardInstance(quest).nodeIds.includes(row.nodeId))!;
  expect(questNode.role).toBe('quest');
+ // Owner 2026-12-07: a Quest or Boss is always a new game built for her.
+ expect(questNode.implementationType).toBe('generated-game');
  expect(Object.values(questNode.evidenceContract.spellingItems!).every(item=>item.lineage.measurementRole==='fresh_checkpoint')).toBe(true);
  // On her map it is a Quest, so the unlock ceremony and its star show.
  const kindOn=(cycle:any,nodeId:string)=>(projectLearningCycle(cycle) as any).adventureBoard.nodes.find((row:any)=>row.activityNodeId===nodeId)?.kind;
@@ -102,11 +115,12 @@ it('runs a spelling cycle through Quest and Boss to the graded test',async()=>{
  f.requests.length=0;
  f.plan('generate_boss','boss');
  await runtime.advanceCanonicalCycleFromEvidence(f.request,f.opts);
- expect(f.requests[0].tools.find((tool:any)=>tool.name==='decide').input_schema.properties.progression_action.enum).toEqual(['generate_boss','generate_support','await_calibration']);
+ expect(readDoorRequest(f.requests[0]).offered('decide','progression_action')).toEqual(['generate_boss','generate_support','await_calibration']);
  const boss=await f.build();
  expect(boss.lifecycle).toBe('boss_ready');
  const bossNode=boss.nodes.find(row=>currentBoardInstance(boss).nodeIds.includes(row.nodeId))!;
  expect(bossNode.role).toBe('boss');
+ expect(bossNode.implementationType).toBe('generated-game');
  expect(kindOn(boss,bossNode.nodeId)).toBe('boss');
 
  // After Boss the tutor keeps the full menu and may wait for the graded test; the app's own score cannot close the cycle.
@@ -117,7 +131,7 @@ it('runs a spelling cycle through Quest and Boss to the graded test',async()=>{
  f.requests.length=0;
  f.plan('await_calibration');
  const done=await runtime.advanceCanonicalCycleFromEvidence(f.request,f.opts);
- expect(f.requests[0].tools.find((tool:any)=>tool.name==='decide').input_schema.properties.progression_action.enum).toEqual(expect.arrayContaining(['generate_support','generate_quest','generate_boss','await_calibration']));
+ expect(readDoorRequest(f.requests[0]).offered('decide','progression_action')).toEqual(expect.arrayContaining(['generate_support','generate_quest','generate_boss','await_calibration']));
  expect(done.lifecycle).toBe('awaiting_calibration');
 });
 
@@ -159,6 +173,6 @@ it('offers Quest to the Planner with no evidence gate, even when no fresh answer
  expect(runtime.recordCanonicalNodeCompletion({childId,homeworkId,nodeId:'radar-check',sessionId:'thin',result:{completed:true,accuracy:0,timeSpent_ms:100,targetResults:radar.map(item=>({target:item.id,correct:false,attemptedValue:'zzz'}))}},f.opts)!.lifecycle).toBe('baseline_evaluating');
  f.plan('generate_quest','quest');
  await runtime.advanceCanonicalCycleFromEvidence(f.request,f.opts);
- expect(f.requests[0].tools.find((tool:any)=>tool.name==='decide').input_schema.properties.progression_action.enum).toContain('generate_quest');
+ expect(readDoorRequest(f.requests[0]).offered('decide','progression_action')).toContain('generate_quest');
  expect((await f.build()).lifecycle).toBe('quest_ready');
 });

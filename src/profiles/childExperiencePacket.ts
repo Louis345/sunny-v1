@@ -5,6 +5,7 @@ import type { SubjectDoor, SurpriseRoom } from "../shared/subjectDoor";
 import type { AdventureBoardJson } from "../shared/adventureBoardJson";
 import { isSpellingPracticeContinuation, presentedSpellingItems, type LearningCycleNodeContract } from "../engine/learningCycleRepository";
 import { readChoiceEvents } from "../engine/choiceEvents";
+import { growthFlowerFacts, type GrowthFlowerFacts } from "../engine/growthFlower";
 
 /**
  * A math stop's problems as its game receives them at play time: what she sees, her choices, and the answer, so the
@@ -33,6 +34,8 @@ export type ChildExperiencePacket = {
   /** Per math board: each problem she answered, shown as her answer and read aloud as the problem (owner 2026-11-12). */
   /** helped: her final answer came with a hint or Elli's help (shown honestly; never counted as on her own). */
   mathBoardResults?: Record<string, Array<{ display: string; spoken: string; firstTry?: boolean; correct?: boolean; helped?: true; own?: true }>>;
+  /** The report card's growth flower: read-only facts from her record (2026-12-08, growth-flower ticket). */
+  growthFlower?: GrowthFlowerFacts;
   spellingDiscovery?: { nodeId: string; items: Array<{ itemId: string; display: string; acceptedResponses: string[]; label: string; subject: string }> };
   spellingInstruments?: Record<string, { assessment: boolean; items: NonNullable<ChildExperiencePacket["spellingDiscovery"]>["items"] }>;
   /** Each built game's items to open through the contract's openItem, per stop (display = the item as she sees it). */
@@ -298,7 +301,12 @@ export function buildChildExperiencePacket(chart: ChildChart): ChildExperiencePa
       }));
     return [board.boardId, rows] as const;
   }).filter(([, rows]) => rows.length)) : {};
+  // Display only: a flower that cannot be read degrades to no flower; the board still loads (Law 4: logged).
+  let growthFlower: GrowthFlowerFacts | null = null;
+  try { growthFlower = chart.learningCycle ? growthFlowerFacts(chart.learningCycle, new Date()) : null; }
+  catch (error) { console.log(` 🎮 [growth-flower] [facts] [skipped] ${error instanceof Error ? error.message : String(error)}`); }
   return {
+    ...(growthFlower ? { growthFlower } : {}),
     ...(Object.keys(mathBoardResults).length ? { mathBoardResults } : {}),
     ...(spellingEvaluationResults?.length ? { spellingEvaluationResults } : {}),
     ...(spellingBoardResults?.length ? { spellingBoardResults } : {}),

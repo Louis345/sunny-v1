@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {afterEach,expect,it,vi} from 'vitest';
-import {offeredValues} from './plannerTransport';
+import {readDoorRequest} from '../scripts/fixtures/plannerDoorRequest';
 import {linearJourneyFixture} from '../scripts/fixtures/authoredJourney';
 import {seedSpellingLab} from '../scripts/fixtures/spellingEvidenceFirst';
 import {plainDraw,saveOldFormDecision,successorToolReply} from '../scripts/fixtures/successorToolConversation';
@@ -107,7 +107,7 @@ it('never reuses a practice activity as a checkpoint, so a check cannot show the
  const cycle=getLearningCycle(childId,homeworkId,opts)!;
  expect(Object.values(cycle.nodes[0].evidenceContract.itemRoles??{}).every(role=>role==='practice')).toBe(true);
  await runtime.advanceCanonicalCycleFromEvidence(f.request,opts);
- const addStep=(f.create.mock.calls[0][0] as any).tools.find((tool:any)=>tool.name==='add_step').input_schema;
+ const addStep=readDoorRequest(f.create.mock.calls[0][0]).schema('add_step');
  expect(Object.keys(addStep.properties)).not.toContain('role');
  const next=getLearningCycle(childId,homeworkId,opts)!;
  const radar=next.nodes.find(node=>node.title==='radar-check'&&node.nodeId!=='radar-check')!;
@@ -196,7 +196,7 @@ it('does not re-launch an explainer when its check question would be dropped',as
  const requests:any[]=[];const stream=(f.request as any).client.messages.stream;
  (f.request as any).client.messages.stream=(payload:any)=>{requests.push(payload);return stream(payload);};
  await expect(runtime.advanceCanonicalCycleFromEvidence(f.request,opts)).rejects.toThrow('canonical_progression_tools_unfinished');
- const refusal=requests[1].messages.at(-1).content.find((block:any)=>block.is_error);
+ const refusal=requests[2].messages.at(-1).content.find((block:any)=>block.is_error);
  expect(String(refusal.content)).toContain('cannot be re-run for just those words');
  expect(getLearningCycle(childId,homeworkId,opts)!.boards).toEqual(before.boards);
 });
@@ -235,10 +235,10 @@ const named=(f:ReturnType<typeof fixture>,builtIn:Record<string,string|undefined
 it('offers the Planner the built-ins she played and every certified game and mode, never a new AI build',async()=>{
  const f=fixture(),opts={rootDir:f.rootDir};
  await runtime.advanceCanonicalCycleFromEvidence(f.request,opts);
- const addStep=(f.create.mock.calls[0][0] as any).tools.find((tool:any)=>tool.name==='add_step').input_schema;
+ const addStep=readDoorRequest(f.create.mock.calls[0][0]).schema('add_step');
  expect(addStep.required).toContain('built_in');
- expect(offeredValues(addStep.properties.built_in)).toEqual(['radar-check',...spellingActivityMenu(spellingActivityCatalog(childId)).choices]);
- expect(offeredValues(addStep.properties.built_in)).not.toContain('generated-baseline');
+ expect(readDoorRequest(f.create.mock.calls[1][0]).offered('add_step','built_in')).toEqual(['radar-check',...spellingActivityMenu(spellingActivityCatalog(childId)).choices]);
+ expect(readDoorRequest(f.create.mock.calls[1][0]).offered('add_step','built_in')).not.toContain('generated-baseline');
 });
 // 2026-10-23: the deepest cause of AI-built spelling games was the request itself. It told the Planner
 // "You are the artist ... choose a game" and required a creator prompt and game-design fields for every

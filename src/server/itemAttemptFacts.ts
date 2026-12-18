@@ -4,11 +4,12 @@
  * this homework from her chart. Facts only: whether to wait, hint or help is her companion's judgment.
  * In memory per child and game: a restart loses only the live view; every answer is saved separately.
  */
-import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
+import { responseMs, type LearningCycleRecordV2, type ResponseTime } from "../engine/learningCycleRepository";
 import { scoreMathResponse, scoreSpellingRecall } from "../engine/learningCycleRuntime";
 
 type Answer = { value: string; at: number; correct?: boolean };
-type ItemState = { openedAt: number; answers: Answer[]; hintBeforeTry?: number };
+/** opened: the game opened this problem before any answer, so openedAt is when it became answerable (TIMING-01). */
+type ItemState = { openedAt: number; answers: Answer[]; hintBeforeTry?: number; opened?: true };
 const items = new Map<string, Map<string, ItemState>>();
 const MAX_GAMES = 50, MAX_ANSWERS = 20;
 const gameKey = (childId: string, nodeId: string) => `${childId}\u0000${nodeId}`;
@@ -27,7 +28,8 @@ function stateFor(childId: string, nodeId: string, itemId: string, at: number): 
 
 export function noteItemOpened(childId: string, nodeId: string, itemId: string, at = Date.now()): void {
   if (!items.get(gameKey(childId, nodeId))?.has(itemId)) console.log(` 🎮 [item-attempts] [opened] child=${childId} node=${nodeId} item=${itemId}`);
-  stateFor(childId, nodeId, itemId, at);
+  const state = stateFor(childId, nodeId, itemId, at);
+  if (!state.opened && !state.answers.length) Object.assign(state, { openedAt: at, opened: true });
 }
 
 /**
@@ -84,7 +86,13 @@ export function finishItemAttempts(childId: string, nodeId: string): void {
 }
 
 /** Every try code saw on this game, per problem in order, taken once at completion (BUGS.md 2026-11-13). */
-export type ServerTry = { attemptedValue: string; hinted?: true };
+export type ServerTry = { attemptedValue: string; hinted?: true; responseTime?: ResponseTime };
+/** TIMING-01: Sunny's server clock, never the game's: problem opened to her first try, then try to try. */
+function serverTime(state: ItemState, index: number): ResponseTime | undefined {
+  const since = index ? "previous_try" : state.opened ? "item_opened" : undefined;
+  const ms = since && responseMs(state.answers[index]!.at - (index ? state.answers[index - 1]!.at : state.openedAt), "sunny_server");
+  return since && ms !== undefined ? { ms, since, measuredBy: "sunny_server" } : undefined;
+}
 /** unfinishedOnly: a game closed without ending; a finished game's tries stay for its completion. */
 export function takeServerTries(childId: string, nodeId: string, opts: { unfinishedOnly?: boolean } = {}): Map<string, ServerTry[]> {
   const key = gameKey(childId, nodeId);
@@ -92,10 +100,11 @@ export function takeServerTries(childId: string, nodeId: string, opts: { unfinis
   items.delete(key);
   if (!opts.unfinishedOnly) finished.delete(key);
   return new Map([...(game ?? new Map<string, ItemState>()).entries()].filter(([, state]) => state.answers.length).map(([itemId, state]) =>
-    [itemId, state.answers.map((answer, index) => ({ attemptedValue: answer.value, ...(state.hintBeforeTry !== undefined && index >= state.hintBeforeTry ? { hinted: true as const } : {}) }))]));
+    [itemId, state.answers.map((answer, index) => { const responseTime = serverTime(state, index);
+      return { attemptedValue: answer.value, ...(state.hintBeforeTry !== undefined && index >= state.hintBeforeTry ? { hinted: true as const } : {}), ...(responseTime ? { responseTime } : {}) }; })]));
 }
 
-type TriedRow = { target: string; tries?: Array<{ attemptedValue?: string; hinted?: boolean }> } & Record<string, unknown>;
+type TriedRow = { target: string; attemptedValue?: string; tries?: Array<{ attemptedValue?: string; hinted?: boolean }> } & Record<string, unknown>;
 /**
  * A built game's summary can list fewer tries than she made (Reina 2026-11-13: 6, 6, 8 saved as one right first try)
  * and never knows which came after a hint. Code's own record wins when it saw more tries, or as many with a hint shown;
@@ -107,8 +116,28 @@ export function withServerTries<T extends TriedRow>(rows: T[], serverTries: Read
     const reported = Array.isArray(row.tries) ? row.tries.length : 1;
     if (!seen || seen.length < reported || (seen.length === reported && !seen.some(entry => entry.hinted))) return row;
     console.log(` 🎮 [item-attempts] [tries-restored] item=${row.target} game_reported=${reported} code_saw=${seen.length} hinted=${seen.filter(entry => entry.hinted).length}`);
-    return { ...row, tries: seen.map(entry => ({ ...entry })) };
+    return { ...row, tries: seen.map(({ responseTime: _time, ...entry }) => entry) };
   });
+}
+
+/**
+ * TIMING-01: Sunny's clock for each try of the rows to be saved (after withServerTries), keyed by problem, in try order.
+ * A try is timed only when code saw the same answer at the same place; the rest stay untimed. A Map, so nothing a
+ * kiosk sends as JSON can claim to be Sunny's clock.
+ */
+export function serverResponseTimes(rows: TriedRow[], serverTries: ReadonlyMap<string, ServerTry[]>): Map<string, Array<ResponseTime | null>> {
+  const times = new Map<string, Array<ResponseTime | null>>();
+  for (const row of rows) {
+    const seen = serverTries.get(row.target);
+    // The tries the completion saves, as it reads them: only tries with an answer, in order (learningCycleRuntime triesOf).
+    const answered = (Array.isArray(row.tries) ? row.tries : []).flatMap(entry => typeof entry?.attemptedValue === "string" ? [entry.attemptedValue.slice(0, 200)] : []).slice(0, 20);
+    const values = answered.length ? answered : [row.attemptedValue];
+    const timed = values.map((value, index) => { const at = seen?.[index]; return at && at.attemptedValue === value ? at.responseTime ?? null : null; });
+    if (!timed.some(Boolean)) continue;
+    times.set(row.target, timed);
+    console.log(` 🎮 [item-attempts] [times-kept] item=${row.target} timed=${timed.filter(Boolean).length} of=${values.length}`);
+  }
+  return times;
 }
 
 const span = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 120 ? `${s} second${s === 1 ? "" : "s"}` : `${Math.round(s / 60)} minutes`; };

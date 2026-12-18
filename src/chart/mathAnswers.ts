@@ -32,6 +32,8 @@ export function mathAnswerPayload(cycle: Cycle, observation: LearningObservation
     assistance: { status: status === "unassisted" || status === "assisted" ? status : "unknown", scaffolds: list(observation.assistance?.scaffolds).slice(0, 100) },
     exposure: clean(observation.exposure) || "unknown", provenance: clean(observation.provenance) || "unknown",
     measurementRole: role || null, observedAt: clean(observation.observedAt) || "unknown", confounds: confounds.slice(0, 500),
+    // TIMING-01: only when the answer has a time, so an untimed answer's row stays exactly as before.
+    ...(observation.responseTime ? { responseTime: { ...observation.responseTime } } : {}),
   };
 }
 

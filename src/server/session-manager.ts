@@ -5,7 +5,7 @@ import { isOnlyStopWords } from "../shared/stopWords";
 import { itemAnsweredRight } from "./itemAttemptFacts";
 import { canonicalJourneyLaunchable } from '../engine/learningCycleRepository';
 import { reactToRewardDrop } from "./bossDropAward";
-import { unnamedPetFacts } from "./creatureCare";
+import { petFacts } from "./creatureCare";
 import {presentOriginalSpellingItem,withOriginalSpellingChart,recordPresentedEngagement} from '../chart/spelling/originalResponses';
 import fs from "fs";
 import path from "path";
@@ -42,7 +42,6 @@ const SELF_ECHO_WINDOW_MS = 15_000;
 import { appendRewardLog } from "../agents/elli/tools/logReward";
 import { mathProblem } from "../agents/elli/tools/mathProblem";
 import {
-  recordAttempt,
   finalizeSession,
   formatLegacySessionAccuracy,
   childIdFromName,
@@ -58,11 +57,12 @@ import {
 import { recordWordRadarAttempts } from "./recordWordRadarAttempts";
 import { recordLearningAttempt } from "./learningAttemptEvents";
 import { type ModelMessage } from "ai";
-import { grantSpellingHelpOnRequest, markCurrentSpellingSupport, recordSpellingAudio, replyGivesSpelling, snapshotOnSpellingItem } from "./spellingSpeechEvidence";
+import { grantSpellingHelpOnRequest, markSpokenSpellingSupport, recordSpellingAudio, snapshotOnSpellingItem, type SpokenHelpTarget } from "./spellingSpeechEvidence";
 import { createSpeechTools, speechScopeFor } from "./companionSpeechTools";
 import { createReplayWordTools } from "./companionReplayTool";
 import { createSubjectDoorTools } from "./companionSubjectDoorTool";
-import { RoomTalkBuffer, summarizeAndSaveRoomTalk } from "./roomTalk";
+import { companionBoardCoreTools } from "./companionCoreTools";
+import { RoomTalkBuffer, saveSessionChildFacts, summarizeAndSaveRoomTalk } from "./roomTalk";
 import type { HomeworkExtractionResult } from "../agents/psychologist/psychologist";
 import { GameBridge } from "./game-bridge";
 import {
@@ -172,20 +172,12 @@ import {
   mathContentToSpoken,
   normalizeSessionChartChildId,
   normalizeToolName,
-  pronunciationCueFor,
   shouldAcceptInterruptedTranscript,
   stripSvgFences,
 } from "./sessionTextHelpers";
-import {
-  buildActivityCompanionContext,
-  companionPresenceAfterSpeech,
-  dispositionAfterReset,
-  handleCompanionPresenceTranscript,
-  routeCompanionPresenceTranscript,
-  prepareInstructionReadRequest,
-  recordActivityCompanionHelp,
-  transitionCompanionPresence,
-} from "./urgentLearningSupport";
+import { buildActivityCompanionContext, companionActivityOnScreen, companionPresenceAfterSpeech, companionScreenReport, dispositionAfterReset,
+  handleCompanionPresenceTranscript, routeCompanionPresenceTranscript, prepareInstructionReadRequest, recordActivityCompanionHelp,
+  resolveCompanionHelpTarget, writeCompanionHelpTarget, transitionCompanionPresence } from "./urgentLearningSupport";
 
 export {
   tryPushCreatorDiagPronunciation,
@@ -828,7 +820,7 @@ export class SessionManager {
       return;
     }
     const cycle = getChildChart(this.chartChildId).learningCycle;
-    const canonicalPractice = canonicalSpellingPractice(cycle, this.spellingLaunch, this.spellingAssessment, state); const snapshot = buildCurrentBoardSnapshot({ childId: this.chartChildId, sessionId: this.sessionId, state, assessment: this.spellingAssessment, canonicalPractice, plannerRead: cycle?.academicTheory?.hypothesis, helpGranted: this.spellingAssessment?.helpRequested === true && this.spellingAssessment.itemId === state.itemId });
+    const canonicalPractice = canonicalSpellingPractice(cycle, this.spellingLaunch, this.spellingAssessment, state); const snapshot = buildCurrentBoardSnapshot({ childId: this.chartChildId, sessionId: this.sessionId, state, assessment: this.spellingAssessment, canonicalPractice, helpGranted: this.spellingAssessment?.helpRequested === true && this.spellingAssessment.itemId === state.itemId });
     this.currentBoardSnapshot = noteSupportModeChange(this.currentBoardSnapshot, snapshot, { canonicalPractice, answerVisibility: state.answerVisibility });
     if (snapshot.nodeId && snapshot.itemId && !["complete", "closed", "won", "lost"].includes(String(snapshot.phase))) this.bindMathDiscoverySupport(snapshot.nodeId, snapshot.itemId);
     this.currentActivityState = {
@@ -857,11 +849,13 @@ export class SessionManager {
     if (state === "summoned") {
       // Summoning Elli is a help request (engagement), never help by itself.
       const assessment = this.spellingAssessment;
-      if (newlySummoned && assessment && snapshotOnSpellingItem(assessment, this.currentBoardSnapshot)) this.recordSpellingEngagement(assessment, "help_requests", randomUUID());
+      if (newlySummoned && assessment && snapshotOnSpellingItem(assessment, this.currentBoardSnapshot)
+        && companionActivityOnScreen({ childId: this.chartChildId, ...companionScreenReport(this.options, this.screenReport), activityNodeId: assessment.nodeId })) this.recordSpellingEngagement(assessment, "help_requests", randomUUID());
     }
-    if (state === "summoned" && this.mathDiscoverySupport && !this.mathDiscoverySupport.supportIds.length) {
-      this.mathDiscoverySupport.supportIds.push(`support:${this.sessionId}:${this.mathDiscoverySupport.itemId}`);
-    }
+    // Summoning her companion marks the open math problem assisted, only while its activity is on her screen (12/16).
+    const math = this.mathDiscoverySupport;
+    if (state === "summoned" && math && !math.supportIds.length
+      && companionActivityOnScreen({ childId: this.chartChildId, ...companionScreenReport(this.options, this.screenReport), activityNodeId: math.nodeId })) math.supportIds.push(`support:${this.sessionId}:${math.itemId}`);
     this.companionInteractionMode = next.mode;
     this.send("companion_presence", { state, reason });
     console.log(`  🎮 [companion-presence] [${state}] reason=${reason}`);
@@ -911,7 +905,7 @@ export class SessionManager {
 
   /** She just caught a pet (Ila 11/22: "I didn't get to name her"): the companion hears the facts, asks in its own words. */
   public async reactToCaughtPet(): Promise<void> {
-    const facts = unnamedPetFacts(this.chartChildId);
+    const facts = petFacts(this.chartChildId, { petTool: true });
     if (!facts) return;
     // Summoned, like a path choice: the name she says next is heard without a wake phrase (11/22 log: ambient-ignored).
     this.setCompanionPresence("summoned", "client");
@@ -977,8 +971,7 @@ export class SessionManager {
 
   public buildCurrentBoardContextForTurn(childSpeech?: string): string {
     return buildActivityCompanionContext({
-      // The homework board kiosk reports its screen; only there does the report decide what Elli is told.
-      ...(this.options?.homeworkId ? { screenReport: this.screenReport ?? null } : {}),
+      ...companionScreenReport(this.options, this.screenReport),
       snapshot: this.currentBoardSnapshot,
       childSpeech, speechRate: this.ttsBridge?.getSpeechRate?.(speechScopeFor(this.currentBoardSnapshot)),
       childId: this.chartChildId,
@@ -988,16 +981,21 @@ export class SessionManager {
     });
   }
 
-  /** Any reply of hers, child-asked or game-invited: a measured word is assisted only when it gives its spelling. */
-  public recordCompanionReplySupport(companionText: string): void {
-    const assessment = this.spellingAssessment;
-    if (assessment && (assessment.instrument === "practice" || replyGivesSpelling(companionText, assessment.word))) markCurrentSpellingSupport(assessment, this.currentBoardSnapshot);
+  /** Who a reply would help, fixed when the turn starts (review M1): the open item and the spelling item, from screen truth. */
+  public companionHelpTarget(source: "user" | "system"): SpokenHelpTarget {
+    const screen = companionScreenReport(this.options, this.screenReport), assessment = this.spellingAssessment;
+    return { ...resolveCompanionHelpTarget({ childId: this.chartChildId, snapshot: this.currentBoardSnapshot, ...screen, presence: this.companionPresence, source }),
+      spelling: assessment && companionActivityOnScreen({ childId: this.chartChildId, ...screen, activityNodeId: assessment.nodeId }) ? { assessment, snapshot: this.currentBoardSnapshot } : undefined };
   }
+  /** Her companion spoke (`spoken` so far): help on the target, once; a measured word only when the words give its spelling. */
+  public noteCompanionHelpSpoken(target: SpokenHelpTarget, spoken: string): boolean { markSpokenSpellingSupport(target.spelling, spoken, this.currentBoardSnapshot); return writeCompanionHelpTarget(target); }
+  /** Any reply of hers, child-asked or game-invited; true if an activity was on screen when the turn started. */
+  public recordCompanionReplySupport(companionText: string, source: "user" | "system" = "system", target = this.companionHelpTarget(source)): boolean { return this.noteCompanionHelpSpoken(target, companionText); }
 
-  public recordCompanionHelpTurn(userMessage: string, companionText: string): void {
-    this.recordCompanionReplySupport(companionText);
+  public recordCompanionHelpTurn(userMessage: string, companionText: string, target?: SpokenHelpTarget): void {
+    const activityOnScreen = companionText.trim() ? this.recordCompanionReplySupport(companionText, "user", target) : false; // a silent reply is no help given
     recordActivityCompanionHelp({ childId: this.chartChildId, companionId: this.companion.name, userMessage, companionText,
-      snapshot: this.currentBoardSnapshot, presence: this.companionPresence });
+      snapshot: this.currentBoardSnapshot, presence: this.companionPresence, mode: this.companionInteractionMode, activityOnScreen, sessionId: this.sessionId });
   }
 
   public recordCompanionTruthContradictions(response: string): string[] {
@@ -1490,6 +1488,7 @@ export class SessionManager {
     console.log(`  🏁 [${ts}] Ending session for ${this.childName}`);
     if (shouldPersistSessionData()) {
       const lines = this.roomTalk.lines();
+      void saveSessionChildFacts(this.roomTalk, { childId: endChildId, companionId: this.companion.name, sessionId: this.sessionId });
       this.roomTalk = new RoomTalkBuffer();
       void summarizeAndSaveRoomTalk({ childId: endChildId, sessionId: this.sessionId, lines })
         .catch((error: unknown) => console.error(" 🔴 [room-talk] [digest] [failed]", error));
@@ -2048,8 +2047,7 @@ export class SessionManager {
       }, () => speechScopeFor(this.currentBoardSnapshot)),
     };
     if (slimVoice) {
-      // Kiosk companion: 5 tools at most (owner, 2026-11-25; companionToolBudget.test.ts). Saori 11/18–11/25 used only these.
-      const { companionAct, recordChildSignal, recordProductIssue } = baseTools;
+      // Kiosk companion: 5 tools at most, counted on the final list (owner 2026-11-25; companionToolBudget.test.ts).
       const { takeGameScreenshot: _unusedOnKiosk, ...voiceTools } = screenshotTools;
       // Her subject doors (2026-12-01): only where a door is reachable, never beside the spelling-help tool.
       const doorTools = Object.keys(replayTools).length ? {} : createSubjectDoorTools({
@@ -2057,7 +2055,7 @@ export class SessionManager {
         opened: (result, words) => this.send("subject_door_opened", { domain: result.domain, switched: result.switched, via: "voice", words }),
         record: (action, fields) => this.recordDebugEvent("subject-door", action, fields),
       });
-      return { companionAct, recordChildSignal, recordProductIssue, ...voiceTools, ...doorTools };
+      return { companionAct: baseTools.companionAct, ...companionBoardCoreTools(this), ...voiceTools, ...doorTools };
     }
     if (this.worksheetSession && this.worksheetMode) {
       return {

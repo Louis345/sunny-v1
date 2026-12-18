@@ -17,6 +17,18 @@ import {
   recordConfirmedReturnedWork,
 } from "./longitudinalLearning";
 
+// Owner 2026-12-07: a Quest or Boss is always a new game built for her. A recorded builder returns this game, which
+// opens each problem through the contract and can report hints, so the lab never reaches the network.
+const BUILT_GAME = `<!doctype html><html><head><title>Game</title></head><body><p id="q"></p><input id="box"><script>
+const items = window.GAME_PARAMS.itemBindings; let i = 0;
+const open = () => { document.getElementById("q").textContent = items[i].display; window.openItem(items[i].itemId, "Camp " + (i + 1)); };
+open();
+document.getElementById("box").onchange = event => { window.fireAttemptEvent({ target: items[i].itemId, attemptedValue: event.target.value });
+  i += 1; if (i < items.length) open(); else { window.reportStep("done", "All answered."); window.sendNodeComplete({ completed: true }); } };
+function hint(id) { window.reportHint(id, "Count by twos"); }
+</script></body></html>`;
+const builder = { messages: { stream: () => ({ finalMessage: async () => ({ content: [{ type: "text", text: BUILT_GAME }], usage: { input_tokens: 10, output_tokens: 10 }, stop_reason: "end_turn" }) as never }) } };
+
 function root(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "sunny-closed-loop-"));
 }
@@ -110,6 +122,14 @@ function cycleInput(): CreateLearningCycleInput {
 describe("math closed learning loop acceptance", () => {
   it("connects assignment prediction through Boss and returned work to the improved next intervention", async () => {
     const rootDir = root();
+    // The game builder reads her chart, so the lab child has a learning profile.
+    fs.mkdirSync(path.join(rootDir, "src/context/reina"), { recursive: true });
+    fs.writeFileSync(path.join(rootDir, "src/context/reina/learning_profile.json"), JSON.stringify({
+      childId: "reina", name: "Lab Kid", interests: [], goals: [], moodHistory: [],
+      // Invented lab values only (public repo): not any real child's age, grade or diagnoses.
+      demographics: { age: 6, grade: "1", languages: ["en"] },
+      sessionStats: { totalSessions: 0, totalWordsMastered: 0, currentStreak: 0 },
+    }));
     createLearningCycle(cycleInput(), { rootDir, now: new Date("2026-07-21T12:00:00.000Z") });
 
     const baselineObserved = recordCanonicalNodeCompletion({
@@ -150,6 +170,7 @@ describe("math closed learning loop acceptance", () => {
     const questReady = await prepareSuccessorBoard({
       childId: "reina",
       homeworkId: "hw-school-equal-groups",
+      spellingGameClient: builder,
       generateHtml: async ({ node: generatedNode }) => `<!doctype html><html><body><h1>${generatedNode.title}</h1></body></html>`,
       validate: async () => ({
         passed: true,
@@ -187,6 +208,7 @@ describe("math closed learning loop acceptance", () => {
     const bossReady = await prepareSuccessorBoard({
       childId: "reina",
       homeworkId: "hw-school-equal-groups",
+      spellingGameClient: builder,
       generateHtml: async ({ node: generatedNode }) => `<!doctype html><html><body><h1>${generatedNode.title}</h1></body></html>`,
       validate: async () => ({
         passed: true,

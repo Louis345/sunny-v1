@@ -1,4 +1,5 @@
 import {projectTestSchedule} from './schedule';
+import { familyDay } from '../../utils/familyCalendar';
 import type { ChartDatabase } from '../db';
 import type { EventInput, ChartEvent } from '../eventTypes';
 import { validatePayload } from '../eventTypes';
@@ -61,7 +62,7 @@ export function validateRelations(db: ChartDatabase, e: EventInput): void {
         return;
     if (e.type === 'child.fact_learned') return;
     // Interaction and usage facts (contract 70) stand alone: no assignment, no citations.
-    if (e.type === 'session.started' || e.type === 'session.ended' || e.type === 'ai_usage.recorded' || e.type === 'voice_usage.recorded' || e.type === 'planner.decision_recorded' || e.type === 'reward.recorded' || e.type === 'math.answer_observed' || e.type === 'teaching.source') return;
+    if (e.type === 'session.started' || e.type === 'session.ended' || e.type === 'ai_usage.recorded' || e.type === 'voice_usage.recorded' || e.type === 'planner.decision_recorded' || e.type === 'reward.recorded' || e.type === 'math.answer_observed' || e.type === 'teaching.source' || e.type.startsWith('game.') || e.type === 'board.seen' || e.type.startsWith('companion.')) return;
     // Graded tests of any subject (2026-12-02): each row cites where it came from; a reading names a real item and
     // carries the teacher's own mark, so a disagreement is between two recorded sources.
     if (e.type === 'document.ingested') return;
@@ -144,6 +145,13 @@ export function validateRelations(db: ChartDatabase, e: EventInput): void {
         // Locked means before the answer is known: once the graded test is in her chart, no prediction for it is accepted.
         if (has('school_test.recorded'))
             fail('prediction_after_result');
+        // Chart clock (2026-12-02): a lock made on or after the test day is not a prediction, even before the paper is
+        // entered. The day is the family's; the date is the parent's schedule when one is set, else the printed date.
+        const schedule = projectTestSchedule(db.sql.prepare("SELECT * FROM events WHERE type IN ('assignment.ingested','test_schedule.set','correction.recorded') ORDER BY sequence").all().map(decodeRow), String(p.assignmentId));
+        const testDate = schedule.scheduleFactId !== null ? schedule.testDate : schedule.proposedDate;
+        const lockedAt = String((p as Payloads['prediction.locked']).lockedAt);
+        if (testDate && familyDay(lockedAt) >= testDate)
+            fail(`prediction_after_test_day:lockedAt=${lockedAt}:lockedDay=${familyDay(lockedAt)}:testDate=${testDate}`);
     }
     if (e.type === 'prediction.scored') {
         const scoredPayload = p as Payloads['prediction.scored'];

@@ -12,16 +12,16 @@ import {
   buildGrokFullExperienceBoard,
   choicePolicySpineBoard,
   grokFullExperienceBoard,
-  reinaCurrentHomeworkBoard,
-  reinaMay24PlannerAdventureBoard,
+  kidBCurrentHomeworkBoard,
+  kidBMay24PlannerAdventureBoard,
   buildSlotLabBoard,
 } from "../storybook/adventureBoardFixtures";
 import adventureBoardStoriesMeta, {
-  ReinaChartPacket,
+  KidBChartPacket,
   StressQuestUnlocked,
 } from "../stories/AdventureBoard.stories";
 import rawHorizontalBoardJson from "../storybook/raw-horizontal-adventure-board.json";
-import reinaChartPacketJson from "../storybook/reina-chart-experience-packet.json";
+import kidBChartPacketJson from "../storybook/kid-b-chart-experience-packet.json";
 import type { AdventureBoardJson } from "../../../src/shared/adventureBoardJson";
 import type { ChildExperiencePacket } from "../../../src/profiles/childExperiencePacket";
 import { DEFAULT_ADVENTURE_MAP_PROFILE } from "../../../src/context/schemas/learningProfile";
@@ -43,11 +43,11 @@ import {
 } from "../utils/adventureBoardGeneratedChoices";
 
 const rawHorizontalBoard = rawHorizontalBoardJson as AdventureBoardJson;
-const reinaChartPacket = reinaChartPacketJson as unknown as ChildExperiencePacket;
+const kidBChartPacket = kidBChartPacketJson as unknown as ChildExperiencePacket;
 // Frozen legacy presentation: compatibility must render saved topology, never
 // reconstruct it from an activity inventory or independently authored routes.
 const explicitRouteBoard: AdventureBoardJson = {
-  ...reinaMay24PlannerAdventureBoard,
+  ...kidBMay24PlannerAdventureBoard,
   boardId: "explicit-route-test",
   nodes: [
     {id:"common-spelling",kind:"activity",activityId:"word-radar",label:"Warmup",state:"completed",position:{x:.15,y:.5}},
@@ -99,7 +99,7 @@ function packetForBoard(
     childChart: {
       childId: board.childId,
       identity: {
-        displayName: "Reina",
+        displayName: "Kit",
         ttsName: "Ray-nah",
       },
       companion: {
@@ -669,7 +669,7 @@ describe("AdventureBoard", () => {
   });
 
   it("builds post-activity engagement evidence from planner board launches", () => {
-    const packet = packetForBoard(reinaCurrentHomeworkBoard);
+    const packet = packetForBoard(kidBCurrentHomeworkBoard);
     packet.childChart.learningCycle = {
       homeworkId: "hw-math-fractions",
       lifecycle: "baseline_active",
@@ -837,18 +837,18 @@ describe("AdventureBoard", () => {
   });
 
   it("renders the saved legacy board without reconstructing its topology", () => {
-    render(<AdventureBoard board={reinaCurrentHomeworkBoard} />);
+    render(<AdventureBoard board={kidBCurrentHomeworkBoard} />);
 
-    expect(reinaCurrentHomeworkBoard.layout?.companionSlot).toBe("right");
-    expect(reinaCurrentHomeworkBoard.nodes).toEqual(reinaMay24PlannerAdventureBoard.nodes);
-    expect(reinaCurrentHomeworkBoard.edges).toEqual(reinaMay24PlannerAdventureBoard.edges);
-    const firstActivity = reinaCurrentHomeworkBoard.nodes.find((node) => node.kind === "activity");
+    expect(kidBCurrentHomeworkBoard.layout?.companionSlot).toBe("right");
+    expect(kidBCurrentHomeworkBoard.nodes).toEqual(kidBMay24PlannerAdventureBoard.nodes);
+    expect(kidBCurrentHomeworkBoard.edges).toEqual(kidBMay24PlannerAdventureBoard.edges);
+    const firstActivity = kidBCurrentHomeworkBoard.nodes.find((node) => node.kind === "activity");
     expect(firstActivity).toBeDefined();
     expect(screen.getAllByRole("button", { name: firstActivity!.label })[0]).toBeVisible();
   });
 
   it("projects unique edge identities for the current planner board", () => {
-    const edgeIds = reinaCurrentHomeworkBoard.edges.map((edge) => edge.id);
+    const edgeIds = kidBCurrentHomeworkBoard.edges.map((edge) => edge.id);
 
     expect(new Set(edgeIds).size).toBe(edgeIds.length);
   });
@@ -1474,14 +1474,14 @@ describe("AdventureBoardExperience", () => {
     });
   });
 
-  it("renders a serialized Reina chart packet with Matilda and an active board", () => {
-    expect(reinaChartPacket.childChart.childId).toBe("reina");
-    expect(reinaChartPacket.childChart.companion.id).toBe("matilda");
-    expect(reinaChartPacket.childChart.companion.config.companionId).toBe("matilda");
-    expect(reinaChartPacket.childChart.adventureMapProfile.companionSlot).toBe("right");
-    expect(reinaChartPacket.activeSessionPlan?.adventureBoard?.nodes.length).toBeGreaterThan(0);
+  it("renders a serialized kid B chart packet with Matilda and an active board", () => {
+    expect(kidBChartPacket.childChart.childId).toBe("reina");
+    expect(kidBChartPacket.childChart.companion.id).toBe("matilda");
+    expect(kidBChartPacket.childChart.companion.config.companionId).toBe("matilda");
+    expect(kidBChartPacket.childChart.adventureMapProfile.companionSlot).toBe("right");
+    expect(kidBChartPacket.activeSessionPlan?.adventureBoard?.nodes.length).toBeGreaterThan(0);
 
-    render(<AdventureBoardExperience packet={reinaChartPacket} />);
+    render(<AdventureBoardExperience packet={kidBChartPacket} />);
 
     expect(screen.getByTestId("companion-layer")).toHaveAttribute("data-child-id", "reina");
     expect(screen.getByTestId("companion-layer")).toHaveAttribute("data-companion-id", "matilda");
@@ -1537,8 +1537,8 @@ describe("AdventureBoardExperience", () => {
     vi.useRealTimers();
   });
 
-  it("exports a Reina chart packet Storybook story", () => {
-    expect(ReinaChartPacket.render).toBeTypeOf("function");
+  it("exports a kid B chart packet Storybook story", () => {
+    expect(KidBChartPacket.render).toBeTypeOf("function");
   });
 
   it("exports a resettable Quest and Boss unlock ceremony preview", () => {
@@ -1554,13 +1554,13 @@ describe("AdventureBoardExperience", () => {
     expect(source).toContain("playUnlockCeremonySfx(event.kind)");
   });
 
-  it("previews the approved child ceremony against Reina's current board", () => {
+  it("previews the approved child ceremony against the kid B current board", () => {
     const source = readFileSync(
       resolve(__dirname, "../stories/AdventureBoard.stories.tsx"),
       "utf8",
     );
 
-    expect(source).toContain("baseBoard={reinaCurrentHomeworkBoard}");
+    expect(source).toContain("baseBoard={kidBCurrentHomeworkBoard}");
     expect(source).not.toContain("unlockCeremonyVariantFor");
     expect(source).toContain("Play child Quest unlock");
     expect(source).toContain("Play child Boss unlock");

@@ -245,19 +245,32 @@ function withPlayedChoices(definition:AdventureJourneyDefinition, selections:Rea
   return taken;
 }
 
-/** Sole interpretation of selected order; completed instruments survive a route switch. */
-export function journeyFrontier(definition:AdventureJourneyDefinition, chosen:Readonly<Record<string,string>>, completed:readonly string[], notReady:readonly string[]=[]):{activityNodeId?:string;portalId?:string;choiceId?:string;complete:boolean} {
+/** An open choice is made only by her pick or by playing it: an option of nothing but optional stops (a Mystery)
+ * never makes the choice for her (PR #79 review, 2026-12-09). */
+function takesOpenChoiceForHer(definition:AdventureJourneyDefinition, execution:JourneyExecution, selections:Readonly<Record<string,string>>, optional:readonly string[]):boolean {
+  const paths = new Map(definition.paths.map(path => [path.id,path.portalIds]));
+  const portals = new Map(definition.portals.map(portal => [portal.id,portal]));
+  return Object.entries(execution.selections).some(([choiceId,optionId]) => {
+    if (selections[choiceId]) return false;
+    const pathId = definition.choices.find(choice => choice.id === choiceId)?.options.find(option => option.id === optionId)?.pathId;
+    return (paths.get(pathId ?? '') ?? []).every(id => { const nodeId = portals.get(id)?.activityNodeId; return !nodeId || optional.includes(nodeId); });
+  });
+}
+
+/** Sole interpretation of selected order; completed instruments survive a route switch.
+ * An optional stop (a Mystery reward break) is passed over: it never holds the board open (owner, 2026-12-09). */
+export function journeyFrontier(definition:AdventureJourneyDefinition, chosen:Readonly<Record<string,string>>, completed:readonly string[], notReady:readonly string[]=[], optional:readonly string[]=[]):{activityNodeId?:string;portalId?:string;choiceId?:string;complete:boolean} {
   const choices = new Map(definition.choices.map(choice => [choice.portalId,choice]));
   for (const [choiceId,optionId] of Object.entries(chosen)) if (!definition.choices.some(choice => choice.id === choiceId && choice.options.some(option => option.id === optionId))) throw new Error(`choice_option_missing:${choiceId}:${optionId}`);
   const selections = withCollapsedChoices(definition,withPlayedChoices(definition,chosen,completed),notReady);
   const execution = journeyExecutions(definition).find(candidate => Object.entries(selections).every(([key,value]) => candidate.selections[key] === undefined || candidate.selections[key] === value));
   if (!execution) throw new Error('journey_selection_incompatible');
-  // A not-ready activity is never played, so the path passes over it.
-  const done = new Set([...completed,...notReady]);
+  // A not-ready activity is never played, and an optional one need not be, so the path passes over both.
+  const done = new Set([...completed,...notReady,...optional]);
   const portals = new Map(definition.portals.map(portal => [portal.id,portal]));
   // Every stop on a whole route is done: the board is finished, even if she never tapped the fork (BUGS.md 2026-11-13).
   const routeDone = journeyExecutions(definition).some(candidate => Object.entries(selections).every(([key,value]) => candidate.selections[key] === undefined || candidate.selections[key] === value)
-    && candidate.portalIds.every(portalId => { const id = portals.get(portalId)?.activityNodeId; return !id || done.has(id); }));
+    && !takesOpenChoiceForHer(definition,candidate,selections,optional) && candidate.portalIds.every(portalId => { const id = portals.get(portalId)?.activityNodeId; return !id || done.has(id); }));
   if (routeDone) return {complete:true};
   for (const portalId of execution.portalIds) {
     const choice = choices.get(portalId);
@@ -269,12 +282,13 @@ export function journeyFrontier(definition:AdventureJourneyDefinition, chosen:Re
 }
 
 /** Stops left on her path before the board is finished (owner, 2026-11-07: show how close the call is). Follows the
- * chosen route, or the first compatible route while a choice is open; a not-ready stop is passed over. */
-export function journeyStopsLeft(definition:AdventureJourneyDefinition, chosen:Readonly<Record<string,string>>, completed:readonly string[], notReady:readonly string[]=[]):number {
+ * chosen route, or the first compatible route while a choice is open; a not-ready or optional stop is passed over. */
+export function journeyStopsLeft(definition:AdventureJourneyDefinition, chosen:Readonly<Record<string,string>>, completed:readonly string[], notReady:readonly string[]=[], optional:readonly string[]=[]):number {
   const selections = withCollapsedChoices(definition,withPlayedChoices(definition,chosen,completed),notReady);
-  const execution = journeyExecutions(definition).find(candidate => Object.entries(selections).every(([key,value]) => candidate.selections[key] === undefined || candidate.selections[key] === value));
+  const compatible = journeyExecutions(definition).filter(candidate => Object.entries(selections).every(([key,value]) => candidate.selections[key] === undefined || candidate.selections[key] === value));
+  const execution = compatible.find(candidate => !takesOpenChoiceForHer(definition,candidate,selections,optional)) ?? compatible[0];
   if (!execution) return 0;
-  const done = new Set([...completed,...notReady]);
+  const done = new Set([...completed,...notReady,...optional]);
   const portals = new Map(definition.portals.map(portal => [portal.id,portal]));
   const left = new Set(execution.portalIds.map(portalId => portals.get(portalId)?.activityNodeId).filter((id): id is string => Boolean(id) && !done.has(id!)));
   return left.size;
@@ -282,8 +296,8 @@ export function journeyStopsLeft(definition:AdventureJourneyDefinition, chosen:R
 
 /** A remembered selection on an unchosen branch remains history, not a visible fork.
  * On a board she may play in any order, a choice on her path is open until the board is done. */
-export function journeyChoiceAvailable(definition:AdventureJourneyDefinition,selections:Record<string,string>,completed:readonly string[],choiceId:string,notReady:readonly string[]=[],anyOrder=false):boolean {
-  const frontier=journeyFrontier(definition,selections,completed,notReady);
+export function journeyChoiceAvailable(definition:AdventureJourneyDefinition,selections:Record<string,string>,completed:readonly string[],choiceId:string,notReady:readonly string[]=[],anyOrder=false,optional:readonly string[]=[]):boolean {
+  const frontier=journeyFrontier(definition,selections,completed,notReady,optional);
   if(frontier.complete)return false;
   if(frontier.choiceId===choiceId)return true;
   if(!selections[choiceId]&&!anyOrder)return false;
@@ -322,18 +336,18 @@ function playableEdges(definition:AdventureBoardDefinition, notReady:readonly st
 
 export type BoardRuntimeActivity = { id:string; activityId?:string; type?:string; state?:string; encounter?:'quest'|'boss'; verified?:boolean; thumbnailUrl?:string; thumbnailPrompt?:string; gameHtmlPath?:string; activityConfigPath?:string; targets?:string[]; wordRadarConfig?:import('./adventureBoardJson').AdventureBoardWordRadarConfig };
 /** Pure projection: presentation comes from the definition, operational facts from runtime. */
-export function renderBoardDefinition(definition:AdventureBoardDefinition, input:{boardId:string;planId:string;childId:string;domain:string;allowReadyActivitySelection?:boolean;activities:readonly BoardRuntimeActivity[];completedNodeIds?:readonly string[];selections?:Record<string,string>;companion?:import('./adventureBoardJson').AdventureBoardCompanion;notReady?:Readonly<Record<string,string>>}):import('./adventureBoardJson').AdventureBoardJson {
+export function renderBoardDefinition(definition:AdventureBoardDefinition, input:{boardId:string;planId:string;childId:string;domain:string;allowReadyActivitySelection?:boolean;activities:readonly BoardRuntimeActivity[];completedNodeIds?:readonly string[];selections?:Record<string,string>;companion?:import('./adventureBoardJson').AdventureBoardCompanion;notReady?:Readonly<Record<string,string>>;optional?:readonly string[]}):import('./adventureBoardJson').AdventureBoardJson {
   const activities = new Map(input.activities.map(activity => [activity.id,activity]));
   const completed = input.completedNodeIds ?? input.activities.filter(activity => activity.state === 'completed').map(activity => activity.id);
   const notReady = Object.keys(input.notReady ?? {}).filter(id => !completed.includes(id));
-  const frontier = journeyFrontier(definition,input.selections ?? {},completed,notReady);
+  const frontier = journeyFrontier(definition,input.selections ?? {},completed,notReady,input.optional);
   const done = new Set(completed);
   // She never sees a stop she cannot play: a not-ready activity, or a choice left with fewer than two playable options.
   const playable = playableChoiceOptions(definition,notReady);
   const choices = definition.choices.filter(choice => playable.get(choice.id)!.length >= 2);
   const hidden = new Set(definition.portals.filter(portal => portal.activityNodeId ? notReady.includes(portal.activityNodeId) : portal.kind === 'choice' && !choices.some(choice => choice.portalId === portal.id)).map(portal => portal.id));
   const anyOrder = input.allowReadyActivitySelection === true;
-  const availableChoices=new Set(choices.filter(choice=>!unfinishedActivityClosesChoices(anyOrder,input.activities.map(item=>item.state))&&journeyChoiceAvailable(definition,input.selections??{},completed,choice.id,notReady,anyOrder)).map(choice=>choice.id));
+  const availableChoices=new Set(choices.filter(choice=>!unfinishedActivityClosesChoices(anyOrder,input.activities.map(item=>item.state))&&journeyChoiceAvailable(definition,input.selections??{},completed,choice.id,notReady,anyOrder,input.optional)).map(choice=>choice.id));
   const choiceByPortal = new Map(choices.map(choice => [choice.portalId,choice]));
   const nodes:import('./adventureBoardJson').AdventureBoardNode[] = definition.portals.map(portal => {
     const activity = portal.activityNodeId ? activities.get(portal.activityNodeId) : undefined;
@@ -364,7 +378,7 @@ export function renderBoardDefinition(definition:AdventureBoardDefinition, input
     title:definition.title,theme:definition.theme,companion:input.companion,nodes,
     edges:playableEdges(definition,notReady,hidden).map(edge => ({...edge,state:states.get(edge.to) === 'completed' ? 'completed' : states.get(edge.to) === 'available' ? 'available' : 'locked'})),
     choiceSets:choices.map(choice => ({id:choice.id,kind:'baseline-route',title:choice.purpose,options:playable.get(choice.id)!.map(option => {
-      const next = journeyFrontier(definition,{...input.selections,[choice.id]:option.id},completed,notReady);
+      const next = journeyFrontier(definition,{...input.selections,[choice.id]:option.id},completed,notReady,input.optional);
       const portal = definition.portals.find(portal => portal.id === next.portalId);
       return {id:option.id,label:option.label,journeyChoiceId:choice.id,journeyOptionId:option.id,
         nodeId:portal?.id,launchNodeId:portal?.activityNodeId,

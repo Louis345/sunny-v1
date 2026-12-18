@@ -5,7 +5,7 @@
  * gets her clothes for free. The 3D games load it as /companion/sunny-dress.js (web/vite.dress.config.ts).
  */
 import type * as THREE from "three";
-import type { VRM } from "@pixiv/three-vrm";
+import { VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { fittedCallLook } from "./callStartLook";
 import { attachWardrobeAccessory } from "./wardrobeAccessory";
 import { retainIntrinsicAccessories } from "./wardrobeAccessoryFit";
@@ -13,7 +13,7 @@ import { resolvePreparedWardrobePresentation } from "./wardrobeBodyProfiles";
 import { attachWardrobeHairCollisions } from "./wardrobeHairCollision";
 import { createInitialWardrobeStoreState, resolveEquippedWardrobeSelection, type WardrobeSelection } from "./wardrobeStore";
 import type { ChartWearing } from "./wardrobeWallet";
-import { attachXwearOutfit, captureXwearAvatarBindPose, getXwearOutfitDefinition, isXwearOutfitApprovedForAvatar } from "./xwearDress";
+import { attachXwearOutfit, captureXwearAvatarBindPose, getXwearOutfitDefinition, isXwearOutfitApprovedForAvatar, setVrmBaseClothingVisible } from "./xwearDress";
 
 export { captureXwearAvatarBindPose };
 
@@ -71,7 +71,11 @@ export async function dressCompanionVrm(
   try {
     const part: THREE.Object3D = await attachXwearOutfit(vrm.scene, outfit, look.outfitMaterialVariant ?? null, modelUrl);
     if (isCancelled()) {
+      // The attach already hid her own clothes under the garment; put them back so a late outfit never strips her.
       part.removeFromParent();
+      setVrmBaseClothingVisible(vrm.scene, true);
+      VRMUtils.deepDispose(part);
+      console.log(` 🎮 [${room}] [look] [late-outfit-discarded] outfit=${outfit.id} drawing=own-clothes`);
       return;
     }
     part.userData.disposeWardrobeColliders = attachWardrobeHairCollisions(vrm, outfit.id);
@@ -79,4 +83,33 @@ export async function dressCompanionVrm(
   } catch (error: unknown) {
     console.error(` 🎮 [${room}] [outfit] [failed] outfit=${outfit.id} model=${modelUrl}`, error);
   }
+}
+
+/** How long a room waits for her outfit before showing her in her own clothes (SES-1209-02 review). */
+export const DRESS_TIMEOUT_MS = 4000;
+
+/**
+ * Runs a room's dress, but never lets it hold her back longer than `ms`: a hung outfit download shows her in her own
+ * clothes, and the dress is told it was cancelled so a late outfit is discarded instead of swapping her clothes in view.
+ * Never rejects.
+ */
+export function dressWithin(
+  dress: (isCancelled: () => boolean) => Promise<void>,
+  isCancelled: () => boolean,
+  room: string,
+  ms = DRESS_TIMEOUT_MS,
+): Promise<void> {
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      console.warn(` 🎮 [${room}] [look] [dress-timeout] drawing=own-clothes after=${ms}ms`);
+      resolve();
+    }, ms);
+  });
+  const dressed = Promise.resolve()
+    .then(() => dress(() => timedOut || isCancelled()))
+    .catch((error: unknown) => console.warn(` 🎮 [${room}] [look] [dress-failed] drawing=own-clothes`, error));
+  return Promise.race([dressed, timeout]).finally(() => clearTimeout(timer));
 }

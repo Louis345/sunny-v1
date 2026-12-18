@@ -1,5 +1,6 @@
 import type { AcademicPrediction, LearningCycleRecordV2 } from "./learningCycleRepository";
 import { isFirstTryOnHerOwn } from "./sessionTimeline";
+import { familyDay } from "../utils/familyCalendar";
 
 /**
  * School-test forecasts locked at every Planner decision (owner, 2026-11-13: predictions grounded in reality, per word,
@@ -9,6 +10,13 @@ import { isFirstTryOnHerOwn } from "./sessionTimeline";
  */
 export const BASELINE_FORECASTER = "code-baseline-v1";
 const RECENT_TRIES = 10;
+
+/** TRACK-02: the one rule for which forecasts a graded test judges, used by the scorer, the track record and the value
+ * report: locked on a family day before the test's family day (as spelling's bond). A test-day lock never counts. */
+export function lockedBeforeTestDay(forecast: Pick<AcademicPrediction, "lockedAt" | "createdAt">, testDate: string): boolean {
+  const at = forecast.lockedAt ?? forecast.createdAt;
+  return Number.isFinite(Date.parse(at)) && familyDay(at) < testDate;
+}
 
 export type SchoolForecast = {
   forecaster: string;

@@ -10,6 +10,7 @@ import type { CompanionCarePlan, CompanionWearing } from "../shared/companionCar
 import { normalizeCreatureState } from "../engine/creatureCareEngine";
 import { resolveMatildaReadPath } from "./legacyHikariRead";
 import { mirrorRewardReceipts } from "../engine/rewardLedger";
+import { readJsonKeepingCorrupt, writeJsonAtomic } from "../utils/atomicJson";
 
 export type CompanionCareChartInput = {
   childId: string;
@@ -48,10 +49,7 @@ function readJson<T>(file: string): T | null {
   }
 }
 
-function writeJson(file: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(value, null, 2), "utf8");
-}
+const writeJson = writeJsonAtomic;
 
 function normalizeWearing(value: unknown): Record<string, CompanionWearing> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -69,8 +67,10 @@ function normalizeLoadedPlan(
   chart: CompanionCareChartInput,
 ): CompanionCarePlan {
   const coins = Math.max(0, Math.floor(Number(plan.economy?.coins ?? 0) || 0));
+  // A memory block in an older file is not care data (Part 5b): it is moved to her chart and never read from here.
+  const { memory: _legacyMemory, ...care } = plan as CompanionCarePlan & { memory?: unknown };
   return {
-    ...plan,
+    ...care,
     version: 1,
     childId: chart.childId,
     companionId: chart.companion.presetId,
@@ -110,6 +110,10 @@ function normalizeLoadedPlan(
       coinPurchases: Array.isArray(plan.economy?.coinPurchases)
         ? plan.economy.coinPurchases.map((row) => ({ ...row, offer: { ...row.offer } }))
         : [],
+      // Unlocked goal items are earned by her work; dropping them would lock them again.
+      unlockedItemIds: Array.isArray(plan.economy?.unlockedItemIds)
+        ? plan.economy.unlockedItemIds.filter((id): id is string => typeof id === "string")
+        : [],
     },
     // The pace her companion chose for its own talking; an out-of-range value is dropped, never the plan.
     ...(typeof plan.speechPace === "number" && plan.speechPace >= 0.7 && plan.speechPace <= 1.2 ? { speechPace: plan.speechPace } : {}),
@@ -136,8 +140,9 @@ export function loadCompanionCarePlanForChart(
 ): LoadedCompanionCarePlan {
   const filePath = carePlanPath(chart);
   // Matilda's plan saved as hikari.json during the 11/10 merge is read as hers; saves go to matilda.json.
-  const existing = readJson<CompanionCarePlan>(
+  const existing = readJsonKeepingCorrupt<CompanionCarePlan>(
     resolveMatildaReadPath(chart.childId, chart.companion.presetId, filePath),
+    "companion-care",
   );
   if (existing) {
     return {
@@ -154,11 +159,6 @@ export function loadCompanionCarePlanForChart(
     seed: chart.learningProfile.tamagotchi,
     coinBalance: chart.economy.coinBalance,
   });
-  // A companion she already called keeps what it remembers when it becomes her own (relationship file, 2026-11-10).
-  const relationship = readJson<{ memory?: CompanionCarePlan["memory"] }>(
-    path.join(path.dirname(chart.links.companionCareDir), "companion_relationships", `${chart.companion.presetId}.json`),
-  );
-  if (relationship?.memory) plan.memory = { ...plan.memory, ...relationship.memory };
   if (opts.persistOnCreate !== false) {
     writeJson(filePath, plan);
   }
@@ -169,8 +169,17 @@ export function saveCompanionCarePlan(
   chart: CompanionCareChartInput,
   plan: CompanionCarePlan,
 ): void {
-  writeJson(carePlanPath(chart), {
-    ...plan,
+  const filePath = carePlanPath(chart);
+  // A care save changes coins, vitals, inventory and pets only. Companion memory lives in her chart (Part 5b); a memory
+  // block an older file still holds is kept exactly as it is (moved to the chart once, never written again).
+  const latest = readJsonKeepingCorrupt<{ memory?: unknown }>(
+    resolveMatildaReadPath(chart.childId, chart.companion.presetId, filePath),
+    "companion-care",
+  );
+  const { memory: _noMemory, ...care } = plan as CompanionCarePlan & { memory?: unknown };
+  writeJson(filePath, {
+    ...care,
+    ...(latest?.memory !== undefined && { memory: latest.memory }),
     childId: chart.childId,
     companionId: chart.companion.presetId,
     updatedAt: new Date().toISOString(),

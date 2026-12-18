@@ -104,7 +104,7 @@ function captureCompanionRequest(request: { model: string; system: string; messa
 }
 
 /** Evidence-only tools: they change nothing the child sees or hears, so they never need a reply after them. */
-const RECORD_ONLY_TOOLS = new Set(["recordChildSignal", "recordProductIssue", "record_child_signal", "record_product_issue"]);
+const RECORD_ONLY_TOOLS = new Set(["note", "recordChildSignal", "recordProductIssue", "record_child_signal", "record_product_issue"]);
 
 /**
  * She already spoke and the step only recorded evidence: end the turn instead of paying a

@@ -6,7 +6,8 @@ import { loadBoardPortraitLook } from "../lib/boardPortraitLook";
 import { planCompanionLook } from "../lib/dressCompanion";
 import { resolvePreparedWardrobePresentation } from "../lib/wardrobeBodyProfiles";
 import { WARDROBE_STORE_CATALOG, createInitialWardrobeStoreState, getCompatibleWardrobeItems } from "../lib/wardrobeStore";
-import { rewardForWardrobeItem, savedEquippedLook, withServerWallet } from "../lib/wardrobeWallet";
+import { savedEquippedLook, withServerWallet } from "../lib/wardrobeWallet";
+import { ledgerItemForWardrobe } from "../../../src/shared/itemLedger";
 
 // Owner-reported 2026-11-25: "When they change their clothes, they should be wearing their clothes throughout the
 // entire experience." Why the human caught it: the kids dress Elli in the closet and see her in starter clothes in a
@@ -17,10 +18,10 @@ import { rewardForWardrobeItem, savedEquippedLook, withServerWallet } from "../l
 const ELLI_BODY = resolvePreparedWardrobePresentation("elli")!.bodyModelUrl;
 const ELLI_DEFAULT = "/companions/elli-default.vrm";
 const outfit = getCompatibleWardrobeItems(WARDROBE_STORE_CATALOG, ELLI_BODY, "elli")
-  .find(item => item.asset.kind === "outfit" && rewardForWardrobeItem(item.id)?.price !== undefined)!;
+  .find(item => item.asset.kind === "outfit" && ledgerItemForWardrobe(item.id)?.price !== undefined)!;
 const other = getCompatibleWardrobeItems(WARDROBE_STORE_CATALOG, ELLI_BODY, "elli")
-  .find(item => item.asset.kind === "outfit" && item.id !== outfit.id && rewardForWardrobeItem(item.id)?.price !== undefined)!;
-const owned = [rewardForWardrobeItem(outfit.id)!.id, rewardForWardrobeItem(other.id)!.id];
+  .find(item => item.asset.kind === "outfit" && item.id !== outfit.id && ledgerItemForWardrobe(item.id)?.price !== undefined)!;
+const owned = [ledgerItemForWardrobe(outfit.id)!.id, ledgerItemForWardrobe(other.id)!.id];
 const browserWith = (equippedByCompanion: Record<string, { outfitItemId?: string }>) => {
   const state = { ...createInitialWardrobeStoreState(), ownedItemIds: [outfit.id, other.id], equippedByCompanion };
   return { getItem: (key: string) => (key === "sunny:wardrobe-store-lab:v1:ila" ? JSON.stringify(state) : null) };

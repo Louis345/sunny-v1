@@ -411,7 +411,7 @@ function AimAndLaunchLearningStory(args: SparkOrbLearningShellStoryArgs): ReactE
   return (
     <SparkOrbLearningShell
       childId="ila"
-      childName="Ila"
+      childName="Kit"
       companion={companion}
       companionName={companionName}
       phase={phase}
@@ -477,7 +477,7 @@ function CollectedAnimationStory(args: SparkOrbLearningShellStoryArgs): ReactEle
     <div>
       <SparkOrbLearningShell
         childId="ila"
-        childName="Ila"
+        childName="Kit"
         companion={companion}
         companionName={companionName}
         phase="ready"

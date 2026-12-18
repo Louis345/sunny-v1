@@ -2,7 +2,7 @@ import { companionAbilitiesLine } from "./companionTurnTaking";
 import { noteVoiceUsage } from "./usageLedger";
 import { holdCompletion, raiseParentAlert } from "../engine/sunnyHealth";
 import { kioskLiveWeather } from "./liveWeather";
-import { takeServerTries, withServerTries } from "./itemAttemptFacts";
+import { serverResponseTimes, takeServerTries, withServerTries } from "./itemAttemptFacts";
 import { recordWardrobeSignal } from "./wardrobeSignals";
 import { typedSpellingForChart } from "./spellingKeyboardInput";
 import { takeCompanionHelpItemIds } from "./companionItemHelp";
@@ -159,6 +159,12 @@ function childCyclesDir(childId: string, folder: string): string | undefined {
   catch (error) { console.error(` 🎮 [startup-recovery] [skipped] child=${childId}`, error); return undefined; }
 }
 
+/** Boot only loads and checks; outstanding builds and decisions start here, once the startup check is done (REL-04). */
+export function runStartupRecovery(): void {
+  console.log(" 🎮 [startup-recovery] [start] after=startup-check");
+  resumeAdaptiveMathWorkers(); resumeSuccessorBoards();
+}
+
 /** Resume each outstanding successor decision or preparation once after restart; checkpoints prevent repeat paid calls. */
 export function resumeSuccessorBoards(options: { force?: boolean } = {}): void {
   if (process.env.VITEST && !options.force) return;
@@ -170,7 +176,8 @@ export function resumeSuccessorBoards(options: { force?: boolean } = {}): void {
     for (const file of fs.readdirSync(cyclesDir).filter((name) => name.endsWith(".json"))) {
       const homeworkId = file.replace(/\.json$/, "");
       try {
-        const cycle = closeStuckFinishedBoard(childId, homeworkId);
+        const closed = closeStuckFinishedBoard(childId, homeworkId);
+        const cycle = isStartupResumableHomework(homeworkId, current) ? retryCutOffDecisionAtStart(closed, "startup") : closed;
         const action = cycle ? successorResumeAction(cycle) : null;
         // A published board with a stop whose build was cut off picks it up again (2026-12-02).
         if (!action) { if (cycle?.boards?.length) repairUnfinishedStopsAtStartup(childId, homeworkId, current); continue; }
@@ -274,10 +281,6 @@ import {
   createShowroomCompanionActCommand,
   createShowroomTalkCompletedEvent,
   createShowroomTalkPhaseCommand,
-  getShowroomCompanionActivityTools,
-  getShowroomCompanionActTools,
-  getShowroomRelationshipTools,
-  getShowroomSelfLookTools,
   SELF_LOOK_SNAPSHOT_REASON,
   selfLookRequested,
   selfLookToolResults,
@@ -325,7 +328,9 @@ import {
   recordCompanionInteractionEvent,
   recordCompanionGameResult,
 } from "./companionInteractionMemory";
-import { applyCompanionRelationshipToolUses, buildCompanionCallContext } from "./companionChildFacts";
+import { buildCompanionCallContext } from "./companionChildFacts";
+import { CALL_CONTINUATION_NOTE, applyCompanionCoreToolUses, claimCallFollowup, continueSpokenText, lookUpUseCount, showroomCallTools } from "./companionCoreTools";
+import { closetItemsNamed } from "./companionClosetFacts";
 import {
   readCompanionVideoCallTracePacket,
   recordCompanionVideoCallTraceEvent,
@@ -336,10 +341,11 @@ import { resolveSunnyRuntimeConfig } from "../shared/runtimeConfig";
 import { arcadeClockForChild, callClockForChild, reconcileCompanionCareCurrencyAward, lookChosenAt, purchaseForChild, setWearingForChild, showroomCallClockFacts, spendArcadeMinuteForChild, spendCallMinuteForChild, walletForChild } from "./currencyAward";
 import { companionPickerIdentity } from "./companionPickerRows";
 import { closeStuckFinishedBoard, isSpellingPracticeContinuation } from "../engine/learningCycleRepository";
-import { advanceCanonicalCycleFromEvidence, pageTimeFromKiosk, recordCanonicalLateTries, recordCanonicalNodeCompletion, recordSpellingDiscoveryAttempt } from "../engine/learningCycleRuntime";
+import { advanceCanonicalCycleFromEvidence, retryCutOffDecisionAtStart, pageTimeFromKiosk, recordCanonicalLateTries, recordCanonicalNodeCompletion, recordSpellingDiscoveryAttempt } from "../engine/learningCycleRuntime";
 import { getActiveVoiceSessionManagerForChild, getVoiceSessionManagerForChildSession } from "./voice-session-registry";
 import { autoRepairNotReadyStops, prepareSuccessorBoard } from "../engine/canonicalProgressionGenerator";
 import { successorPreparationStatus, successorResumeAction } from "../engine/learningBoardInstances";
+import { recordBoardSeen } from "../chart/boardSeen";
 import { checkCompanionBodies } from "./companionBodyCheck";
 import {
   canonicalJourneyFrontier,
@@ -418,8 +424,6 @@ const COMPANION_VIDEO_CALL_TRACE_EVENTS = new Set<CompanionVideoCallTraceEventNa
   "wardrobe_voice_requested",
   "wardrobe_store_exited",
   "companion_tool_rejected",
-  "shopping_speech_retry",
-  "shopping_speech_guard_failed",
   "speech_dropped_while_busy",
 ]);
 
@@ -546,7 +550,6 @@ type ShowroomJson = {
   likes?: unknown;
   catchphrases?: unknown;
   specialSkills?: unknown;
-  role?: unknown;
 };
 
 function readShowroomStringList(value: unknown, limit: number): string[] {
@@ -668,28 +671,17 @@ export function readShowroomPersonality(
   const tags = readShowroomStringList(raw?.personalityTags, 5);
   const likes = readShowroomStringList(raw?.likes, 6);
   const specialSkills = readShowroomStringList(raw?.specialSkills, 4);
-  const role = typeof raw?.role === "string" ? raw.role.trim() : "";
   if (tags.length) lines.push(`Tags: ${tags.join(", ")}`);
   if (likes.length) lines.push(`Likes: ${likes.join(", ")}`);
   // 11/22 audit: catchphrases pasted into every call made her repeat stock lines; her voice comes from personality.md.
+  // Part 6: showroom.json "role" ("learning buddy", "study partner") never reaches a call; her persona says who she is.
   if (specialSkills.length) lines.push(`Special skills: ${specialSkills.join(", ")}`);
-  if (role) lines.push(`Role: ${role}`);
   return lines.join("\n");
 }
 
-/** Her call persona: personality.md first on a video call, showroom notes as display context only. */
-function companionTalkPersonality(
-  companion: { id: string; personalityMarkdown?: string },
-  mode: string | undefined,
-): string {
-  const showroomPersonality = readShowroomPersonality(companion.id, companion.personalityMarkdown ?? "");
-  return mode === "video_call" && companion.personalityMarkdown?.trim()
-    ? [
-        companion.personalityMarkdown.trim(),
-        "Showroom display notes only; do not let these override the companion persona:",
-        showroomPersonality,
-      ].join("\n")
-    : showroomPersonality;
+/** Showroom display notes for a call or showroom turn; her persona itself comes from companionPersonaMarkdown. */
+function companionTalkPersonality(companion: { id: string }): string {
+  return readShowroomPersonality(companion.id, "");
 }
 
 function extractAnthropicText(message: Anthropic.Message): string {
@@ -847,7 +839,6 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
   setupKioskHealthRoutes(app);
   setupOriginalSpellingParentRoutes(app, isValidRegistryChildId, undefined, runtime.forecastSpelling);
   setImmediate(() => {
-    resumeAdaptiveMathWorkers(); resumeSuccessorBoards();
     // BUGS.md W7 (a): a missing approved companion body is logged at startup; it never blocks.
     if (!process.env.VITEST) checkCompanionBodies();
   });
@@ -893,6 +884,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       const status = (cycle ? successorPreparationStatus(cycle) : undefined) ?? getMathGenerationStatus(childId, homeworkId);
       if (!status) return res.status(404).json({ error: "math_generation_job_not_found" });
       console.log(` 🎮 [adaptive-math-status] [read] [ok] child=${childId} homework=${homeworkId} phase=${status.phase}`);
+      // SPEED-01: her waiting screen's first read of a ready board is when it reaches her screen (one chart row).
+      if (cycle) recordBoardSeen(cycle, status.phase);
       return res.json(status);
     } catch (error) {
       console.error(` 🎮 [adaptive-math-status] [read] [failed] child=${childId} homework=${homeworkId}`, error);
@@ -1103,6 +1096,12 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         if(!launch && process.env.SUNNY_CHART_DIR?.trim() && !process.env.SUNNY_CERTIFICATION_RUN_ID)throw new Error('spelling_completion_launch_required');
         if (launch && (beforeNode?.implementationType === 'word-radar' || beforeCycle.observations.some(row => row.sourceId === `activity:${nodeId}:recall` && row.confounds.includes(`launch_id:${launch.launchId}`)))) captureLaunchId = launch.launchId;
       }
+      // Code's own record of every try wins over a built game's summary (BUGS.md 2026-11-13, answers lost), with
+      // Sunny's clock on each try it saw (TIMING-01).
+      type Row = { target: string; correct: boolean; attemptedValue?: string; responseTime_ms?: number; scaffoldLevel?: number };
+      const seenTries = Array.isArray(body.result.targetResults) && beforeCycle && beforeCycle.domain !== "spelling" ? takeServerTries(childId, nodeId) : undefined;
+      const targetResults = Array.isArray(body.result.targetResults)
+        ? (seenTries ? withServerTries(body.result.targetResults as Row[], seenTries) : body.result.targetResults as Row[]) : undefined;
       completionInput = {
         childId,
         homeworkId,
@@ -1116,12 +1115,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           earlyExit: body.result.earlyExit === true,
           accuracy: Number.isFinite(accuracy) ? accuracy : 0,
           timeSpent_ms: Math.max(0, Number(body.result.timeSpent_ms ?? 0) || 0),
-          // Code's own record of every try wins over a built game's summary (BUGS.md 2026-11-13, answers lost).
-          targetResults: Array.isArray(body.result.targetResults)
-            ? (beforeCycle && beforeCycle.domain !== "spelling"
-              ? withServerTries(body.result.targetResults as Array<{ target: string; correct: boolean; attemptedValue?: string; responseTime_ms?: number; scaffoldLevel?: number }>, takeServerTries(childId, nodeId))
-              : body.result.targetResults as Array<{ target: string; correct: boolean; attemptedValue?: string; responseTime_ms?: number; scaffoldLevel?: number }>)
-            : undefined,
+          targetResults,
+          ...(seenTries && targetResults ? { serverResponseTimes: serverResponseTimes(targetResults, seenTries) } : {}),
           frustrationSignals: Array.isArray(body.result.frustrationSignals)
             ? body.result.frustrationSignals.map(String)
             : undefined,
@@ -2238,7 +2233,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         companionId: companion.id,
         companionName: companion.name,
         showroomTheme: typeof req.body?.showroomTheme === "string" ? req.body.showroomTheme : "crystal",
-        personality: companionTalkPersonality(companion, talkMode),
+        personality: companionTalkPersonality(companion),
         mode: talkMode,
         callSource: callSource as CompanionCallSource | undefined,
         relationshipState: req.body?.relationshipState as CompanionRelationshipState | undefined,
@@ -2328,8 +2323,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           activeActivity: talk.activeActivity,
           activityReaction: talk.activityReaction,
           conversationIntent: talk.conversationIntent,
-          shoppingContext: talk.shoppingContext,
           shoppingEvent: talk.shoppingEvent,
+          closetFacts: talk.closetFacts,
           visualSnapshot: talk.visualSnapshot,
           visionRequested: Boolean(talk.visualSnapshot),
         },
@@ -2350,7 +2345,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           },
         });
       }
-      const primaryPersonality = companionTalkPersonality(companion, talk.mode);
+      const primaryPersonality = companionTalkPersonality(companion);
       const companionMemory = buildCompanionCallContext(talk);
       const system = buildShowroomTalkSystemPrompt({
         companionId: companion.id,
@@ -2369,8 +2364,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         activeActivity: talk.activeActivity,
         activityReaction: talk.activityReaction,
         conversationIntent: talk.conversationIntent,
-        shoppingContext: talk.shoppingContext,
         shoppingEvent: talk.shoppingEvent,
+        closetFacts: talk.closetFacts,
         callClock: talk.callClockEvent ? showroomCallClockFacts(talk.childId, talk.callClockEvent) : undefined,
         companionMemory,
       });
@@ -2380,12 +2375,9 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         visualSnapshot: talk.visualSnapshot,
       });
       const client = new Anthropic();
-      const showroomTools = [
-        ...getShowroomCompanionActTools(),
-        ...getShowroomCompanionActivityTools(),
-        ...getShowroomRelationshipTools(),
-        ...getShowroomSelfLookTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot }),
-      ];
+      // The final call list, counted by companionToolBudget.test.ts (owner: at most 5).
+      const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot });
+      const followupGuard = { count: 0 };
       // The system prompt is static across a call (persona + room + memory);
       // caching it cuts Claude's time-to-first-token on every later turn.
       const cachedSystem: Anthropic.TextBlockParam[] = [
@@ -2478,21 +2470,27 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       );
       const requireGeneratedSpeech =
         talk.shoppingEvent?.type === "try_on_started";
-      const relationshipToolResults = applyCompanionRelationshipToolUses({
+      const relationshipToolResults = applyCompanionCoreToolUses({
         childId: talk.childId,
         companionId: talk.companionId,
+        mode: talk.mode,
         content: msg.content,
       });
       let text = extractAnthropicText(msg);
+      const lookUps = lookUpUseCount(msg.content);
+      // She already spoke and looked something up: the follow-up continues her words (Part 4b).
+      const continuing = lookUps > 0 && text.trim().length > 0;
       const shouldRunToolFollowup = shouldRunShowroomToolFollowup({
         isActivityReaction: Boolean(talk.activityReaction),
         rawText: text,
         companionActToolUseCount: companionActToolUseBlocks.length,
         activityToolUseCount: activityToolUseBlocks.length,
         relationshipToolUseCount: relationshipToolResults.length,
+        lookUpToolUseCount: lookUps,
         activityReactionEventType: talk.activityReaction?.eventType,
       });
       if (shouldRunToolFollowup) {
+        claimCallFollowup(followupGuard);
         const companionToolResults: Anthropic.ToolResultBlockParam[] =
           companionActToolUseBlocks.map((block) => {
             const command = commandByToolUseId.get(block.id);
@@ -2506,7 +2504,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
                 commandType: command?.type ?? null,
                 instruction:
                   requireGeneratedSpeech
-                    ? "Try-on reactions require one short in-character spoken opinion grounded in the code-owned shopping verdict. Do not include stage directions."
+                    ? "Try-on reactions require one short in-character spoken line, from your own taste and the closet facts. Do not include stage directions."
                     : talk.activityReaction
                     ? `Activity reactions need audible companionship. Answer with one short in-character line the companion should say aloud about this ${getCompanionActivityDescriptor(talk.activityReaction.activityId).displayName} moment. Do not include stage directions.`
                     : "If spoken words add value, answer with the exact short words the companion should say aloud. If the visual action is enough, return an empty string. Do not include stage directions.",
@@ -2530,7 +2528,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
               }),
             };
           });
-        const toolResults = [...companionToolResults, ...activityToolResults, ...relationshipToolResults, ...selfLookToolResults(msg.content)];
+        const toolResults = [...companionToolResults, ...activityToolResults, ...relationshipToolResults, ...selfLookToolResults(msg.content),
+          ...(continuing ? [CALL_CONTINUATION_NOTE] : [])];
         const toolFollowupStartedAt = Date.now();
         const afterTool = await client.messages.create({
           model: talkModel,
@@ -2551,7 +2550,9 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           tool_choice: { type: "none" },
         });
         latencySpans.toolFollowupMs = Date.now() - toolFollowupStartedAt;
-        text = extractAnthropicText(afterTool) || text;
+        const followupText = extractAnthropicText(afterTool);
+        text = continuing ? continueSpokenText(text, followupText) : followupText || text;
+        console.log(` 🎮 [showroom-talk] [tool-followup] [done] child=${talk.childId} lookUps=${lookUps} continuing=${continuing} words=${followupText ? "yes" : "no"}`);
       } else {
         latencySpans.toolFollowupMs = 0;
       }
@@ -2559,7 +2560,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         rawText: text,
         companionCommandCount: companionCommands.length + activityRequests.length,
         requireGeneratedSpeech,
-        shoppingContextPresent: Boolean(talk.shoppingContext),
+        closetFactsPresent: Boolean(talk.closetFacts),
       });
       if (requireGeneratedSpeech && !spokenText) {
         console.error(
@@ -2615,6 +2616,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         recordCompanionInteractionEvent({
           childId: talk.childId,
           companionId: talk.companionId,
+          surface: talk.mode === "video_call" ? "call" : "showroom",
           callSource: talk.callSource,
           relationshipState: talk.relationshipState,
           eventType: talk.activityReaction
@@ -2928,7 +2930,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         : Promise.resolve();
 
       try {
-        const primaryPersonality = companionTalkPersonality(companion, talk.mode);
+        const primaryPersonality = companionTalkPersonality(companion);
         const companionMemory = buildCompanionCallContext(talk);
         const system = buildShowroomTalkSystemPrompt({
           companionId: companion.id,
@@ -2949,19 +2951,24 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           conversationIntent: talk.conversationIntent,
           callClock: talk.callClockEvent ? showroomCallClockFacts(talk.childId, talk.callClockEvent) : undefined,
           companionMemory,
+          // The streaming call used to drop these, so the store never reached her in calls (2026-12-06).
+          shoppingEvent: talk.shoppingEvent,
+          closetFacts: talk.closetFacts,
         });
+        if (talk.closetFacts) {
+          const facts = talk.closetFacts;
+          console.log(
+            ` 🎮 [closet-talk] [turn] [told] companion=${talk.companionId} screen=${facts.screen} coins=${facts.coins} wearing=${JSON.stringify(facts.wearing)} trying=${JSON.stringify(facts.tryingOn)} wish=${JSON.stringify(facts.wish?.name ?? null)} taste=${JSON.stringify(facts.taste ?? null)} items=${facts.items.length} locked=${facts.items.filter((entry) => entry.locked).length} event=${JSON.stringify(facts.event ?? null)} heard=${JSON.stringify(talk.question)}`,
+          );
+        }
         const messages = buildShowroomClaudeMessages({
           question: talk.question,
           mode: talk.mode,
           visualSnapshot: talk.visualSnapshot,
         });
         const client = new Anthropic();
-        const showroomTools = [
-          ...getShowroomCompanionActTools(),
-          ...getShowroomCompanionActivityTools(),
-          ...getShowroomRelationshipTools(),
-          ...getShowroomSelfLookTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot }),
-        ];
+        const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot });
+        const followupGuard = { count: 0 };
         // The stable part is cached (tools + persona/rules); this turn's facts follow uncached.
         const cachedSystem = cacheableShowroomSystem(`${system}\n${companionAbilitiesLine(showroomTools.map(tool => tool.name))}`);
         const talkModel = talk.activityReaction
@@ -3045,21 +3052,27 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           )
           .filter((request): request is NonNullable<typeof request> => Boolean(request));
 
-        const relationshipToolResults = applyCompanionRelationshipToolUses({
+        const relationshipToolResults = applyCompanionCoreToolUses({
           childId: talk.childId,
           companionId: talk.companionId,
+          mode: talk.mode,
           content: msg.content,
         });
         let text = extractAnthropicText(msg) || streamedText.trim();
+        const lookUps = lookUpUseCount(msg.content);
+        // She already spoke and looked something up: the follow-up continues her words (Part 4b).
+        const continuing = lookUps > 0 && text.trim().length > 0;
         const shouldRunToolFollowup = shouldRunShowroomToolFollowup({
           isActivityReaction: Boolean(talk.activityReaction),
           rawText: text,
           companionActToolUseCount: companionActToolUseBlocks.length,
           activityToolUseCount: activityToolUseBlocks.length,
           relationshipToolUseCount: relationshipToolResults.length,
+          lookUpToolUseCount: lookUps,
           activityReactionEventType: talk.activityReaction?.eventType,
         });
         if (shouldRunToolFollowup && !aborted) {
+          claimCallFollowup(followupGuard);
           const toolResults: Anthropic.ToolResultBlockParam[] = [
             ...[...companionActToolUseBlocks, ...activityToolUseBlocks].map((block) => ({
               type: "tool_result" as const,
@@ -3074,6 +3087,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
             ...relationshipToolResults,
             ...selfLookToolResults(msg.content),
           ];
+          const followupContent = continuing ? [...toolResults, CALL_CONTINUATION_NOTE] : toolResults;
           const toolFollowupStartedAt = Date.now();
           const afterTool = await client.messages.create({
             model: talkModel,
@@ -3082,17 +3096,20 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
             messages: [
               ...(messages as Anthropic.MessageParam[]),
               { role: "assistant", content: msg.content as Anthropic.ContentBlockParam[] },
-              { role: "user", content: toolResults },
+              { role: "user", content: followupContent },
             ],
             tools: showroomTools,
             tool_choice: { type: "none" },
           });
           latencySpans.toolFollowupMs = Date.now() - toolFollowupStartedAt;
           const followupText = extractAnthropicText(afterTool);
+          console.log(` 🎮 [companion-talk-stream] [tool-followup] [done] child=${talk.childId} lookUps=${lookUps} continuing=${continuing} words=${followupText ? "yes" : "no"}`);
           if (followupText) {
-            text = followupText;
-            sse("text_delta", { delta: followupText });
-            speaker?.sendText(followupText);
+            // A continuation is spoken after what she already heard, with a space between.
+            const delta = continuing ? ` ${followupText.trim()}` : followupText;
+            text = continuing ? continueSpokenText(text, followupText) : followupText;
+            sse("text_delta", { delta });
+            speaker?.sendText(delta);
           }
         } else {
           latencySpans.toolFollowupMs = 0;
@@ -3116,6 +3133,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           recordCompanionInteractionEvent({
             childId: talk.childId,
             companionId: talk.companionId,
+            surface: talk.mode === "video_call" ? "call" : "showroom",
             callSource: talk.callSource,
             relationshipState: talk.relationshipState,
             eventType: talk.activityReaction
@@ -3200,6 +3218,12 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         console.log(
           ` 🎮 [companion-talk-stream] completed child=${talk.childId} companion=${talk.companionId} firstToken=${latencySpans.firstTokenMs ?? "n/a"}ms firstAudio=${latencySpans.firstAudioMs ?? "n/a"}ms total=${latencySpans.requestToResponseMs}ms`,
         );
+        if (talk.closetFacts) {
+          // Read afterwards to judge her agency (did she voice a like, dislike or want of her own?); it never steers her.
+          console.log(
+            ` 🎮 [closet-talk] [turn] [said] companion=${talk.companionId} named=${JSON.stringify(closetItemsNamed(spokenText, talk.closetFacts))} emotes=${companionCommands.length} firstTokenMs=${latencySpans.firstTokenMs ?? "n/a"} firstAudioMs=${latencySpans.firstAudioMs ?? "n/a"} totalMs=${latencySpans.requestToResponseMs ?? "n/a"} said=${JSON.stringify(spokenText)}`,
+          );
+        }
         sse("done", {
           ok: true,
           text: spokenText,

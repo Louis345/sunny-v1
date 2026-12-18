@@ -70,7 +70,7 @@ After the fix (its own required step), the same replay saved the outing 3 of 3 t
 - The Neon stage replaces the showroom picker (`?picker=classic` keeps the old one).
 - At the glow it hands off to the existing call screen, which opens answered.
 - A `showPicture` tool follows later:
-  - priced in coins in `PRICE_LIST`
+  - priced in coins in the item ledger (`src/shared/itemLedger.ts`)
   - capped at 2 per call
   - saved to her chart with the words that made it
 

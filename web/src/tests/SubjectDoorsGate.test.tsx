@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SubjectDoorsGate, SUBJECT_DOOR_OPENED_EVENT } from "../components/SubjectDoors/SubjectDoorsGate";
+import { SubjectDoorsGate, SUBJECT_DOOR_OPENED_EVENT, REVEAL_FADE_MS } from "../components/SubjectDoors/SubjectDoorsGate";
+import { DOOR_FLIGHT_S, DOOR_OPEN_S } from "../components/SubjectDoors/SubjectHallway";
 import type { SubjectDoor } from "../../../src/shared/subjectDoor";
 import * as gameSfx from "../utils/gameSfx";
 
@@ -32,7 +33,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const answer = (status: number, body: unknown) => fetchMock.mockResolvedValueOnce({ ok: status < 300, status, json: async () => body });
 
-describe("her subject doors on the kiosk", () => {
+describe("her subject doors on the kiosk", { timeout: 10_000 }, () => {
   it("goes straight to her map when she has one subject", () => {
     gate([ready("spelling", true)]);
     expect(screen.getByText("her map")).toBeTruthy();
@@ -59,7 +60,7 @@ describe("her subject doors on the kiosk", () => {
     const { refreshPacket, sendEvent } = gate([ready("spelling", true), ready("math")]);
     fireEvent.click(screen.getByRole("button", { name: "math door" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/child-experience/ila/subject", expect.objectContaining({ method: "POST", body: JSON.stringify({ domain: "math", via: "tap" }) })));
-    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 5000 });
     expect(refreshPacket).toHaveBeenCalledTimes(1);
     expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "chosen", domain: "math", via: "tap", order: 1 }));
   });
@@ -71,7 +72,7 @@ describe("her subject doors on the kiosk", () => {
     answer(200, { ok: true, domain: "math", switched: true });
     gate([ready("spelling", true), ready("math")]);
     fireEvent.click(screen.getByRole("button", { name: "math door" }));
-    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 5000 });
     expect(played.mock.calls.map(([label]) => label)).toContain("subject-door-reveal");
   });
 
@@ -81,7 +82,7 @@ describe("her subject doors on the kiosk", () => {
     gate([ready("spelling", true), ready("math"), building("reading")], { onDoorOpening });
     fireEvent.click(screen.getByRole("button", { name: "math door" }));
     await waitFor(() => expect(onDoorOpening).toHaveBeenCalledWith("math"));
-    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 5000 });
     expect(onDoorOpening).toHaveBeenCalledTimes(1);
   });
 
@@ -110,7 +111,7 @@ describe("her subject doors on the kiosk", () => {
     answer(200, { ok: true, domain: "spelling", switched: false });
     const { rerender, sendEvent, refreshPacket } = gate([ready("spelling", true), ready("math")]);
     fireEvent.click(screen.getByRole("button", { name: "spelling door" }));
-    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 5000 });
     const subjects = [ready("spelling", true), ready("math")];
     rerender(<SubjectDoorsGate childId="ila" subjects={subjects} inGame completedStops={2} companion={null} refreshPacket={refreshPacket} sendEvent={sendEvent}><div>her map</div></SubjectDoorsGate>);
     expect(screen.queryByRole("button", { name: "back to my doors" })).toBeNull();
@@ -124,9 +125,59 @@ describe("her subject doors on the kiosk", () => {
   it("a door her companion opened by voice plays and shows the board, with her words saved", async () => {
     const { refreshPacket, sendEvent } = gate([ready("spelling", true), ready("math")]);
     act(() => { window.dispatchEvent(new CustomEvent(SUBJECT_DOOR_OPENED_EVENT, { detail: { domain: "math", switched: true, words: "math please" } })); });
-    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 5000 });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(refreshPacket).toHaveBeenCalledTimes(1);
     expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "chosen", domain: "math", via: "voice", words: "math please" }));
+  });
+});
+
+// SES-1209-01 (owner, kiosk 2026-12-09): the door opened, the flight ended on a full white-gold flash, and the board
+// appeared in one frame: she was "plopped" onto it. The trip through the door is now long enough to feel, and the board
+// mounts under the same flash, which fades away to reveal it. Visual only, so no log line caught it; the lab had no test
+// on the moment after the flight.
+describe("going through a door eases into her board", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  // The server says the door opens; React commits the opening (and its timer starts) when this act ends.
+  const tapMathDoor = async () => { fireEvent.click(screen.getByRole("button", { name: "math door" })); await tick(0); };
+  const TRIP_MS = (DOOR_OPEN_S + DOOR_FLIGHT_S) * 1000;
+
+  it("the trip through the door (open, then fly) lasts at least 2.5 s with motion on", () => {
+    expect(TRIP_MS).toBeGreaterThanOrEqual(2500);
+  });
+
+  it("the flat hallway does not drop her on the board before the trip is over", async () => {
+    answer(200, { ok: true, domain: "math", switched: true });
+    gate([ready("spelling", true), ready("math")]);
+    await tapMathDoor();
+    await tick(2400);
+    expect(screen.queryByText("her map")).toBeNull();
+    await tick(TRIP_MS - 2400 + 50);
+    expect(screen.getByText("her map")).toBeTruthy();
+  });
+
+  it("the board mounts under the flash, which fades away over at least 600 ms, then is gone", async () => {
+    answer(200, { ok: true, domain: "math", switched: true });
+    gate([ready("spelling", true), ready("math")]);
+    await tapMathDoor();
+    await tick(TRIP_MS + 50);
+    expect(screen.getByText("her map")).toBeTruthy();
+    const veil = screen.getByTestId("board-reveal");
+    expect(veil.style.background).toContain("radial-gradient");
+    expect(REVEAL_FADE_MS).toBeGreaterThanOrEqual(600);
+    expect(veil.style.animationDuration).toBe(`${REVEAL_FADE_MS}ms`);
+    await tick(REVEAL_FADE_MS - 100);
+    expect(screen.queryByTestId("board-reveal")).toBeTruthy();
+    await tick(200);
+    expect(screen.queryByTestId("board-reveal")).toBeNull();
+    expect(screen.getByText("her map")).toBeTruthy();
+  });
+
+  it("with one subject there is no flight and no flash over her board", () => {
+    gate([ready("spelling", true)]);
+    expect(screen.getByText("her map")).toBeTruthy();
+    expect(screen.queryByTestId("board-reveal")).toBeNull();
   });
 });

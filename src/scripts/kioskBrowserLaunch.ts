@@ -22,7 +22,7 @@ export function macKioskBrowserPid(table: string, browser: string, args: string[
     const row = line.match(/^\s*(\d+)\s+(.+)$/);
     if (!row || !row[2].startsWith(browser + " ")) return [];
     const commandArgs = row[2].slice(browser.length + 1).split(/\s+/);
-    return commandArgs.includes("--kiosk") && identity.every(arg => commandArgs.includes(arg)) ? [Number(row[1])] : [];
+    return identity.every(arg => commandArgs.includes(arg)) ? [Number(row[1])] : [];
   });
   if (matches.length > 1) throw new Error("mac_kiosk_identity_ambiguous");
   return matches[0];

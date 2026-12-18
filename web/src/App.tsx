@@ -29,6 +29,7 @@ import type {
 import type { NodeConfig } from "../../src/shared/adventureTypes";
 import { buildNodeLaunchAction } from "../../src/shared/homeworkNodeRouting";
 import { RewardBreakPicker } from "./components/RewardBreakPicker";
+import { BonusLayer } from "./bonus/BonusLayer";
 import { ArcadeClock, rewardBreakArcadeTerms } from "./components/CallClock";
 import { CompanionLayer, type CompanionLayerProps } from "./components/CompanionLayer";
 import { TamagotchiSheet } from "./components/TamagotchiSheet";
@@ -101,12 +102,13 @@ import {
   type HomeworkRegenerateSuccess,
 } from "./utils/adventureBoardGeneratedChoices";
 import { useChildExperiencePacket } from "./hooks/useChildExperiencePacket";
-import { SubjectDoorsGate, homeDoorVisible, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
+import { SubjectDoorsGate, subjectDoorFlags, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
 import { analyserLevel } from "./utils/subjectDoorEvents";
 import { createDoorAnnouncer, type DoorAnnouncer } from "./components/SubjectDoors/doorAnnouncer";
 import { useAdaptiveMathGenerationRefresh } from "./hooks/useAdaptiveMathGenerationRefresh";
 import { DiscoveryCompletionChapter } from "./components/DiscoveryCompletionChapter";
 import { LearningPreparationStatus } from "./components/LearningPreparationStatus";
+import { BoardBuildingWait, waitingDoorFacts } from "./components/AdventurePreparation/BoardBuildingWait";
 import { resolvePreparationSurface, useAppAdventurePreparation, boardReadyRaiseHand, hasUnbuiltActivity } from "./components/AdventurePreparation/useAppAdventurePreparation";
 import { isPublishedStatus } from "./components/AdventurePreparation/preparationStatusAdapter";
 import { kioskScreenReport } from "./utils/kioskScreenReport";
@@ -129,6 +131,7 @@ import { boardCallTicket } from "./utils/callCompanion";
 import { pronunciationBoardCompletion } from "./utils/pronunciationBoardCompletion";
 import type { PostActivityAction } from "../../src/engine/choiceEvents";
 import { CallProgressBadge } from "./components/CallProgressBadge";
+import { RewardCallButton } from "./components/RewardCallButton";
 import {
   playAdventureBoardSfx,
   playUnlockCeremonySfx,
@@ -237,13 +240,11 @@ function CompanionEconomyControls(props: {
   return (
     <>
       {earnedTicket && props.callOffered ? (
-        <button
-          type="button"
-          className="fixed right-5 top-20 z-[90] rounded-lg bg-cyan-400 px-4 py-3 text-sm font-black text-slate-950 shadow-xl"
-          onClick={() => props.onOpenVideoCall(earnedTicket)}
-        >
-          Call {props.companionName}
-        </button>
+        <RewardCallButton
+          key={props.callOnly ? "next-board" : "board"}
+          companionName={props.companionName}
+          onCall={() => props.onOpenVideoCall(earnedTicket)}
+        />
       ) : null}
       {props.callOnly ? null : <>
       {SHOW_CARE_STRIP ? (
@@ -571,6 +572,7 @@ function App() {
   const {
     state,
     startSession,
+    followSessionHomework,
     bargeIn,
     endSession,
     resetToPicker,
@@ -685,9 +687,9 @@ function App() {
   const [selectedChildName, setSelectedChildName] = useState<string | null>(null);
   // Her subject doors (2026-12-01): the hallway is on screen, and whether her companion stands in it (3D).
   const [orbCompanionInScene, setOrbCompanionInScene] = useState(false);
-  const [subjectHallway, setSubjectHallway] = useState<{ shown: boolean; companionInScene: boolean }>({ shown: false, companionInScene: false });
-  const handleSubjectHallwayChange = useCallback((shown: boolean, companionInScene: boolean) => {
-    setSubjectHallway((prev) => (prev.shown === shown && prev.companionInScene === companionInScene ? prev : { shown, companionInScene }));
+  const [subjectHallway, setSubjectHallway] = useState<{ shown: boolean }>({ shown: false });
+  const handleSubjectHallwayChange = useCallback((shown: boolean) => {
+    setSubjectHallway((prev) => (prev.shown === shown ? prev : { shown }));
   }, []);
   const [loadingSafetyReleased, setLoadingSafetyReleased] = useState(false);
   const autoStartedAdventureVoiceRef = useRef<string | null>(null);
@@ -849,6 +851,11 @@ function App() {
     startSession,
     state.phase,
   ]);
+  // Her door choice moved the plan to another homework: a voice reconnect must ask for that one (2026-12-07).
+  useEffect(() => {
+    if (!homeworkVoiceStart || homeworkVoiceStart.childId !== adventureChildId?.trim().toLowerCase()) return;
+    followSessionHomework(homeworkVoiceStart.homeworkId);
+  }, [adventureChildId, followSessionHomework, homeworkVoiceStart]);
   const plannerBoardSessionScope = resolvePlannerBoardSessionScope(
     adventureChildId,
     plannerBoardPacket?.activeSessionPlan?.activeHomeworkId,
@@ -918,11 +925,15 @@ function App() {
   const discoveryChapterEnd = directDiscoveryMode && Boolean(effectiveDiscoveryCompletionHandoff);
   const companionLook = useCompanionLookShown();
   // Her subject doors (2026-12-01): stops done on this board, the home door on her board, her door moments, her mouth.
-  const plannerBoardInGame = plannerBoardLaunch != null || postActivityEngagement != null;
   const plannerBoardCompletedStops = (plannerBoardPacket?.activeSessionPlan?.adventureBoard?.nodes ?? [])
     .filter((node) => node.state === "completed" || locallyCompletedPlannerNodeIds.includes(node.id)).length;
-  const subjectHomeDoorShown = Boolean(plannerBoardPacket) && !directDiscoveryMode && !preparation.screen && !targetedBoardHeldForPreparation
-    && !subjectHallway.shown && homeDoorVisible(plannerBoardPacket?.subjects ?? [], plannerBoardInGame);
+  // REL-03: her doors read what is drawn (an open game, a waiting screen), never leftover game state; the house button is
+  // on every waiting screen, and the companion's screen report says so.
+  const subjectDoorState = subjectDoorFlags({
+    subjects: plannerBoardPacket?.subjects ?? [], launch: plannerBoardLaunch, postActivity: postActivityEngagement, finished: homeworkSessionFinished,
+    directDiscovery: directDiscoveryMode, preparationScreen: preparation.screen != null, boardHeld: targetedBoardHeldForPreparation,
+  });
+  const subjectHomeDoorShown = Boolean(plannerBoardPacket) && !subjectHallway.shown && subjectDoorState.houseButton;
   const sendSubjectDoorEvent = useCallback((payload: SubjectDoorEvent) => {
     sendMessage("game_event", { event: { type: "subject_door", payload } });
   }, [sendMessage]);
@@ -949,6 +960,14 @@ function App() {
     if (subjectHallway.shown && voiceSessionActive) { hallwayPresenceRef.current = true; setCompanionPresence("summoned"); }
     else if (!subjectHallway.shown && hallwayPresenceRef.current) { hallwayPresenceRef.current = false; setCompanionPresence("collapsed"); }
   }, [subjectHallway.shown, voiceSessionActive, setCompanionPresence]);
+  // DOOR-01: the portrait is not rendered while her doors are shown; say so each time the doors take it or give it back.
+  const portraitAtDoorsRef = useRef(false);
+  useEffect(() => {
+    if (subjectHallway.shown === portraitAtDoorsRef.current) return;
+    portraitAtDoorsRef.current = subjectHallway.shown;
+    if (subjectHallway.shown) console.log(` 🎮 [companion-portrait] [hidden] [subject-doors] child=${activeProfileChildId ?? "none"}`);
+    else console.log(` 🎮 [companion-portrait] [mounted] [doors-gone] child=${activeProfileChildId ?? "none"}`);
+  }, [subjectHallway.shown, activeProfileChildId]);
   const screenReportKey = JSON.stringify(kioskScreenReport({
     packet: plannerBoardPacket,
     packetLoading: plannerBoardPacketState.loading,
@@ -1215,6 +1234,11 @@ function App() {
     plannerBoardIframeCompletionKeyRef.current = null;
     setCompanionPresence("collapsed");
   }, [plannerBoardLaunch, sendMessage, setCompanionPresence]);
+
+  // Her companion hears each bonus moment as facts and reacts in her own words (docs/tickets/bonus-node-ticket.md).
+  const onBonusCompanion = useCallback((payload: Record<string, unknown>) => {
+    sendMessage("game_event", { event: { type: "bonus_event", payload } });
+  }, [sendMessage]);
 
   useEffect(() => {
     setPlannerBoardLaunch(null);
@@ -1746,6 +1770,9 @@ function App() {
       companion: plannerBoardPacket?.childChart.companion.id ?? effectiveCompanion?.companionId ?? "elli",
       ...(ticket.bonusUrl ? { bonusUrl: ticket.bonusUrl } : {}),
     });
+    // The way back to the board keeps the kiosk token (SES-1209-09).
+    const sunnyKioskToken = new URLSearchParams(window.location.search).get("sunnyKioskToken");
+    if (sunnyKioskToken) query.set("sunnyKioskToken", sunnyKioskToken);
     window.location.assign(`/companions?${query.toString()}`);
   }, [adventureChildId, rewardCallHeld, plannerBoardPacket?.childChart.companion.id, effectiveCompanion?.companionId]);
 
@@ -2319,7 +2346,8 @@ function App() {
         <SubjectDoorsGate
           childId={adventureChildId}
           subjects={plannerBoardPacket.subjects ?? []}
-          inGame={directDiscoveryMode || plannerBoardInGame}
+          inGame={subjectDoorState.inGame}
+          waiting={subjectDoorState.waiting}
           completedStops={plannerBoardCompletedStops}
           companion={plannerBoardPacket.childChart.companion.config?.vrmUrl
             ? { name: plannerBoardPacket.childChart.companion.displayName, vrmUrl: plannerBoardPacket.childChart.companion.config.vrmUrl,
@@ -2365,8 +2393,9 @@ function App() {
           <div className="w-screen h-screen overflow-hidden relative bg-zinc-950" />
         )
       ) : preparation.screen ? preparation.screen : targetedBoardHeldForPreparation ? (
-        <div className="flex h-screen w-screen items-center justify-center bg-zinc-950 p-6">
-          <div className="w-full max-w-lg"><LearningPreparationStatus {...generationProgress} onCheck={generationProgress.checkNow} onFinish={finishHomeworkSession}/></div>
+        <div className="h-screen w-screen">
+          <BoardBuildingWait childId={adventureChildId} status={generationProgress.status} {...waitingDoorFacts(plannerBoardPacket)}
+            onReady={refreshPlannerBoardPacket} onRest={finishHomeworkSession}/>
         </div>
       ) : (
         <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">
@@ -2402,6 +2431,11 @@ function App() {
               }
             }}
           />
+          {/* The bonus experiment's one web hook (docs/tickets/bonus-node-ticket.md); off unless the server enables it. */}
+          {adventureChildId ? (
+            <BonusLayer childId={adventureChildId} sessionId={state.voiceSessionId} ready={locallyCompletedPlannerNodeIds.length > 0 && !plannerBoardLaunch && !postActivityEngagement && !rewardBreakPick}
+              onCompanion={onBonusCompanion} />
+          ) : null}
           {rewardBreakPick && adventureChildId ? (
             <RewardBreakPicker
               childId={adventureChildId}
@@ -2642,10 +2676,12 @@ function App() {
           />
         </div>
       ) : null}
+      {/* DOOR-01: at her doors there is no portrait at all; she talks to her companion directly there. */}
+      {subjectHallway.shown ? null : (
       <CompanionLayerWithCare
         childId={activeProfileChildId}
         companion={effectiveCompanion}
-        toggledOff={homeworkSessionFinished || subjectHallway.companionInScene || orbCompanionInScene}
+        toggledOff={homeworkSessionFinished || orbCompanionInScene}
         mode={companionPortraitMode ? "portrait" : "full"}
         idlePose={homeworkBoardMode ? "flank" : "center"}
         karaokeActive={
@@ -2678,6 +2714,7 @@ function App() {
             : undefined
         }
       />
+      )}
       </CompanionCareProvider>
       {sidekickEntry && sidekickSpecies && !homeworkSessionFinished && !creatureDenOpen && !subjectHallway.shown ? (
         <SidekickBuddy

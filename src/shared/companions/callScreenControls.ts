@@ -12,7 +12,7 @@ export const CALL_SCREEN_CONTROLS = {
   portrait: { label: "Portrait", does: "top bar: shows the companion close up" },
   fullBody: { label: "Full body", does: "top bar: shows the companion's whole body" },
   games: { label: "Games", does: "top bar: opens her games inside the call; games she has won are lit and she can play them right here while the call keeps going, the rest stay dark until she wins them. Back to games leaves a game, Back to call closes the list", only: "in her own calls" },
-  shop: { label: "Go Shopping", does: "top bar: opens the shop, where she spends coins she earned on clothes for the companion", only: "when she earned this call with a game reward" },
+  shop: { label: "Closet (a shirt picture)", does: "top bar: opens the companion's closet, where she dresses the companion in what she owns; a store door inside sells more clothes for the coins she earned", only: "when she earned this call with a game reward" },
   close: { label: "X", does: "top right corner: ends the call" },
   handsFree: { label: "Hands-free", does: "bottom bar while her camera is on: shows whether the companion is listening; she just talks, no button needed" },
   look: { label: "Look (eye button)", does: "lets the companion see one picture from her camera of what she is showing" },

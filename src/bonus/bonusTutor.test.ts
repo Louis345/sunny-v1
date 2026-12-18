@@ -1,0 +1,150 @@
+import { describe, expect, it, vi } from "vitest";
+import { STREAM_CEILING_MS } from "../engine/plannerTransport";
+import { LESSON_CONTRACT, TUTOR_PROMPT, TUTOR_STALL_MS, URGENT_CONTRACT, URGENT_PROMPT, lessonContractProblems, runTutor, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
+
+describe("tutor prompt", () => {
+  it("is pinned: any added steering shows up as a failing test in review", () => {
+    expect(TUTOR_PROMPT).toBe([
+      "You are a tutor. This is your student.",
+      "Goal: she can do {skill} on her own, and still can 30 days from now.",
+      "You have her full record. You decide everything: what to teach, how, how much, and how often the bonus comes back.",
+      "Before you teach, write down your plan, why you chose it, and what score you expect.",
+    ].join("\n"));
+  });
+
+  it("fills only the skill", () => {
+    expect(tutorPrompt("rounding to the nearest ten and hundred")).toContain("Goal: she can do rounding to the nearest ten and hundred on her own");
+  });
+
+  it("never mentions fun, games, format or length", () => {
+    expect(TUTOR_PROMPT.toLowerCase()).not.toMatch(/fun|game|dopamine|replay|graphics|short|long|minutes/);
+  });
+});
+
+describe("tutor folder wall", () => {
+  it("drops the Planner's thinking at any depth", () => {
+    const cleaned = withoutPlannerThinking({
+      name: "x",
+      academicTheory: { hypothesis: "secret" },
+      nested: { plannerRationale: "secret", engagementHypothesis: "secret", score: 4, predictions: [1], journal: "secret", keep: { decisionTrace: "secret", ok: true } },
+      list: [{ plannerBet: "secret", answer: 12 }],
+    });
+    expect(JSON.stringify(cleaned)).not.toContain("secret");
+    expect(cleaned).toEqual({ name: "x", nested: { score: 4, keep: { ok: true } }, list: [{ answer: 12 }] });
+  });
+
+  it("holds her record, her day-0 scores and none of the check items", () => {
+    const folder = tutorFolder({
+      chart: {
+        identity: { displayName: "Kid" }, demographics: { age: 9 },
+        childVoice: { said: ["likes chess"] }, teachingNotes: [{ text: "needs reminders to go slow" }],
+        learningCycle: { academicTheory: { hypothesis: "planner secret" } },
+        activeSessionPlan: { plannerRationale: "planner secret" },
+      },
+      skill: "rounding",
+      day0: { right: 3, total: 10, nearRight: 2, nearTotal: 6, farRight: 1, farTotal: 4 },
+      ownHistory: [],
+    });
+    const text = JSON.stringify(folder);
+    expect(text).toContain("likes chess");
+    expect(text).toContain("needs reminders to go slow");
+    expect(text).not.toContain("planner secret");
+    expect(text).not.toMatch(/Round \d+ to the nearest/);
+    expect(folder.day0).toEqual({ right: 3, total: 10, nearRight: 2, nearTotal: 6, farRight: 1, farTotal: 4 });
+  });
+
+  it("stays within the size budget", () => {
+    const big = { childVoice: { said: Array.from({ length: 50000 }, (_, i) => `line ${i}`) } };
+    const folder = tutorFolder({ chart: big, skill: "rounding", day0: null, ownHistory: [] });
+    expect(JSON.stringify(folder).length).toBeLessThan(80000);
+  });
+});
+
+describe("lessonContractProblems", () => {
+  const ok = `<!doctype html><html><body><script>parent.postMessage({ type: "bonus_complete", right: 3, total: 5 }, "*");</script></body></html>`;
+  it("accepts a page that reports completion to the bonus", () => {
+    expect(lessonContractProblems(ok)).toEqual([]);
+  });
+  it("rejects a page that never reports completion", () => {
+    expect(lessonContractProblems("<html><body>hi</body></html>")).toContain("missing bonus_complete postMessage");
+  });
+  it("rejects external scripts other than allowed CDNs", () => {
+    expect(lessonContractProblems(ok.replace("<script>", `<script src="https://evil.example.com/x.js"></script><script>`))).toContain("script from a host that is not allowed: evil.example.com");
+  });
+  it("rejects any robotic browser voice (owner rule 2026-12-09: ElevenLabs only)", () => {
+    expect(lessonContractProblems(ok.replace("</script>", "speechSynthesis.speak(new SpeechSynthesisUtterance('hi'));</script>"))).toContain("uses the browser voice (speechSynthesis); speak through bonus_say instead");
+  });
+  it("tells the tutor to speak through bonus_say and never the browser voice", () => {
+    expect(LESSON_CONTRACT).toContain("bonus_say");
+    expect(LESSON_CONTRACT).toMatch(/never use speechSynthesis/i);
+  });
+  it("rejects pages over the size limit", () => {
+    expect(lessonContractProblems(ok + " ".repeat(600_000))).toContain("page is larger than 500000 characters");
+  });
+});
+
+describe("urgent focus tutor (BONUS-02)", () => {
+  it("pins the urgent prompt: the homework's main misconception, taught the most efficient way, its own call", () => {
+    expect(URGENT_PROMPT).toBe([
+      "You are a tutor. This is your student.",
+      "Urgent: she has a test on her current homework soon.",
+      "Goal: find the main misconception in her current homework from her wrong answers, and teach it the most efficient way possible so she can do it on her own.",
+      "You have her homework record. You decide everything: what the misconception is, how to teach it, how much, and how often the bonus comes back before the test.",
+      "Give her a few practice items taken from her homework.",
+      "Before you teach, write down your plan, why you chose it, and what score you expect.",
+    ].join("\n"));
+  });
+
+  it("asks for practice answers with what she answered, through bonus_answer", () => {
+    expect(URGENT_CONTRACT).toContain(LESSON_CONTRACT);
+    expect(URGENT_CONTRACT).toMatch(/bonus_answer[^\n]*response/);
+  });
+
+  const brief = { homework: { homeworkId: "hw-math-demo", recordFound: true }, why: "test soon", wrongAnswers: [{ itemId: "i1", prompt: "Round 47", herAnswer: "40" }], items: [], plannerLatest: null, stopFocus: [], tried: [], resultsByStop: {}, student: {} } as never;
+
+  it("sends the urgent brief and prompt, never the rounding skill goal", async () => {
+    const sent: Array<{ messages: Array<{ content: string }> }> = [];
+    const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "tool_use", name: "deliver_bonus", input: { cyclePlan: { plannedBonuses: 2, spacingDays: [0, 1] }, bet: { plan: "p", why: "w", expectedScore: 8 }, lessonHtml: "<html>bonus_complete postMessage(</html>" } }] };
+    const stream = vi.fn((request: (typeof sent)[number]) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const out = await runTutor({ client: { messages: { stream } } as never, urgent: brief, firstBonus: true });
+      expect(out.plan).toEqual({ plannedBonuses: 2, spacingDays: [0, 1] });
+      const text = sent[0]!.messages[0]!.content;
+      expect(text).toContain("Urgent: she has a test on her current homework soon.");
+      expect(text).toContain("\"herAnswer\":\"40\"");
+      expect(text).not.toContain("rounding whole numbers");
+    } finally { log.mockRestore(); }
+  });
+
+  it("is cut only when the stream goes silent, not at a fixed 300 s", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      let signal: AbortSignal | undefined;
+      const stream = vi.fn((_r: unknown, options: { signal: AbortSignal }) => { signal = options.signal; return { on: () => {}, finalMessage: () => new Promise((_res, rej) => signal!.addEventListener("abort", () => rej(signal!.reason))) }; });
+      const caught = runTutor({ client: { messages: { stream } } as never, urgent: brief, firstBonus: true }).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(TUTOR_STALL_MS + 1000);
+      expect(String(await caught)).toContain("planner_stream_stalled");
+    } finally { vi.useRealTimers(); log.mockRestore(); err.mockRestore(); }
+  });
+
+  // Kiosk 12/12: two stream events, then 120 s of silence, twice. Opus 5.5 streams its thinking with empty text unless
+  // the request asks for summarized display, and the SDK drops pings, so a long think looked like a dead stream.
+  it("asks for summarized thinking so thinking time streams as activity", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "tool_use", name: "deliver_bonus", input: { cyclePlan: { plannedBonuses: 1, spacingDays: [0] }, bet: { plan: "p", why: "w", expectedScore: 8 }, lessonHtml: "<html>bonus_complete postMessage(</html>" } }] };
+    const stream = vi.fn((request: Record<string, unknown>) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await runTutor({ client: { messages: { stream } } as never, urgent: brief, firstBonus: true });
+      expect(sent[0]).toMatchObject({ thinking: { type: "adaptive", display: "summarized" } });
+    } finally { log.mockRestore(); }
+  });
+
+  it("tolerates a silent think as long as the one that succeeded (265 s), under the 15-minute ceiling", () => {
+    expect(TUTOR_STALL_MS).toBeGreaterThanOrEqual(300000);
+    expect(TUTOR_STALL_MS).toBeLessThan(STREAM_CEILING_MS);
+  });
+});

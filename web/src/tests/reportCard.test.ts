@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { ownProgress, reportCardGroups, reportGroupOf } from "../components/AdventurePreparation/reportCard";
+import { reportCardGroups, reportGroupOf } from "../components/AdventurePreparation/reportCard";
 
 // 2026-11-15 (Ila on the waiting screen, owner): marks must be honest and the screen should show her improvement like
 // a report card. Every answer lands in exactly one group; a helped answer is never "on her own".
@@ -14,10 +14,4 @@ it("sorts every answer into one honest group", () => {
   const groups = reportCardGroups([{ face: "60", spoken: "a", own: true, correct: true }, { face: "45", spoken: "b", correct: false }]);
   expect(groups.own.map(item => [item.face, item.index])).toEqual([["60", 0]]);
   expect(groups.growing.map(item => [item.face, item.index])).toEqual([["45", 1]]);
-});
-
-it("compares her on-her-own count with the board before", () => {
-  const now = [{ face: "1", spoken: "", own: true, correct: true }, { face: "2", spoken: "", own: true, correct: true }, { face: "3", spoken: "", correct: true }];
-  expect(ownProgress(now, [{ face: "x", spoken: "", own: true, correct: true }])).toEqual({ now: 2, before: 1 });
-  expect(ownProgress(now, undefined)).toEqual({ now: 2, before: null });
 });

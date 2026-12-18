@@ -118,7 +118,7 @@ it.each([['primary-wheel',primary,'opt-wheel'],['primary-radar',primary,'opt-rad
  expect(prompt).toMatch(/assisted|with help/);
  expect(next.observations).toEqual(cycle.observations);
  await runtime.advanceCanonicalCycleFromEvidence(f.request,opts);
- expect(f.create).toHaveBeenCalledTimes(3); // three tool turns, the last accepting its one look; the repeated call bought nothing
+ expect(f.create).toHaveBeenCalledTimes(4); // four tool turns (REL-01: the first looks up her history ids), the last accepting its one look; the repeated call bought nothing
  expect(f.receipts()).toMatchObject(oldReceipts);
  const ready=await prepare();
  expect(ready.lifecycle).toBe('baseline_ready');

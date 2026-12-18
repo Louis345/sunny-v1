@@ -1461,6 +1461,25 @@ function generationLeasePath(childId: string, homeworkId: string, opts: RootOpti
   return `${generationJobPath(childId, homeworkId, opts)}.worker-lock`;
 }
 
+/** A saved lease is stale when its owner process is gone, or, with no owner recorded, it is older than staleAfterMs. */
+function staleLease(savedBytes: string, staleAfterMs = 30 * 60_000): boolean {
+  const saved = JSON.parse(savedBytes) as { acquiredAt?: string; ownerPid?: number };
+  let alive = false;
+  if (saved.ownerPid && Number.isInteger(saved.ownerPid) && saved.ownerPid > 0) {
+    try { process.kill(saved.ownerPid, 0); alive = true; }
+    catch (error) { alive = (error as NodeJS.ErrnoException).code !== "ESRCH"; }
+  }
+  const ageMs = Date.now() - Date.parse(saved.acquiredAt ?? "");
+  return !alive && (Boolean(saved.ownerPid) || (Number.isFinite(ageMs) && ageMs > staleAfterMs));
+}
+
+/** The math worker holds a lease for this homework that is not stale (an unreadable lease counts as held, as acquire treats it). */
+export function mathGenerationWorkerRunning(input: { rootDir?: string; childId: string; homeworkId: string }): boolean {
+  const file = generationLeasePath(input.childId, input.homeworkId, input);
+  if (!fs.existsSync(file)) return false;
+  try { return !staleLease(fs.readFileSync(file, "utf8")); } catch { return true; }
+}
+
 export function acquireMathGenerationLease(input: {
   rootDir?: string;
   childId: string;
@@ -1490,14 +1509,7 @@ export function acquireMathGenerationLease(input: {
   let stale = false, savedBytes = "";
   try {
     savedBytes=fs.readFileSync(file,"utf8");
-    const saved = JSON.parse(savedBytes) as { acquiredAt?: string; ownerPid?: number };
-    let alive = false;
-    if (saved.ownerPid && Number.isInteger(saved.ownerPid) && saved.ownerPid > 0) {
-      try { process.kill(saved.ownerPid, 0); alive = true; }
-      catch (error) { alive = (error as NodeJS.ErrnoException).code !== "ESRCH"; }
-    }
-    const ageMs = Date.now() - Date.parse(saved.acquiredAt ?? "");
-    stale = !alive && (Boolean(saved.ownerPid) || (Number.isFinite(ageMs) && ageMs > (input.staleAfterMs ?? 30 * 60_000)));
+    stale = staleLease(savedBytes, input.staleAfterMs);
   } catch {console.warn(` 🎮 [adaptive-math] [worker-lease] [unreadable] file=${file}`);}
   if (stale) {
     const reclaim=`${file}.reclaim`;

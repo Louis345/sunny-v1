@@ -3,7 +3,7 @@ import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 import { getChildChart } from "../profiles/childChart";
 import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
 import type { BossDrop, NodeChest } from "../shared/companionCareTypes";
-import { REWARD_CATALOG } from "../shared/rewardCatalog";
+import { REWARD_CATALOG } from "../shared/itemLedger";
 
 /** Beating the Boss drops loot (owner, 2026-11-05): rolled once, saved, the same card on replay.
  * Any other stop drops nothing. A failure is logged and never blocks her completion. */
@@ -75,7 +75,7 @@ export function rewardDropSystemEvent(chest: NodeChest): string | null {
   const found = chest.bonus.kind === "item"
     ? (() => {
       const item = REWARD_CATALOG.find(row => row.id === (chest.bonus as { itemId: string }).itemId);
-      return item ? `She found the ${item.name}, a ${item.rarity} ${item.kind === "game" ? "8-bit game" : "outfit"}; it is now in her collection.` : `She found a collection item (${chest.bonus.itemId}); it is now in her collection.`;
+      return item ? `She found the ${item.name}, a ${item.rarity} ${item.kind === "game" ? "8-bit game" : "outfit"}${item.season ? " from the Christmas set" : ""}; it is now in her collection.` : `She found a collection item (${chest.bonus.itemId}); it is now in her collection.`;
     })()
     : `She found ${chest.bonus.minutes} extra call minutes.`;
   return `[System event: treasure chest opened] Her ${chest.rarity} chest paid ${chest.coins} coins. ${found}`;

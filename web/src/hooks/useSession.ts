@@ -2040,6 +2040,14 @@ export function useSession(options?: UseSessionOptions) {
     [armSessionHandshakeTimeout, connect, sendMessage, startMic]
   );
 
+  // A subject door moves her plan to another homework mid-session; a reconnect asks for that one, not the first.
+  const followSessionHomework = useCallback((homeworkId: string) => {
+    const request = sessionStartRequestRef.current;
+    if (!request || request.homeworkId === homeworkId) return;
+    console.log(` 🎮 [session-connection] [homework] [followed] from=${request.homeworkId ?? "none"} to=${homeworkId}`);
+    sessionStartRequestRef.current = { ...request, homeworkId };
+  }, []);
+
   const bargeIn = useCallback(() => {
     sendMessage("barge_in");
     cancelPlayback();
@@ -2257,6 +2265,7 @@ export function useSession(options?: UseSessionOptions) {
   return {
     state,
     startSession,
+    followSessionHomework,
     bargeIn,
     endSession,
     resetToPicker,

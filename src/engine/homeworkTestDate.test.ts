@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { openChart } from "../chart/db";
+import { exportEvents } from "../chart/exportEvents";
+import { recordAssignment } from "../chart/spelling/record";
+import { projectTestSchedule } from "../chart/spelling/schedule";
 import { setHomeworkTestDate } from "../profiles/homeworkTestDate";
 import { schoolTestFacts } from "./schoolTestObjective";
 
@@ -38,4 +42,51 @@ it("refuses a bad date or a homework the child does not have, and changes nothin
   expect(() => setHomeworkTestDate("reina", "hw-math-9", "2026-11-16", "parent", { rootDir })).toThrow("homework_not_found:hw-math-9");
   expect(() => setHomeworkTestDate("reina", "hw-math-1", "2026-11-16", " ", { rootDir })).toThrow("source_required");
   expect(fs.readFileSync(file, "utf8")).toBe(before);
+});
+
+// 2026-12-02 chart-clock audit: a child's 12/4 test date lived only in homework/current.json; her chart had no
+// test_schedule.set, so the chart could not tell a lock made before the test from one made after it. Why the human
+// caught it: Friday's tests are the first to score locked predictions. Why logs missed it: setting a date logged only
+// the JSON change. Why the lab missed it: no test date test opened a chart. Synthetic child.
+describe("a parent's test date reaches the chart", () => {
+  function labRoot(withChartAssignment: boolean) {
+    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-testdate-chart-")); roots.push(rootDir);
+    const dir = path.join(rootDir, "src/context/lab-child/homework"); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "current.json"), JSON.stringify({ version: 1, childId: "lab-child", current: { homeworkId: "hw-words-1", testDate: null } }));
+    vi.stubEnv("SUNNY_CHART_DIR", path.join(rootDir, "chart"));
+    const db = openChart("lab-child");
+    if (withChartAssignment) recordAssignment(db, { assignmentId: "hw-words-1", words: ["night"], testDate: null, sourcePhotoHash: "a".repeat(64) });
+    return { rootDir, db };
+  }
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+  it("writes test_schedule.set for the week, once per date, and the chart projects it", () => {
+    const { rootDir, db } = labRoot(true);
+    try {
+      expect(setHomeworkTestDate("lab-child", "hw-words-1", "2026-12-04", "parent, 2026-12-02", { rootDir, chart: db })).toEqual({ chart: "recorded" });
+      expect(projectTestSchedule(exportEvents(db), "hw-words-1")).toMatchObject({ testDate: "2026-12-04" });
+      expect(setHomeworkTestDate("lab-child", "hw-words-1", "2026-12-04", "parent, again", { rootDir, chart: db })).toEqual({ chart: "already" });
+      expect(exportEvents(db).filter(e => e.type === "test_schedule.set")).toHaveLength(1);
+      setHomeworkTestDate("lab-child", "hw-words-1", "2026-12-05", "parent moved it", { rootDir, chart: db });
+      expect(projectTestSchedule(exportEvents(db), "hw-words-1")).toMatchObject({ testDate: "2026-12-05" });
+    } finally { db.close(); }
+  });
+
+  it("opens the kiosk chart itself when none is passed", () => {
+    const { rootDir, db } = labRoot(true);
+    db.close();
+    expect(setHomeworkTestDate("lab-child", "hw-words-1", "2026-12-04", "parent", { rootDir })).toEqual({ chart: "recorded" });
+    const again = openChart("lab-child");
+    try { expect(projectTestSchedule(exportEvents(again), "hw-words-1").testDate).toBe("2026-12-04"); } finally { again.close(); }
+  });
+
+  it("says plainly when the week is not in the chart (a math week), and still sets the date the Planner reads", () => {
+    const { rootDir, db } = labRoot(false);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(setHomeworkTestDate("lab-child", "hw-words-1", "2026-12-04", "parent", { rootDir, chart: db })).toEqual({ chart: "skipped" });
+      expect(log.mock.calls.some(call => String(call[0]).includes("[homework-test-date] [chart] [skipped]") && String(call[0]).includes("assignment_not_in_chart"))).toBe(true);
+      expect(JSON.parse(fs.readFileSync(path.join(rootDir, "src/context/lab-child/homework/current.json"), "utf8")).current.testDate).toBe("2026-12-04");
+    } finally { db.close(); }
+  });
 });

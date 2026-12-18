@@ -39,5 +39,5 @@ function Gift({ child }: Args): ReactElement {
   );
 }
 
-export const Ila: Story = { name: "Ila", args: { child: "ila" }, render: (args) => <Gift {...args} /> };
-export const Reina: Story = { name: "Reina", args: { child: "reina" }, render: (args) => <Gift {...args} /> };
+export const KidA: Story = { name: "Kid A", args: { child: "ila" }, render: (args) => <Gift {...args} /> };
+export const KidB: Story = { name: "Kid B", args: { child: "reina" }, render: (args) => <Gift {...args} /> };

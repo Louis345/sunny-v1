@@ -221,7 +221,7 @@ function CarePlanPanel({ result }: { result: ExpertPronunciationResult }): React
 function ParentPreviewPanel({ result }: { result: ExpertPronunciationResult }): React.ReactElement {
   const weak = result.phonemeScores.find((phoneme) => (phoneme.score ?? 100) < 65);
   const message = weak
-    ? `${result.targetWord} was not just right/wrong. The likely issue is the ${weak.position} sound /${weak.phoneme}/. Ila recovered after support, so Sunny should practice that sound pattern again in a short, high-energy round.`
+    ? `${result.targetWord} was not just right/wrong. The likely issue is the ${weak.position} sound /${weak.phoneme}/. Kit recovered after support, so Sunny should practice that sound pattern again in a short, high-energy round.`
     : `${result.targetWord} looked strong. Sunny should check delayed retention before moving it fully out of practice.`;
   return (
     <section style={panel} aria-label="Parent preview">

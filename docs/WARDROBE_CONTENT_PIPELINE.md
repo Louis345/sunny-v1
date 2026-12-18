@@ -14,7 +14,7 @@ sellable merely because its archive can be opened.
    `publishable = false`. Importing never edits the live store.
 4. A candidate must be rendered on each supported avatar and reviewed across
    the required animations before its registry entry can become `approved`.
-5. Only approved registry entries may be added to the live store catalog.
+5. Only approved registry entries may be added to the item ledger (`src/shared/itemLedger.ts`), which holds every price, tier, season and status; the store keeps no price of its own.
 
 This lets an automated wardrobe agent continuously collect and prepare assets
 without allowing a technically valid but visually broken garment to reach a

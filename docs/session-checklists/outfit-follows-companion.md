@@ -57,7 +57,7 @@ Screenshots: `docs/screenshots/outfit-follows-companion/` on the dev Mac (kept o
 
 | # | Result | Proof |
 |---|---|---|
-| S1 | **Pass** | `companionWearing.test.ts`, closet test in `WardrobeWallet.test.tsx`; live: save returned ok, card carried the look |
+| S1 | **Pass** | `companionWearing.test.ts`, closet tests in `ClosetStore.test.tsx` and `WardrobeWallet.test.tsx`; live: save returned ok, card carried the look |
 | S2 | **Pass** | `s2-s6-board-no-browser-copy.jpg`: board portrait in hoodie and cat ears |
 | S3 | **Pass by test only** | The call reads the same chart look (`callStartLook`), but a live FaceTime screenshot needs a real session, so it was not taken. Kids' test confirms. |
 | S4 | **Pass** | `s4-quest-spirit-night.jpg` (Quest) and `s4-boss-midnight-toast.jpg` (Boss), log `[library-game] [dress] [wearing]` |
