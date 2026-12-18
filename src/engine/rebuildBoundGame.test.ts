@@ -7,7 +7,6 @@ import { plainDraw } from "../scripts/fixtures/successorToolConversation";
 import { runItemsIntake } from "../scripts/itemsIntake";
 import { resolveChildContextDir } from "../utils/contextRoot";
 import { acquireMathGenerationLease, releaseMathGenerationLease } from "./adaptiveMathDiscovery";
-import { currentBoardInstance } from "./learningBoardInstances";
 import { getLearningCycle, transitionLearningCycle } from "./learningCycleRepository";
 import type { ToolLoopRequest } from "./plannerToolLoop";
 import type { SpellingGameClient } from "./spellingGameBuilder";
@@ -113,6 +112,16 @@ describe("GAME-02: an owner can rebuild one stop whose game is already bound", (
     expect(again.builder.calls).toEqual([]);
   });
 
+  it("leaves a stop whose rebuild failed Not ready, so her board passes it, and lets the owner run it once more", async () => {
+    const f = await boardWithBoundGame();
+    const failed = await f.run({}, "<!doctype html><html><body>no contract calls</body></html>").result;
+    expect(failed.rebuilt).toBe(false);
+    const stop = f.read().nodes.find(row => row.nodeId === f.node.nodeId)!;
+    expect(stop.artifactBinding).toBeNull();
+    expect(stop.notReadyReason).toMatch(/^successor_node_failed:/);
+    expect((await f.run().result).rebuilt).toBe(true);
+  });
+
   it("dry run says what it would do and touches nothing", async () => {
     const f = await boardWithBoundGame();
     const before = f.read();
@@ -128,13 +137,16 @@ describe("GAME-02: an owner can rebuild one stop whose game is already bound", (
 
   it("refuses a stop that is not a built game, or not on her current board", async () => {
     const f = await boardWithBoundGame();
-    const board = currentBoardInstance(f.cycle).nodeIds;
-    const other = f.cycle.nodes.find(row => board.includes(row.nodeId) && row.implementationType !== "generated-game");
-    const offBoard = f.cycle.nodes.find(row => !board.includes(row.nodeId));
+    const file = path.join(resolveChildContextDir(childId, { rootDir: f.rootDir }), "homework", "cycles", `${f.homeworkId}.json`);
+    const original = fs.readFileSync(file, "utf8");
+    const rewrite = (change: (cycle: any) => void) => { const cycle = JSON.parse(original); change(cycle); fs.writeFileSync(file, JSON.stringify(cycle)); };
     const { rebuildBoundGameStop } = await import("./canonicalProgressionGenerator");
-    const ask = (nodeId: string) => rebuildBoundGameStop({ childId, homeworkId: f.homeworkId, nodeId, reason: "test" }, { rootDir: f.rootDir });
-    if (other) await expect(ask(other.nodeId)).rejects.toThrow(/not_a_built_game/);
-    if (offBoard) await expect(ask(offBoard.nodeId)).rejects.toThrow(/not_on_current_board/);
+    const ask = (nodeId = f.node.nodeId) => rebuildBoundGameStop({ childId, homeworkId: f.homeworkId, nodeId, reason: "test" }, { rootDir: f.rootDir });
+    rewrite(cycle => { cycle.nodes.find((row: any) => row.nodeId === f.node.nodeId).implementationType = "word-builder"; });
+    await expect(ask()).rejects.toThrow(/not_a_built_game/);
+    rewrite(cycle => { const board = cycle.boards.at(-1); board.nodeIds = board.nodeIds.filter((id: string) => id !== f.node.nodeId); });
+    await expect(ask()).rejects.toThrow(/not_on_current_board/);
+    fs.writeFileSync(file, original);
     await expect(ask("no-such-stop")).rejects.toThrow(/no_such_node/);
     expect(f.read().revision).toBe(f.cycle.revision);
   });
@@ -153,5 +165,22 @@ describe("GAME-02: an owner can rebuild one stop whose game is already bound", (
     await expect(live.result).rejects.toThrow(/session_running/);
     expect(live.builder.calls).toEqual([]);
     expect(f.read().revision).toBe(f.cycle.revision);
+  });
+
+  it("the operator command sees her session as running when it has not ended and recorded something in the last hour", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-rebuild-sessions-")); roots.push(root);
+    const folder = (name: string, startedAt: string, ended: boolean) => {
+      const dir = path.join(root, "2026", "12", name); fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "metadata.json"), JSON.stringify({ sessionId: name, startedAt, chartChildId: childId }));
+      if (ended) fs.writeFileSync(path.join(dir, "summary.md"), `endedAt: ${startedAt}\n`);
+    };
+    const now = Date.parse("2026-12-17T18:00:00Z");
+    folder("a-ended", "2026-12-17T17:50:00Z", true);
+    folder("b-old", "2026-12-17T10:00:00Z", false);
+    const { runningSession } = await import("../scripts/retryCutOffStop");
+    expect(runningSession(childId, root, now)).toBeUndefined();
+    folder("c-live", "2026-12-17T17:40:00Z", false);
+    expect(runningSession(childId, root, now)).toBe("c-live");
+    expect(runningSession("another-child", root, now)).toBeUndefined();
   });
 });
