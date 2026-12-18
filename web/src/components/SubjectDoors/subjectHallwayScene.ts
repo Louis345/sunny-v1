@@ -15,7 +15,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import type { SubjectDoor } from "../../../../src/shared/subjectDoor";
+import { doorState, type SubjectDoor } from "../../../../src/shared/subjectDoor";
 import { loadCompanionVrm } from "../../utils/loadCompanionVrm";
 import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRetarget";
 import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind } from "./subjectDoorArt";
@@ -78,7 +78,7 @@ function shadowy<T extends THREE.Mesh>(m: T, cast = true, recv = true): T { m.ca
 function cnv(w: number, h = w): [HTMLCanvasElement, CanvasRenderingContext2D] { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")!]; }
 
 type DoorRig = {
-  domain: DoorDomain; x: number; w: number; h: number; ready: boolean;
+  domain: DoorDomain; x: number; w: number; h: number; state: "ready" | "building" | "locked";
   g: THREE.Group; hinge: THREE.Group; lever: THREE.Group; faceMat: THREE.MeshStandardMaterial; backMat: THREE.MeshStandardMaterial;
   pic: THREE.Mesh; motes: Array<{ sp: THREE.Sprite; ph: number; y: number }>; spill: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   sparkles: Array<{ sp: THREE.Sprite; ph: number }>; ringMat: THREE.MeshBasicMaterial; ring: THREE.Mesh;
@@ -401,8 +401,10 @@ export class SubjectHallwayScene {
     const ring = new THREE.Mesh(ext(frameShape(look.kind, w + 0.5, h + 0.3, 0.07), 0.01, 0, 1, 40), ringMat); ring.position.set(0, 0, 0.2); g.add(ring);
     const hit = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, h + 0.9, 0.5), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     hit.position.set(0, (h + 0.9) / 2, 0.2); hit.userData.domain = door.domain; g.add(hit); this.hits.push(hit);
-    const rig: DoorRig = { domain: door.domain, x, w, h, ready: door.ready, g, hinge, lever, faceMat, backMat, pic, motes, spill, sparkles, ringMat, ring,
+    const rig: DoorRig = { domain: door.domain, x, w, h, state: doorState(door), g, hinge, lever, faceMat, backMat, pic, motes, spill, sparkles, ringMat, ring,
       ang: { x: 0, v: 0 }, isOpen: false, openT: -1, refuseT: -1, dim: 0 };
+    // A locked door (all played, no new homework; DONE-01): a brass padlock on the leaf, never the "almost ready" shimmer.
+    if (rig.state === "locked") this.addDoorLock(swing, lw);
     this.doors.push(rig);
     this.buildProps(rig, this.doors.length - 1, this.opts.doors.length);
     // The picture is an SVG drawn into the door face once it decodes.
@@ -430,6 +432,14 @@ export class SubjectHallwayScene {
   }
 
   /** Themed props beside each frame, on the side away from the middle, so the middle stays clear for her companion. */
+  private addDoorLock(swing: THREE.Group, lw: number): void {
+    const brass = std(0xffd23f, { metalness: 0.85, roughness: 0.3 });
+    const lock = new THREE.Group(); lock.position.set(lw / 2, 0.95, 0.2); swing.add(lock);
+    lock.add(shadowy(new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.28, 0.1, 3, 0.04), brass)));
+    const shackle = shadowy(new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.028, 12, 24, Math.PI), std(0xd8dbe4, { metalness: 0.9, roughness: 0.25 })));
+    shackle.position.y = 0.14; lock.add(shackle);
+  }
+
   private buildProps(door: DoorRig, index: number, count: number): void {
     const outward = index < count / 2 ? -1 : 1, edge = door.x + outward * (door.w / 2 + JT + 0.45);
     const left = edge, right = edge;
@@ -741,7 +751,7 @@ export class SubjectHallwayScene {
     const RM = this.opts.reducedMotion, inHall = this.phase === "hall" || this.phase === "opening";
     this.animators.forEach((animate) => animate(now));
     for (const d of this.doors) {
-      let jig = 0, k = 120, c = 15, target = this.hover === d.domain && this.phase === "hall" && d.ready ? 0.3 : 0;
+      let jig = 0, k = 120, c = 15, target = this.hover === d.domain && this.phase === "hall" && d.state === "ready" ? 0.3 : 0;
       if (d.isOpen && d.openT >= 0) {
         const t = (d.openT += rdt);
         if (t - rdt < 0.15 && t >= 0.15) this.sfx.rattle();
@@ -756,10 +766,10 @@ export class SubjectHallwayScene {
       d.spill.material.opacity = 0.85 * clamp01(d.ang.x / OPEN);
       d.pic.position.y = 1.25 + (RM ? 0 : Math.sin(now * 2.4 + d.x) * 0.05);
       d.motes.forEach((m) => { m.sp.position.y = m.y + (RM ? 0 : Math.sin(now * 1.2 + m.ph) * 0.1); m.sp.material.opacity = RM ? 0.6 : 0.4 + 0.4 * Math.sin(now * 2 + m.ph); });
-      // a building door: dimmer face, cyan shimmer and sparkles
-      const building = !d.ready;
-      d.dim += (((this.chosen && this.chosen !== d.domain && inHall) || building ? 1 : 0) - d.dim) * Math.min(1, dt * 6);
-      d.faceMat.color.setRGB(1, 1, 1).lerp(this.tmpColor.setRGB(0.72, 0.7, 0.68), d.dim * (building ? 0.6 : 0.45)); d.backMat.color.copy(d.faceMat.color);
+      // a building door: dimmer face, cyan shimmer and sparkles; a locked door: greyer face, no shimmer
+      const building = d.state === "building", locked = d.state === "locked";
+      d.dim += (((this.chosen && this.chosen !== d.domain && inHall) || building || locked ? 1 : 0) - d.dim) * Math.min(1, dt * 6);
+      d.faceMat.color.setRGB(1, 1, 1).lerp(this.tmpColor.setRGB(0.55, 0.55, 0.56), d.dim * (locked ? 0.8 : building ? 0.6 : 0.45)); d.backMat.color.copy(d.faceMat.color);
       d.sparkles.forEach(({ sp, ph }) => { const tw = RM ? 0.8 : 0.5 + 0.5 * Math.sin(now * 3.2 + ph); sp.material.opacity = building ? 0.8 * tw : 0; sp.scale.setScalar(building ? 0.18 + 0.22 * tw : 0.001); sp.material.rotation = RM ? 0 : now * 0.8 + ph; });
       if (building) { const q = RM ? 0.5 : (now * 0.6 + d.x) % 1; d.ring.scale.set(0.95 + 0.17 * q, 0.95 + 0.12 * q, 1); d.ringMat.opacity = RM ? 0.5 : 0.7 * (1 - q); }
       else d.ringMat.opacity = 0;

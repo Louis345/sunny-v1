@@ -108,10 +108,17 @@ export function replayHeldCompletions(childId: string, opts: Opts = {}): { repla
   return { replayed: held.length - left.length, stillHeld: left.length, permanent };
 }
 
-/** Tells the parent: always recorded and logged; also sent to their phone when SUNNY_PARENT_ALERT_URL is set. */
-export async function raiseParentAlert(input: { childId: string; kind: string; text: string }, opts: Opts = {}): Promise<void> {
-  const row = { ...input, at: new Date().toISOString() };
+/**
+ * Tells the parent: always recorded and logged; also sent to their phone when SUNNY_PARENT_ALERT_URL is set.
+ * `once` names an alert that is raised at most once (an alert already recorded with the same key is skipped).
+ */
+export async function raiseParentAlert(input: { childId: string; kind: string; text: string }, opts: Opts & { once?: string } = {}): Promise<void> {
+  const row = { ...input, at: new Date().toISOString(), ...(opts.once ? { once: opts.once } : {}) };
   const file = path.join(dirOf(input.childId, opts), "parent-alerts.ndjson");
+  if (opts.once && fs.existsSync(file) && fs.readFileSync(file, "utf8").split("\n").some(line => line.includes(`"once":${JSON.stringify(opts.once)}`))) {
+    console.log(` 🎮 [parent-alert] [already-raised] child=${input.childId} kind=${input.kind} once=${opts.once}`);
+    return;
+  }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, `${JSON.stringify(row)}\n`);
   console.error(` 🎮 [parent-alert] [raised] child=${input.childId} kind=${input.kind} text=${JSON.stringify(input.text)}`);
