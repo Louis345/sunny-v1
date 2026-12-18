@@ -91,7 +91,9 @@ export const schemas = {
     // One row per (session, model, part), or per call outside a session; costUsd from the dated price table, null when unknown.
     'ai_usage.recorded': z.strictObject({ sessionId: text.nullable(), familyDay: date, model: text, part: text, calls: z.number().int().min(1),
         input: z.number().int().min(0), output: z.number().int().min(0), cacheRead: z.number().int().min(0), cacheWrite: z.number().int().min(0),
-        costUsd: z.number().min(0).nullable(), priceTableVersion: text, source: z.enum(['session', 'outside_session', 'daily_totals']), callId: text.nullable() }),
+        costUsd: z.number().min(0).nullable(), priceTableVersion: text, source: z.enum(['session', 'outside_session', 'daily_totals']), callId: text.nullable(),
+        // FREE-01: a game build's stop and board, so cost per board reconciles to the ledger. Absent on every other call.
+        nodeId: text.optional(), boardId: text.optional() }),
     'voice_usage.recorded': z.strictObject({ sessionId: text, provider: text, kind: z.enum(['tts', 'stt']), requests: z.number().int().min(1),
         characters: z.number().int().min(0).nullable(), seconds: z.number().min(0).nullable() }),
     // Which model made a saved Planner decision and hashes of what it was asked (contract 70). Provenance, not a learning claim.
@@ -112,6 +114,10 @@ export const schemas = {
     // child, subject and week supersedes an earlier one. Context for the value report, never learning evidence.
     'teaching.source': z.strictObject({ childId: text, subject: text, isoWeek: z.string().regex(/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/),
         who: z.enum(['sunny', 'parent', 'both', 'school_only']), note: text.nullable(), recordedAt: instant }),
+    // FREE-01 (owner 2026-12-15): did a Quest or Boss feel like a big deal? One dated answer from the owner, and from the
+    // child when she is asked, per stop. Recorded for the trial review only; nothing in Sunny acts on it.
+    'encounter.rated': z.strictObject({ homeworkId: text, nodeId: text, role: z.enum(['quest', 'boss']), rating: z.enum(['yes', 'no', 'cant_tell']),
+        ratedBy: z.enum(['owner', 'child']), ratedOn: date, note: text.nullable() }),
     // Her game library (owner, 2026-12-07): each game built, placed on a stop, judged by the Planner, or retired.
     'game.created': z.strictObject({ homeworkId: text, nodeId: text, artifactId: text, title: text, role: text, subject: text, builderModel: text }),
     'game.placed': z.strictObject({ homeworkId: text, nodeId: text, title: text, role: text, action: z.enum(['new', 'reuse', 'repair', 'enhance']), from: text.nullable() }),
@@ -152,7 +158,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'document.ingested': ['parent'], 'graded_test.recorded': ['parent'], 'teacher.note': ['parent'], 'paper.read': ['system'],
     'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
     'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
-    'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner'],
+    'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner'],
     'board.seen': ['system'],
     'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'],
 };
@@ -220,7 +226,8 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
             key = p.sessionId;
             break;
         case 'ai_usage.recorded':
-            key = [p.sessionId, p.familyDay, p.model, p.part, p.source, p.callId];
+            // A build's stop and board join the key only when present, so every earlier row keeps its id.
+            key = [p.sessionId, p.familyDay, p.model, p.part, p.source, p.callId, ...(p.nodeId || p.boardId ? [p.nodeId ?? null, p.boardId ?? null] : [])];
             break;
         case 'voice_usage.recorded':
             key = [p.sessionId, p.provider, p.kind];
@@ -237,6 +244,7 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'math.answer_observed':
             key = p; // the whole answer as it stood: re-mirroring is a duplicate, a change is a new row
             break;
+        case 'encounter.rated': key = [p.homeworkId, p.nodeId, p.ratedBy, p.ratedOn, p.rating]; break;
         case 'game.created': key = [p.homeworkId, p.nodeId, p.artifactId]; break;
         case 'game.placed': key = [p.homeworkId, p.nodeId]; break;
         case 'game.judged': key = [p.homeworkId, p.nodeId, p.verdict, p.why, p.change]; break;

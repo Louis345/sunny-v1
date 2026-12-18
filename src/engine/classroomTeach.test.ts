@@ -66,11 +66,11 @@ describe("Elli's Classroom on the Planner's menu", () => {
     expect(out.html).toContain("Hi Ila!");
   });
 
-  // Owner 2026-12-07: a Quest or Boss is always a new game; every library game goes on an ordinary step.
-  it("keeps every library game on an ordinary step, never on a Quest or Boss", () => {
+  // A lesson teaches, so it never stands on a Quest or Boss; a game that checks may (FREE-01, owner 2026-12-15).
+  it("keeps the teach game on an ordinary step, never on a Quest or Boss", () => {
     expect(libraryGameForStep("elli-classroom", "baseline")).toBe("elli-classroom");
     expect(libraryGameForStep("elli-classroom", "quest")).toBeUndefined();
-    expect(libraryGameForStep("opus-reina", "quest")).toBeUndefined();
+    expect(libraryGameForStep("opus-reina", "quest")).toBe("opus-reina");
     expect(libraryGameForStep("opus-reina", "baseline")).toBe("opus-reina");
     expect(libraryGameForStep(undefined, "baseline")).toBeUndefined();
   });

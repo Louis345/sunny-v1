@@ -12,7 +12,7 @@ import { familyDay } from "../utils/familyCalendar";
 import { currentUsageContext, type UsageContext } from "./usageContext";
 import { withLedgerChart } from "../chart/ledgerWrite";
 
-type AiTotals = TokenUsage & { calls: number; costUsd: number | null; model: string; part: string; familyDay: string };
+type AiTotals = TokenUsage & { calls: number; costUsd: number | null; model: string; part: string; familyDay: string; nodeId?: string; boardId?: string };
 type VoiceTotals = { provider: string; kind: "tts" | "stt"; requests: number; characters: number | null; seconds: number | null };
 type Open = { childId: string; ai: Map<string, AiTotals>; voice: Map<string, VoiceTotals> };
 const MAX_OPEN_SESSIONS = 50;
@@ -48,6 +48,7 @@ const aiPayload = (sessionId: string | null, totals: AiTotals, source: "session"
   sessionId, familyDay: totals.familyDay, model: totals.model.slice(0, 200), part: totals.part.slice(0, 200), calls: totals.calls,
   input: totals.input, output: totals.output, cacheRead: totals.cacheRead, cacheWrite: totals.cacheWrite,
   costUsd: totals.costUsd === null ? null : Math.round(totals.costUsd * 1e8) / 1e8, priceTableVersion: AI_PRICE_TABLE_VERSION, source, callId,
+  ...(totals.nodeId ? { nodeId: totals.nodeId } : {}), ...(totals.boardId ? { boardId: totals.boardId } : {}),
 });
 
 export function noteClaudeUsage(input: { context: UsageContext | undefined; part: string; model: string; usage: TokenUsage; at?: Date }): void {
@@ -56,9 +57,11 @@ export function noteClaudeUsage(input: { context: UsageContext | undefined; part
     const cost = claudeCostUsd(model, input.usage);
     const day = familyDay(input.at ?? new Date());
     const session = openSessionFor(input.context);
+    // FREE-01: a game build's stop and board ride on its row, so cost per board reconciles to the ledger.
+    const stop = { ...(input.context?.nodeId ? { nodeId: input.context.nodeId } : {}), ...(input.context?.boardId ? { boardId: input.context.boardId } : {}) };
     if (session) {
-      const key = `${model}\u0000${part}`;
-      const row = session[1].ai.get(key) ?? { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, model, part, familyDay: day };
+      const key = `${model}\u0000${part}\u0000${stop.nodeId ?? ""}\u0000${stop.boardId ?? ""}`;
+      const row = session[1].ai.get(key) ?? { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, model, part, familyDay: day, ...stop };
       session[1].ai.set(key, { ...row, calls: row.calls + 1, input: row.input + input.usage.input, output: row.output + input.usage.output,
         cacheRead: row.cacheRead + input.usage.cacheRead, cacheWrite: row.cacheWrite + input.usage.cacheWrite,
         costUsd: row.costUsd === null || cost === null ? null : row.costUsd + cost });
@@ -69,7 +72,7 @@ export function noteClaudeUsage(input: { context: UsageContext | undefined; part
     // Outside an open session (a board build, a late reply after the session ended): one row for this call.
     const sessionId = input.context?.sessionId ?? null;
     withLedgerChart(childId, "ai_usage.recorded", db => {
-      recordFact(db, "ai_usage.recorded", aiPayload(sessionId, { ...input.usage, calls: 1, costUsd: cost, model, part, familyDay: day },
+      recordFact(db, "ai_usage.recorded", aiPayload(sessionId, { ...input.usage, calls: 1, costUsd: cost, model, part, familyDay: day, ...stop },
         sessionId ? "session" : "outside_session", randomUUID()));
     });
   } catch (error) {

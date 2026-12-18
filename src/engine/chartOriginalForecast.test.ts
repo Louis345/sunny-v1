@@ -71,6 +71,15 @@ it('saves the forecast when she talks to her companion while it runs',async()=>{
  release();await work;
  expect(exportEvents(db).some(e=>e.type==='readiness.forecast')).toBe(true);
 });
+// FREE-01: a Quest/Boss rating (owner or child, "did it feel new?") is an opinion, not learning evidence, so a rating
+// recorded while a forecast runs never makes it stale.
+it('saves the forecast when a Quest is rated while it runs',async()=>{
+ const {model,release}=held();const work=forecastOriginalSpelling(db,'a',model);
+ await new Promise(r=>setImmediate(r));
+ recordFact(db,'encounter.rated',{homeworkId:'synthetic-hw',nodeId:'q1',role:'quest',rating:'yes',ratedBy:'owner',ratedOn:'2026-12-16',note:null},{actor:'parent'});
+ release();await work;
+ expect(exportEvents(db).some(e=>e.type==='readiness.forecast')).toBe(true);
+});
 // SPEED-01: the kiosk records board.seen on its own the first time a board is ready, possibly while a forecast runs.
 // It is a timing fact, not learning evidence, so it never makes the forecast stale.
 it('saves the forecast when her kiosk sees a new board while it runs',async()=>{

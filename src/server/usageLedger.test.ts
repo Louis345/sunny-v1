@@ -112,3 +112,16 @@ it("an HTTP request that names a child carries that child to the work it starts"
   usageContextMiddleware({ body: { childId: CHILD } }, {}, () => { seen = currentUsageContext(); });
   expect(seen).toEqual({ childId: CHILD });
 });
+
+// FREE-01 AC8: a game build's cost names its stop and board, so cost per board reconciles to the ledger.
+it("a builder call carries its stop and board into its ledger row, in a session and outside one", () => {
+  noteClaudeUsage({ context: { childId: CHILD, nodeId: "n-1", boardId: "b-1" }, part: "unnamed", model: "claude-opus-5-5", usage: usage(100, 10) });
+  expect(rows("ai_usage.recorded")[0].payload).toMatchObject({ source: "outside_session", nodeId: "n-1", boardId: "b-1" });
+  bindUsageSession("s-9", CHILD);
+  noteClaudeUsage({ context: { sessionId: "s-9", childId: CHILD, nodeId: "n-2", boardId: "b-2" }, part: "unnamed", model: "claude-opus-5-5", usage: usage(100, 10) });
+  noteClaudeUsage({ context: { sessionId: "s-9", childId: CHILD, nodeId: "n-3", boardId: "b-2" }, part: "unnamed", model: "claude-opus-5-5", usage: usage(100, 10) });
+  noteClaudeUsage({ context: { sessionId: "s-9", childId: CHILD }, part: "unnamed", model: "claude-opus-5-5", usage: usage(100, 10) });
+  flushSessionUsage("s-9");
+  const session = rows("ai_usage.recorded").filter(row => row.payload.sessionId === "s-9").map(row => [row.payload.nodeId ?? null, row.payload.boardId ?? null]);
+  expect(session.sort()).toEqual([[null, null], ["n-2", "b-2"], ["n-3", "b-2"]].sort());
+});

@@ -115,14 +115,16 @@ describe("GAME-01: the game builder sees its own game at her screen size", () =>
     const f = await built({ build: FULL }, { layout: "off", look: "off" });
     const ask = textOf(f.requests[0].messages[0].content);
     expect(ask).not.toMatch(/900×650/);
-    expect(ask).toMatch(/100vw/);
+    // FREE-01: the screen is a fact; how to size the page is the builder's (the fill check still measures it).
+    expect(ask).toMatch(/It fills the whole window/);
+    expect(ask).not.toMatch(/viewport units/);
     expect(ask).toMatch(/1470×923/);
     // The chart's empty defaults contradicted her records in the same prompt.
     expect(ask).not.toMatch(/"diagnoses": \[\]/);
     expect(ask).not.toMatch(/"iepActive": false/);
     const spelling = buildSpellingGameAsk({ cycle: f.cycle, node: { ...f.node, academicTarget: { ...f.node.academicTarget, targets: ["night"] } }, rootDir: f.rootDir });
     expect(spelling).not.toMatch(/900×650/);
-    expect(spelling).toMatch(/100vw/);
+    expect(spelling).toMatch(/It fills the whole window/);
     expect(buildMathGameAsk({ cycle: f.cycle, node: f.node, rootDir: f.rootDir })).toBe(ask);
   });
 
