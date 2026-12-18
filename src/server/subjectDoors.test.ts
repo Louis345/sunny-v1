@@ -57,7 +57,7 @@ vi.mock("./map-coordinator", () => ({
   startMapSession: vi.fn(), listSavedThemes: vi.fn(() => []),
 }));
 
-import { openSubjectDoor, subjectDoorsFromChart } from "./subjectDoors";
+import { describeSubjectDoorsForCompanion, openSubjectDoor, subjectDoorsFromChart } from "./subjectDoors";
 import { getChildChart } from "../profiles/childChart";
 import { setupRoutes } from "./routes";
 
@@ -144,6 +144,36 @@ describe("her subject doors", () => {
     const before = fs.readFileSync(path.join(contextRoot, childId, "learning_profile.json"), "utf8");
     expect(openSubjectDoor(childId, "spelling", { via: "tap" })).toEqual({ ok: true, domain: "spelling", switched: false });
     expect(fs.readFileSync(path.join(contextRoot, childId, "learning_profile.json"), "utf8")).toBe(before);
+  });
+});
+
+// DONE-01 (human catch 2026-12-18): her math door opened onto an assignment she had fully played that was waiting for
+// graded work; the door said "board ready", the waiting screen never ended, and no one was told new homework was missing.
+// Owner: "if there are no assignments the door is locked."
+describe("a door whose assignment is all finished", () => {
+  const finished = (homeworkId: string): FakeCycle => ({ ...published(homeworkId), lifecycle: "awaiting_calibration" });
+  const alerts = () => { const file = path.join(contextRoot, childId, "sunny_health", "parent-alerts.ndjson");
+    return fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []; };
+  it("is locked (not ready, not building) with its reason, and her companion's subject facts say so", () => {
+    lab.cycles[math.homeworkId!] = finished(math.homeworkId!);
+    seed({ spelling, math }, "spelling");
+    const doors = subjectDoorsFromChart(getChildChart(childId));
+    expect(doors.find((door) => door.domain === "math")).toMatchObject({ ready: false, building: false, done: "waiting_for_graded_work" });
+    expect(doors.find((door) => door.domain === "spelling")).not.toHaveProperty("done");
+    const facts = describeSubjectDoorsForCompanion(doors);
+    expect(facts).toContain("- math: door locked, all finished; nothing new to play until new homework comes in");
+    expect(facts).not.toContain("- math: board ready");
+  });
+  it("refuses to open, leaves her where she was, logs why, and tells the parent once a family day", () => {
+    lab.cycles[math.homeworkId!] = finished(math.homeworkId!);
+    seed({ spelling, math }, "spelling");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(openSubjectDoor(childId, "math", { via: "tap" })).toEqual({ ok: false, domain: "math", reason: "no_new_homework" });
+    expect(readLearningProfile(childId)!.selectedHomeworkDomain).toBe("spelling");
+    expect(logs.some((line) => line.includes(`[subject-door] [refused] child=${childId} domain=math via=tap reason=no_new_homework done=waiting_for_graded_work`))).toBe(true);
+    openSubjectDoor(childId, "math", { via: "voice" });
+    expect(alerts().map((row) => row.kind)).toEqual(["no_new_homework:math"]);
+    expect(alerts()[0].text).toMatch(/math/);
   });
 });
 

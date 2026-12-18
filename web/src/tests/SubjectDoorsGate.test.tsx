@@ -181,3 +181,56 @@ describe("going through a door eases into her board", () => {
     expect(screen.queryByTestId("board-reveal")).toBeNull();
   });
 });
+
+// DONE-01 (human catch 2026-12-18): a subject whose homework was all played opened onto a waiting screen where nothing
+// could ever come. Owner: "if there are no assignments the door is locked." The door stays in the hallway, locked.
+describe("a subject with no new homework", { timeout: 10_000 }, () => {
+  const locked = (domain: SubjectDoor["domain"]): SubjectDoor => ({ domain, ready: false, building: false, testDate: null, current: false, done: "waiting_for_graded_work" });
+  it("is a locked door, shown with a lock and recorded as locked", () => {
+    const { sendEvent } = gate([ready("spelling", true), locked("math")]);
+    const door = screen.getByRole("button", { name: "math door" });
+    expect(door.getAttribute("data-state")).toBe("locked");
+    expect(door.querySelector(".sd-door-lock")).toBeTruthy();
+    expect(door.querySelector(".sd-shimmer")).toBeNull();
+    expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "shown", subjects: [
+      { domain: "spelling", ready: true, building: false }, { domain: "math", ready: false, building: false, locked: true }] }));
+  });
+  it("tapping it wobbles and never switches her or opens a waiting screen", async () => {
+    answer(409, { ok: false, domain: "math", reason: "no_new_homework" });
+    const { refreshPacket, sendEvent } = gate([ready("spelling", true), locked("math")]);
+    fireEvent.click(screen.getByRole("button", { name: "math door" }));
+    await waitFor(() => expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "refused", domain: "math", reason: "no_new_homework", via: "tap" })));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("her map")).toBeNull();
+    expect(refreshPacket).not.toHaveBeenCalled();
+  });
+});
+
+// DONE-01 review: the kiosk normally draws the 3D hallway, which read only `ready` and drew a locked door as one about
+// to open. Both hallways and the doors-shown record must take a door's state from the one shared rule.
+describe("one door state for every hallway", () => {
+  it("ready, building or locked, from the shared rule", async () => {
+    const { doorState } = await import("../../../src/shared/subjectDoor");
+    expect(doorState({ domain: "math", ready: true, building: false, testDate: null, current: false })).toBe("ready");
+    expect(doorState({ domain: "math", ready: false, building: true, testDate: null, current: false })).toBe("building");
+    expect(doorState({ domain: "math", ready: false, building: false, testDate: null, current: false, done: "assignment_complete" })).toBe("locked");
+  });
+  it("the 3D hallway uses it: a locked door gets a lock and no almost-ready shimmer", async () => {
+    const fs = await import("node:fs");
+    const scene = fs.readFileSync("src/components/SubjectDoors/subjectHallwayScene.ts", "utf8");
+    expect(scene).toContain("state: doorState(door)");
+    expect(scene).toContain('const building = d.state === "building", locked = d.state === "locked";');
+    expect(scene).toContain('if (rig.state === "locked") this.addDoorLock');
+  });
+});
+
+// DONE-01 review: with her only subject locked, the house button on a waiting screen led to a hallway with nothing to open.
+describe("the house button needs a door she can open", () => {
+  it("is not drawn when every door is locked, and is drawn when one can open", async () => {
+    const { houseButtonDrawn, homeDoorVisible } = await import("../components/SubjectDoors/SubjectDoorsGate");
+    const lockedMath: SubjectDoor = { domain: "math", ready: false, building: false, testDate: null, current: true, done: "waiting_for_graded_work" };
+    expect(houseButtonDrawn([lockedMath], false, true)).toBe(false);
+    expect(houseButtonDrawn([ready("spelling"), lockedMath], false, true)).toBe(true);
+    expect(homeDoorVisible([ready("spelling"), lockedMath], false)).toBe(true);
+  });
+});

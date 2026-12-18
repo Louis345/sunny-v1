@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { barFull, barLog, type BarSection, type SubjectDoor } from "../../../../src/shared/subjectDoor";
+import { barFull, barLog, doorState, type BarSection, type SubjectDoor } from "../../../../src/shared/subjectDoor";
 import { DOOR_LOOK, doorArtUrl, prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
 import type { SubjectHallwayScene } from "./subjectHallwayScene";
 import { HallwaySfx } from "./hallwaySfx";
@@ -227,7 +227,7 @@ function FlatHallway({ doors, grand = null, opening, refused, onDoorTap, onOpene
   const left = grand ? doors.slice(0, Math.ceil(doors.length / 2)) : doors, right = grand ? doors.slice(Math.ceil(doors.length / 2)) : [];
   const renderDoor = (door: SubjectDoor) => {
     const look = DOOR_LOOK[door.domain];
-    const state = door.ready ? "ready" : "building";
+    const state = doorState(door);
     const isOpening = opening?.domain === door.domain;
     const wobble = refused?.domain === door.domain;
     return (
@@ -246,6 +246,7 @@ function FlatHallway({ doors, grand = null, opening, refused, onDoorTap, onOpene
           <span className="sd-knob" />
         </span>
         {state === "building" ? <span className="sd-shimmer" /> : null}
+        {state === "locked" ? <span className="sd-door-lock" aria-hidden="true" /> : null}
       </button>
     );
   };
@@ -293,6 +294,8 @@ const FLAT_CSS = `
 .sd-open .sd-leaf{transform:rotateY(-110deg)}
 .sd-rm .sd-leaf{transition:none}
 .sd-door[data-state="building"] .sd-leaf{filter:saturate(.55) brightness(.92)}
+.sd-door[data-state="locked"] .sd-leaf{filter:grayscale(.75) brightness(.8)}
+.sd-door-lock{position:absolute;left:50%;top:46%;width:7vmin;height:6vmin;margin-left:-3.5vmin;border-radius:1.2vmin;background:#ffd23f;box-shadow:0 -2.6vmin 0 -1.1vmin #d8dbe4,0 .6vmin 1.4vmin rgba(0,0,0,.35);pointer-events:none}
 .sd-shimmer{position:absolute;inset:6%;border-radius:inherit;pointer-events:none;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);background-size:250% 100%;opacity:.8}
 .sd-flash{position:absolute;inset:0;pointer-events:none;background:${DOOR_FLASH_BG};opacity:0;transition:opacity .5s ease-in ${(DOOR_OPEN_S + DOOR_FLIGHT_S - 0.55).toFixed(2)}s}
 .sd-flying .sd-flash{opacity:1}.sd-rm .sd-flash{transition:opacity .3s}

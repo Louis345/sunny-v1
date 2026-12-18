@@ -7,7 +7,8 @@
 import type { HomeworkDomain } from "../context/schemas/learningProfile";
 import { HOMEWORK_DOMAINS, normalizeHomeworkDomain, selectHomeworkDomain } from "../engine/homeworkLanes";
 import { getLearningCycle, type LearningCycleRecordV2 } from "../engine/learningCycleRepository";
-import { listBoardInstances } from "../engine/learningBoardInstances";
+import { listBoardInstances, nothingLeftToBuild } from "../engine/learningBoardInstances";
+import { raiseParentAlert } from "../engine/sunnyHealth";
 import { getMathGenerationStatus } from "../engine/adaptiveMathDiscovery";
 import { getChildChart, type ChildChart } from "../profiles/childChart";
 import { boardBeingBuilt } from "./session-triggers";
@@ -23,7 +24,7 @@ import { REWARD_CATALOG } from "../shared/itemLedger";
 
 export type { SubjectDoor, SurpriseRoom };
 export type SubjectDoorVia = "tap" | "voice";
-export type SubjectDoorRefusal = "unknown_subject" | "board_building" | "no_board";
+export type SubjectDoorRefusal = "unknown_subject" | "board_building" | "no_board" | "no_new_homework";
 export type SubjectDoorResult =
   | { ok: true; domain: HomeworkDomain; switched: boolean }
   | { ok: false; domain: HomeworkDomain | null; reason: SubjectDoorRefusal };
@@ -61,17 +62,19 @@ export function subjectDoorsFromChart(chart: DoorChart): SubjectDoor[] {
     const homeworkId = lane.homeworkId ?? lane.weekOf;
     const cycle = homeworkId ? laneCycle(chart, domain, homeworkId) : null;
     const lanePlan = chart.sessionPlan?.waterfall?.activeByDomain?.[domain];
+    // All played and nothing coming until new homework (DONE-01): a locked door, never a board to wait on.
+    const done = cycle ? nothingLeftToBuild(cycle) : null;
     // Published = she can play it now (a successor being prepared does not take away the board she has).
-    const ready = cycle
+    const ready = !done && cycle
       ? listBoardInstances(cycle).some((board) => board.publishedAt !== null)
       : !requiresCanonicalCycle(domain) && Boolean(lanePlan?.adventureBoard);
     const job = !ready && homeworkId ? laneBuildJob(chart, domain, homeworkId) : null;
-    const building = !ready && (boardBeingBuilt(cycle, job) || (cycle != null && cycle.lifecycle !== "blocked"));
+    const building = !ready && !done && (boardBeingBuilt(cycle, job) || (cycle != null && cycle.lifecycle !== "blocked"));
     // Her star arch: the Planner's goal for this subject today (none set: no arch) and her own right answers today.
     const goal = cycle ? goalToday(cycle, today) : null;
     return [{ domain, ready, building, testDate: lane.testDate ?? null, current: chart.homework?.selectedDomain === domain,
       goal: goal ? { reps: goal.reps, why: goal.why } : null, repsToday: !cycle ? 0 : (goal ? repsTowardGoal(cycle, goal) : repsToday(cycle, domain, today)).length,
-      testPlan: cycle ? testPlanProgress(cycle, today) : null }];
+      testPlan: cycle ? testPlanProgress(cycle, today) : null, ...(done ? { done } : {}) }];
   });
 }
 
@@ -133,9 +136,14 @@ export function openSubjectDoor(
   const chart = getChildChart(childId, opts.rootDir ? { rootDir: opts.rootDir } : undefined);
   const door = domain ? subjectDoorsFromChart(chart).find((candidate) => candidate.domain === domain) : undefined;
   const words = opts.via === "voice" && opts.words?.trim() ? ` words=${JSON.stringify(opts.words.trim().slice(0, 200))}` : "";
-  const reason: SubjectDoorRefusal | null = !door ? "unknown_subject" : door.ready ? null : door.building ? "board_building" : "no_board";
+  const reason: SubjectDoorRefusal | null = !door ? "unknown_subject" : door.done ? "no_new_homework" : door.ready ? null : door.building ? "board_building" : "no_board";
   if (!door || reason) {
-    console.log(` 🎮 [subject-door] [refused] child=${chart.childId} domain=${domain ?? String(requested ?? "none").slice(0, 40)} via=${opts.via} reason=${reason}${words}`);
+    console.log(` 🎮 [subject-door] [refused] child=${chart.childId} domain=${domain ?? String(requested ?? "none").slice(0, 40)} via=${opts.via} reason=${reason}${door?.done ? ` done=${door.done}` : ""}${words}`);
+    // The parent learns new homework is missing (DONE-01), once a family day per subject.
+    if (door?.done) void raiseParentAlert({ childId: chart.childId, kind: `no_new_homework:${door.domain}`,
+      text: `${chart.childId} tapped ${door.domain}, but all of it is played (${door.done.replace(/_/g, " ")}), so the door is locked. Add her new ${door.domain} homework.` },
+    { rootDir: opts.rootDir, once: `no_new_homework:${door.domain}:${familyDay(new Date())}` })
+      .catch((error: unknown) => console.error(` 🎮 [subject-door] [parent-alert] [failed] child=${chart.childId}`, error));
     return { ok: false, domain, reason: reason ?? "unknown_subject" };
   }
   if (!door.current) selectHomeworkDomain(chart.childId, door.domain, { rootDir: opts.rootDir, source: `subject door (${opts.via})` });
@@ -150,7 +158,8 @@ export function openSubjectDoor(
 export function describeSubjectDoorsForCompanion(doors: SubjectDoor[], opts: { detail?: boolean } = {}): string {
   if (doors.length < 2) return "";
   const rows = doors.map((door) => [
-    `- ${door.domain}: board ${door.ready ? "ready" : door.building ? "still being built" : "not made yet"}`,
+    door.done ? `- ${door.domain}: door locked, all finished; nothing new to play until new homework comes in (${door.done.replace(/_/g, " ")})`
+      : `- ${door.domain}: board ${door.ready ? "ready" : door.building ? "still being built" : "not made yet"}`,
     opts.detail && door.testDate ? `, school test ${door.testDate}` : "",
     opts.detail && door.goal ? `, today ${door.repsToday ?? 0} of her own right answers toward the Planner's goal of ${door.goal.reps}` : "",
     door.current ? " (open now)" : "",
@@ -169,7 +178,8 @@ export function subjectDoorEventRecord(event: Record<string, unknown>): { action
   const subjects = Array.isArray(event.subjects)
     ? event.subjects.flatMap((row) => {
       const domain = normalizeHomeworkDomain((row as Record<string, unknown>)?.domain);
-      return domain ? [{ domain, ready: (row as Record<string, unknown>).ready === true, building: (row as Record<string, unknown>).building === true }] : [];
+      return domain ? [{ domain, ready: (row as Record<string, unknown>).ready === true, building: (row as Record<string, unknown>).building === true,
+        ...((row as Record<string, unknown>).locked === true ? { locked: true } : {}) }] : [];
     })
     : undefined;
   const raw: Record<string, unknown> = {
@@ -186,7 +196,7 @@ export function subjectDoorEventRecord(event: Record<string, unknown>): { action
     return { action, fields, logLine: `${drawn} fps=${fields.fps ?? "unknown"}${fields.level !== undefined ? ` level=${fields.level}` : ""}` };
   }
   const detail = [
-    subjects ? `subjects=${subjects.map((row) => `${row.domain}:${row.ready ? "ready" : row.building ? "building" : "none"}`).join(",")}` : "",
+    subjects ? `subjects=${subjects.map((row) => `${row.domain}:${row.ready ? "ready" : row.building ? "building" : "locked" in row ? "locked" : "none"}`).join(",")}` : "",
     fields.domain ? `domain=${fields.domain}` : "", fields.from ? `from=${fields.from}` : "", fields.via ? `via=${fields.via}` : "",
     fields.order !== undefined ? `order=${fields.order}` : "", fields.msToChoose !== undefined ? `ms=${fields.msToChoose}` : "",
     fields.stopsDone !== undefined ? `stopsDone=${fields.stopsDone}` : "", fields.reason ? `reason=${fields.reason}` : "",

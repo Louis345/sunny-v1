@@ -61,4 +61,21 @@ describe("her subject doors in the session record", () => {
     expect(note).toContain("still being built");
     expect(replay).toBe(true);
   });
+
+  // DONE-01 (human catch 2026-12-18): all of a subject's homework was played and nothing new had come in; the door is
+  // locked, and her companion gets that as a fact so it can explain in its own words, never a scripted line.
+  it("a locked door is recorded and logged as locked, and her companion is told why it stayed shut", () => {
+    spyLogs();
+    const s = session();
+    handleGameEventForSession(s as never, door({ action: "shown", subjects: [{ domain: "spelling", ready: true, building: false }, { domain: "math", ready: false, building: false, locked: true }] }));
+    expect(logs).toContain(" 🎮 [subject-door] [shown] child=lab-child subjects=spelling:ready,math:locked");
+    handleGameEventForSession(s as never, door({ action: "refused", domain: "math", via: "tap", reason: "no_new_homework" }));
+    expect(s.handleEndOfTurn).toHaveBeenCalledTimes(1);
+    const [note, replay] = s.handleEndOfTurn.mock.calls[0]!;
+    expect(note).toMatch(/^\[board_event\]/);
+    expect(note).toContain("math");
+    expect(note).toContain("all of it is done");
+    expect(note).toContain("new homework");
+    expect(replay).toBe(true);
+  });
 });
