@@ -337,7 +337,7 @@ export function handleGameEventForSession(
     return;
   }
 
-  // Her subject doors (2026-12-01): each moment goes into the session record; a building door tapped is told to her companion.
+  // Her subject doors (2026-12-01): each moment goes into the session record; a shut door tapped is told to her companion.
   if (type === "subject_door") {
     const record = subjectDoorEventRecord(event);
     if (!record) { console.warn(` 🎮 [subject-door] [event] [ignored] action=${String(event.action ?? "none").slice(0, 30)}`); return; }
@@ -346,9 +346,12 @@ export function handleGameEventForSession(
       ? ` 🎮 [subject-door] [renderer] ${record.logLine} child=${childId}`
       : ` 🎮 [subject-door] [${record.action}] child=${childId}${record.logLine ? ` ${record.logLine}` : ""}`);
     s.recordDebugEvent?.("subject-door", record.action, record.fields);
-    if (record.action === "refused" && record.fields.reason === "board_building" && typeof s.handleEndOfTurn === "function") {
+    // Why a door stayed shut, as a fact for her companion to explain in its own words (a locked door: DONE-01).
+    const shut = record.fields.reason === "board_building" ? "That board is still being built"
+      : record.fields.reason === "no_new_homework" ? "That subject is locked: all of it is done and no new homework has come in yet" : null;
+    if (record.action === "refused" && shut && typeof s.handleEndOfTurn === "function") {
       void s.handleEndOfTurn(
-        `[board_event] She tapped her ${String(record.fields.domain ?? "subject")} door. That board is still being built, so the door stayed shut and she is still at her doors.`,
+        `[board_event] She tapped her ${String(record.fields.domain ?? "subject")} door. ${shut}, so the door stayed shut and she is still at her doors.`,
         true,
       ).catch((err: unknown) => console.error("  🔴 [subject-door] [companion-notified] failed:", err));
     }

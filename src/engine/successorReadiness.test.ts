@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { successorPreparationStatus } from "./learningBoardInstances";
+import { nothingLeftToBuild, successorPreparationStatus } from "./learningBoardInstances";
 import type { LearningCycleRecordV2 } from "./learningCycleRepository";
 
 // Human catch 2026-10-22: the timestamp was called success even with five
@@ -57,5 +57,19 @@ describe("successor readiness is executable availability, not a publication time
       decisionHistory: [{ decisionId: "d1", fromLifecycle: "baseline_ready", toLifecycle: "baseline_evaluating", createdAt: "2026-10-24T21:00:00Z" }],
       boards: [{ kind: "teaching", boardId: "teaching", publishedAt: "2026-10-24T20:30:00Z", nodeIds: [] }], nodes: [] } as unknown as LearningCycleRecordV2;
     expect(successorPreparationStatus(cycle)).toEqual({ updatedAt: "2026-10-24T21:00:00Z", startedAt: "2026-10-24T21:00:00Z", phase: "successor_preparing", nodes: [] });
+  });
+});
+
+// DONE-01 (human catch 2026-12-18): a child opened a subject whose only assignment was fully played and waiting for
+// graded work, and waited on a screen where nothing could come. Its door now locks on this one rule.
+describe("one rule for a finished assignment", () => {
+  const finished = (lifecycle: string, kind = "successor") => ({ ...fixture(["ready"]), lifecycle,
+    decisionHistory: [{ decisionId: "d9", fromLifecycle: "boss_evaluating", toLifecycle: lifecycle, createdAt: "2026-12-04T12:41:40Z" }],
+    boards: [{ kind, boardId: "last", publishedAt: "2026-12-04T12:48:35Z", nodeIds: ["node-0"] }],
+    nodes: [{ nodeId: "node-0", state: "completed", artifactBinding: { validationStatus: "passed" } }] }) as unknown as LearningCycleRecordV2;
+  it("one rule: only those two lifecycles have nothing left to build", () => {
+    expect(nothingLeftToBuild(finished("awaiting_calibration"))).toBe("waiting_for_graded_work");
+    expect(nothingLeftToBuild(finished("complete"))).toBe("assignment_complete");
+    for (const lifecycle of ["baseline_ready", "boss_evaluating", "baseline_generating", "blocked"]) expect(nothingLeftToBuild(finished(lifecycle))).toBeNull();
   });
 });

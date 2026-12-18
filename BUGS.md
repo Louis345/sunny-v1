@@ -440,3 +440,10 @@ Rename or nickname a companion; more loot and reward variety; sound-it-out recor
 
 ## 2026-12-17 — found while merging #112 into SPEED-01 (open)
 - **Game catalog rows make a spelling forecast stale.** `game.created`, `game.placed`, `game.judged` and `game.retired` are not on the not-learning-evidence list in `src/chart/spelling/projections.ts`, so one written while a spelling forecast or Planner prior is running throws `planner_stale_chart` and the result is thrown away. Decide whether game catalog rows count as learning evidence; if not, add them to the list with a lab like the board.seen one.
+
+## 2026-12-18 — found while testing DONE-01 (open)
+- **A companion lab test fails on its own fixture's test date.** `src/server/companionHumanCaught1216.lab.test.ts:189`
+  asserts the companion prompt never contains `2026-12-18`, but its fixture sets the spelling test date to `2026-12-18`
+  (`:51-52`). On that calendar day the prompt names "today" by that date and the test fails on `main` as well. Fix: pick
+  a fixture date that is not checked against the clock, or freeze the clock in the test.
+

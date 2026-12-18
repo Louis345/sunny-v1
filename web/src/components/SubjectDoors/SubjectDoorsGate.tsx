@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HallwaySfx } from "./hallwaySfx";
-import { barLog, barSections, barFull, type SubjectDoor, type SurpriseRoom } from "../../../../src/shared/subjectDoor";
+import { barLog, barSections, barFull, doorState, type SubjectDoor, type SurpriseRoom } from "../../../../src/shared/subjectDoor";
 import { REWARD_CATALOG } from "../../../../src/shared/itemLedger";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../NodeTreasureChest";
 import { prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
@@ -10,9 +10,10 @@ import { SUBJECT_DOOR_OPENED_EVENT } from "../../utils/subjectDoorEvents";
 
 export { SUBJECT_DOOR_OPENED_EVENT };
 
-/** A door is shown for each subject whose board she can play or is being built; a lane with no board is no door. */
+/** A door is shown for each subject whose board she can play or is being built, or that is locked because all of it is
+ * played (DONE-01); a lane with no board is no door. */
 export function hallwayDoors(subjects: SubjectDoor[]): SubjectDoor[] {
-  return subjects.filter((door) => door.ready || door.building);
+  return subjects.filter((door) => door.ready || door.building || Boolean(door.done));
 }
 
 /** Her board shows the home door when she has a hallway to go back to and no game is open over the board. */
@@ -22,7 +23,8 @@ export function homeDoorVisible(subjects: SubjectDoor[], inGame: boolean): boole
 
 /** The house button is drawn: on her map with two or more subjects, and on every waiting screen (REL-03). */
 export function houseButtonDrawn(subjects: SubjectDoor[], inGame: boolean, waiting: boolean): boolean {
-  return homeDoorVisible(subjects, inGame) || (waiting && hallwayDoors(subjects).length >= 1);
+  // A waiting screen's way out needs a door she can open, not only locked ones (DONE-01 review).
+  return homeDoorVisible(subjects, inGame) || (waiting && hallwayDoors(subjects).some((door) => !door.done));
 }
 
 /**
@@ -103,7 +105,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
   doorOpeningRef.current = onDoorOpening;
   const current = subjects.find((door) => door.current)?.domain ?? null;
   const showHallway = hasHallway && view === "hallway";
-  const doorKey = doors.map((door) => `${door.domain}:${door.ready ? "ready" : "building"}`).join(",");
+  const doorKey = doors.map((door) => `${door.domain}:${doorState(door)}`).join(",");
 
   useEffect(() => { onHallwayChange?.(showHallway); }, [onHallwayChange, showHallway]);
   const onHallwayChangeRef = useRef(onHallwayChange);
@@ -113,7 +115,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     if (!showHallway) return;
     shownAt.current = Date.now();
     console.log(` 🎮 [subject-door] [hallway] [shown] child=${childId} doors=${doorKey}`);
-    sendRef.current({ action: "shown", subjects: doors.map(({ domain, ready, building }) => ({ domain, ready, building })), bar: `${barLog(sections)} full=${barFull(sections)}` });
+    sendRef.current({ action: "shown", subjects: doors.map(({ domain, ready, building, done }) => ({ domain, ready, building, ...(done ? { locked: true } : {}) })), bar: `${barLog(sections)} full=${barFull(sections)}` });
     // Shown once per visit to the hallway; a packet refresh with the same doors is the same visit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showHallway, childId]);
