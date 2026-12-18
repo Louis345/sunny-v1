@@ -569,6 +569,8 @@ export function paidStopRebuilds(cycle: Pick<LearningCycleRecordV2, "decisionHis
 export const LOST_BIND_STOP_REASON = "successor_node_failed:learning_cycle_revision_conflict:";
 /** A build the provider refused (for example an empty credit balance) was never billed: one owner-approved rebuild (S29). */
 export const REFUSED_STOP_REASON = "successor_node_failed:provider_request_rejected:";
+/** GAME-02: the owner asked for one rebuild of a stop whose bound game is broken on her screen (2026-12-17). */
+export const OWNER_REBUILD_STOP_REASON = "owner_rebuild_requested:";
 const paidRetryReasonPrefix = (nodeId: string) => `One paid rebuild approved for cut-off stop ${nodeId}:`;
 
 /** Blocks an operator may retry: a truncated answer, a decision blocked by the since-fixed
@@ -2191,9 +2193,11 @@ export function transitionLearningCycle(
     const tries = current.decisionHistory.filter(row => row.eventType === "not_ready_paid_retry_authorized" && row.reason.startsWith(paidRetryReasonPrefix(node.nodeId))).length;
     const approvals = tries - neverSentRebuilds(current, node.nodeId);
     if (tries >= MAX_STOP_REBUILD_TRIES) throw new Error(`cut_off_stop_retry_not_eligible:${node.nodeId}:too_many_tries`);
-    const refusal = !(node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) || node.notReadyReason?.startsWith(LOST_BIND_STOP_REASON) || node.notReadyReason?.startsWith(REFUSED_STOP_REASON)) ? `reason:${node.notReadyReason ?? "ready"}`
+    // An owner rebuild is asked for by name each time, one per run (the run refuses a stop it already rebuilt).
+    const ownerRebuild = Boolean(node.notReadyReason?.startsWith(OWNER_REBUILD_STOP_REASON));
+    const refusal = !(ownerRebuild || node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) || node.notReadyReason?.startsWith(LOST_BIND_STOP_REASON) || node.notReadyReason?.startsWith(REFUSED_STOP_REASON)) ? `reason:${node.notReadyReason ?? "ready"}`
       : node.artifactBinding ? "already_bound" : !next.boards || !currentBoardInstance(next).nodeIds.includes(node.nodeId) ? "not_on_current_board" : !event.reason.trim() ? "reason_required"
-      : approvals >= 2 ? "already_approved_twice" : approvals === 1 && !node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) ? "already_approved_and_not_cut_off" : "";
+      : ownerRebuild ? "" : approvals >= 2 ? "already_approved_twice" : approvals === 1 && !node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) ? "already_approved_and_not_cut_off" : "";
     if (refusal) throw new Error(`cut_off_stop_retry_not_eligible:${node.nodeId}:${refusal}`);
     node.notReadyReason = `paid_retry_in_progress:r${current.revision + 1}`;
     reason = `${paidRetryReasonPrefix(node.nodeId)} ${event.reason.trim()}`;

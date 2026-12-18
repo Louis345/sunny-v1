@@ -64,9 +64,15 @@ function hint(id) { window.reportHint(id, "Count by twos"); } // a game that can
 // Reports answers but never opens a problem through the contract, so no answer could bind to her items.
 const UNBOUND = GOOD.replace(/window\.openItem\(/g, "console.log(");
 
-function recordedBuilder(replies: string[]): { requests: any[]; client: SpellingGameClient } {
+/** Replies in call order, or by stop: `{ "Scout Camp": [...] }` answers each stop's own build and repair in turn, since
+ * a board's games build side by side (SPEED-01) and their calls interleave. */
+function recordedBuilder(replies: string[] | Record<string, string[]>): { requests: any[]; client: SpellingGameClient } {
   const requests: any[] = [];
-  return { requests, client: { messages: { stream: (request: any) => { requests.push(request); const text = replies[Math.min(requests.length - 1, replies.length - 1)]!;
+  return { requests, client: { messages: { stream: (request: any) => { requests.push(request);
+    const stop = Array.isArray(replies) ? undefined : Object.keys(replies).find(title => String(request.messages[0].content).includes(title))!;
+    const mine = Array.isArray(replies) ? replies : replies[stop!]!;
+    const asked = Array.isArray(replies) ? requests.length : requests.filter(row => String(row.messages[0].content).includes(stop!)).length;
+    const text = mine[Math.min(asked - 1, mine.length - 1)]!;
     return { finalMessage: async () => ({ content: [{ type: "text", text }], usage: { input_tokens: 10, output_tokens: 10 }, stop_reason: "end_turn" }) as never }; } } } };
 }
 
@@ -132,7 +138,7 @@ describe("math intake through the one pipeline", () => {
 
   it("publishes the board with one Not ready stop when that stop's game still cannot bind her answers", async () => {
     const f = fixture();
-    const builder = recordedBuilder([UNBOUND, UNBOUND, GOOD]);
+    const builder = recordedBuilder({ "Scout Camp": [UNBOUND, UNBOUND], "River Run": [GOOD] });
     const { homeworkId } = await runItemsIntake({ childId, sourceFile: f.sourceFile, rootDir: f.rootDir }, { send: plannerSend([]), draw: plainDraw, gameClient: builder.client });
     const cycle = getLearningCycle(childId, homeworkId, { rootDir: f.rootDir })!;
     expect(cycle.boards![0]!.publishedAt).not.toBeNull();

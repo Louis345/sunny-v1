@@ -246,6 +246,56 @@ describe("Reina's math next board (one next-board toolkit for both subjects)", (
   });
 });
 
+// SPEED-01 (owner, 2026-12-16): a child said the wait between boards is too long. The Planner still decides from her
+// answers first; then each stop's game was built one after another, though no build reads another's game. Why the
+// lab missed it: every builder robot answered at once, so nothing measured how long the board took to build.
+describe("SPEED-01: her next board's games build side by side once the Planner has decided", () => {
+  /** A recorded builder that takes a moment per game, counting how many builds run at once. */
+  function slowBuilder(failTitle?: string) {
+    const requests: any[] = []; let running = 0, most = 0;
+    const client = { messages: { stream: (request: any) => {
+      requests.push(request); running += 1; most = Math.max(most, running);
+      return { finalMessage: () => new Promise((resolve, reject) => setTimeout(() => {
+        running -= 1;
+        if (failTitle && String(request.messages[0].content).includes(failTitle)) reject(new Error("lab_build_failed"));
+        else resolve({ content: [{ type: "text", text: GOOD }], usage: { input_tokens: 10, output_tokens: 10 }, stop_reason: "end_turn" });
+      }, 200)) };
+    } } } as unknown as SpellingGameClient;
+    return { requests, client, most: () => most };
+  }
+  async function decided() {
+    const f = await playedMathCycle();
+    await runtime.advanceCanonicalCycleFromEvidence({ childId, homeworkId: f.homeworkId, client: nextBoardRobot().client, draw: plainDraw }, f.opts);
+    vi.spyOn(canvas, "verifyPreparingBoardCanvas").mockResolvedValue(undefined);
+    return f;
+  }
+
+  it("starts both games before either finishes, binds both, and buys no extra build", async () => {
+    const f = await decided();
+    const builder = slowBuilder();
+    const after = await prepareSuccessorBoard({ childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, f.opts);
+    expect(builder.most()).toBe(2);
+    expect(builder.requests).toHaveLength(2);
+    const board = currentBoardInstance(after);
+    expect(board.publishedAt).not.toBeNull();
+    const games = after.nodes.filter(node => board.nodeIds.includes(node.nodeId) && node.implementationType === "generated-game");
+    expect(games.map(node => node.artifactBinding?.validationStatus)).toEqual(["passed", "passed"]);
+  });
+
+  it("a game that fails becomes one Not ready stop while the other is bound and the board publishes", async () => {
+    const f = await decided();
+    const builder = slowBuilder("Lantern Check");
+    const after = await prepareSuccessorBoard({ childId, homeworkId: f.homeworkId, spellingGameClient: builder.client }, f.opts);
+    expect(builder.most()).toBe(2);
+    const board = currentBoardInstance(after);
+    expect(board.publishedAt).not.toBeNull();
+    const raft = after.nodes.find(node => board.nodeIds.includes(node.nodeId) && node.title === "Parity Raft")!;
+    const lantern = after.nodes.find(node => board.nodeIds.includes(node.nodeId) && node.title === "Lantern Check")!;
+    expect(raft.artifactBinding?.validationStatus).toBe("passed");
+    expect(lantern.notReadyReason).toMatch(/^successor_node_failed:.*lab_build_failed/);
+  });
+});
+
 // Owner 2026-11-24 ("it doesn't always have to be rebuilt new games"): on 11/09 and 11/21 we agreed a game she played
 // comes back with new problems inside, so the learning curve is paid once and reuse costs pennies. The owner found it
 // was never true: build_from asked Sonnet to rewrite the whole game, so 27 "reused" games in a week each cost a full
