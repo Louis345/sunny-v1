@@ -10,7 +10,7 @@ export const EVENT_TYPES = [
   'school_test.recorded', 'forecast.evaluated', 'prediction.locked', 'prediction.scored', 'correction.recorded', 'child.fact_learned', 'child.fact_retracted',
   'document.ingested', 'graded_test.recorded', 'teacher.note', 'paper.read',
   'ai_usage.recorded', 'voice_usage.recorded', 'planner.decision_recorded', 'reward.recorded',
-  'math.answer_observed', 'teaching.source',
+  'math.answer_observed', 'teaching.source', 'encounter.rated',
   'game.created', 'game.placed', 'game.judged', 'game.retired', 'board.seen',
   'companion.turn', 'companion.memory_summarized', 'companion.name_given', 'companion.game_result',
 ] as const;

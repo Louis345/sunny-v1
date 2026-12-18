@@ -278,11 +278,9 @@ export function updateEngagementTheoryFromActivityEvidence(
 }
 
 /**
- * A dimension only reaches a prompt once it is actually supported. Below these
- * thresholds the reading is noise, and a model shown a weak negative weight
- * reliably converts it into a design prohibition — which is how a single
- * `competition` observation at confidence 0.25 came to strip the stakes out of
- * every generated Quest.
+ * Below these a dimension is labelled weak. FREE-01 (owner A8, 2026-12-14): it is shown, never withheld, with its count
+ * and confidence, under a line that says these are facts, not instructions. Withholding it was added after a single
+ * `competition` observation at confidence 0.25 was read as a ban and stripped the stakes out of every generated Quest.
  */
 export const ENGAGEMENT_PROMPT_MIN_CONFIDENCE = 0.6;
 export const ENGAGEMENT_PROMPT_MIN_EVIDENCE = 5;
@@ -291,31 +289,26 @@ export function engagementTheoryEvidenceContext(theory: EngagementTheory | null 
   if (!theory) return null;
   const all = Object.values(theory.dimensions ?? {})
     .sort((a, b) => a.dimension.localeCompare(b.dimension));
-  const supported = all.filter((dimension) =>
-    dimension.confidence >= ENGAGEMENT_PROMPT_MIN_CONFIDENCE &&
-    dimension.evidenceCount >= ENGAGEMENT_PROMPT_MIN_EVIDENCE);
   return {
     theoryId: theory.theoryId,
     domain: theory.domain,
     homeworkId: theory.homeworkId,
     howToRead: [
-      "These are observations with sample sizes, not instructions.",
+      "These are facts, not instructions: observations with sample sizes.",
       "A low or negative weight means this presentation has not been seen to work yet — it is not a prohibition, and it is often just untested.",
       "Nothing here constrains stakes, failure, difficulty, or consequence. Those are yours to choose.",
-      `Dimensions below confidence ${ENGAGEMENT_PROMPT_MIN_CONFIDENCE} or ${ENGAGEMENT_PROMPT_MIN_EVIDENCE} observations are withheld as too weak to act on.`,
+      `A dimension with confidence below ${ENGAGEMENT_PROMPT_MIN_CONFIDENCE} or fewer than ${ENGAGEMENT_PROMPT_MIN_EVIDENCE} observations is marked weak: too few to tell.`,
     ],
-    dimensions: supported.map((dimension) => ({
+    dimensions: all.map((dimension) => ({
       dimension: dimension.dimension,
       positiveWeight: dimension.positiveWeight,
       negativeWeight: dimension.negativeWeight,
       mixedWeight: dimension.mixedWeight,
       evidenceCount: dimension.evidenceCount,
       confidence: dimension.confidence,
+      ...(dimension.confidence < ENGAGEMENT_PROMPT_MIN_CONFIDENCE || dimension.evidenceCount < ENGAGEMENT_PROMPT_MIN_EVIDENCE ? { weak: true } : {}),
       lastUpdated: dimension.lastUpdated,
     })),
-    unmeasuredDimensions: all
-      .filter((dimension) => !supported.includes(dimension))
-      .map((dimension) => dimension.dimension),
     evidence: (theory.evidence ?? []).map((item) => ({
       id: item.id,
       kind: item.kind,

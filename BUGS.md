@@ -80,6 +80,9 @@ Fixed 11/21–11/22 with tests (pushed; Saori runs 808f4c39, so the later ones a
 
 The owner's call (2026-11-14): clean up this file, then fix the evidence bugs, the session bugs and the internal bugs. Notes from September and October moved to `docs/bugs-archive-2026-09-to-10.md`; the few that may still apply are copied here, marked *(Oct)*. The details of each line are in its dated entry below; search for its words.
 
+### Found during FREE-01 (2026-12-15)
+- [ ] (lab-found 2026-12-15, FREE-01, not fixed there) The library-game bridge `web/public/games/cookoff/_library.js` `speak()` falls back to the browser voice (`speechSynthesis`) when a game is opened outside the board; inside the board it uses `narration_request`. The new builder voice check logs it for every library game bind (log only, nothing refused). Same no-robot-voice rule as the kiosk fallback in `web/src/hooks/useSession.ts`; give it its own ticket.
+
 ### Records wrong evidence (fix first: bad records poison every prediction)
 - [x] E1 (owner decision 2026-11-17: house rule, no coaching during check words; coached answers reported to Claude get marked helped. Speaker labels and an AI transcript check are parked) A parent's or the room's voice is saved as hers; a parent coaching during a check is saved as "on her own" (11/09 "a parent coaching", 11/10 "A parent's voice", 11/04 "Room audio", 11/05 "Companion answers room conversation")
 - [x] E2 Retries on a game's last problem are lost (11/10 "Retries on the last problem") (fixed a4fe334d, 2026-11-14)

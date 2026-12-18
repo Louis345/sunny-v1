@@ -1537,9 +1537,11 @@ describe("direct math experience", () => {
     const prompt = String(create.mock.calls[0]?.[0]?.messages?.[0]?.content);
     // competition here is one observation at confidence 0.25 — below the bar to
     // reach a prompt at all, because a model reads a weak negative as a ban.
-    expect(prompt).not.toContain('"dimension": "competition"');
-    expect(prompt).not.toContain('"negativeWeight": 0.25');
-    expect(prompt).toContain('"unmeasuredDimensions"');
+    // FREE-01: shown as a fact with its count and confidence, labelled weak; never withheld, never an instruction.
+    expect(prompt).toMatch(/\\?"dimension\\?": ?\\?"competition\\?"/);
+    expect(prompt).toMatch(/\\?"weak\\?": ?true/);
+    expect(prompt).toContain("facts, not instructions");
+    expect(prompt).not.toMatch(/too weak(ly evidenced)? to act on/);
     expect(prompt).toContain("not a prohibition");
     expect(prompt).toContain('"id": "choice-one"');
     expect(prompt).toContain('"funRating": 2');

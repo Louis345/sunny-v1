@@ -359,6 +359,110 @@ it("publishes the game when only a covered piece survives the repair", async () 
   } finally { if (before === undefined) delete process.env.SUNNY_GAME_LAYOUT_CHECK; else process.env.SUNNY_GAME_LAYOUT_CHECK = before; }
 }, 60_000);
 
+// FREE-01 (owner 2026-12-15, "turn the Sonnet free"): the builder's asks told it what to make and how (genre, mood,
+// novelty orders, clue form, input, a universal look). Those orders are gone; every honesty and safety guarantee stays,
+// the builder gets facts instead of orders, and what is needed to measure the trial is recorded. Invented words only.
+const STEERING = [
+  "Make it an adventure she wants to finish", "real stakes", "Impress her any way you can", "Invent something new for her",
+  "one fight against a boss", "Make it intense", "a moment of triumph", "most exciting", "Size the page with viewport units or flex",
+  "what she does counts more than what she says", "something she will gasp at", "Invent a world", "avoid the first idea",
+  "give a clue instead", "a picture or emoji, or a sentence with a blank", "by typing or tapping letters", "A wrong answer never ends the game",
+  "(for example listen, tap, type, check)", "Do not repeat or copy them",
+  "pictures and motion over words", "big things to tap", "she knows right or wrong the moment she answers", "whether the picture she needs is on screen",
+];
+const asksFor = async (f: ReturnType<typeof fixture>) => {
+  const { buildSpellingGameAsk, buildMathGameAsk } = await import("./spellingGameBuilder");
+  const cycle = getLearningCycle(f.childId, f.homeworkId, { rootDir: f.rootDir })!;
+  const node = cycle.nodes[0]!;
+  const asks: Record<string, string> = {};
+  for (const role of ["baseline", "quest", "boss"] as const) {
+    asks[`spelling-${role}`] = buildSpellingGameAsk({ cycle, node: { ...node, role }, rootDir: f.rootDir });
+    asks[`math-${role}`] = buildMathGameAsk({ cycle, node: { ...node, role }, rootDir: f.rootDir });
+  }
+  return asks;
+};
+
+it("FREE-01 AC1: no ask and no self-look tells the builder what to make or how", async () => {
+  const { selfLookAsk } = await import("./spellingGameBuilder");
+  const asks = { ...(await asksFor(fixture())), look: selfLookAsk({ fill: 0.9, brief: "A child, age 8." }) };
+  for (const [name, ask] of Object.entries(asks)) for (const order of STEERING) expect(`${name}: ${ask.includes(order) ? order : ""}`).toBe(`${name}: `);
+  expect(asks.look).toMatch(/describe what the screenshots actually show/);
+});
+
+it("FREE-01 AC2: every ask still says how Sunny keeps her answers honest, safe and in its own voice", async () => {
+  const asks = await asksFor(fixture());
+  for (const [name, ask] of Object.entries(asks)) {
+    for (const kept of ["GAME_PARAMS", "fireAttemptEvent", "reportHint", "data-sunny-no-help", "reportStep", "sendNodeComplete", "narration_request", "https://cdn.jsdelivr.net", "https://unpkg.com", "https://cdnjs.cloudflare.com"])
+      expect(`${name}: ${ask.includes(kept) ? kept : "missing"}`).toBe(`${name}: ${kept}`);
+    if (name.startsWith("spelling")) {
+      expect(ask).toContain("window.openSpellingItem(");
+      expect(ask).toContain("do not show that word on screen");
+      expect(ask).toContain("She spells each word at least once");
+      expect(ask).toContain("speechSynthesis is not Sunny's voice");
+    } else {
+      expect(ask).toContain("window.openItem(");
+      expect(ask).toContain("an answer already showing counts as help");
+    }
+  }
+  // A Quest or Boss still checks her own items on her own; the owner's dated wish is a fact, not an order.
+  expect(asks["spelling-quest"]).toMatch(/a check of what she can now do on her own with things she has not seen before/);
+  expect(asks["math-boss"]).toContain("Owner, 2026-12-15: wants Quest and Boss to be big ordeals");
+  expect(asks["spelling-baseline"]).not.toContain("Owner, 2026-12-15");
+});
+
+it("FREE-01 AC4: a game that speaks with the browser's own voice goes back, in either subject; Web Audio sound passes", async () => {
+  const { spellingGameProblems, gameProblems } = await import("./spellingGameBuilder");
+  const robot = GOOD.replace("</script>", "speechSynthesis.speak(new SpeechSynthesisUtterance('hi'));</script>");
+  const utterance = GOOD.replace("</script>", "const u = new SpeechSynthesisUtterance('hi');</script>");
+  expect(spellingGameProblems(robot).join(" ")).toMatch(/speechSynthesis/);
+  expect(spellingGameProblems(utterance).join(" ")).toMatch(/speechSynthesis/);
+  expect(gameProblems(robot.replace(/openSpellingItem/g, "openItem"), "math").join(" ")).toMatch(/speechSynthesis/);
+  expect(spellingGameProblems(GOOD.replace("</script>", "const ctx = new AudioContext(); const osc = ctx.createOscillator();</script>"))).toEqual([]);
+});
+
+it("FREE-01 AC5, AC8: records the mechanic the game declares, saves the ask beside its receipt, and ties its cost to the stop", async () => {
+  const { currentUsageContext } = await import("../server/usageContext");
+  for (const [html, mechanic] of [[GOOD.replace("<body data-sunny-no-help>", '<body data-sunny-no-help data-sunny-mechanic="sort lanterns into boats">'), "sort lanterns into boats"], [GOOD, "unknown"]] as const) {
+    const f = fixture();
+    const planned = await plannedBoard(f);
+    const node = planned.nodes.find(row => preparingBoardInstance(planned)!.nodeIds.includes(row.nodeId))!;
+    const requests: any[] = [], contexts: any[] = [];
+    const client: SpellingGameClient = { messages: { stream: (request: any) => { requests.push(request); contexts.push({ ...currentUsageContext() });
+      return { finalMessage: async () => ({ content: [{ type: "text", text: html }], usage: { input_tokens: 10, output_tokens: 10 }, stop_reason: "end_turn" }) as never }; } } };
+    const ready = await prepareSuccessorBoard({ childId: f.childId, homeworkId: f.homeworkId, spellingGameClient: client }, { rootDir: f.rootDir });
+    const built = ready.nodes.find(row => row.nodeId === node.nodeId)!;
+    // Recorded, never enforced: a missing mechanic is "unknown" and costs no repair call.
+    expect(requests).toHaveLength(1);
+    const provenance = built.artifactBinding!.creativeProvenance as Record<string, unknown>;
+    expect(provenance.mechanic).toBe(mechanic);
+    const askFile = path.join(f.rootDir, "src/context", f.childId, String(provenance.builderAskPath));
+    expect(fs.readFileSync(askFile, "utf8")).toBe(requests[0].messages[0].content);
+    expect(fs.existsSync(path.join(path.dirname(askFile), "generated-game-1.stage.json"))).toBe(true);
+    const boardId = preparingBoardInstance(planned)?.boardId ?? (ready.boards ?? []).find(board => board.nodeIds.includes(node.nodeId))!.boardId;
+    expect(contexts[0]).toMatchObject({ childId: f.childId, nodeId: node.nodeId, boardId });
+  }
+}, 30_000);
+
+it("FREE-01 AC6: a Quest ask lists her earlier Quest and Boss games as cards, unplayed ones as unplayed, never another child's", async () => {
+  const { buildSpellingGameAsk } = await import("./spellingGameBuilder");
+  const f = fixture();
+  const dir = path.join(f.rootDir, "src/context", f.childId, "homework/cycles");
+  const bound = (nodeId: string, role: string, title: string, state: string, mechanic?: string) => ({ nodeId, role, title, state, implementationType: "generated-game",
+    artifactBinding: { localArtifactPath: `/homework/games/old/${nodeId}.html`, ...(mechanic ? { creativeProvenance: { mechanic } } : {}) }, evidenceContract: {} });
+  const answer = (nodeId: string, item: string, correct: boolean) => ({ observationId: `${nodeId}-${item}`, sourceId: `activity:s1:${nodeId}`, itemId: item, constructLinks: [],
+    result: { correct }, assistance: { status: "unassisted", scaffolds: [] }, exposure: "unseen", provenance: "independent_probe", observedAt: "2026-11-20T10:00:00Z", confounds: [] });
+  fs.writeFileSync(path.join(dir, "old-words.json"), JSON.stringify({ childId: f.childId, homeworkId: "old-words", domain: "spelling", decisionHistory: [], boards: [],
+    nodes: [bound("q-old", "quest", "Lantern Ferry", "completed", "sort lanterns into boats"), bound("b-old", "boss", "Fog Tower", "ready")],
+    observations: [answer("q-old", "w1", true), answer("q-old", "w2", false)] }));
+  fs.writeFileSync(path.join(dir, "misfiled.json"), JSON.stringify({ childId: "other-child", homeworkId: "misfiled", domain: "spelling", decisionHistory: [], boards: [],
+    nodes: [bound("q-x", "quest", "Someone Else's Quest", "completed", "x")], observations: [] }));
+  const cycle = getLearningCycle(f.childId, f.homeworkId, { rootDir: f.rootDir })!;
+  const ask = buildSpellingGameAsk({ cycle, node: { ...cycle.nodes[0]!, role: "quest" }, rootDir: f.rootDir });
+  expect(ask).toMatch(/"title":"Lantern Ferry","role":"quest"[^\n]*"mechanic":"sort lanterns into boats"[^\n]*"play":"finished"[^\n]*"answers":2,"right":1[^\n]*"firstTriesAlone":"1 right of 2"/);
+  expect(ask).toMatch(/"title":"Fog Tower","role":"boss"[^\n]*"mechanic":"unknown"[^\n]*"play":"built, not played"/);
+  expect(ask).not.toContain("Someone Else's Quest");
+});
+
 // COST-02 (owner 2026-12-14, "reuse games she already played well, isn't that the point"): math games she played come
 // back with new problems at no cost since 11/24, but a spelling game never could: replaySourceFor refused every spelling
 // game, so the Planner saw "a full build" on every spelling game she loved and each reuse bought a new build. Why the

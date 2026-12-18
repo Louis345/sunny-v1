@@ -5,7 +5,8 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
-export type UsageContext = { sessionId?: string; childId?: string; userAgent?: string };
+/** nodeId and boardId name the stop and board a game build is for (FREE-01), so its cost reconciles per board. */
+export type UsageContext = { sessionId?: string; childId?: string; userAgent?: string; nodeId?: string; boardId?: string };
 const storage = new AsyncLocalStorage<UsageContext>();
 
 export function runWithUsageContext<T>(context: UsageContext, work: () => T): T {
