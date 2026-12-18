@@ -48,8 +48,8 @@ const cycle = {
     experiment: { trying: "TUTOR-TRYING: short hidden-recall rounds.", why: "lab", conclusionOnLast: "lab" } }],
 };
 const homework = { pending: null, selectedDomain: "spelling", cyclesDir: "", currentFile: "",
-  activeByDomain: { spelling: { homeworkId: "hw-marlo", weekOf: "2026-12-14", testDate: "2026-12-18", wordList: [], generatedAt: "", nodes: [] } },
-  waterfall: { current: { homeworkId: "hw-marlo", testDate: "2026-12-18" }, activeByDomain: {} } };
+  activeByDomain: { spelling: { homeworkId: "hw-marlo", weekOf: "2026-12-14", testDate: "2031-03-07", wordList: [], generatedAt: "", nodes: [] } },
+  waterfall: { current: { homeworkId: "hw-marlo", testDate: "2031-03-07" }, activeByDomain: {} } };
 const den = { creatures: [
   { creatureId: "lumipuff", nickname: "Pickle Moon", named: true }, { creatureId: "glowmoth", nickname: "Captain Waffle", named: true },
   { creatureId: "emberleaf", nickname: "Noodle Star", named: true }, { creatureId: "frostkit", nickname: "Sir Bramble", named: true },
@@ -186,7 +186,7 @@ it("the 12/16 scene: the model is handed the truth, the five tools, and nothing 
     expect(text).not.toContain("[The problem she has open");
     expect(text).not.toMatch(/Spell the word|harbor|Authoritative spelling target/);
     expect(text).not.toMatch(/\[Her tutor's plan|TUTOR-TRYING|PLANNER-HYPOTHESIS/);
-    expect(text).not.toMatch(/\[Her spelling goal\]|2026-12-18/);
+    expect(text).not.toMatch(/\[Her spelling goal\]|2031-03-07/);
     // Every pet she named, from her den.
     for (const name of NAMED_PETS) expect(text).toContain(name);
     // One persona: her friend first; no lines that steer her back to work or say listed things are all that exist.

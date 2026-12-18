@@ -78,4 +78,4 @@ Opus here, so its look costs Opus prices. Games that cost nothing (a prebuilt ki
 
 ## Out of scope
 Option C (the Planner's design fields and a chart-derived brief in the first ask), the empty engagement theory,
-spelling games' look (the approval names math; spelling games do get the whole-window ask and the fill check).
+spelling games' look (the approval names math; spelling games do get the whole-window ask and the fill check). GAME-02 (2026-12-16, owner-approved) gives spelling games the same one look.

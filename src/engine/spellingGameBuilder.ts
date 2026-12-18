@@ -276,18 +276,26 @@ const CONTRACT_FILE = path.resolve(__dirname, "../../web/public/games/_contract.
  * full-height body is 43%. A picture or gradient behind the whole page paints every pixel, so it counts as full. */
 const FILL_PROBE = `(() => { const vw = innerWidth, vh = innerHeight, clear = c => !c || c === "transparent" || /rgba\\([^)]*,\\s*0\\)$/.test(c);
   const pageStyles = [document.documentElement, document.body].map(el => getComputedStyle(el));
-  if (pageStyles.some(s => s.backgroundImage && s.backgroundImage !== "none")) return { fill: 1, width: vw, height: vh };
+  const full = pageStyles.some(s => s.backgroundImage && s.backgroundImage !== "none");
   const backdrop = clear(pageStyles[1].backgroundColor) ? pageStyles[0].backgroundColor : pageStyles[1].backgroundColor;
-  let x0 = vw, y0 = vh, x1 = 0, y1 = 0;
-  const add = r => { const a = Math.max(0, r.left), b = Math.max(0, r.top), c = Math.min(vw, r.right), d = Math.min(vh, r.bottom);
+  let x0 = vw, y0 = vh, x1 = 0, y1 = 0, below = 0;
+  // GAME-02: what is painted past the bottom counts too, when nothing she can scroll brings it into view.
+  // The window scrolls by the page's overflow (the html's, or the body's when the html leaves it visible); the body is
+  // its own scroller only when the html is not visible.
+  const htmlVisible = pageStyles[0].overflowY === "visible", windowOverflow = htmlVisible ? pageStyles[1].overflowY : pageStyles[0].overflowY;
+  const windowScrolls = !/hidden|clip/.test(windowOverflow) && document.documentElement.scrollHeight > vh + 1;
+  const reachable = el => { if (windowScrolls) return true; for (let at = el.parentElement; at && at !== document.documentElement; at = at.parentElement) {
+    if ((at !== document.body || !htmlVisible) && /auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight + 1) return true; } return false; };
+  const add = (r, el) => { const a = Math.max(0, r.left), b = Math.max(0, r.top), c = Math.min(vw, r.right), d = Math.min(vh, r.bottom);
+    if (r.right - r.left >= 2 && r.bottom - r.top >= 2 && r.right > 0 && r.bottom - vh > below && !reachable(el)) below = Math.round(r.bottom - vh);
     if (c - a >= 2 && d - b >= 2) { x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d); } };
   for (const el of [...document.body.querySelectorAll("*")].slice(0, 4000)) {
     const s = getComputedStyle(el); if (s.display === "none" || s.visibility === "hidden" || Number(s.opacity) === 0) continue;
     const painted = /^(canvas|svg|img|video|button|input|select|textarea|progress)$/i.test(el.tagName)
       || (s.backgroundImage && s.backgroundImage !== "none") || (!clear(s.backgroundColor) && s.backgroundColor !== backdrop);
-    if (painted) add(el.getBoundingClientRect());
-    for (const node of el.childNodes) if (node.nodeType === 3 && node.textContent.trim()) { const range = document.createRange(); range.selectNodeContents(node); add(range.getBoundingClientRect()); } }
-  return x1 > x0 && y1 > y0 ? { fill: ((x1 - x0) * (y1 - y0)) / (vw * vh), width: Math.round(x1 - x0), height: Math.round(y1 - y0) } : { fill: 0, width: 0, height: 0 }; })()`;
+    if (painted) add(el.getBoundingClientRect(), el);
+    for (const node of el.childNodes) if (node.nodeType === 3 && node.textContent.trim()) { const range = document.createRange(); range.selectNodeContents(node); add(range.getBoundingClientRect(), el); } }
+  return x1 > x0 && y1 > y0 ? { fill: full ? 1 : ((x1 - x0) * (y1 - y0)) / (vw * vh), width: full ? vw : Math.round(x1 - x0), height: full ? vh : Math.round(y1 - y0), below } : { fill: full ? 1 : 0, width: full ? vw : 0, height: full ? vh : 0, below }; })()`;
 /** Runs before the game: counts each problem the game opens through Sunny's contract, so the check knows it reached one. */
 const OPENED_PROBE = `for (const name of ["openItem", "openSpellingItem"]) { let fn;
   Object.defineProperty(window, name, { configurable: true, get() { return fn && function () { window.__sunnyOpened = (window.__sunnyOpened || 0) + 1; return fn.apply(this, arguments); }; }, set(value) { fn = value; } }); }`;
@@ -326,12 +334,22 @@ export async function gameLayoutCheck(html: string, input: { params?: Record<str
     await page.waitForTimeout(1_000);
     // Saori runs Sunny under tsx, which wraps named functions in __name(...); the page needs that helper (11/22).
     await page.evaluate("globalThis.__name = globalThis.__name || ((target) => target)");
-    const layout = await page.evaluate(collectGameLayout);
-    const fill = await page.evaluate(FILL_PROBE) as { fill: number; width: number; height: number };
-    const problems = [...layoutCoverageProblems(layout.covered), ...(fill.fill < MIN_SCREEN_FILL ? [`it uses only ${Math.round(fill.fill * 100)}% of her ${KIOSK_SCREEN.width}×${KIOSK_SCREEN.height} screen: everything it shows sits in ${fill.width}×${fill.height} pixels and the rest is empty. Make the page fill the whole window (100vw × 100vh) and grow with it`] : [])];
-    const screenshots = input.shotDir ? await shootScreens(page, input.shotDir) : [];
-    console.log(` 🎮 [spelling-game] [layout] [checked] controls=${layout.controls.length} covered=${layout.covered.length} fill=${Math.round(fill.fill * 100)}% screenshots=${screenshots.length} ms=${Date.now() - started}`);
-    return { problems, screenshots, fill: fill.fill };
+    const screen = `${KIOSK_SCREEN.width}×${KIOSK_SCREEN.height}`;
+    const measure = async (where: string) => {
+      const layout = await page.evaluate(collectGameLayout);
+      const fill = await page.evaluate(FILL_PROBE) as { fill: number; width: number; height: number; below: number };
+      const problems = [...layoutCoverageProblems(layout.covered, layout.offscreen ?? [], { w: KIOSK_SCREEN.width, h: KIOSK_SCREEN.height }),
+        ...(fill.fill < MIN_SCREEN_FILL ? [`it uses only ${Math.round(fill.fill * 100)}% of her ${screen} screen: everything it shows sits in ${fill.width}×${fill.height} pixels and the rest is empty. Make the page fill the whole window (100vw × 100vh) and grow with it`] : []),
+        ...(fill.below > 1 ? [`part of what it shows is ${fill.below} px below the bottom of her ${screen} screen, and she cannot scroll to it`] : [])];
+      console.log(` 🎮 [spelling-game] [layout] [checked] screen=${where} controls=${layout.controls.length} covered=${layout.covered.length} offscreen=${layout.offscreen?.length ?? 0} fill=${Math.round(fill.fill * 100)}% below=${fill.below}px`);
+      return { problems: where === "first" ? problems : problems.map(row => `on her first problem, ${row}`), fill: fill.fill };
+    };
+    const first = await measure("first");
+    // GAME-02: her first problem is checked too, not only a Start page (and its screenshot is kept with `shotDir`).
+    const { screenshots, problem } = await shootScreens(page, input.shotDir, () => measure("problem"));
+    const problems = [...first.problems, ...(problem?.problems ?? [])];
+    console.log(` 🎮 [spelling-game] [layout] [done] problems=${problems.length} screenshots=${screenshots.length} ms=${Date.now() - started}`);
+    return { problems, screenshots, fill: first.fill };
   } catch (error) {
     console.error(` 🎮 [spelling-game] [layout] [check-failed] ${error instanceof Error ? error.message : String(error)}`);
     return { problems: [], screenshots: [] };
@@ -340,28 +358,31 @@ export async function gameLayoutCheck(html: string, input: { params?: Record<str
   }
 }
 
-/** What she sees first, and her first problem when at most MAX_TAPS taps on a Start or Next reach it. Saved once per
- * game (the folder is named by the game). A restart whose look request differs (a changed brief or fill) is refused by
- * the receipt check and keeps the passing game; it is never bought twice. */
-async function shootScreens(page: import("playwright").Page, dir: string): Promise<GameScreenshot[]> {
-  const first = path.join(dir, "first-screen.png"), problem = path.join(dir, "problem-screen.png");
+/** What she sees first, and her first problem when at most MAX_TAPS taps on a Start or Next reach it, measured there
+ * by `atProblem`. With `dir`, the screens are saved once per game (the folder is named by the game). A restart whose
+ * look request differs (a changed brief or fill) is refused by the receipt check and keeps the passing game; it is
+ * never bought twice. */
+async function shootScreens<T>(page: import("playwright").Page, dir: string | undefined, atProblem: () => Promise<T>): Promise<{ screenshots: GameScreenshot[]; problem?: T }> {
+  const first = dir && path.join(dir, "first-screen.png"), problem = dir && path.join(dir, "problem-screen.png");
   const label = { first: "Screenshot 1: the first thing she sees.", problem: "Screenshot 2: her first problem, after Sunny tapped through the opening." };
-  if (fs.existsSync(first)) return [{ label: label.first, file: first }, ...(fs.existsSync(problem) ? [{ label: label.problem, file: problem }] : [])];
-  fs.mkdirSync(dir, { recursive: true });
-  await page.screenshot({ path: first });
+  const saved = Boolean(first && fs.existsSync(first));
+  const shoot = async (file: string | undefined) => { if (file && !saved) await page.screenshot({ path: file }); };
+  if (dir) fs.mkdirSync(dir, { recursive: true });
+  await shoot(first);
   const opened = async () => Number(await page.evaluate("window.__sunnyOpened || 0")) > 0;
-  if (await opened()) return [{ label: `${label.first} A problem is already open on it.`, file: first }];
+  if (await opened()) return { screenshots: first ? [{ label: `${label.first} A problem is already open on it.`, file: first }] : [] };
   for (let tap = 1; tap <= MAX_TAPS; tap += 1) {
     if (!await page.evaluate(TAP_PROBE)) break;
     await page.waitForTimeout(700);
     if (await opened()) {
-      await page.screenshot({ path: problem });
+      await shoot(problem);
       console.log(` 🎮 [spelling-game] [layout] [problem-screen] taps=${tap}`);
-      return [{ label: label.first, file: first }, { label: label.problem, file: problem }];
+      const measured = await atProblem();
+      return { screenshots: first ? [{ label: label.first, file: first }, ...(fs.existsSync(problem!) ? [{ label: label.problem, file: problem! }] : [])] : [], problem: measured };
     }
   }
   console.log(` 🎮 [spelling-game] [layout] [problem-screen] [not-reached] taps<=${MAX_TAPS}`);
-  return [{ label: label.first, file: first }];
+  return { screenshots: first ? [{ label: label.first, file: first }] : [] };
 }
 
 /** Code's part of every game: Sunny's contract, and nothing reachable outside the page. */
@@ -464,7 +485,7 @@ export async function prepareGeneratedSpellingGame(input: {
   // All the looks on her board share one time budget while she waits (PR #91 review).
   const boardKey = `${rootDir}|${cycle.childId}|${cycle.homeworkId}|${boardOwningNode(cycle, node.nodeId)?.boardId ?? "none"}`;
   const budgetLeft = (Number(process.env.SUNNY_GAME_LOOK_BOARD_BUDGET_MS) || 6 * 60_000) - (lookSpentMs.get(boardKey) ?? 0);
-  const skip = process.env.SUNNY_GAME_SELF_LOOK === "off" ? "off" : cycle.domain === "spelling" ? "spelling" : builtBy !== "model" ? "recorded_game"
+  const skip = process.env.SUNNY_GAME_SELF_LOOK === "off" ? "off" : builtBy !== "model" ? "recorded_game"
     : !layout.screenshots.length ? "no_screenshot" : budgetLeft <= 0 ? "board_budget" : "";
   if (skip) console.log(` 🎮 [game-builder] [self-look] [skipped] node=${node.nodeId} reason=${skip}`);
   else {
