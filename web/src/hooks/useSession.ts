@@ -405,15 +405,6 @@ function storyImageWatchdogMs(): number {
   return 75000;
 }
 
-function urlWantsBrowserTts(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return new URLSearchParams(window.location.search).get("tts") === "browser";
-  } catch {
-    return false;
-  }
-}
-
 export type UseSessionOptions = {
   /** Adventure-map game iframe; preferred target for server-driven screenshots. */
   adventureGameIframeRef?: RefObject<HTMLIFrameElement | null>;
@@ -475,9 +466,6 @@ export function useSession(options?: UseSessionOptions) {
   const receivedAudioFramesRef = useRef(0);
   const playedAudioFramesRef = useRef(0);
   const finalizePlaybackRef = useRef<() => void>(() => {});
-  const debugBrowserTtsRef = useRef(false);
-  const browserTtsAccumRef = useRef("");
-  const browserTtsDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const storyImageWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sessionStartPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const sessionStartTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -870,9 +858,6 @@ export function useSession(options?: UseSessionOptions) {
         const m = msg as Record<string, string>;
         cancelPlayback();
         playbackCanceledRef.current = false;
-        debugBrowserTtsRef.current =
-          (msg as Record<string, unknown>).debugBrowserTts === true ||
-          urlWantsBrowserTts();
         const debugMode =
           (msg as Record<string, unknown>).debugMode === true;
         setStateRef.current((s) => ({
@@ -1034,11 +1019,6 @@ export function useSession(options?: UseSessionOptions) {
         {
           const text = (msg.text as string) ?? "";
           confirmRecognizedSpeech(text);
-          browserTtsAccumRef.current = "";
-          if (browserTtsDebounceRef.current) {
-            clearTimeout(browserTtsDebounceRef.current);
-            browserTtsDebounceRef.current = null;
-          }
           setStateRef.current((s) => ({
             ...s,
             interimTranscript: "",
@@ -1070,33 +1050,6 @@ export function useSession(options?: UseSessionOptions) {
           ...s,
           companionText: s.companionText + chunk,
         }));
-        const useBrowserTts = debugBrowserTtsRef.current || urlWantsBrowserTts();
-        const silenceAssist = isKaraokeReadingAssistSilence(sessionStateRef.current);
-        if (
-          useBrowserTts &&
-          !silenceAssist &&
-          !ttsMutedRef.current &&
-          !companionSpeechMutedRef.current &&
-          chunk &&
-          typeof window !== "undefined" &&
-          window.speechSynthesis
-        ) {
-          browserTtsAccumRef.current += chunk;
-          if (browserTtsDebounceRef.current) {
-            clearTimeout(browserTtsDebounceRef.current);
-          }
-          browserTtsDebounceRef.current = setTimeout(() => {
-            browserTtsDebounceRef.current = null;
-            const text = browserTtsAccumRef.current.trim();
-            browserTtsAccumRef.current = "";
-            if (!text) return;
-            window.speechSynthesis.cancel();
-            const u = new SpeechSynthesisUtterance(text);
-            u.rate = 0.9;
-            u.pitch = 1.1;
-            window.speechSynthesis.speak(u);
-          }, 400);
-        }
         break;
       }
 
@@ -1327,11 +1280,6 @@ export function useSession(options?: UseSessionOptions) {
       }
 
       case "phase":
-        browserTtsAccumRef.current = "";
-        if (browserTtsDebounceRef.current) {
-          clearTimeout(browserTtsDebounceRef.current);
-          browserTtsDebounceRef.current = null;
-        }
         setStateRef.current((s) => ({
           ...s,
           sessionPhase: (msg.phase as string) ?? s.sessionPhase,
@@ -1342,11 +1290,6 @@ export function useSession(options?: UseSessionOptions) {
       case "session_state": {
         const state = msg.state as string;
         if (state === "LOADING") {
-          browserTtsAccumRef.current = "";
-          if (browserTtsDebounceRef.current) {
-            clearTimeout(browserTtsDebounceRef.current);
-            browserTtsDebounceRef.current = null;
-          }
         }
         setStateRef.current((s) => {
           const next = state ?? s.sessionState;
@@ -1904,14 +1847,6 @@ export function useSession(options?: UseSessionOptions) {
     }
     isPlayingRef.current = false;
     voiceFloor.companionEnded();
-    if (browserTtsDebounceRef.current) {
-      clearTimeout(browserTtsDebounceRef.current);
-      browserTtsDebounceRef.current = null;
-    }
-    browserTtsAccumRef.current = "";
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
   }, [karaokeAssistSilence]);
 
   useEffect(() => {
@@ -1928,14 +1863,6 @@ export function useSession(options?: UseSessionOptions) {
     }
     isPlayingRef.current = false;
     voiceFloor.companionEnded();
-    if (browserTtsDebounceRef.current) {
-      clearTimeout(browserTtsDebounceRef.current);
-      browserTtsDebounceRef.current = null;
-    }
-    browserTtsAccumRef.current = "";
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
   }, [companionSpeechMuted, ttsMuted]);
 
   useEffect(() => {
