@@ -11,6 +11,7 @@ import { resolveChildContextDir } from "../utils/contextRoot";
 import {
   acquireMathGenerationLease,
   hashDiscoveryContract,
+  mathGenerationWorkerRunning,
   releaseMathGenerationLease,
   resolveAdaptiveMathDraftDir,
   runMathProviderStage,
@@ -24,7 +25,7 @@ import {
   MAX_STOP_REBUILD_TRIES,
   NOT_SENT_FAILURE,
   paidStopRebuilds,
-  LOST_BIND_STOP_REASON, REFUSED_STOP_REASON,
+  LOST_BIND_STOP_REASON, REFUSED_STOP_REASON, OWNER_REBUILD_STOP_REASON,
   getLearningCycle,
   savePaintedNodeArtwork,
   transitionLearningCycle,
@@ -35,7 +36,7 @@ import {
 import { waitForProviderNetwork } from "./providerNetwork";
 import { raiseParentAlert } from "./sunnyHealth";
 import { currentBoardInstance, preparingBoardInstance } from "./learningBoardInstances";
-import { bindSavedSpellingGame, gameProblems, prepareGeneratedSpellingGame, type SpellingGameClient } from "./spellingGameBuilder";
+import { bindSavedSpellingGame, gameProblems, prepareGeneratedSpellingGame, replaySourceFor, type SpellingGameClient } from "./spellingGameBuilder";
 import { LIBRARY_GAMES, libraryGameHtml } from "./libraryGames";
 
 export type CanonicalProgressionGeneratorInput = {
@@ -615,33 +616,36 @@ export async function retryCutOffStop(
   const lostBind = Boolean(node?.notReadyReason?.startsWith(LOST_BIND_STOP_REASON));
   // A refused build was never billed; its rejected receipt is set aside like a cut-off one (S29).
   const refused = Boolean(node?.notReadyReason?.startsWith(REFUSED_STOP_REASON));
+  // GAME-02: an owner rebuild of a game that was bound; its old receipts are set aside like a cut-off build's.
+  const ownerRebuild = Boolean(node?.notReadyReason?.startsWith(OWNER_REBUILD_STOP_REASON));
+  const action = ownerRebuild ? "rebuild-bound-game" : "retry-cut-off-stop";
   // A built-in stop (explainer, Word Radar, Mystery…) has no build and no provider: one that lost its save is set up
   // again at $0 (Ila 2026-11-29, board 4 explainer). Same test the board builder uses to pick the built-in path.
   const builtIn = Boolean(node && !node.libraryGame && !(node.implementationType === "generated-game" && !node.reusedFrom)
     && (cycle.domain === "spelling" || node.implementationType === "mystery"));
   const refusal = !node ? "no_such_node"
     : !cycle.boards || !currentBoardInstance(cycle).nodeIds.includes(node.nodeId) ? "not_on_current_board"
-    : !node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) && !lostBind && !refused ? `not_ready_reason_is_not_provider_outcome_uncertain:${node.notReadyReason ?? "ready"}`
+    : !node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON) && !lostBind && !refused && !ownerRebuild ? `not_ready_reason_is_not_provider_outcome_uncertain:${node.notReadyReason ?? "ready"}`
     : node.artifactBinding ? "already_bound"
     // A library game (Classroom, 3D Quest/Boss) that lost its bind is served again: no build, no provider (Reina 11/28).
     : node.libraryGame ? (lostBind ? "" : `library_game_not_lost_bind:${node.libraryGame}`)
     : builtIn ? (lostBind ? "" : `built_in_not_lost_bind:${node.implementationType ?? "none"}`)
     : node.implementationType !== "generated-game" || node.reusedFrom || !node.generationPrompt ? `not_a_built_game:${node.implementationType ?? "none"}`
-    : !lostBind && !refused && !["in_flight", "outcome_uncertain", "not_sent"].includes(cutOffStatus ?? "") ? `cut_off_receipt_not_uncertain:${cutOffStatus ?? "missing"}:${cutOffReceipt}`
+    : !lostBind && !refused && !ownerRebuild && !["in_flight", "outcome_uncertain", "not_sent"].includes(cutOffStatus ?? "") ? `cut_off_receipt_not_uncertain:${cutOffStatus ?? "missing"}:${cutOffReceipt}`
     : !input.reason.trim() ? "reason_required" : "";
   if (refusal) {
-    log("retry-cut-off-stop", "refused", `reason=${refusal}`);
+    log(action, "refused", `reason=${refusal}`);
     throw new Error(`cut_off_stop_retry_not_eligible:${input.nodeId}:${refusal}`);
   }
   const lease = acquireMathGenerationLease({ rootDir: opts.rootDir, childId: input.childId, homeworkId: input.homeworkId });
   if (!lease.acquired || !lease.token) {
-    log("retry-cut-off-stop", "refused", "reason=another_build_is_running");
+    log(action, "refused", "reason=another_build_is_running");
     throw new Error(`cut_off_stop_retry_not_eligible:${input.nodeId}:another_build_is_running`);
   }
   try {
     // The approval is durable before any purchase: a crash from here on leaves the stop Not ready and never re-approvable.
     let current = transitionLearningCycle(input.childId, input.homeworkId, cycle.revision, { type: "not_ready_paid_retry_authorized", nodeId: input.nodeId, reason: input.reason }, opts);
-    log("retry-cut-off-stop", "approved", `revision=${current.revision} cut_off_receipt=${cutOffReceipt}`);
+    log(action, "approved", `revision=${current.revision} cut_off_receipt=${cutOffReceipt}`);
     // The cut-off build's receipts and request diagnostics are set aside, never deleted, so the builder starts fresh.
     const setAsideDir = path.join(draftDir, "superseded", `paid-retry-r${current.revision}`);
     const setAside: string[] = [];
@@ -653,13 +657,13 @@ export async function retryCutOffStop(
         const to = path.join(setAsideDir, folder, name);
         fs.renameSync(path.join(from, name), to);
         setAside.push(to);
-        log("retry-cut-off-stop", "set-aside", `from=${path.join(from, name)} to=${to}`);
+        log(action, "set-aside", `from=${path.join(from, name)} to=${to}`);
       }
     }
     const pending = current.nodes.find(candidate => candidate.nodeId === input.nodeId)!;
     let failure = "";
     try {
-      log("retry-cut-off-stop", "building", builtIn ? "attempts=1 paid=false binds=built-in" : lostBind ? "attempts=1 paid=false binds=saved-build" : "attempts=1 paid=true");
+      log(action, "building", builtIn ? "attempts=1 paid=false binds=built-in" : lostBind ? "attempts=1 paid=false binds=saved-build" : "attempts=1 paid=true");
       const next = pending.libraryGame ? bindLibraryGame(current, pending, opts)
         : builtIn ? launchBuiltInActivity(input.childId, input.homeworkId, current, pending, opts)
         : lostBind ? bindSavedSpellingGame({ cycle: current, node: pending, draftDir }, opts)
@@ -672,14 +676,69 @@ export async function retryCutOffStop(
     }
     if (failure) {
       current = transitionLearningCycle(input.childId, input.homeworkId, current.revision, { type: "not_ready_paid_retry_failed", nodeId: input.nodeId, reason: failure }, opts);
-      log("retry-cut-off-stop", "still-not-ready", `reason=${failure}`);
+      log(action, "still-not-ready", `reason=${failure}`);
       return { cycle: current, rebuilt: false, failure, setAside, setAsideDir };
     }
-    log("retry-cut-off-stop", "rebuilt", `revision=${current.revision} artifact=${current.nodes.find(candidate => candidate.nodeId === input.nodeId)?.artifactBinding?.localArtifactPath}`);
+    log(action, "rebuilt", `revision=${current.revision} artifact=${current.nodes.find(candidate => candidate.nodeId === input.nodeId)?.artifactBinding?.localArtifactPath}`);
     return { cycle: current, rebuilt: true, setAside, setAsideDir };
   } finally {
     releaseMathGenerationLease({ rootDir: opts.rootDir, childId: input.childId, homeworkId: input.homeworkId, token: lease.token });
   }
+}
+
+/** Lifecycles in which her current board is out and playable; a rebuild never runs while a board is being decided. */
+const REBUILD_LIFECYCLES = new Set(["board_ready", "baseline_ready", "baseline_active"]);
+
+/**
+ * GAME-02 (owner, 2026-12-17): one owner-approved paid rebuild of a generated-game stop on her current board whose
+ * game is already bound (for example a game that runs off her screen). The stop is first marked Not ready with the
+ * owner's reason, so her board passes over it if the rebuild fails; then the cut-off-stop path approves, sets the old
+ * receipts aside (never deleted: kept, the builder would replay the broken game or collide with its saved repair), and
+ * builds once. Her answers on the old game stay in her record. A stop it already rebuilt is refused unless it is Not
+ * ready again. `dryRun` reports what it would do and touches nothing.
+ */
+export async function rebuildBoundGameStop(
+  input: { childId: string; homeworkId: string; nodeId: string; reason: string; dryRun?: boolean; client?: SpellingGameClient; sessionRunning?: () => string | undefined },
+  opts: LearningCycleRepositoryOptions = {},
+): Promise<{ cycle: LearningCycleRecordV2; rebuilt: boolean; failure?: string; setAside: string[]; setAsideDir?: string }> {
+  const rootDir = opts.rootDir ?? process.cwd();
+  const log = (result: string, detail: string) => console.log(` 🎮 [board] [rebuild-bound-game] [${result}] child=${input.childId} homework=${input.homeworkId} node=${input.nodeId}${detail ? ` ${detail}` : ""}`);
+  const cycle = getLearningCycle(input.childId, input.homeworkId, opts);
+  if (!cycle) throw new Error(`learning_cycle_missing:${input.homeworkId}`);
+  const node = cycle.nodes.find(candidate => candidate.nodeId === input.nodeId);
+  const board = cycle.boards ? currentBoardInstance(cycle) : undefined;
+  const rebuiltBefore = cycle.decisionHistory.some(row => row.nodeId === input.nodeId && row.eventType === "artifact_generation_attention_required" && row.reason.startsWith(OWNER_REBUILD_STOP_REASON));
+  const notReadyAgain = Boolean(node?.notReadyReason && !node.artifactBinding && !node.notReadyReason.startsWith("paid_retry_in_progress:"));
+  const session = input.sessionRunning?.();
+  const refusal = !node ? "no_such_node"
+    : !board?.nodeIds.includes(node.nodeId) ? "not_on_current_board"
+    : node.implementationType !== "generated-game" || node.reusedFrom || node.libraryGame || !node.generationPrompt ? `not_a_built_game:${node.implementationType ?? "none"}`
+    : node.state === "completed" ? "stop_already_completed"
+    : board.publishedAt === null || preparingBoardInstance(cycle) || cycle.nodes.some(candidate => board.nodeIds.includes(candidate.nodeId) && candidate.state === "generating") ? "board_generating"
+    : !REBUILD_LIFECYCLES.has(cycle.lifecycle) ? `board_not_in_play:${cycle.lifecycle}`
+    : !node.artifactBinding && !notReadyAgain ? "no_game_to_rebuild"
+    : node.artifactBinding && rebuiltBefore ? "already_rebuilt_once"
+    // A stop that reuses a played game would be served that game again, unchecked: it is not rebuilt here.
+    : replaySourceFor(cycle, node, rootDir) ? "stop_replays_a_played_game"
+    : session ? `session_running:${session}`
+    : mathGenerationWorkerRunning({ rootDir: opts.rootDir, childId: input.childId, homeworkId: input.homeworkId }) ? "another_build_is_running"
+    : !input.reason.trim() ? "reason_required" : "";
+  if (refusal) {
+    log("refused", `reason=${refusal}`);
+    throw new Error(`rebuild_bound_game_not_eligible:${input.nodeId}:${refusal}`);
+  }
+  const draftDir = qualityDiagnosticsDir(rootDir, cycle, node!);
+  if (input.dryRun) {
+    const receipts = ["provider-receipts", "provider-diagnostics"].flatMap(folder => fs.existsSync(path.join(draftDir, folder)) ? fs.readdirSync(path.join(draftDir, folder)) : []);
+    log("dry-run", `would=mark-not-ready,approve,set-aside,build-once paid=true set_aside_files=${receipts.length} from=${draftDir} artifact=${node!.artifactBinding?.localArtifactPath ?? "none"} attempts_kept=${node!.evidenceIds.length}`);
+    return { cycle, rebuilt: false, setAside: [] };
+  }
+  const reason = `${OWNER_REBUILD_STOP_REASON} ${input.reason.trim()}`;
+  transitionLearningCycle(input.childId, input.homeworkId, cycle.revision, { type: "artifact_generation_attention_required", nodeId: input.nodeId, reason, notReady: true }, opts);
+  log("marked-not-ready", `reason=${reason.slice(0, 160)}`);
+  const result = await retryCutOffStop({ childId: input.childId, homeworkId: input.homeworkId, nodeId: input.nodeId, reason: `Owner rebuild: ${input.reason.trim()}`, client: input.client }, opts);
+  log(result.rebuilt ? "done" : "still-not-ready", `set_aside=${result.setAside.length}${result.failure ? ` reason=${result.failure.slice(0, 160)}` : ""}`);
+  return result;
 }
 
 /**

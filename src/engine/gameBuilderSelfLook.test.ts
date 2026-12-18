@@ -262,3 +262,70 @@ describe("GAME-01 review guards: the look never makes her game worse or her wait
     expect(f.cycle.nodes.filter(node => node.implementationType === "generated-game").every(node => !node.notReadyReason && node.artifactBinding)).toBe(true);
   });
 });
+
+// GAME-02, human-caught 2026-12-16 (the owner, looking at the kiosk while a child played): a spelling game's Go button
+// and the row of letters she had typed sat below the bottom of her 923-pixel screen, and the page could not scroll. She
+// could not see her own letters, retyped whole words onto the leftovers, and every try was scored wrong.
+// Why the human caught it: he looked at her screen and she said it was hard to see. Why the logs did not: the layout
+// check said covered=0 fill=100% and the builder's look said skipped reason=spelling. Why the lab missed it: the
+// coverage probe dropped controls that were wholly off the screen, it ran only on the first screen (a Start page), not
+// on her first problem, and spelling games never got the builder's look although their problem screenshot was saved.
+describe("GAME-02: nothing she needs sits off her screen, and spelling games get the builder's look", () => {
+  const shell = (style: string, body: string, script = "") => `<!doctype html><html><head><style>${style}</style></head><body data-sunny-no-help>${body}${script}</body></html>`;
+  const layoutOf = async (html: string, params: Record<string, string> = {}) => {
+    vi.stubEnv("SUNNY_GAME_LAYOUT_CHECK", "on");
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-offscreen-")); roots.push(shotDir);
+    return gameLayoutCheck(html, { params, shotDir });
+  };
+  const FULL_PAGE = "html,body{margin:0;height:100vh;overflow:hidden;background:linear-gradient(#a3e,#36f)}";
+
+  it("flags a button below the bottom of her screen", async () => {
+    const check = await layoutOf(shell(FULL_PAGE, '<p>Type the word</p><button style="position:absolute;top:1030px;left:600px;width:200px;height:60px">Go</button>'));
+    expect(check.problems.some(row => row.includes('"Go"') && /off|below/.test(row))).toBe(true);
+  }, 60_000);
+
+  it("checks her first problem screen, not only the Start page", async () => {
+    // Start fits; the problem it opens puts Go below the screen, as Little Word Keys did.
+    const open = `<script>document.getElementById("start").onclick = () => { document.getElementById("intro").remove();
+      document.getElementById("play").style.display = "block"; window.openSpellingItem("night", "Door 1"); };</script>`;
+    const check = await layoutOf(shell(FULL_PAGE, '<div id="intro"><button id="start" style="width:50vw;height:40vh">Start</button></div>'
+      + '<div id="play" style="display:none"><div style="height:1000px">key</div><button id="go" style="width:200px;height:60px">Go</button></div>', open), { words: "night" });
+    expect(check.screenshots).toHaveLength(2);
+    expect(check.problems.some(row => row.includes('"Go"'))).toBe(true);
+  }, 60_000);
+
+  it("sees her typed letters below the bottom of a page that cannot scroll, though they are not a control", async () => {
+    const check = await layoutOf(shell(FULL_PAGE, '<div style="height:900px">key</div><div style="font-size:64px;color:#fff">n i g</div>'));
+    expect(check.problems.some(row => /px below the bottom/.test(row) && /cannot scroll/.test(row))).toBe(true);
+  }, 60_000);
+
+  it("does not call content below the bottom unreachable when she can scroll to it", async () => {
+    const check = await layoutOf(shell("html,body{margin:0;background:linear-gradient(#a3e,#36f)}", '<div style="height:900px">key</div><div style="font-size:64px;color:#fff">n i g</div>'));
+    expect(check.problems.some(row => /cannot scroll/.test(row))).toBe(false);
+  }, 60_000);
+
+  it("does not flag a game that fits her screen", async () => {
+    const check = await layoutOf(shell(FULL_PAGE, '<p>Type the word</p><button style="position:absolute;bottom:40px;left:600px;width:200px;height:60px">Go</button>'));
+    expect(check.problems).toEqual([]);
+  }, 60_000);
+
+  it("gives a spelling game the builder's one look", async () => {
+    const SPELLING = shell("html,body{margin:0;height:100vh;background:linear-gradient(#2a6,#164)}", '<input id="box" style="font-size:48px"><button id="go">Go</button>',
+      `<script>window.openSpellingItem("night", "Door 1"); window.reportStep("type", "Type the word");
+      document.getElementById("go").onclick = () => { window.fireAttemptEvent({ domain: "spelling", target: "night", attemptedValue: document.getElementById("box").value, correct: true }); window.sendNodeComplete({ completed: true }); };</script>`);
+    const math = await built({ build: FULL }, { layout: "off", look: "off" });
+    const recorded = builder({ build: SPELLING, look: "What I see: one word box and a big Go.\nKEEP" });
+    vi.stubEnv("SUNNY_GAME_LAYOUT_CHECK", "on");
+    vi.stubEnv("SUNNY_GAME_SELF_LOOK", "on");
+    const { prepareGeneratedSpellingGame } = await import("./spellingGameBuilder");
+    const cycle = { ...math.cycle, domain: "spelling" } as typeof math.cycle;
+    const node = { ...math.node, artifactBinding: null, academicTarget: { ...math.node.academicTarget, targets: ["night"] } } as typeof math.node;
+    await prepareGeneratedSpellingGame({ cycle: { ...cycle, nodes: cycle.nodes.map(row => row.nodeId === node.nodeId ? node : row) }, node, client: recorded.client,
+      draftDir: fs.mkdtempSync(path.join(math.rootDir, "draft-")) }, { rootDir: math.rootDir })
+      // The fixture's stop already holds the math game, so binding refuses; the look is decided before binding.
+      .catch((error: Error) => expect(error.message).toContain("spelling_game_stop_changed"));
+    expect(recorded.kinds).toEqual(["build", "look"]);
+    expect(math.logs.some(line => line.includes("[self-look] [skipped]") && line.includes("reason=spelling"))).toBe(false);
+  });
+});
