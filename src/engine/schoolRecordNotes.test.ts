@@ -7,23 +7,35 @@ import { teachingNotesSection } from "./teachingNotes";
 const row = (type: string, payload: Record<string, unknown>, sequence: number) =>
   ({ event_id: `e${sequence}`, child_id: "lab", type, occurred_at: "2026-12-01T17:00:00.000Z", recorded_at: "2026-12-02T18:00:00.000Z", actor: "parent", cites: [], payload, sequence });
 
-it("turns a graded test, the teacher's notes and a disagreeing AI reading into dated notes with their source", () => {
+it("gives the tutor the whole graded paper as one note: every question, her answer, the key, the mark, and the teacher's words", () => {
+  // Owner 2026-12-19: a tutor sees the whole paper. Before this, questions she got right were left out, and each
+  // teacher's note was its own fragment, so one quiz pushed every parent note off the newest five.
   const notes = projectSchoolNotes([
     row("graded_test.recorded", { testId: "q1", assignmentId: null, subject: "math", title: "Unit Quiz", testDate: "2026-12-01", documentId: "d",
       score: { points: 7, max: 10, markedBy: "teacher" }, accommodations: ["test read aloud", "visuals"],
-      items: [{ n: "2", skill: "estimate a sum", prompt: null, points: 1, response: "70", key: "80", teacherMark: "wrong",
+      items: [{ n: "1", skill: "add", prompt: "12 shells and 9 more. How many?", points: 1, response: "21", key: "21", teacherMark: "right", help: [], ownWork: true },
+      { n: "2", skill: "estimate a sum", prompt: "About how much is 41 + 38?", points: 1, response: "70", key: "80", teacherMark: "wrong",
         help: [{ kind: "prompted", text: "reminded to line up the digits" }], ownWork: false },
       { n: "5", skill: "subtract", prompt: null, points: 2, response: "91", key: "37", teacherMark: "unmarked", help: [], ownWork: true }] }, 1),
-    row("teacher.note", { noteId: "n1", documentId: "d", testId: "q1", item: "4", text: "used counters to check", kind: "intervention", skill: null }, 2),
-    row("paper.read", { testId: "q1", item: "5", readerMark: "wrong", teacherMark: "unmarked", disagrees: true, reason: "64 - 27 = 37; added instead", modelId: "m" }, 3),
-    row("paper.read", { testId: "q1", item: "2", readerMark: "wrong", teacherMark: "wrong", disagrees: false, reason: "same", modelId: "m" }, 4),
+    row("teacher.note", { noteId: "n0", documentId: "d", testId: "q1", item: null, text: "great focus today", kind: "praise", skill: null }, 2),
+    row("teacher.note", { noteId: "n1", documentId: "d", testId: "q1", item: "1", text: "used counters to check", kind: "observation", skill: null }, 3),
+    row("teacher.note", { noteId: "n2", documentId: "d", testId: "q1", item: "2", text: "reminded to line up the digits", kind: "intervention", skill: null }, 4),
+    row("paper.read", { testId: "q1", item: "5", readerMark: "wrong", teacherMark: "unmarked", disagrees: true, reason: "64 - 27 = 37; added instead", modelId: "m" }, 5),
+    row("paper.read", { testId: "q1", item: "2", readerMark: "wrong", teacherMark: "wrong", disagrees: false, reason: "same", modelId: "m" }, 6),
   ] as never);
+  expect(notes).toHaveLength(1);
   const section = teachingNotesSection(notes);
-  expect(section).toContain("2026-12-01, teacher (graded test): math Unit Quiz: 7 of 10 points, marked by the teacher. Accommodations: test read aloud, visuals.");
-  expect(section).toContain("Q2 helped (not her own): reminded to line up the digits");
-  expect(section).toContain("2026-12-01, teacher (note on Unit Quiz, Q4): used counters to check");
-  expect(section).toContain("2026-12-01, AI reading of the paper (Unit Quiz, Q5): wrong, but the teacher left it unmarked. 64 - 27 = 37; added instead");
+  expect(section).toContain("2026-12-01, teacher (graded test): math Unit Quiz: 7 of 10 points, marked by the teacher. Accommodations: test read aloud, visuals. Teacher wrote: great focus today");
+  expect(section).toContain("Q1 (add, 1 point): 12 shells and 9 more. How many? | she wrote: 21 | answer: 21 | teacher marked: right | teacher wrote: used counters to check");
+  expect(section).toContain("Q2 (estimate a sum, 1 point): About how much is 41 + 38? | she wrote: 70 | answer: 80 | teacher marked: wrong | helped (not her own): reminded to line up the digits");
+  expect(section.match(/reminded to line up the digits/g)).toHaveLength(1);
+  expect(section).toContain("Q5 (subtract, 2 points) | she wrote: 91 | answer: 37 | teacher marked: unmarked | AI reading disagrees: wrong. 64 - 27 = 37; added instead");
   expect(section).not.toContain("same");
+});
+
+it("keeps a teacher's note that belongs to no graded test as its own dated note", () => {
+  const notes = projectSchoolNotes([row("teacher.note", { noteId: "n9", documentId: "d", testId: null, item: null, text: "brings her own pencil grip", kind: "observation", skill: null }, 1)] as never);
+  expect(notes.map(note => note.text)).toEqual(["brings her own pencil grip"]);
 });
 
 // Owner 2026-12-03: a teacher credited an answer that was wrong; the parent rules it a marking mistake. The chart keeps
@@ -39,6 +51,6 @@ it("applies a parent's correction to a graded test, and says the score was corre
   ] as never);
   const section = teachingNotesSection(notes);
   expect(section).toContain("math Unit Quiz: 8 of 10 points, after a parent's correction (Q5 was credited by mistake (64 - 27 = 37)).");
-  expect(section).toContain("Q5 wrong (subtract): she wrote 91");
+  expect(section).toContain("Q5 (subtract, 1 point) | she wrote: 91 | answer: 37 | teacher marked: wrong");
   expect(section).not.toContain("9 of 10");
 });
