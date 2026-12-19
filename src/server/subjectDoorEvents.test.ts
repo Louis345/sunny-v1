@@ -74,7 +74,7 @@ describe("her subject doors in the session record", () => {
     const [note, replay] = s.handleEndOfTurn.mock.calls[0]!;
     expect(note).toMatch(/^\[board_event\]/);
     expect(note).toContain("math");
-    expect(note).toContain("all of it is done");
+    expect(note).toContain("locked until new homework");
     expect(note).toContain("new homework");
     expect(replay).toBe(true);
   });
