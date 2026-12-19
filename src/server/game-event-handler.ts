@@ -348,7 +348,7 @@ export function handleGameEventForSession(
     s.recordDebugEvent?.("subject-door", record.action, record.fields);
     // Why a door stayed shut, as a fact for her companion to explain in its own words (a locked door: DONE-01).
     const shut = record.fields.reason === "board_building" ? "That board is still being built"
-      : record.fields.reason === "no_new_homework" ? "That subject is locked: all of it is done and no new homework has come in yet" : null;
+      : record.fields.reason === "no_new_homework" ? "That subject is locked until new homework comes in" : null;
     if (record.action === "refused" && shut && typeof s.handleEndOfTurn === "function") {
       void s.handleEndOfTurn(
         `[board_event] She tapped her ${String(record.fields.domain ?? "subject")} door. ${shut}, so the door stayed shut and she is still at her doors.`,
