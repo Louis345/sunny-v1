@@ -1,16 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, shouldPlayPrizeCeremony, starAction } from "../bonus/bonusFlow";
+import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, practiceAnswer, shouldPlayPrizeCeremony, starAction } from "../bonus/bonusFlow";
 
 const prize = { id: "game:chess", name: "Chess", previewVideo: "/bonus/curtain/prize/chess-demo.webm", poster: "/bonus/curtain/prize/chess-poster.jpg" };
 
 describe("bonus flow", () => {
-  it("opens the curtains once, only when there is something to do", () => {
-    expect(shouldOpenCurtains({ enabled: true, phase: "check" }, false)).toBe(true);
-    expect(shouldOpenCurtains({ enabled: true, phase: "ready" }, true)).toBe(false);
-    expect(shouldOpenCurtains({ enabled: true, phase: "waiting" }, false)).toBe(false);
-    expect(shouldOpenCurtains({ enabled: false }, false)).toBe(false);
-  });
-
   it("the reveal before a bonus shows the bars already lit, without lighting a new one", () => {
     expect(curtainData({ enabled: true, prize }, "reveal")).toMatchObject({ filled: 0, total: 3, mode: "reveal" });
     expect(curtainData({ enabled: true, prize, meter: { filled: 1, total: 4, unlocked: false } }, "reveal")).toMatchObject({ filled: 1, total: 4, mode: "reveal" });

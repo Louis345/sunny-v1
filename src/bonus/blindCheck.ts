@@ -281,7 +281,8 @@ export function generateFreshCheck(input: { childId: string; skill: BlindCheckSk
   const keys = new Set([...input.seen].map(factKey));
   let reused = 0;
   const drafts = Array.from({ length: 10 }, (_, slot) => {
-    const got = freshDraft(input.skill, `${input.childId}|${input.skill}|${input.checkpoint}|${slot}`, slot, keys);
+    // The same seeds as before TUTOR-02, so a test she is partway through keeps its questions.
+    const got = freshDraft(input.skill, `${input.childId}|${input.skill}|${input.checkpoint}`, slot, keys);
     if (got.reused) reused += 1;
     keys.add(factKey(got.draft.prompt));
     return got.draft;

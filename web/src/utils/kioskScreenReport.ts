@@ -1,8 +1,11 @@
 import type { ChildExperiencePacket } from "../../../src/profiles/childExperiencePacket";
 import type { PreparationWaitingReport } from "../components/AdventurePreparation/useAppAdventurePreparation";
 
-/** The tutor door's visible stage (12/19): a check sends only its progress, never its questions, answers or score sheet. */
-export type TutorScreen = { stage: "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson"; door?: "glowing" | "sleeping"; answered?: number; total?: number };
+/**
+ * The tutor door's visible stage (12/19): a check sends only its progress, never its questions, answers or score sheet.
+ * A practice set (TUTOR-02) is not a check: it sends the question on her screen, never its answer.
+ */
+export type TutorScreen = { stage: "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice"; door?: "glowing" | "sleeping"; answered?: number; total?: number; question?: string };
 
 /** What the kiosk is showing, as reported to Sunny. The only description of the screen Elli receives. */
 export type KioskScreenReport = {

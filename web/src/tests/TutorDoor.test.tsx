@@ -39,12 +39,14 @@ async function finishOneCheck() {
 }
 
 describe("the tutor door's look", () => {
-  it("glows when a visit is due, sleeps when the next is days away or she already visited this session, and is absent when off", () => {
-    expect(tutorDoorLook({ enabled: true, phase: "ready", door: { state: "glowing" } }, false)).toBe("glowing");
-    expect(tutorDoorLook({ enabled: true, phase: "waiting", door: { state: "sleeping", nextAt: "2026-12-22T00:00:00.000Z" } }, false)).toBe("sleeping");
-    expect(tutorDoorLook({ enabled: true, phase: "ready", door: { state: "glowing" } }, true)).toBe("sleeping");
-    expect(tutorDoorLook({ enabled: false }, false)).toBeNull();
-    expect(tutorDoorLook(null, false)).toBeNull();
+  it("glows when a visit is due, sleeps when the next is days away or she already had it this session, and is absent when off", () => {
+    const fresh = { check: false, lesson: false };
+    const lesson = { enabled: true, phase: "ready" as const, bonusId: "b1", lessonUrl: "/lesson", door: { state: "glowing" as const } };
+    expect(tutorDoorLook(lesson, fresh)).toBe("glowing");
+    expect(tutorDoorLook({ enabled: true, phase: "waiting", door: { state: "sleeping", nextAt: "2026-12-22T00:00:00.000Z" } }, fresh)).toBe("sleeping");
+    expect(tutorDoorLook(lesson, { check: false, lesson: true })).toBe("sleeping");
+    expect(tutorDoorLook({ enabled: false }, fresh)).toBeNull();
+    expect(tutorDoorLook(null, fresh)).toBeNull();
   });
 });
 
