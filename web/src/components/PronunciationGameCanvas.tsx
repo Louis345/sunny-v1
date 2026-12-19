@@ -3399,9 +3399,14 @@ export function PronunciationGameCanvas({
                       color: "white",
                     }}
                     onClick={() => {
-                      const u = new SpeechSynthesisUtterance(word);
-                      u.rate = 0.8;
-                      speechSynthesis.speak(u);
+                      // Her tap asks the ElevenLabs narrator for the word (never the device voice).
+                      sendMessage("game_event", {
+                        event: {
+                          type: "narration_request",
+                          payload: { game: "pronunciation", text: `${word}.`, word, reason: "flagged_word_replay", control: "hear_again", clickType: "speaker" },
+                          version: "1.0",
+                        },
+                      });
                     }}
                   >
                     🔊 {word}

@@ -97,6 +97,8 @@ export interface OrbCatcher3DProps {
   timeOfDay: SkyMood;
   season: Season;
   companionVrmUrl?: string;
+  /** Whose ElevenLabs voice says a test word that has no recorded clip; none means the word stays silent. */
+  companionId?: string;
   /** Whose recorded announcer bank to play (web/public/generated/announcer/<child>); none means the game's own lines. */
   announcerChildId?: string;
   /** Demo control: fix the catch roll (0 always catches, 0.99 always breaks free). */
@@ -104,7 +106,7 @@ export interface OrbCatcher3DProps {
   onResult?: (outcome: "caught" | "escaped") => void;
 }
 
-export function OrbCatcher3D({ creature, throws, theme = MEADOW_PACK, drill, timeOfDay, season, companionVrmUrl, announcerChildId, roll, onResult }: OrbCatcher3DProps) {
+export function OrbCatcher3D({ creature, throws, theme = MEADOW_PACK, drill, timeOfDay, season, companionVrmUrl, companionId, announcerChildId, roll, onResult }: OrbCatcher3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [throwsLeft, setThrowsLeft] = useState(throws);
   const [banner, setBanner] = useState<string | null>(drill ? "Answer to load your orb!" : "Pull the orb back and let go!");
@@ -218,6 +220,7 @@ export function OrbCatcher3D({ creature, throws, theme = MEADOW_PACK, drill, tim
 
     const scene = new THREE.Scene();
     const audio = new OrbAudio(theme.sounds);
+    audio.setCompanionVoice(companionId);
     audioRef.current = audio;
     audio.setMusic(musicOnRef.current);
     audio.setBeat(theme.beat);
@@ -334,7 +337,7 @@ export function OrbCatcher3D({ creature, throws, theme = MEADOW_PACK, drill, tim
         elli.feel("relaxed");
         const announcer = announcerRef.current;
         if (open.kind === "spelling") {
-          // The test word only: recorded when the bank has it, else the device voice says the word alone.
+          // The test word only: recorded when the bank has it, else the companion's ElevenLabs voice says the word alone.
           if (!announcer?.sayWord(open.prompt) && !announcer) audio.sayTestWord(open.prompt, 0.6);
         }
         setHintFor(open.id);
@@ -743,7 +746,7 @@ export function OrbCatcher3D({ creature, throws, theme = MEADOW_PACK, drill, tim
       releaseCompanionRenderer(renderer, "orb-3d");
       console.log(" 🎮 [orb-3d] [scene] [disposed]");
     };
-  }, [creature, timeOfDay, season, companionVrmUrl, theme, announcerChildId]);
+  }, [creature, timeOfDay, season, companionVrmUrl, companionId, theme, announcerChildId]);
 
   const rarityName = { common: "Common", rare: "Rare", epic: "Epic", legendary: "Legendary" }[creature.rarity];
   return (
@@ -865,8 +868,7 @@ export function QuestionCard({
   streak?: number;
   syllableCue?: string;
   audio: OrbAudio | null;
-  /** The companion's recorded voice for the word; false falls back to the browser voice. */
-  /** Returns ms until the word has been said, or false (no clip: the browser voice says it). */
+  /** Returns ms until the recorded word has been said, or false (no clip: the companion's ElevenLabs voice says it). */
   sayWord?: (word: string) => number | false;
   /** Hold the first word until the recorded voice has loaded. */
   voiceReady?: boolean;

@@ -36,11 +36,13 @@ async function speakingSession(opts: { conversationOpen?: boolean } = {}) {
   return { session, bargeIn };
 }
 
+// The interim barge-in rule acts in live duplex; shadow only logs it (duplexWiring.test.ts).
 describe("barge-in wiring", () => {
   beforeEach(() => {
     flux.callbacks = null;
+    vi.stubEnv("SUNNY_DUPLEX", "live");
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
   it("stops Elli when the live transcript shows the child talking", async () => {
     const { bargeIn } = await speakingSession();

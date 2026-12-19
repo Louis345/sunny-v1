@@ -1,3 +1,4 @@
+import { readDuplexMode, shouldSendMicFrame, type DuplexMode } from "../../../src/shared/duplexMode";
 import { SUBJECT_DOOR_OPENED_EVENT } from "../utils/subjectDoorEvents";
 import {
   useState,
@@ -405,15 +406,6 @@ function storyImageWatchdogMs(): number {
   return 75000;
 }
 
-function urlWantsBrowserTts(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return new URLSearchParams(window.location.search).get("tts") === "browser";
-  } catch {
-    return false;
-  }
-}
-
 export type UseSessionOptions = {
   /** Adventure-map game iframe; preferred target for server-driven screenshots. */
   adventureGameIframeRef?: RefObject<HTMLIFrameElement | null>;
@@ -429,6 +421,8 @@ export function useSession(options?: UseSessionOptions) {
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const audioQueueRef = useRef<ArrayBuffer[]>([]);
   const isPlayingRef = useRef(false);
+  /** off | shadow | live, from session_started; "off" until the server says otherwise. */
+  const duplexModeRef = useRef<DuplexMode>("off");
   const currentSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const analyserNodeRef = useRef<AnalyserNode | null>(null);
   const serverDoneRef = useRef(false);
@@ -475,9 +469,6 @@ export function useSession(options?: UseSessionOptions) {
   const receivedAudioFramesRef = useRef(0);
   const playedAudioFramesRef = useRef(0);
   const finalizePlaybackRef = useRef<() => void>(() => {});
-  const debugBrowserTtsRef = useRef(false);
-  const browserTtsAccumRef = useRef("");
-  const browserTtsDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const storyImageWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sessionStartPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const sessionStartTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -870,9 +861,8 @@ export function useSession(options?: UseSessionOptions) {
         const m = msg as Record<string, string>;
         cancelPlayback();
         playbackCanceledRef.current = false;
-        debugBrowserTtsRef.current =
-          (msg as Record<string, unknown>).debugBrowserTts === true ||
-          urlWantsBrowserTts();
+        duplexModeRef.current = readDuplexMode(String((msg as Record<string, unknown>).duplexMode ?? "off"));
+        console.log(` 🎮 [session-microphone] [duplex] [${duplexModeRef.current}]`);
         const debugMode =
           (msg as Record<string, unknown>).debugMode === true;
         setStateRef.current((s) => ({
@@ -1034,11 +1024,6 @@ export function useSession(options?: UseSessionOptions) {
         {
           const text = (msg.text as string) ?? "";
           confirmRecognizedSpeech(text);
-          browserTtsAccumRef.current = "";
-          if (browserTtsDebounceRef.current) {
-            clearTimeout(browserTtsDebounceRef.current);
-            browserTtsDebounceRef.current = null;
-          }
           setStateRef.current((s) => ({
             ...s,
             interimTranscript: "",
@@ -1070,33 +1055,6 @@ export function useSession(options?: UseSessionOptions) {
           ...s,
           companionText: s.companionText + chunk,
         }));
-        const useBrowserTts = debugBrowserTtsRef.current || urlWantsBrowserTts();
-        const silenceAssist = isKaraokeReadingAssistSilence(sessionStateRef.current);
-        if (
-          useBrowserTts &&
-          !silenceAssist &&
-          !ttsMutedRef.current &&
-          !companionSpeechMutedRef.current &&
-          chunk &&
-          typeof window !== "undefined" &&
-          window.speechSynthesis
-        ) {
-          browserTtsAccumRef.current += chunk;
-          if (browserTtsDebounceRef.current) {
-            clearTimeout(browserTtsDebounceRef.current);
-          }
-          browserTtsDebounceRef.current = setTimeout(() => {
-            browserTtsDebounceRef.current = null;
-            const text = browserTtsAccumRef.current.trim();
-            browserTtsAccumRef.current = "";
-            if (!text) return;
-            window.speechSynthesis.cancel();
-            const u = new SpeechSynthesisUtterance(text);
-            u.rate = 0.9;
-            u.pitch = 1.1;
-            window.speechSynthesis.speak(u);
-          }, 400);
-        }
         break;
       }
 
@@ -1327,11 +1285,6 @@ export function useSession(options?: UseSessionOptions) {
       }
 
       case "phase":
-        browserTtsAccumRef.current = "";
-        if (browserTtsDebounceRef.current) {
-          clearTimeout(browserTtsDebounceRef.current);
-          browserTtsDebounceRef.current = null;
-        }
         setStateRef.current((s) => ({
           ...s,
           sessionPhase: (msg.phase as string) ?? s.sessionPhase,
@@ -1342,11 +1295,6 @@ export function useSession(options?: UseSessionOptions) {
       case "session_state": {
         const state = msg.state as string;
         if (state === "LOADING") {
-          browserTtsAccumRef.current = "";
-          if (browserTtsDebounceRef.current) {
-            clearTimeout(browserTtsDebounceRef.current);
-            browserTtsDebounceRef.current = null;
-          }
         }
         setStateRef.current((s) => {
           const next = state ?? s.sessionState;
@@ -1716,9 +1664,9 @@ export function useSession(options?: UseSessionOptions) {
             }
           }
 
-          // Speaker energy is not proof of child speech. Do not send it to
-          // Deepgram or use it to interrupt Elli's own playback.
-          if (isPlayingRef.current) return;
+          // While Elli's voice plays, the mic goes to Deepgram only in shadow or live duplex (12/18): the server decides
+          // what may stop her; speaker energy alone never does. "off" is the old walkie-talkie.
+          if (!shouldSendMicFrame({ playing: isPlayingRef.current, mode: duplexModeRef.current })) return;
 
           const int16 = new Int16Array(float32.length);
           for (let i = 0; i < float32.length; i++) {
@@ -1904,14 +1852,6 @@ export function useSession(options?: UseSessionOptions) {
     }
     isPlayingRef.current = false;
     voiceFloor.companionEnded();
-    if (browserTtsDebounceRef.current) {
-      clearTimeout(browserTtsDebounceRef.current);
-      browserTtsDebounceRef.current = null;
-    }
-    browserTtsAccumRef.current = "";
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
   }, [karaokeAssistSilence]);
 
   useEffect(() => {
@@ -1928,14 +1868,6 @@ export function useSession(options?: UseSessionOptions) {
     }
     isPlayingRef.current = false;
     voiceFloor.companionEnded();
-    if (browserTtsDebounceRef.current) {
-      clearTimeout(browserTtsDebounceRef.current);
-      browserTtsDebounceRef.current = null;
-    }
-    browserTtsAccumRef.current = "";
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
   }, [companionSpeechMuted, ttsMuted]);
 
   useEffect(() => {

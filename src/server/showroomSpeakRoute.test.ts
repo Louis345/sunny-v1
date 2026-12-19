@@ -25,6 +25,13 @@ describe("showroom companion speak route", () => {
         text: "Go save that dragon.",
       }),
     ).toBe(true);
+    // A game's test word with no recorded clip is voiced here in her ElevenLabs voice, never the device voice.
+    expect(
+      shouldUseShowroomBanterSpeech({
+        source: "game_test_word",
+        text: "because",
+      }),
+    ).toBe(true);
     expect(
       shouldUseShowroomBanterSpeech({
         source: "showroom_intro",

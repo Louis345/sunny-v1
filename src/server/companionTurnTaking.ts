@@ -2,12 +2,21 @@
  * How a live voice conversation works for the companion (facts), plus the code that handles the child talking over her.
  */
 import type { ModelMessage } from "ai";
+import type { DuplexMode } from "../shared/duplexMode";
 
-export const COMPANION_SPOKEN_TURN_PROMPT = [
-  "## Talking live",
-  "Every word you write is spoken aloud, and your voice starts as soon as your first sentence is written.",
-  "She can talk over you: your reply stops there, and her words come to you next.",
-].join("\n");
+/** How live talk works, true to the duplex mode: only "live" lets her cut in, so only then does the prompt say so. */
+export function companionSpokenTurnPrompt(mode: DuplexMode): string {
+  return [
+    "## Talking live",
+    "Every word you write is spoken aloud, and your voice starts as soon as your first sentence is written.",
+    mode === "live"
+      ? "She can talk over you: your reply stops there, and her words come to you next."
+      : "Her microphone is paused while your voice plays, so she cannot cut in; she answers once you finish.",
+  ].join("\n");
+}
+
+/** The prompt for the walkie-talkie and shadow modes (tests and replays that have no session). */
+export const COMPANION_SPOKEN_TURN_PROMPT = companionSpokenTurnPrompt("off");
 
 /**
  * What she can really do, from the tools this turn actually has (owner eval 11/22: "I promise… tomorrow", "I'll flag
@@ -16,6 +25,21 @@ export const COMPANION_SPOKEN_TURN_PROMPT = [
 export function companionAbilitiesLine(toolNames: string[]): string {
   const names = [...new Set(toolNames.filter(Boolean))];
   return `## What you can do\nYour abilities right now are exactly what these tools do: ${names.length ? names.join(", ") : "no tools this turn (you can only talk)"}. Anything else, such as remembering a plan for another day, reminding, flagging or telling a grown-up, is not something you can do from here.`;
+}
+
+/** Her voice at speech rate 1 (ElevenLabs Flash, kiosk ear check): about 2.7 words a second. An estimate, not alignment. */
+const WORDS_PER_SECOND = 2.7;
+
+/**
+ * The part of her reply the child most likely heard before cutting in. spokenText() is text sent to the voice, not text
+ * played (12/18 duplex review), so this counts words by playback time, capped by the audio actually delivered.
+ */
+export function estimateHeardText(text: string, timing: { playedMs: number; deliveredMs: number; speechRate?: number }): string {
+  const heardMs = Math.max(0, Math.min(timing.playedMs, timing.deliveredMs));
+  if (heardMs <= 0) return "";
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const count = Math.min(words.length, Math.round((heardMs / 1000) * WORDS_PER_SECOND * (timing.speechRate ?? 1)));
+  return words.slice(0, count).join(" ");
 }
 
 /**
@@ -41,7 +65,7 @@ export function interruptedExchange(
     {
       role: "user",
       content: spoken
-        ? "[You were interrupted: the child started talking, so they heard only what you said above.]"
+        ? "[You were interrupted: the child started talking, so they heard only about what you said above.]"
         : "[You were interrupted before you answered: the child spoke again.]",
     },
   ];
