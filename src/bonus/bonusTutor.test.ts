@@ -186,17 +186,17 @@ describe("the tutor picks the skill (BONUS-03)", () => {
 describe("the tutor door's facts (TUTOR-01)", () => {
   const folder = tutorFolder({ chart: {}, skill: "division-facts", day0: null, ownHistory: [] });
 
-  it("lets the tutor say she is ready for the mastery test, and returns its call", async () => {
+  it("gives the tutor no way to call the test (TUTOR-02): the meter opens it", async () => {
     const sent: Array<{ messages: Array<{ content: string }>; tools: Array<{ input_schema: { properties: Record<string, unknown>; required: string[] } }> }> = [];
     const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "tool_use", name: "deliver_bonus", input: { bet: { plan: "p", why: "w", expectedScore: 9 }, readyForTest: true, lessonHtml: "<html>bonus_complete postMessage(</html>" } }] };
     const stream = vi.fn((request: (typeof sent)[number]) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       const out = await runTutor({ client: { messages: { stream } } as never, skill: "division-facts", folder, firstBonus: false });
-      expect(out.readyForTest).toBe(true);
+      expect(out).not.toHaveProperty("readyForTest");
       const schema = sent[0]!.tools[0]!.input_schema;
-      expect(schema.properties.readyForTest).toMatchObject({ type: "boolean" });
-      expect(schema.required).toContain("readyForTest");
+      expect(schema.properties).not.toHaveProperty("readyForTest");
+      expect(schema.required).not.toContain("readyForTest");
       expect(sent[0]!.messages[0]!.content).toContain(MASTERY_FACTS);
     } finally { log.mockRestore(); }
   });
@@ -206,6 +206,25 @@ describe("the tutor door's facts (TUTOR-01)", () => {
     expect(MASTERY_FACTS).toContain("3 of the 4 word problems");
     expect(MASTERY_FACTS).toMatch(/never see/);
     expect(MASTERY_FACTS).not.toMatch(/\b(must|always|should)\b/i);
+  });
+
+  // TUTOR-02: the tutor was told that finishing its lessons wins the prize. The meter opens the test; the test wins it.
+  it("says the meter opens the test and only the test wins the prize", async () => {
+    expect(MASTERY_FACTS).toContain("5 bars");
+    expect(MASTERY_FACTS).toMatch(/practice set/);
+    expect(MASTERY_FACTS).toMatch(/later day/);
+    expect(MASTERY_FACTS).toMatch(/finishing your lessons does not win it/);
+    expect(MASTERY_FACTS).not.toContain("readyForTest");
+    const sent: Array<{ tools: Array<{ input_schema: { properties: { cyclePlan: { properties: { plannedBonuses: { description: string } } } } } }> }> = [];
+    const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "tool_use", name: "deliver_bonus", input: { cyclePlan: { plannedBonuses: 2, spacingDays: [0, 1] }, bet: { plan: "p", why: "w", expectedScore: 9 }, lessonHtml: "<html>bonus_complete postMessage(</html>" } }] };
+    const stream = vi.fn((request: (typeof sent)[number]) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await runTutor({ client: { messages: { stream } } as never, skill: "division-facts", folder, firstBonus: true });
+      const told = sent[0]!.tools[0]!.input_schema.properties.cyclePlan.properties.plannedBonuses.description;
+      expect(told).toMatch(/passing the test wins her prize/);
+      expect(told).not.toMatch(/wins her prize when she finishes/);
+    } finally { log.mockRestore(); }
   });
 });
 
