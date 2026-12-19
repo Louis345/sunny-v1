@@ -28,7 +28,8 @@ She taps the same door every time. Code decides what opens, first match wins:
 2. A tutor lesson that is due: the AI teaches, with its own gaps between lessons.
 3. Otherwise a **practice set**, as many as she wants.
 
-A finished lesson and a finished practice set both fill the meter. Checks do not.
+A finished lesson and a finished practice set each fill one step of the meter. Eight steps fill it (a starting guess).
+Checks do not count.
 
 ## How a practice set is made (not random)
 
