@@ -114,20 +114,111 @@ describe("bonus routes", () => {
     expect((await get("/api/bonus/demo-child")).body).toMatchObject({ phase: "check", skill: "three-digit-subtraction", answered: [] });
   });
 
-  it("fills one bar per finished bonus whatever the score and grants chess once on the last bar", async () => {
+  // TUTOR-01: the last bar opens the mastery test; only a pass grants chess (it used to unlock on the last bar).
+  it("fills one bar per finished bonus whatever the score; the last bar opens the mastery test, not the prize", async () => {
     const { get, post, deps } = start();
     await answerDay0(post, get);
-    for (let i = 1; i <= 3; i++) {
+    await playLessons(get, post, 3);
+    const end = await get("/api/bonus/demo-child");
+    expect(end.body).toMatchObject({ phase: "check", checkpoint: "mastery-1", skill: "rounding", meter: { filled: 3, total: 3, unlocked: false }, door: { state: "glowing" } });
+    expect(end.body.items).toHaveLength(10);
+    expect(JSON.stringify(end.body.items)).not.toContain("answer");
+    expect(deps.grantPrize).not.toHaveBeenCalled();
+  });
+
+  async function playLessons(get: (r: string) => Promise<{ status: number; body: any }>, post: (r: string, b: unknown) => Promise<{ status: number; body: any }>, count: number) {
+    for (let i = 1; i <= count; i++) {
       const ready = await settle(get);
       expect(ready.body.phase).toBe("ready");
       const done = await post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 0, total: 5 });
       expect(done.status).toBe(200);
-      expect(done.body.meter.filled).toBe(i);
+      expect(done.body.unlocked).toBe(false);
     }
-    const end = await get("/api/bonus/demo-child");
-    expect(end.body).toMatchObject({ phase: "complete", meter: { filled: 3, total: 3, unlocked: true } });
-    expect(deps.grantPrize).toHaveBeenCalledTimes(1);
-    expect(deps.grantPrize).toHaveBeenCalledWith("demo-child", "game:chess");
+  }
+
+  /** Answers the due mastery test: the first `near` drills and the first `far` word problems right. */
+  async function takeMastery(get: (r: string) => Promise<{ status: number; body: any }>, post: (r: string, b: unknown) => Promise<{ status: number; body: any }>, contextRoot: string, near: number, far: number) {
+    const due = await settle(get);
+    expect(due.body).toMatchObject({ phase: "check" });
+    expect(String(due.body.checkpoint)).toMatch(/^mastery-\d$/);
+    const { checkItems } = await import("./tutorDoor");
+    const items = checkItems(readBonusState("demo-child", contextRoot), due.body.skill, due.body.checkpoint);
+    let n = near, f = far, last: any = null;
+    for (const item of items) {
+      const right = item.transfer === "near" ? n-- > 0 : f-- > 0;
+      last = await post("/api/bonus/demo-child/answer", { checkpoint: due.body.checkpoint, skill: due.body.skill, itemId: item.id, response: right ? String(item.answer) : "1" });
+      expect(last.status).toBe(200);
+    }
+    return last.body;
+  }
+
+  describe("the tutor door (TUTOR-01)", () => {
+    it("a pass grants the prize once and plays the unlock; she is never sent a score", async () => {
+      const { get, post, deps, contextRoot } = start();
+      await answerDay0(post, get);
+      await playLessons(get, post, 3);
+      const result = await takeMastery(get, post, contextRoot, 6, 3);
+      expect(result).toEqual({ saved: true, finished: true, outcome: "passed", unlocked: true });
+      expect(deps.grantPrize).toHaveBeenCalledTimes(1);
+      expect(deps.grantPrize).toHaveBeenCalledWith("demo-child", "game:chess");
+      const after = await get("/api/bonus/demo-child");
+      expect(after.body).toMatchObject({ phase: "waiting", meter: { unlocked: true }, door: { state: "sleeping" } });
+    });
+
+    it("a high drill score with too few word problems is not yet: bars reset, the tutor plans again with the miss", async () => {
+      const { get, post, deps, contextRoot } = start();
+      await answerDay0(post, get);
+      await playLessons(get, post, 3);
+      const result = await takeMastery(get, post, contextRoot, 6, 2); // 8 of 10, but only 2 of 4 word problems
+      expect(result).toEqual({ saved: true, finished: true, outcome: "not-yet" });
+      expect(JSON.stringify(result)).not.toMatch(/right|total|score/);
+      expect(deps.grantPrize).not.toHaveBeenCalled();
+      const again = await settle(get);
+      expect(again.body).toMatchObject({ phase: "ready", meter: { filled: 0, total: 3, unlocked: false } });
+      const asks = (deps.deliver as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]);
+      const replan = asks[asks.length - 1]!;
+      expect(replan.firstBonus).toBe(true); // a new plan for the whole loop
+      expect(replan.folder.yourMasteryTests).toEqual([expect.objectContaining({ loop: 1, right: 8, farRight: 2, farTotal: 4, passed: false })]);
+      expect(JSON.stringify(replan.folder)).not.toContain("Round "); // the test's items themselves never reach the tutor
+    });
+
+    it("the tutor's readyForTest after a lesson brings the test before the last bar", async () => {
+      const deliver = vi.fn(async ({ firstBonus }: { firstBonus: boolean }) => ({
+        ...(firstBonus ? { plan: { plannedBonuses: 3, spacingDays: [0, 0, 0] } } : {}),
+        bet: { plan: "p", why: "w", expectedScore: 9 }, readyForTest: true, lessonHtml: okLesson, usage: { inputTokens: 1, outputTokens: 1 },
+      }));
+      const { get, post } = start({ deliver });
+      await answerDay0(post, get);
+      await playLessons(get, post, 1);
+      expect((await get("/api/bonus/demo-child")).body).toMatchObject({ phase: "check", checkpoint: "mastery-1", meter: { filled: 1, total: 3 } });
+    });
+
+    it("after 3 loops on one skill the tutor picks a different skill, and the parent gets one alert", async () => {
+      const alertParent = vi.fn(async (_input: { childId: string; kind: string; text: string }, _once: string) => {});
+      const pickSkills = vi.fn()
+        .mockResolvedValueOnce({ taught: "rounding", control: "three-digit-subtraction", why: "w", usage: { inputTokens: 1, outputTokens: 1 } })
+        .mockResolvedValue({ taught: "elapsed-time", control: "three-digit-subtraction", why: "a new need", usage: { inputTokens: 1, outputTokens: 1 } });
+      const { get, post, contextRoot } = start({ alertParent, pickSkills });
+      await answerDay0(post, get);
+      for (let loop = 1; loop <= 3; loop++) {
+        await playLessons(get, post, 3);
+        await takeMastery(get, post, contextRoot, 2, 0);
+      }
+      const next = await settle(get);
+      expect(pickSkills).toHaveBeenCalledTimes(2);
+      expect(pickSkills.mock.calls[1]![0].menu).not.toContain("rounding");
+      expect(next.body).toMatchObject({ phase: "check", checkpoint: "day0", skill: "elapsed-time" });
+      expect(alertParent).toHaveBeenCalledTimes(1);
+      expect(alertParent.mock.calls[0]![0]).toMatchObject({ childId: "demo-child", kind: "tutor_door_loops" });
+    });
+
+    it("records each time she opens the door, and whether her homework doors were all locked", async () => {
+      const { post, contextRoot } = start();
+      expect((await post("/api/bonus/demo-child/door-opened", { homeworkLocked: true })).status).toBe(200);
+      const events = fs.readFileSync(path.join(contextRoot, "demo-child", "bonus", "events.ndjson"), "utf8");
+      expect(events).toContain("\"type\":\"tutor_door_opened\"");
+      expect(events).toContain("\"homeworkLocked\":true");
+    });
   });
 
   it("gives the tutor one repair round, then shows not ready instead of breaking", async () => {

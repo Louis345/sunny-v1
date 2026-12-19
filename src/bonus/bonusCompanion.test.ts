@@ -25,3 +25,23 @@ describe("bonusBoardEventText", () => {
     expect(bonusBoardEventText({ type: "bonus_event", moment: "reveal", prize: "Chess<script>", filled: 0, total: 3 })).not.toContain("<");
   });
 });
+
+describe("the tutor door's moments (TUTOR-01)", () => {
+  it("tells her the door in her hallway is glowing, not that a star dropped on her board", () => {
+    const text = bonusBoardEventText({ type: "bonus_event", moment: "door", prize: "Chess", filled: 1, total: 3 }) ?? "";
+    expect(text).toContain("door");
+    expect(text).toContain("Chess");
+    expect(text).not.toMatch(/star onto her board/);
+  });
+
+  it("a test that was not yet a pass reaches her companion with no score, and the prize still in sight", () => {
+    const text = bonusBoardEventText({ type: "bonus_event", moment: "not-yet", prize: "Chess", filled: 0, total: 4 }) ?? "";
+    expect(text).toContain("Chess");
+    expect(text).not.toMatch(/\d+ (of|out of) 10|score|fail/i);
+  });
+
+  it("the unlock now follows her mastery test", () => {
+    expect(bonusBoardEventText({ type: "bonus_event", moment: "unlock", prize: "Chess", filled: 3, total: 3 })).toMatch(/test/);
+  });
+});
+

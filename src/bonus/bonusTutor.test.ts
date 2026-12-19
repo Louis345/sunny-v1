@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { STREAM_CEILING_MS } from "../engine/plannerTransport";
 import { BLIND_CHECK_SKILLS } from "./blindCheck";
-import { LESSON_CONTRACT, PICK_PROMPT, SKILL_LABELS, runSkillPick, TUTOR_PROMPT, TUTOR_STALL_MS, URGENT_CONTRACT, URGENT_PROMPT, lessonContractProblems, runTutor, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
+import { LESSON_CONTRACT, MASTERY_FACTS, PICK_PROMPT, SKILL_LABELS, runSkillPick, TUTOR_PROMPT, TUTOR_STALL_MS, URGENT_CONTRACT, URGENT_PROMPT, lessonContractProblems, runTutor, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
 
 describe("tutor prompt", () => {
   it("is pinned: any added steering shows up as a failing test in review", () => {
@@ -182,3 +182,30 @@ describe("the tutor picks the skill (BONUS-03)", () => {
     } finally { log.mockRestore(); }
   });
 });
+
+describe("the tutor door's facts (TUTOR-01)", () => {
+  const folder = tutorFolder({ chart: {}, skill: "division-facts", day0: null, ownHistory: [] });
+
+  it("lets the tutor say she is ready for the mastery test, and returns its call", async () => {
+    const sent: Array<{ messages: Array<{ content: string }>; tools: Array<{ input_schema: { properties: Record<string, unknown>; required: string[] } }> }> = [];
+    const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "tool_use", name: "deliver_bonus", input: { bet: { plan: "p", why: "w", expectedScore: 9 }, readyForTest: true, lessonHtml: "<html>bonus_complete postMessage(</html>" } }] };
+    const stream = vi.fn((request: (typeof sent)[number]) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const out = await runTutor({ client: { messages: { stream } } as never, skill: "division-facts", folder, firstBonus: false });
+      expect(out.readyForTest).toBe(true);
+      const schema = sent[0]!.tools[0]!.input_schema;
+      expect(schema.properties.readyForTest).toMatchObject({ type: "boolean" });
+      expect(schema.required).toContain("readyForTest");
+      expect(sent[0]!.messages[0]!.content).toContain(MASTERY_FACTS);
+    } finally { log.mockRestore(); }
+  });
+
+  it("states the test and the pass rule as facts, with no order about when to call it", () => {
+    expect(MASTERY_FACTS).toContain("8 of 10");
+    expect(MASTERY_FACTS).toContain("3 of the 4 word problems");
+    expect(MASTERY_FACTS).toMatch(/never see/);
+    expect(MASTERY_FACTS).not.toMatch(/\b(must|always|should)\b/i);
+  });
+});
+
