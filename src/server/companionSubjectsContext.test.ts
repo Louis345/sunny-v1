@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 // Subject doors (owner, 2026-12-01): on the hallway her companion is given her subjects as facts each turn (which she
 // has, each board ready or still building, which is open), so she can talk about them in her own words.
 const lanes = {
-  spelling: { homeworkId: "hw-spell", weekOf: "2026-11-30", testDate: "2026-12-04", wordList: [], generatedAt: "", nodes: [] },
+  spelling: { homeworkId: "hw-spell", weekOf: "2026-11-30", testDate: "2031-03-07", wordList: [], generatedAt: "", nodes: [] },
   math: { homeworkId: "hw-math", weekOf: "2026-11-30", testDate: null, wordList: [], generatedAt: "", nodes: [] },
 };
 vi.mock("../profiles/childChart", () => ({ getChildChart: () => ({ childId: "lab", rootDir: process.cwd(), learningCycle: null,
@@ -21,6 +21,6 @@ it("gives her companion her subjects as facts on the hallway", async () => {
   expect(text).toContain("Her subject doors are showing");
   // Part 6: the date is work detail (lookUp test_goal); each turn says which doors she has and which is open.
   expect(text).toContain("spelling: board ready (open now)");
-  expect(text).not.toContain("2026-12-04");
+  expect(text).not.toContain("2031-03-07");
   expect(text).toContain("math: board still being built");
 });

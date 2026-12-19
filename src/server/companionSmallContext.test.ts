@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStarterCompanionCarePlan } from "../engine/companionCareEngine";
 
 /**
@@ -110,7 +110,9 @@ async function build(input: { screenReport: unknown; snapshot: unknown; spelling
 }
 
 const sizes: Record<string, number> = {};
-beforeEach(() => { vi.spyOn(console, "log").mockImplementation(() => {}); vi.spyOn(console, "warn").mockImplementation(() => {}); });
+// The fixture is the week of 12/14 (tests 12/18 and 12/19); a real clock past them locks its doors (DONE-02) and grows the turn.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-16T15:00:00.000Z") }); vi.spyOn(console, "log").mockImplementation(() => {}); vi.spyOn(console, "warn").mockImplementation(() => {}); });
+afterEach(() => { vi.useRealTimers(); });
 afterAll(() => { process.stdout.write(`\n 🎮 [companion-context] [size] board ${BEFORE_BOARD_CHARS}->${sizes.board ?? "?"} check ${BEFORE_CHECK_CHARS}->${sizes.check ?? "?"} practice ${BEFORE_PRACTICE_CHARS}->${sizes.practice ?? "?"} chars\n`); });
 
 describe("a board turn is small and true", () => {
