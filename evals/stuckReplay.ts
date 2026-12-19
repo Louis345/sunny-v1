@@ -12,7 +12,8 @@
  *
  * A live turn is assembled with the product's own builders: the session prompt, the board snapshot, her tries on the
  * open item and buildActivityCompanionContext, then sent through runAgent on the product's voice model. It has no
- * chart: no care plan, no memory, no tutor plan and no earlier talk from the session. The game's own spoken hints are
+ * chart: no care plan, no memory, no tutor plan and no earlier talk from the session. Its tools are the kiosk's own
+ * (replayTools.ts), with effects stubbed, so a tool-first turn shows up here as it does on the kiosk. The game's own spoken hints are
  * not given to her, because no live code path was found that tells her them.
  */
 import "dotenv/config";
@@ -23,14 +24,13 @@ import type { ModelMessage } from "ai";
 import { runAgent } from "../src/agents/elli/run";
 import { buildSessionPrompt } from "../src/agents/prompts";
 import { COMPANION_EXPRESSION_PROMPT } from "../src/server/companionExpressionTags";
-import { createReplayWordTools } from "../src/server/companionReplayTool";
-import { createSpeechTools } from "../src/server/companionSpeechTools";
 import { COMPANION_SPOKEN_TURN_PROMPT, companionAbilitiesLine } from "../src/server/companionTurnTaking";
 import { buildCurrentBoardSnapshot } from "../src/server/currentBoardSnapshot";
 import { noteGamePace } from "../src/server/gamePace";
 import { itemTryDifferenceFact, noteItemAnswer, noteItemOpened } from "../src/server/itemAttemptFacts";
 import { buildActivityCompanionContext, noteCompanionReply } from "../src/server/urgentLearningSupport";
 import { findCaseTextInPrompts } from "./checks";
+import { replayToolkit } from "./replayTools";
 import { PRICES } from "./judge";
 import { applyVariant, variantSpeechRate, scoreStuckReply, stuckTurns, summarizeStuck, type StuckCase, type StuckExpect, type StuckScore, type StuckTurn, type StuckVariant } from "./stuck";
 
@@ -104,12 +104,8 @@ async function buildLive(variant: StuckVariant | null) {
     // A replay has no chart, so the product's builder cannot look up the open word there; the replay hands over the product's own fact from the same tries record.
     const tryFact = spelling ? itemTryDifferenceFact(childId, NODE, ITEM, moment.item) : "";
     const context = [built, tryFact && !built.includes(tryFact) ? tryFact : ""].filter(Boolean).join("\n\n");
-    const called: string[] = [];
-    let rate = variantSpeechRate(variant);
-    const tools = {
-      ...createReplayWordTools({ snapshot: () => snapshot, playbackBusy: () => false, assessmentItemId: () => (check ? ITEM : undefined), requestNarration: () => { called.push("spellingHelp"); } } as never),
-      ...createSpeechTools({ getSpeechRate: () => rate, setSpeechRate: (speed: number) => { rate = speed; return { speed }; } } as never, () => { called.push("setSpeechRate"); }),
-    };
+    // The kiosk's own toolkit (names, schemas, descriptions), effects stubbed: see replayTools.ts.
+    const { tools, called } = replayToolkit({ snapshot: snapshot as never, check, itemId: ITEM, speechRate: variantSpeechRate(variant) });
     const whatIf = applyVariant({ system: `${base}\n\n${COMPANION_SPOKEN_TURN_PROMPT}\n\n${COMPANION_EXPRESSION_PROMPT}\n\n${companionAbilitiesLine(Object.keys(tools))}`, context }, variant, turn.answers.filter((answer) => !answer.correct).length);
     const history: ModelMessage[] = turn.priorReplies.flatMap((reply, index): ModelMessage[] => [
       { role: "user", content: turn.priorChildLines[index] ?? "" }, { role: "assistant", content: reply }]);
