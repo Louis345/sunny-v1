@@ -256,32 +256,45 @@ export function generateBlindCheck(input: { childId: string; skill: BlindCheckSk
 
 const FRESH_ROUNDS = 40;
 
+/** One fact, whichever way round it is written (TUTOR-02): the numbers of a prompt, sorted, so 3 × 7 and 7 × 3 are the same. */
+export const factKey = (prompt: string): string => (prompt.match(/\d+/g) ?? []).map(Number).sort((a, b) => a - b).join(",");
+
+/**
+ * The draft for one slot (0-5 drill, 6-9 word problems) whose fact is not in `seenKeys`, over a bounded number of seeded
+ * rounds. A skill with too few facts left reuses the last draft (`reused`); the caller counts and logs it.
+ */
+function freshDraft(skill: BlindCheckSkill, seed: string, slot: number, seenKeys: ReadonlySet<string>): { draft: Draft; reused: boolean } {
+  let last: Draft | null = null;
+  for (let round = 0; round < FRESH_ROUNDS; round++) {
+    last = draftsFor(skill, `${seed}|${round}`, round % 4)[slot]!;
+    if (!seenKeys.has(factKey(last.prompt))) return { draft: last, reused: false };
+  }
+  return { draft: last!, reused: true };
+}
+
 /**
  * TUTOR-01: a check on a checkpoint after day 30 (a mastery test, a retention check). Written by code, never by a tutor.
- * Same shape as a blind check (6 drill, 4 word problems), and every item is one she has not met on an earlier check of
- * this skill (`seen`: their prompts), when the skill has that many: each slot takes the first unseen draft over a bounded
- * number of seeded rounds. A skill with too few facts left reuses the last draft for a slot, and says how many (`reused`).
+ * Same shape as a blind check (6 drill, 4 word problems), and every item is a fact she has not met (`seen`: the prompts
+ * of her earlier checks and practice on this skill), when the skill has that many; a reused slot is counted (`reused`).
  */
 export function generateFreshCheck(input: { childId: string; skill: BlindCheckSkill; checkpoint: MasteryCheckpoint | RetentionCheckpoint; seen: ReadonlySet<string> }): { items: BlindCheckItem[]; reused: number } {
-  const slots: Array<Draft | null> = Array.from({ length: 10 }, () => null);
-  const used = new Set<string>();
-  let last: Draft[] = [];
-  for (let round = 0; round < FRESH_ROUNDS && slots.some((slot) => !slot); round++) {
-    last = draftsFor(input.skill, `${input.childId}|${input.skill}|${input.checkpoint}|${round}`, round % 4);
-    last.forEach((draft, index) => {
-      if (slots[index] || input.seen.has(draft.prompt) || used.has(draft.prompt)) return;
-      slots[index] = draft;
-      used.add(draft.prompt);
-    });
-  }
+  const keys = new Set([...input.seen].map(factKey));
   let reused = 0;
-  const drafts = slots.map((slot, index) => {
-    if (slot) return slot;
-    reused += 1;
-    return last[index]!;
+  const drafts = Array.from({ length: 10 }, (_, slot) => {
+    // The same seeds as before TUTOR-02, so a test she is partway through keeps its questions.
+    const got = freshDraft(input.skill, `${input.childId}|${input.skill}|${input.checkpoint}`, slot, keys);
+    if (got.reused) reused += 1;
+    keys.add(factKey(got.draft.prompt));
+    return got.draft;
   });
   if (reused) console.warn(` 🎮 [bonus] [fresh-check] [reused-items] skill=${input.skill} checkpoint=${input.checkpoint} reused=${reused}`);
   return { items: drafts.map((draft, index) => ({ id: `${input.skill}:${input.checkpoint}:${index + 1}`, skill: input.skill, ...draft })), reused };
+}
+
+/** TUTOR-02: one practice question of a type (slot), written by code on numbers she has not met; `tag` names its place. */
+export function practiceDraft(input: { childId: string; skill: BlindCheckSkill; tag: string; slot: number; seen: ReadonlySet<string> }): { prompt: string; transfer: "near" | "far"; answer: number; reused: boolean } {
+  const got = freshDraft(input.skill, `${input.childId}|${input.skill}|practice|${input.tag}`, input.slot, new Set([...input.seen].map(factKey)));
+  return { ...got.draft, reused: got.reused };
 }
 
 export function gradeBlindAnswer(item: Pick<BlindCheckItem, "answer">, response: string): boolean {

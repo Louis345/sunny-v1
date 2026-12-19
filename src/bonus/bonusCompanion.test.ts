@@ -66,3 +66,27 @@ describe("a check keeps her companion quiet (human catch 12/19)", () => {
     expect(s.setCompanionPresence).toHaveBeenCalledTimes(2);
   });
 });
+
+/** TUTOR-02 part 1: the facts her companion gets match the new door (practice goes on; a full meter is not the win). */
+describe("the practice loop's moments (TUTOR-02)", () => {
+  it("a lit bar no longer says the door sleeps: she can keep practising", () => {
+    const text = bonusBoardEventText({ type: "bonus_event", moment: "bar", prize: "Chess", filled: 2, total: 5 }) ?? "";
+    expect(text).toContain("2 of 5");
+    expect(text).toMatch(/practice set or a tutor lesson/);
+    expect(text).not.toMatch(/sleeps/);
+  });
+
+  it("the reveal says what fills the meter and that the test, on a later day, wins the prize", () => {
+    const text = bonusBoardEventText({ type: "bonus_event", moment: "reveal", prize: "Chess", filled: 0, total: 5 }) ?? "";
+    expect(text).toMatch(/practice set/);
+    expect(text).toMatch(/later day/);
+  });
+
+  it("a full meter waiting for tomorrow is the wrapped prize with a moon, never a win", () => {
+    const text = bonusBoardEventText({ type: "bonus_event", moment: "wrapped", prize: "Chess", filled: 5, total: 5 }) ?? "";
+    expect(text).toMatch(/wrapped/);
+    expect(text).toMatch(/moon/);
+    expect(text).toMatch(/not hers yet/);
+    expect(text).not.toMatch(/\bsay\b|"[^"]+!"/i);
+  });
+});

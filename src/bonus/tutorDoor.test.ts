@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BLIND_CHECK_SKILLS, generateBlindCheck, generateFreshCheck } from "./blindCheck";
 import { bonusPhase, bonusSkills, type BonusState, type CheckRecord } from "./bonusPhase";
 import {
-  checkItems, closeLoop, currentLoop, exhaustedSkills, MASTERY_RULE, masteryCheckpoint, masteryDue, masteryMisses, masteryPassed,
+  checkItems, closeLoop, currentLoop, exhaustedSkills, MASTERY_RULE, masteryCheckpoint, masteryMisses, masteryPassed,
   MAX_LOOPS_PER_SKILL, renderTutorDoorReport, scoreCheck, tutorDoorReport, tutorDoorView, tutorMenu,
 } from "./tutorDoor";
 
@@ -30,10 +30,10 @@ function started(extra: Partial<BonusState> = {}): BonusState {
   };
 }
 
-function finishedLessons(state: BonusState, ids: string[], readyOn?: string): BonusState {
+function finishedLessons(state: BonusState, ids: string[]): BonusState {
   return {
     ...state,
-    bonuses: ids.map((bonusId) => ({ bonusId, builtAt: at(0), startedAt: at(0), finishedAt: at(0), costUsd: 1, bet: { plan: "p", why: "w", expectedScore: 7 }, ...(bonusId === readyOn ? { readyForTest: true } : {}) })),
+    bonuses: ids.map((bonusId) => ({ bonusId, builtAt: at(0), startedAt: at(0), finishedAt: at(0), costUsd: 1, bet: { plan: "p", why: "w", expectedScore: 7 } })),
     cycle: { ...state.cycle!, finished: ids.map((bonusId) => ({ bonusId, finishedAt: at(0), score: { right: 1, total: 1 } })) },
   };
 }
@@ -62,22 +62,25 @@ describe("the pass rule (code, never the tutor)", () => {
 });
 
 describe("the mastery test trigger", () => {
-  it("is due when the last planned visit is done", () => {
-    const state = finishedLessons(started(), ["b1", "b2", "b3"]);
-    expect(masteryDue(state)).toBe(true);
-    expect(bonusPhase(state, now)).toMatchObject({ phase: "check", checkpoint: "mastery-1", skill: "division-facts", kind: "mastery" });
+  // TUTOR-02: only a full meter (5 bars: finished lessons + practice sets) opens the test, on a later local day.
+  const five = () => finishedLessons({ ...started(), cycle: { ...started().cycle!, plannedBonuses: 5 } }, ["b1", "b2", "b3", "b4", "b5"]);
+
+  it("is due the day after her fifth bar lit, never the same day", () => {
+    expect(bonusPhase(five(), now)).not.toMatchObject({ kind: "mastery" });
+    expect(bonusPhase(five(), new Date(at(1)))).toMatchObject({ phase: "check", checkpoint: "mastery-1", skill: "division-facts", kind: "mastery" });
   });
 
-  it("is due early when the tutor said readyForTest on the lesson she just finished", () => {
-    const state = finishedLessons(started(), ["b1"], "b1");
-    expect(masteryDue(state)).toBe(true);
-    expect(bonusPhase(state, now)).toMatchObject({ phase: "check", checkpoint: "mastery-1" });
+  it("is not due when every planned lesson is done but bars are left: practice fills the rest", () => {
+    expect(bonusPhase(finishedLessons(started(), ["b1", "b2", "b3"]), new Date(at(1)))).toEqual({ phase: "complete" });
   });
 
-  it("is not due while a lesson is open or before the tutor says so", () => {
-    expect(masteryDue(finishedLessons(started(), ["b1"]))).toBe(false);
-    const open = finishedLessons(started(), ["b1"], "b1");
-    expect(masteryDue({ ...open, bonuses: [...open.bonuses, { bonusId: "b2", builtAt: at(0), startedAt: null, finishedAt: null, costUsd: 1 }] })).toBe(false);
+  it("comes before a ready lesson, and a check she left partway comes before it", () => {
+    const open = { ...five(), bonuses: [...five().bonuses, { bonusId: "b6", builtAt: at(0), startedAt: null, finishedAt: null, costUsd: 1 }] };
+    expect(bonusPhase(open, new Date(at(1)))).toMatchObject({ phase: "check", kind: "mastery" });
+    const week = finishedLessons({ ...started(), cycle: { ...started().cycle!, plannedBonuses: 5 } }, ["b1", "b2", "b3", "b4", "b5"]);
+    const partway = { ...week, partial: { skill: "division-facts" as const, checkpoint: "day7" as const, answers: [{ itemId: "division-facts:day7:1", response: "1", answeredAt: at(7) }] } };
+    expect(bonusPhase(partway, new Date(at(7)))).toMatchObject({ phase: "check", checkpoint: "day7", skill: "division-facts" });
+    expect(bonusPhase(week, new Date(at(7)))).toMatchObject({ phase: "check", kind: "mastery" });
   });
 
   it("uses 10 new code-written items: 6 drill and 4 word problems, none she saw on an earlier check", () => {
@@ -173,7 +176,7 @@ describe("valueReport --tutor-door", () => {
   it("prints per loop: skill, why, test near/far, the tutor's bets, and retention gain at day 30 and 60", () => {
     let state = finishedLessons(started(), ["b1", "b2", "b3"]);
     state = closeLoop(state, masteryRecord(state, 6, 1), new Date(at(5))).state;
-    state = finishedLessons({ ...state, cycle: { ...started().cycle!, startedAt: at(6) }, plan: started().plan }, ["b4", "b5"], "b5");
+    state = finishedLessons({ ...state, cycle: { ...started().cycle!, startedAt: at(6) }, plan: started().plan }, ["b4", "b5"]);
     state = closeLoop(state, masteryRecord(state, 9, 4), new Date(at(12))).state;
     const retain = (checkpoint: "retain30" | "retain60", taught: number, control: number): CheckRecord[] => [
       { ...day0("division-facts", taught), checkpoint, answers: [...Array(10)].map((_, i) => ({ itemId: `x${i}`, response: "", correct: i < taught, transfer: i < 6 ? "near" as const : "far" as const })) },

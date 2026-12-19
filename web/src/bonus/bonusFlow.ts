@@ -14,23 +14,53 @@ export type BonusView = {
   prizeCeremonyId?: string;
   bonusId?: string;
   lessonUrl?: string;
-  meter?: { filled: number; total: number; unlocked: boolean };
+  /** wrapped (TUTOR-02): the meter is full and her test opens on a later day; the stage shows the prize wrapped. */
+  meter?: { filled: number; total: number; unlocked: boolean; wrapped?: boolean };
   prize?: { id: string; name: string; previewVideo: string; poster: string };
   /** TUTOR-01: the tutor door's look, from the server: glowing (a visit is due) or sleeping until nextAt. */
   door?: { state: "glowing" | "sleeping"; nextAt?: string };
   /** TUTOR-01: this check is the mastery test that ends a loop, or a retention check after a pass. */
   kind?: "mastery" | "retention";
+  /** TUTOR-02: a practice set is open to her now. */
+  practice?: boolean;
+  /** TUTOR-02: a tutor lesson that is ready (or that she left), whatever else is due. */
+  readyLesson?: { bonusId: string; lessonUrl: string } | null;
+  /** An urgent homework focus is on: the door works as it did before TUTOR-02 (one visit per session). */
+  urgent?: boolean;
+  /** TUTOR-02: she has seen the big curtain show for this prize (remembered on the server). */
+  showSeen?: boolean;
 };
 
+/** What she has already had this session (TUTOR-02): at most one check or test and one tutor lesson; the rest is practice. */
+export type SessionDone = { check: boolean; lesson: boolean };
+
+/** Her ready lesson, from the server's readyLesson or (the ready phase) its own fields. */
+export function lessonOf(view: BonusView | null): { bonusId: string; lessonUrl: string } | null {
+  if (view?.readyLesson) return view.readyLesson;
+  return view?.phase === "ready" && view.bonusId && view.lessonUrl ? { bonusId: view.bonusId, lessonUrl: view.lessonUrl } : null;
+}
+
 /**
- * The tutor door's look (TUTOR-01): absent when the bonus is off; sleeping when the server says the next visit is days
- * away or she already had her one visit this session (resting); otherwise as the server says.
+ * What a tap on the tutor door does (TUTOR-02): a due check or test, then a ready lesson, then practice. A check or test
+ * she left partway is finished first. A lesson being built, one that failed or one she already had never blocks practice.
  */
-export function tutorDoorLook(view: BonusView | null, resting: boolean): "glowing" | "sleeping" | null {
+export function doorAction(view: BonusView | null, done: SessionDone): "check" | "lesson" | "practice" | "wait" | "none" {
+  if (!view?.enabled) return "none";
+  if (view.urgent) return done.check || done.lesson ? "none" : starAction(view);
+  const leftPartway = view.phase === "check" && (view.answered?.length ?? 0) > 0;
+  if (view.phase === "check" && (leftPartway || !done.check)) return "check";
+  if (lessonOf(view) && !done.lesson) return "lesson";
+  if (view.practice) return "practice";
+  return view.phase === "building" ? "wait" : "none";
+}
+
+/**
+ * The tutor door's look: absent when the bonus is off; glowing while a tap would open something for her this session
+ * (TUTOR-02: practice counts); sleeping otherwise.
+ */
+export function tutorDoorLook(view: BonusView | null, done: SessionDone): "glowing" | "sleeping" | null {
   if (!view?.enabled) return null;
-  if (resting) return "sleeping";
-  if (view.door) return view.door.state;
-  return starAction(view) === "none" ? "sleeping" : "glowing";
+  return doorAction(view, done) === "none" ? "sleeping" : "glowing";
 }
 
 /** After a mastery test (TUTOR-01): a pass plays the unlock; not yet shows the prize again with its empty bars. Never a score. */
@@ -38,17 +68,12 @@ export function masteryCurtain(outcome: unknown): "unlock" | "reveal" | null {
   return outcome === "passed" ? "unlock" : outcome === "not-yet" ? "reveal" : null;
 }
 
-/** The curtains open once per session when there is something for her to do. */
-export function shouldOpenCurtains(view: BonusView | null, alreadyOpened: boolean): boolean {
-  if (!view?.enabled || alreadyOpened) return false;
-  return view.phase === "check" || view.phase === "building" || view.phase === "ready";
-}
-
 /**
- * "reveal" plays before she enters a bonus: the prize with the bars she has already lit (none the first time;
- * three placeholder bars until the tutor fixes the count). "progress"/"unlock" play after a bonus and light a new bar.
+ * "reveal" plays before she enters a bonus: the prize with the bars she has already lit. "progress" lights a new bar;
+ * "unlock" is the win. quick (TUTOR-02): the stage appears at once, with no big show. wrapped: the prize is wrapped with
+ * a sleeping moon (full meter, test on a later day); the win is never quick or wrapped.
  */
-export function curtainData(view: BonusView, mode: "reveal" | "progress" | "unlock") {
+export function curtainData(view: BonusView, mode: "reveal" | "progress" | "unlock", quick = false) {
   const total = view.meter?.total || 3;
   const filled = Math.min(view.meter?.filled ?? 0, total);
   return {
@@ -61,10 +86,12 @@ export function curtainData(view: BonusView, mode: "reveal" | "progress" | "unlo
     filled,
     total,
     mode,
+    quick: quick && mode !== "unlock",
+    wrapped: Boolean(view.meter?.wrapped) && mode !== "unlock",
   };
 }
 
-/** What a tap on the tutor door does (it was the star before TUTOR-01). */
+/** The server's one phase as an action: the urgent focus's door, and the door before TUTOR-02. */
 export function starAction(view: BonusView | null): "check" | "wait" | "lesson" | "none" {
   if (!view?.enabled) return "none";
   if (view.phase === "check") return "check";

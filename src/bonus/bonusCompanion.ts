@@ -33,11 +33,13 @@ export function bonusBoardEventText(event: Record<string, unknown>): string | nu
     case "door":
       return `[board_event] Her tutor door in the hallway, beside her subject doors, is glowing: a tutor visit is ready. It has a star on it. Behind it is the prize she is practising for (${prize}) and a meter with ${filled} of ${total} bars lit.`;
     case "reveal":
-      return `[board_event] She opened her tutor door. Curtains opened on a stage and showed the prize she is practising for: ${prize}. Under it is a meter with ${total} bars, ${filled} of ${total} lit. Each tutor visit she finishes lights one bar; then a short test on the skill, and when she passes it, ${prize} is hers.`;
+      return `[board_event] She opened her tutor door. Curtains opened on a stage and showed the prize she is practising for: ${prize}. Under it is a meter with ${total} bars, ${filled} of ${total} lit. Each practice set or tutor lesson she finishes lights one bar. A full meter opens a short test on the skill on a later day, and when she passes it, ${prize} is hers.`;
     case "progress":
-      return `[board_event] The tutor door's curtains opened again on ${prize}. Her meter shows ${filled} of ${total} bars lit.`;
+      return `[board_event] She opened her tutor door. The stage shows ${prize} and her meter: ${filled} of ${total} bars lit.`;
     case "bar":
-      return `[board_event] She just finished a tutor visit and one more bar lit up: ${filled} of ${total} toward ${prize}. The door sleeps until her next visit.`;
+      return `[board_event] She just finished a practice set or a tutor lesson and one more bar lit up: ${filled} of ${total} toward ${prize}. Her tutor door stays open for more practice.`;
+    case "wrapped":
+      return `[board_event] All ${total} bars of her meter are lit. On the stage ${prize} is wrapped up with a sleeping moon on it: it is not hers yet. Her test on the skill opens on a later day, and passing it is what wins ${prize}. Her tutor door stays open for more practice.`;
     case "unlock":
       return `[board_event] She passed her test on the skill her tutor taught. The curtains opened for real: ${prize} is hers now.`;
     case "not-yet":
