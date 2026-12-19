@@ -12,7 +12,7 @@ import { raiseParentAlert } from "../engine/sunnyHealth";
 import { getMathGenerationStatus } from "../engine/adaptiveMathDiscovery";
 import { getChildChart, type ChildChart } from "../profiles/childChart";
 import { boardBeingBuilt } from "./session-triggers";
-import { barFull, barLog, barSections, type SubjectDoor, type SurpriseRoom } from "../shared/subjectDoor";
+import { barFull, barLog, barSections, lockedWhy, type SubjectDoor, type SurpriseRoom } from "../shared/subjectDoor";
 import { goalToday, repsToday, repsTowardGoal } from "../engine/dailyGoals";
 import { testPlanProgress } from "../engine/testPlan";
 import { familyDay } from "../utils/familyCalendar";
@@ -62,8 +62,9 @@ export function subjectDoorsFromChart(chart: DoorChart): SubjectDoor[] {
     const homeworkId = lane.homeworkId ?? lane.weekOf;
     const cycle = homeworkId ? laneCycle(chart, domain, homeworkId) : null;
     const lanePlan = chart.sessionPlan?.waterfall?.activeByDomain?.[domain];
-    // All played and nothing coming until new homework (DONE-01): a locked door, never a board to wait on.
-    const done = cycle ? nothingLeftToBuild(cycle) : null;
+    // Nothing worth doing until new homework: all played (DONE-01), or the day after her school test (DONE-02; test
+    // day itself stays open for last practice). A locked door, never a board to wait on.
+    const done = (cycle ? nothingLeftToBuild(cycle) : null) ?? (lane.testDate && familyDay(lane.testDate) < today ? "test_over" : null);
     // Published = she can play it now (a successor being prepared does not take away the board she has).
     const ready = !done && cycle
       ? listBoardInstances(cycle).some((board) => board.publishedAt !== null)
@@ -141,7 +142,7 @@ export function openSubjectDoor(
     console.log(` 🎮 [subject-door] [refused] child=${chart.childId} domain=${domain ?? String(requested ?? "none").slice(0, 40)} via=${opts.via} reason=${reason}${door?.done ? ` done=${door.done}` : ""}${words}`);
     // The parent learns new homework is missing (DONE-01), once a family day per subject.
     if (door?.done) void raiseParentAlert({ childId: chart.childId, kind: `no_new_homework:${door.domain}`,
-      text: `${chart.childId} tapped ${door.domain}, but all of it is played (${door.done.replace(/_/g, " ")}), so the door is locked. Add her new ${door.domain} homework.` },
+      text: `${chart.childId} tapped ${door.domain}, but ${lockedWhy(door.done)}, so the door is locked. Add her new ${door.domain} homework.` },
     { rootDir: opts.rootDir, once: `no_new_homework:${door.domain}:${familyDay(new Date())}` })
       .catch((error: unknown) => console.error(` 🎮 [subject-door] [parent-alert] [failed] child=${chart.childId}`, error));
     return { ok: false, domain, reason: reason ?? "unknown_subject" };
@@ -158,7 +159,7 @@ export function openSubjectDoor(
 export function describeSubjectDoorsForCompanion(doors: SubjectDoor[], opts: { detail?: boolean } = {}): string {
   if (doors.length < 2) return "";
   const rows = doors.map((door) => [
-    door.done ? `- ${door.domain}: door locked, all finished; nothing new to play until new homework comes in (${door.done.replace(/_/g, " ")})`
+    door.done ? `- ${door.domain}: door locked, ${lockedWhy(door.done)}; nothing new to play until new homework comes in`
       : `- ${door.domain}: board ${door.ready ? "ready" : door.building ? "still being built" : "not made yet"}`,
     opts.detail && door.testDate ? `, school test ${door.testDate}` : "",
     opts.detail && door.goal ? `, today ${door.repsToday ?? 0} of her own right answers toward the Planner's goal of ${door.goal.reps}` : "",
