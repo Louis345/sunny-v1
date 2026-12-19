@@ -111,7 +111,7 @@ import { LearningPreparationStatus } from "./components/LearningPreparationStatu
 import { BoardBuildingWait, waitingDoorFacts } from "./components/AdventurePreparation/BoardBuildingWait";
 import { resolvePreparationSurface, useAppAdventurePreparation, boardReadyRaiseHand, hasUnbuiltActivity } from "./components/AdventurePreparation/useAppAdventurePreparation";
 import { isPublishedStatus } from "./components/AdventurePreparation/preparationStatusAdapter";
-import { kioskScreenReport } from "./utils/kioskScreenReport";
+import { kioskScreenReport, type TutorScreen } from "./utils/kioskScreenReport";
 import {
   CompanionCareProvider,
   useCompanionCare,
@@ -931,6 +931,7 @@ function App() {
   // on every waiting screen, and the companion's screen report says so.
   // TUTOR-01: she has a tutor door when the bonus is on for her (the bonus layer says so); it counts as a door in her hallway.
   const [tutorDoorOn, setTutorDoorOn] = useState(false);
+  const [tutorScreen, setTutorScreen] = useState<TutorScreen | null>(null);
   const subjectDoorState = subjectDoorFlags({
     subjects: plannerBoardPacket?.subjects ?? [], launch: plannerBoardLaunch, postActivity: postActivityEngagement, finished: homeworkSessionFinished,
     directDiscovery: directDiscoveryMode, preparationScreen: preparation.screen != null, boardHeld: targetedBoardHeldForPreparation, tutorDoor: tutorDoorOn,
@@ -982,10 +983,11 @@ function App() {
     companionLook,
     hallway: subjectHallway.shown,
     homeDoor: subjectHomeDoorShown,
+    tutor: tutorScreen,
+    homeworkBoard: homeworkBoardMode,
   }));
-  useEffect(() => {
-    if (homeworkBoardMode) reportScreen(JSON.parse(screenReportKey));
-  }, [homeworkBoardMode, screenReportKey, reportScreen]);
+  // One screen record in every mode (12/19 lab invariant): the tutor door's stages included.
+  useEffect(() => { reportScreen(JSON.parse(screenReportKey)); }, [screenReportKey, reportScreen]);
 
   const [vrrCelebrateEvent, setVrrCelebrateEvent] =
     useState<CompanionEventPayload | null>(null);
@@ -2368,7 +2370,7 @@ function App() {
           {surface}
         </SubjectDoorsGate>
         {/* The bonus's one web hook (TUTOR-01): her tutor door, drawn in her hallway only; off unless the server enables it. */}
-        <BonusLayer childId={adventureChildId} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onDoorChange={setTutorDoorOn} />
+        <BonusLayer childId={adventureChildId} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onDoorChange={setTutorDoorOn} onScreen={setTutorScreen} />
         </>
       );
       main = subjectDoors(directDiscoveryMode ? (
