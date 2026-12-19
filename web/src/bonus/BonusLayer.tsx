@@ -9,7 +9,7 @@ import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, masteryCur
  * Off unless the server enables it. (Before TUTOR-01 this was a star that dropped onto her board after a finished stop.)
  */
 type Stage = "door" | "curtain" | "check" | "waiting" | "lesson";
-export type CompanionMoment = { moment: "door" | "reveal" | "bar" | "unlock" | "not-yet"; prize: string; filled: number; total: number };
+export type CompanionMoment = { moment: "door" | "reveal" | "bar" | "unlock" | "not-yet"; prize: string; filled: number; total: number } | { moment: "check-open" | "check-closed" };
 
 const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [${action}] ${result}`);
 const POLL_MS = 4000;
@@ -125,6 +125,16 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
     const timer = setTimeout(() => { polls.current += 1; void refresh(); }, POLL_MS);
     return () => clearTimeout(timer);
   }, [view, stage, inHallway, refresh]);
+
+  // A check measures what she does on her own: her companion sleeps and hears no room talk while it is open (human catch 12/19).
+  const checkShown = stage === "check";
+  const companionNow = useRef(onCompanion);
+  companionNow.current = onCompanion;
+  useEffect(() => {
+    if (!checkShown) return;
+    companionNow.current({ moment: "check-open" });
+    return () => companionNow.current({ moment: "check-closed" });
+  }, [checkShown]);
 
   // When she is waiting and the lesson becomes ready, open it.
   useEffect(() => {

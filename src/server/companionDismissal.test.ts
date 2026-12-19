@@ -78,3 +78,15 @@ describe("companion dismissal", () => {
     expect(presence).toBe("summoned");
   });
 });
+
+/** 2026-12-19 human catch: during a blind check, room talk (even her companion's name) never reaches her companion. */
+describe("while a check is open (human catch 12/19)", () => {
+  it("ignores room talk and the wake name; the check measures what she does on her own", () => {
+    for (const transcript of ["ten to ten twenty is twenty", "Sunny what is it", "Sunny help"]) {
+      for (const presence of ["collapsed", "summoned"] as const) {
+        expect(routeCompanionPresenceTranscript({ transcript, presence, companionWakeNames: COMPANION_WAKE_NAMES, checkOpen: true }).action).toBe("ignore_ambient");
+      }
+    }
+    expect(routeCompanionPresenceTranscript({ transcript: "Sunny help", presence: "collapsed", companionWakeNames: COMPANION_WAKE_NAMES }).action).toBe("summon_and_respond");
+  });
+});

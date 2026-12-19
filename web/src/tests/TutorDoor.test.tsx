@@ -157,3 +157,26 @@ describe("the tutor door in her hallway", () => {
     expect(lines[0]).not.toContain("locallyCompletedPlannerNodeIds");
   });
 });
+
+/**
+ * 2026-12-19 human catch: during a child's first blind check her companion kept talking, answered the clock question
+ * she was thinking aloud, and still thought she was on a board. The layer never told the session a check was open.
+ * Why logs missed it: the turns logged as ordinary conversation. Why the lab missed it: no invariant tied a check to a
+ * quiet companion.
+ */
+describe("her companion goes quiet for a check (human catch 12/19)", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("tells the session when a check opens and when it closes", async () => {
+    stubBonus();
+    const onCompanion = vi.fn();
+    render(<BonusLayer childId="door-child-quiet" inHallway onCompanion={onCompanion} />);
+    { const tap = await door(); await act(async () => { fireEvent.click(tap); }); }
+    await screen.findByText("Round 46 to the nearest ten.");
+    await waitFor(() => expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "check-open" })));
+    expect(onCompanion).not.toHaveBeenCalledWith(expect.objectContaining({ moment: "check-closed" }));
+    fireEvent.click(screen.getByRole("button", { name: "4" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
+    await waitFor(() => expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "check-closed" })));
+  });
+});
