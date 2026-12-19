@@ -21,6 +21,8 @@ export type ScreenReport = {
   homeDoor?: true;
   /** The tutor door: on the hallway (stage door) or covering it (every other stage). */
   tutor?: TutorScreen;
+  /** Server-side only, never from the kiosk: the newest system moment on this screen (a fact, never her words). */
+  moment?: { text: string; at: string };
 };
 
 const KINDS = new Set<ScreenKind>(["loading", "unavailable", "evaluation", "waiting", "board", "activity", "resting", "hallway", "tutor", "session"]);
@@ -96,10 +98,35 @@ export function screenReportLogLine(report: ScreenReport): string {
 export function describeScreenForCompanion(input: Parameters<typeof describeScreen>[0]): string {
   const screen = describeScreen(input);
   const look = input.report?.companionLook;
-  if (!look) return screen;
-  const outfit = look.outfit ? JSON.stringify(look.outfit) : "your own clothes";
-  const accessory = look.accessory ? `accessory ${JSON.stringify(look.accessory)}` : "no accessory";
-  return `${screen}\nOn her screen you are wearing: ${outfit}, ${accessory}.`;
+  const outfit = look?.outfit ? JSON.stringify(look.outfit) : "your own clothes";
+  const accessory = look?.accessory ? `accessory ${JSON.stringify(look.accessory)}` : "no accessory";
+  return [screen, look && `On her screen you are wearing: ${outfit}, ${accessory}.`,
+    input.report?.moment && `\n[Just happened on her screen]\n${input.report.moment.text}`].filter(Boolean).join("\n");
+}
+
+/** A new report keeps the moment only when it shows the same surface and stage the moment happened on. */
+export function carryScreenMoment(previous: ScreenReport | null, next: ScreenReport): ScreenReport {
+  const surface = (r: ScreenReport) => [r.screen, r.boardId, r.nodeId, r.tutor?.stage].join("|");
+  return previous?.moment && surface(previous) === surface(next) ? { ...next, moment: previous.moment } : next;
+}
+
+type MomentSession = { screenReport?: ScreenReport | null; companionPresence?: string; bonusCheckOpen?: boolean; chartChildId?: string; childName?: string;
+  turnSM?: { getState(): string }; runCompanionResponse?: (text: string, source: "system") => Promise<void> };
+
+/**
+ * The one path for a system moment (tutor door, curtain, unlock, a shut door tapped; 12/19 lab invariant): it rides on
+ * the screen record, never through her speech pipeline. Her companion speaks to it only when awake, idle and no check is open.
+ */
+export function noteScreenMoment(s: MomentSession, fact: string): void {
+  const text = fact.replace(/^\[board_event\]\s*/, "").trim().slice(0, 600);
+  const child = s.chartChildId || s.childName || "unknown";
+  if (!text) return void console.warn(` 🎮 [screen] [moment] [skipped] child=${child} reason=empty`);
+  if (s.screenReport) s.screenReport = { ...s.screenReport, moment: { text, at: new Date().toISOString() } };
+  const state = s.turnSM?.getState() ?? "IDLE";
+  const held = s.bonusCheckOpen ? "check_open" : s.companionPresence !== "summoned" ? "asleep" : state !== "IDLE" ? `busy_${state.toLowerCase()}`
+    : typeof s.runCompanionResponse !== "function" ? "no_companion" : null;
+  console.log(` 🎮 [screen] [moment] [${held ? "held" : "spoken"}] child=${child} on_screen_record=${Boolean(s.screenReport)}${held ? ` reason=${held}` : ""}`);
+  if (!held) void s.runCompanionResponse!(`[board_event] ${text}`, "system").catch((err: unknown) => console.error("  🔴 [screen] [moment] [speak-failed]", err));
 }
 
 /** What each tutor-door stage shows, as facts (no lines to say). A check's questions and answers are never here. */

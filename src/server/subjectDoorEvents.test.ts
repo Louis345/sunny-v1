@@ -7,8 +7,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleGameEventForSession } from "./game-event-handler";
 
-const session = () => ({ recordDebugEvent: vi.fn(), recordGameTrace: vi.fn(), chartChildId: "lab-child", childName: "Ila",
-  handleEndOfTurn: vi.fn().mockResolvedValue(undefined) });
+const session = () => ({ recordDebugEvent: vi.fn(), recordGameTrace: vi.fn(), chartChildId: "lab-child", childName: "demo-child",
+  companionPresence: "summoned", runCompanionResponse: vi.fn().mockResolvedValue(undefined) });
 const door = (payload: Record<string, unknown>) => ({ type: "subject_door", payload });
 let logs: string[] = [];
 afterEach(() => vi.restoreAllMocks());
@@ -29,7 +29,7 @@ describe("her subject doors in the session record", () => {
     expect(logs).toContain(" 🎮 [subject-door] [shown] child=lab-child subjects=spelling:ready,math:building");
     expect(logs).toContain(" 🎮 [subject-door] [chosen] child=lab-child domain=spelling via=voice order=1 ms=4200");
     expect(logs).toContain(" 🎮 [subject-door] [home] child=lab-child from=spelling stopsDone=2");
-    expect(s.handleEndOfTurn).not.toHaveBeenCalled();
+    expect(s.runCompanionResponse).not.toHaveBeenCalled();
   });
 
   it("logs the kiosk's flat fallback with its frame rate", () => {
@@ -54,12 +54,12 @@ describe("her subject doors in the session record", () => {
     const s = session();
     handleGameEventForSession(s as never, door({ action: "refused", domain: "math", via: "tap", reason: "board_building" }));
     expect(s.recordDebugEvent).toHaveBeenCalledWith("subject-door", "refused", { domain: "math", via: "tap", reason: "board_building" });
-    expect(s.handleEndOfTurn).toHaveBeenCalledTimes(1);
-    const [note, replay] = s.handleEndOfTurn.mock.calls[0]!;
+    expect(s.runCompanionResponse).toHaveBeenCalledTimes(1);
+    const [note, source] = s.runCompanionResponse.mock.calls[0]!;
     expect(note).toMatch(/^\[board_event\]/);
     expect(note).toContain("math");
     expect(note).toContain("still being built");
-    expect(replay).toBe(true);
+    expect(source).toBe("system"); // a system turn, never her words
   });
 
   // DONE-01 (human catch 2026-12-18): all of a subject's homework was played and nothing new had come in; the door is
@@ -70,12 +70,12 @@ describe("her subject doors in the session record", () => {
     handleGameEventForSession(s as never, door({ action: "shown", subjects: [{ domain: "spelling", ready: true, building: false }, { domain: "math", ready: false, building: false, locked: true }] }));
     expect(logs).toContain(" 🎮 [subject-door] [shown] child=lab-child subjects=spelling:ready,math:locked");
     handleGameEventForSession(s as never, door({ action: "refused", domain: "math", via: "tap", reason: "no_new_homework" }));
-    expect(s.handleEndOfTurn).toHaveBeenCalledTimes(1);
-    const [note, replay] = s.handleEndOfTurn.mock.calls[0]!;
+    expect(s.runCompanionResponse).toHaveBeenCalledTimes(1);
+    const [note, source] = s.runCompanionResponse.mock.calls[0]!;
     expect(note).toMatch(/^\[board_event\]/);
     expect(note).toContain("math");
     expect(note).toContain("locked until new homework");
     expect(note).toContain("new homework");
-    expect(replay).toBe(true);
+    expect(source).toBe("system"); // a system turn, never her words
   });
 });

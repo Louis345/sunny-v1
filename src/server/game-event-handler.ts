@@ -28,6 +28,7 @@ import { recordFact } from '../chart/spelling/record';
 import { commitOriginalSpellingAttempt } from "./originalSpellingCommit";
 import { typedSpellingForChart } from "./spellingKeyboardInput";
 import { handleBonusGameEvent } from "../bonus/bonusCompanion";
+import { noteScreenMoment } from "./screenReport";
 import {
   recordCompanionVideoCallTraceEvent,
   type CompanionVideoCallTraceEventName,
@@ -317,7 +318,7 @@ export function handleGameEventForSession(
   const type = event.type as string;
 
   // The bonus experiment's one companion hook (docs/tickets/bonus-node-ticket.md).
-  if (type === "bonus_event") { handleBonusGameEvent(s, event); return; }
+  if (type === "bonus_event") { const moment = handleBonusGameEvent(s, event); if (moment) noteScreenMoment(s, moment); return; }
 
   // The kiosk played a Quest or Boss unlock ceremony: proof in the server log (BUGS.md S21; owner never saw one).
   if (type === "unlock_ceremony") {
@@ -326,14 +327,11 @@ export function handleGameEventForSession(
     console.log(` 🎮 [unlock-ceremony] [played] child=${s.chartChildId || s.childName || "unknown"} kind=${kind.toLowerCase()} node=${nodeId}`);
     // Her companion notices the moment live and reacts in her own words, once per node (owner, 2026-11-20).
     const noticed = (s.unlockCeremoniesNoticed ??= new Set<string>()) as Set<string>;
-    if (noticed.has(nodeId) || typeof s.handleEndOfTurn !== "function") return;
+    if (noticed.has(nodeId)) return;
     noticed.add(nodeId);
     const label = String(event.label ?? "").replace(/[^\p{L}\p{N} '’!?.,&-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
     console.log(` 🎮 [unlock-ceremony] [companion-notified] kind=${kind.toLowerCase()} node=${nodeId}`);
-    void s.handleEndOfTurn(
-      `[board_event] Right now a ${kind} is opening on her board${label ? `: "${label}"` : ""}. The board went dark, it is rumbling, and in about three seconds a light will burst and the ${kind} will rise.`,
-      true,
-    ).catch((err: unknown) => console.error("  🔴 [unlock-ceremony] [companion-notified] failed:", err));
+    noteScreenMoment(s, `[board_event] Right now a ${kind} is opening on her board${label ? `: "${label}"` : ""}. The board went dark, it is rumbling, and in about three seconds a light will burst and the ${kind} will rise.`);
     return;
   }
 
@@ -349,12 +347,7 @@ export function handleGameEventForSession(
     // Why a door stayed shut, as a fact for her companion to explain in its own words (a locked door: DONE-01).
     const shut = record.fields.reason === "board_building" ? "That board is still being built"
       : record.fields.reason === "no_new_homework" ? "That subject is locked until new homework comes in" : null;
-    if (record.action === "refused" && shut && typeof s.handleEndOfTurn === "function") {
-      void s.handleEndOfTurn(
-        `[board_event] She tapped her ${String(record.fields.domain ?? "subject")} door. ${shut}, so the door stayed shut and she is still at her doors.`,
-        true,
-      ).catch((err: unknown) => console.error("  🔴 [subject-door] [companion-notified] failed:", err));
-    }
+    if (record.action === "refused" && shut) noteScreenMoment(s, `[board_event] She tapped her ${String(record.fields.domain ?? "subject")} door. ${shut}, so the door stayed shut and she is still at her doors.`);
     return;
   }
 

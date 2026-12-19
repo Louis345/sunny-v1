@@ -114,7 +114,7 @@ import {
   findCompanionTruthContradictions,
   type CurrentBoardSnapshot,
 } from "./currentBoardSnapshot";
-import { normalizeScreenReport, screenReportLogLine, type ScreenReport } from "./screenReport";
+import { carryScreenMoment, normalizeScreenReport, screenReportLogLine, type ScreenReport } from "./screenReport";
 import { compressGameScreenshotBase64 } from "./compressGameScreenshot";
 import { REWARD_CHARACTER_SVG } from "./canvas/registry";
 import { canvasStatePersistsThroughBargeIn } from "../shared/canvasRenderability";
@@ -966,7 +966,7 @@ export class SessionManager {
       console.warn(" 🎮 [screen] [report] [rejected] malformed");
       return;
     }
-    this.screenReport = report; this.debugRecorder?.recordEvent?.("screen", "report", { ...report }); // saved for learning vs play minutes (2026-11-10)
+    this.screenReport = carryScreenMoment(this.screenReport, report); this.debugRecorder?.recordEvent?.("screen", "report", { ...report }); // saved for learning vs play minutes (2026-11-10)
     console.log(screenReportLogLine(report));
   }
 
