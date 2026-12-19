@@ -11,9 +11,11 @@ import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doorAction
  * /api/bonus. Off unless the server enables it.
  */
 type Stage = "door" | "curtain" | "check" | "waiting" | "lesson" | "practice";
-export type CompanionMoment = { moment: "door" | "reveal" | "progress" | "bar" | "wrapped" | "unlock" | "not-yet"; prize: string; filled: number; total: number } | { moment: "check-open" | "check-closed" };
+export type CompanionMoment = { moment: "door" | "reveal" | "progress" | "bar" | "wrapped" | "unlock" | "passed" | "not-yet"; prize: string; filled: number; total: number; /** She already owns the prize: nothing new is promised. */ owned?: boolean } | { moment: "check-open" | "check-closed" };
 
 const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [${action}] ${result}`);
+/** Told to her companion only when it is so: she already owns the prize, so nothing new is promised. */
+const ownedFact = (data: { owned: boolean }): { owned?: true } => (data.owned ? { owned: true } : {});
 const POLL_MS = 4000;
 const MAX_POLLS = 150; // ten minutes of waiting for the tutor, then stop asking (Law 2)
 
@@ -122,7 +124,7 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
       if (look !== "glowing" || memory.announced) return;
       remember({ announced: true });
       const data = curtainData(next, "reveal");
-      onCompanion({ moment: "door", prize: data.prizeName, filled: data.filled, total: data.total });
+      onCompanion({ moment: "door", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
     }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [door] [refresh-failed]", error));
     return () => { cancelled = true; };
   }, [inHallway, key, refresh, onCompanion, remember]);
@@ -185,7 +187,7 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
     const data = curtainData(next, "reveal", !bigShow);
     log("door", `[opened] phase=${next.phase ?? "none"} meter=${data.filled}/${data.total} show=${bigShow ? "big" : "stage"} wrapped=${data.wrapped} homeworkLocked=${homeworkLocked}`);
     setStage("curtain");
-    onCompanion({ moment: data.wrapped ? "wrapped" : bigShow ? "reveal" : "progress", prize: data.prizeName, filled: data.filled, total: data.total });
+    onCompanion({ moment: data.wrapped ? "wrapped" : bigShow ? "reveal" : "progress", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
     await showCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [curtain] [failed]", error));
     if (bigShow && next.prize) {
       void fetch(`/api/bonus/${encodeURIComponent(childId)}/show-seen`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: next.prize.id }) })
@@ -201,22 +203,24 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
   }, [stage]);
 
   // One check or test per session (owner, 2026-12-09: twenty questions in a row exhausted her). After her mastery test
-  // the stage shows: the win only when the server says the prize was granted (TUTOR-02), the prize with empty bars on
-  // not yet. Never a score.
-  const afterCheck = useCallback(async (result: { outcome?: unknown; unlocked?: unknown } | null) => {
-    remember({ check: true });
-    const outcome = masteryCurtain(result?.outcome);
+  // the stage shows: the win only when the server says the prize was granted (TUTOR-02); the cheer (every bar lit, no
+  // lock opening) for a pass that wins no new prize; the prize with empty bars on not yet. Never a score. A pass does not
+  // use up her one check: the door goes straight on to her next skill, whose first check opens its practice.
+  const afterCheck = useCallback(async (result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null) => {
+    const outcome = masteryCurtain(result?.outcome, result?.unlocked);
+    const passed = outcome === "unlock" || outcome === "cheer";
+    remember({ check: !passed });
     const next = (await refresh()) ?? view;
     if (outcome && next) {
-      const won = outcome === "unlock" && result?.unlocked === true;
-      const meter = won ? { filled: next.meter?.total || 3, total: next.meter?.total || 3, unlocked: true } : next.meter;
-      const data = curtainData({ ...next, meter }, won ? "unlock" : "reveal", true);
-      log("mastery", `[${String(result?.outcome)}] granted=${result?.unlocked === true} stage=${data.mode}`);
+      const total = next.meter?.total || 3;
+      const meter = passed ? { filled: total, total, unlocked: outcome === "cheer" && result?.owned === true } : next.meter;
+      const data = curtainData({ ...next, meter }, outcome, true);
+      log("mastery", `[${String(result?.outcome)}] granted=${result?.unlocked === true} owned=${data.owned} stage=${data.mode}`);
       setStage("curtain");
-      onCompanion({ moment: won ? "unlock" : outcome === "unlock" ? "progress" : "not-yet", prize: data.prizeName, filled: data.filled, total: data.total });
+      onCompanion({ moment: outcome === "unlock" ? "unlock" : outcome === "cheer" ? "passed" : "not-yet", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
       await showCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [mastery] [curtain-failed]", error));
     }
-    log("door", `[check-done] ${outcome ? "mastery test finished" : "check finished"}; one check per session`);
+    log("door", `[check-done] ${passed ? "mastery test passed; the door stays open for her next skill" : outcome ? "mastery test finished; one check per session" : "check finished; one check per session"}`);
     setStage("door");
   }, [onCompanion, refresh, remember, showCurtain, view]);
 
@@ -227,7 +231,7 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
       const data = curtainData({ ...next, meter: result.meter }, result.lit ? "progress" : "reveal", true);
       log("practice", `[set-finished] bar=${result.lit ? "lit" : "none"} meter=${data.filled}/${data.total} wrapped=${data.wrapped}`);
       setStage("curtain");
-      onCompanion({ moment: data.wrapped ? "wrapped" : result.lit ? "bar" : "progress", prize: data.prizeName, filled: data.filled, total: data.total });
+      onCompanion({ moment: data.wrapped ? "wrapped" : result.lit ? "bar" : "progress", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
       await showCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [practice] [curtain-failed]", error));
     }
     setStage("door");
@@ -243,11 +247,11 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: lesson.bonusId, right, total }),
       });
       const finished = (await res.json()) as { before?: { filled: number }; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean } };
-      // The win plays only when the server says the prize was granted (an urgent lesson's meter can do that).
-      const mode = finished.meter.unlocked ? "unlock" : finished.before && finished.before.filled >= finished.meter.filled ? "reveal" : "progress";
+      // A lesson never wins the prize (TUTOR-02: only a passed test does), so this is never the win.
+      const mode = finished.before && finished.before.filled >= finished.meter.filled ? "reveal" : "progress";
       const data = curtainData({ ...view, meter: finished.meter }, mode, true);
       setStage("curtain");
-      onCompanion({ moment: mode === "unlock" ? "unlock" : data.wrapped ? "wrapped" : mode === "progress" ? "bar" : "progress", prize: data.prizeName, filled: finished.meter.filled, total: finished.meter.total });
+      onCompanion({ moment: data.wrapped ? "wrapped" : mode === "progress" ? "bar" : "progress", prize: data.prizeName, filled: finished.meter.filled, total: finished.meter.total, ...ownedFact(data) });
       await showCurtain(data);
     } catch (error) {
       console.error(" 🎮 [bonus-layer] [finish] [failed]", error);
@@ -418,13 +422,13 @@ function PracticeSet({ childId, onQuestion, onDone, onClosed }: { childId: strin
   );
 }
 
-function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; view: BonusView; onProgress: (progress: CheckProgress) => void; onDone: (result: { outcome?: unknown; unlocked?: unknown } | null) => void }) {
+function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; view: BonusView; onProgress: (progress: CheckProgress) => void; onDone: (result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null) => void }) {
   const items = view.items ?? [];
   const done = useRef(new Set(view.answered ?? []));
   const [index, setIndex] = useState(() => Math.max(0, nextOpen(items, done.current, 0)));
   const [answer, setAnswer] = useState("");
   const [sending, setSending] = useState(false);
-  const [sheet, setSheet] = useState<{ rows: SheetRow[]; result: { outcome?: unknown; unlocked?: unknown } | null } | null>(null);
+  const [sheet, setSheet] = useState<{ rows: SheetRow[]; result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null } | null>(null);
   const item = items[index];
   // How far along she is (a count only) and whether her sheet is up, for the screen report.
   useEffect(() => { onProgress(sheet ? "sheet" : { answered: done.current.size, total: items.length }); }, [index, sheet, items.length, onProgress]);
@@ -434,7 +438,7 @@ function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; vi
     if (!item || sending || !canSubmitAnswer(view, answer)) return;
     setSending(true);
     let finished = false;
-    let result: { outcome?: unknown; unlocked?: unknown } | null = null;
+    let result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null = null;
     try {
       const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/answer`, {
         method: "POST", headers: { "content-type": "application/json" },

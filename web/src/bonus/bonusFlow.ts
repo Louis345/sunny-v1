@@ -14,7 +14,7 @@ export type BonusView = {
   prizeCeremonyId?: string;
   bonusId?: string;
   lessonUrl?: string;
-  /** wrapped (TUTOR-02): the meter is full and her test opens on a later day; the stage shows the prize wrapped. */
+  /** unlocked: she already owns this prize (it is won only by passing its test). wrapped (TUTOR-02): the meter is full and her test opens on a later day; the stage shows the prize wrapped. */
   meter?: { filled: number; total: number; unlocked: boolean; wrapped?: boolean };
   prize?: { id: string; name: string; previewVideo: string; poster: string };
   /** TUTOR-01: the tutor door's look, from the server: glowing (a visit is due) or sleeping until nextAt. */
@@ -63,17 +63,22 @@ export function tutorDoorLook(view: BonusView | null, done: SessionDone): "glowi
   return doorAction(view, done) === "none" ? "sleeping" : "glowing";
 }
 
-/** After a mastery test (TUTOR-01): a pass plays the unlock; not yet shows the prize again with its empty bars. Never a score. */
-export function masteryCurtain(outcome: unknown): "unlock" | "reveal" | null {
-  return outcome === "passed" ? "unlock" : outcome === "not-yet" ? "reveal" : null;
+/**
+ * After a mastery test: a pass plays the unlock only when the server says the prize was granted (TUTOR-02); a pass that
+ * wins no new prize (she already owns it) plays the cheer; not yet shows the prize again with its empty bars. Never a score.
+ */
+export function masteryCurtain(outcome: unknown, granted: unknown): "unlock" | "cheer" | "reveal" | null {
+  return outcome === "passed" ? (granted === true ? "unlock" : "cheer") : outcome === "not-yet" ? "reveal" : null;
 }
 
 /**
  * "reveal" plays before she enters a bonus: the prize with the bars she has already lit. "progress" lights a new bar;
- * "unlock" is the win. quick (TUTOR-02): the stage appears at once, with no big show. wrapped: the prize is wrapped with
- * a sleeping moon (full meter, test on a later day); the win is never quick or wrapped.
+ * "unlock" is the win; "cheer" is a pass that wins no new prize. quick (TUTOR-02): the stage appears at once, with no big
+ * show. wrapped: the prize is wrapped with a sleeping moon (full meter, test on a later day); the win is never quick or
+ * wrapped. owned: she already has this prize, so it is drawn as hers (never wrapped) and nothing new is promised.
  */
-export function curtainData(view: BonusView, mode: "reveal" | "progress" | "unlock", quick = false) {
+export function curtainData(view: BonusView, mode: "reveal" | "progress" | "unlock" | "cheer", quick = false) {
+  const owned = Boolean(view.meter?.unlocked) && mode !== "unlock";
   const total = view.meter?.total || 3;
   const filled = Math.min(view.meter?.filled ?? 0, total);
   return {
@@ -87,7 +92,8 @@ export function curtainData(view: BonusView, mode: "reveal" | "progress" | "unlo
     total,
     mode,
     quick: quick && mode !== "unlock",
-    wrapped: Boolean(view.meter?.wrapped) && mode !== "unlock",
+    wrapped: Boolean(view.meter?.wrapped) && mode !== "unlock" && mode !== "cheer" && !owned,
+    owned,
   };
 }
 

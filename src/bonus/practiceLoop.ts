@@ -1,12 +1,15 @@
-import { BLIND_CHECKPOINTS, generateBlindCheck, gradeBlindAnswer, isBlindCheckpoint, practiceDraft, type BlindCheckSkill } from "./blindCheck";
-import { bonusSkills, taken, type BonusState } from "./bonusPhase";
-import { notYets } from "./tutorDoor";
+import { BLIND_CHECKPOINTS, generateBlindCheck, gradeBlindAnswer, practiceDraft, type BlindCheckSkill } from "./blindCheck";
+import { bonusSkills, openLesson, runCheckpoint, runId, taken, type BonusState } from "./bonusPhase";
+import { REVIEW_PLACES, REVIEW_TYPES, reviewDue, settleReview, type ReviewRow } from "./retention";
+import { checkPrompts, currentLoop, missedPrompts, notYets } from "./tutorDoor";
 
 /**
  * Practice sets and the 5-bar meter (TUTOR-02 part 1, docs/tickets/session-2026-12-19/TUTOR-02-practice-as-much-as-she-wants.md).
  * Pure: state in, state out. Code writes and grades every practice question; no AI call. A finished set lights one bar,
  * a finished tutor lesson lights one bar, and a full meter opens the mastery test on a later local day.
  * Sets live in their own field (state.practice), never in cycle.finished, so practice never moves the lesson gaps.
+ * After a not-yet, practice lights only 4 of the 5 bars: one waits for a finished lesson (lessonOwed). When a passed
+ * skill's review is due, 3 of a set's 10 questions are on that skill (retention.ts).
  */
 export const METER_BARS = 5;
 export const SET_SIZE = 10;
@@ -16,7 +19,7 @@ const SLOT_ORDER = [0, 1, 6, 2, 3, 7, 4, 8, 5, 9];
 const RETURN_AFTER = 2;
 const MAX_CARRY = 3;
 
-export type PracticeItem = { id: string; slot: number; prompt: string; transfer: "near" | "far"; answer: number };
+export type PracticeItem = { id: string; slot: number; prompt: string; transfer: "near" | "far"; answer: number; /** A review question on a passed skill. */ review?: boolean };
 export type OpenSet = {
   setId: string;
   skill: BlindCheckSkill;
@@ -26,8 +29,10 @@ export type OpenSet = {
   /** The questions shown so far, the one on her screen last. The answers stay on the server. */
   items: PracticeItem[];
   answers: { itemId: string; response: string; correct: boolean; answeredAt: string }[];
+  /** The passed skill reviewed in this set, and the places (0-based) of its 3 questions. Absent = no review. */
+  review?: { id: string; runId: string; skill: BlindCheckSkill; at: number[] };
 };
-export type FinishedSet = { setId: string; skill: BlindCheckSkill; finishedAt: string; right: number; total: number; lit: boolean; last: { itemId: string; correct: boolean } };
+export type FinishedSet = { setId: string; skill: BlindCheckSkill; finishedAt: string; right: number; total: number; lit: boolean; last: { itemId: string; correct: boolean }; review?: { id: string; skill: BlindCheckSkill; right: number; total: number } };
 export type PracticeState = {
   /** Sets ever started (names the next one). */
   started: number;
@@ -38,8 +43,10 @@ export type PracticeState = {
   carry: number[];
   /** Every practice question she has been shown, by skill: tests and later practice avoid them. */
   prompts: Partial<Record<BlindCheckSkill, string[]>>;
-  /** Questions that had to reuse numbers because the skill ran out of new ones. */
+  /** Questions that had to reuse a fact because the skill ran out of new ones. */
   reused: number;
+  /** Questions that repeated one she missed on a test. Counted on its own; expected to stay 0. */
+  repeatedMissed?: number;
 };
 export type SetView = { setId: string; index: number; total: number; marks: boolean[]; item: { id: string; prompt: string; transfer: "near" | "far" } };
 
@@ -50,63 +57,86 @@ export function localDay(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-/** Her bars in the current loop: finished sets plus finished lessons, 5 at most; fullAt = when the fifth one lit. */
-export function loopBars(state: BonusState): { filled: number; total: number; lessons: number; sets: number; fullAt: string | null } {
-  const lessons = (state.cycle?.finished ?? []).map((row) => row.finishedAt);
-  const sets = practiceOf(state).sets.map((row) => row.finishedAt);
-  const times = [...lessons, ...sets].sort();
-  return { filled: Math.min(METER_BARS, times.length), total: METER_BARS, lessons: lessons.length, sets: sets.length, fullAt: times[METER_BARS - 1] ?? null };
+/**
+ * After a not-yet, one bar of this meter waits for a finished lesson (TUTOR-02): practice lights only 4. Scoped to the
+ * skill and loop being taught, so a first loop and a fresh skill are never held. It lets go, so she is never stuck, when
+ * no lesson could be built for this loop (state.noLesson), or when she opened the lesson on an earlier day and it never
+ * finished (a page that broke while she played it).
+ */
+export function lessonOwed(state: BonusState, now?: Date): boolean {
+  const skills = bonusSkills(state);
+  if (!skills || notYets(state, skills.taught) === 0 || (state.cycle?.finished.length ?? 0) > 0) return false;
+  if (state.noLesson?.runId === runId(state) && state.noLesson.loop === currentLoop(state)) return false;
+  const left = openLesson(state)?.startedAt;
+  return !(left && now && localDay(new Date(left)) < localDay(now));
 }
 
+/** Her bars in the current loop: finished lessons plus the sets that lit a bar, 5 at most; fullAt = when the fifth one lit. */
+export function loopBars(state: BonusState, now?: Date): { filled: number; total: number; lessons: number; sets: number; fullAt: string | null } {
+  const lessons = (state.cycle?.finished ?? []).map((row) => row.finishedAt);
+  const lit = practiceOf(state).sets.filter((row) => row.lit).map((row) => row.finishedAt).sort();
+  const sets = lessonOwed(state, now) ? lit.slice(0, METER_BARS - 1) : lit;
+  // After a not-yet the meter is full only once the lesson is in: sets finished before it fill 4 bars at most.
+  const first = lessons.length && skillNotYets(state) > 0 ? [...lessons].sort()[0]! : null;
+  const counted = first ? [...sets.filter((at) => at <= first).slice(0, METER_BARS - 1), ...sets.filter((at) => at > first)] : sets;
+  const times = [...lessons, ...counted].sort();
+  return { filled: Math.min(METER_BARS, times.length), total: METER_BARS, lessons: lessons.length, sets: counted.length, fullAt: times[METER_BARS - 1] ?? null };
+}
+
+const skillNotYets = (state: BonusState) => { const skills = bonusSkills(state); return skills ? notYets(state, skills.taught) : 0; };
+
 /**
- * Only a full meter opens the test. null = not full (or no test here: passed, urgent focus, no skill); "lesson" = full,
- * but after a not-yet this meter still needs one finished tutor lesson; "tomorrow" = full today, the test opens on a
- * later local day; "open" = the test is due.
+ * Only a full meter opens the test. null = not full (or no test here: urgent focus, no skill); "tomorrow" = full today,
+ * the test opens on a later local day; "open" = the test is due.
  */
-export function testWait(state: BonusState, now: Date): "open" | "tomorrow" | "lesson" | null {
-  const skills = bonusSkills(state);
-  if (!skills || state.passed || state.focus) return null;
-  const bars = loopBars(state);
+export function testWait(state: BonusState, now: Date): "open" | "tomorrow" | null {
+  if (!bonusSkills(state) || state.focus) return null;
+  const bars = loopBars(state, now);
   if (bars.filled < METER_BARS || !bars.fullAt) return null;
-  if (notYets(state, skills.taught) > 0 && bars.lessons < 1) return "lesson";
   return localDay(now) > localDay(new Date(bars.fullAt)) ? "open" : "tomorrow";
 }
 
-/** What her stage shows: always 5 bars; wrapped = full, waiting for tomorrow's test (never the win). */
-export function prizeMeter(state: BonusState, now: Date): { filled: number; total: number; unlocked: boolean; wrapped: boolean } {
-  const unlocked = Boolean(state.passed);
-  return { filled: unlocked ? METER_BARS : loopBars(state).filled, total: METER_BARS, unlocked, wrapped: testWait(state, now) === "tomorrow" };
+/** What her stage shows: always 5 bars; unlocked = she already owns this prize; wrapped = full, waiting for tomorrow's test (never the win). */
+export function prizeMeter(state: BonusState, now: Date, owned: boolean): { filled: number; total: number; unlocked: boolean; wrapped: boolean } {
+  return { filled: loopBars(state, now).filled, total: METER_BARS, unlocked: owned, wrapped: testWait(state, now) === "tomorrow" };
 }
 
 /**
- * Practice is open once her day-0 check on the taught skill is done (the comparison check may still be owed). Closed
- * during an urgent focus, on a passed skill, and while a check or test she left partway is waiting to be finished.
+ * Practice is open once her day-0 check on the skill of this run is done (the comparison check may still be owed). Closed
+ * during an urgent focus, with no skill picked, and while a check or test she left partway is waiting to be finished.
  */
 export function practiceOpen(state: BonusState): boolean {
   const skills = bonusSkills(state);
-  return Boolean(skills && !state.focus && !state.passed && !state.partial && taken(state, "day0", skills.taught));
+  return Boolean(skills && !state.focus && !state.partial && taken(state, runCheckpoint("day0", runId(state)), skills.taught));
 }
 
-/** Everything a practice question on this skill avoids: the day 0/7/14/30 pools, her other tests, and all earlier practice. */
+/** Everything a practice question on this skill avoids: her checks on it, all earlier practice, and (first run) the day 0/7/14/30 pools still to come. */
 function metPrompts(state: BonusState, skill: BlindCheckSkill): Set<string> {
-  const met = new Set<string>(practiceOf(state).prompts[skill] ?? []);
-  for (const checkpoint of BLIND_CHECKPOINTS) for (const item of generateBlindCheck({ childId: state.childId, skill, checkpoint }).items) met.add(item.prompt);
-  for (const row of state.checks) if (row.skill === skill && !isBlindCheckpoint(row.checkpoint)) for (const answer of row.answers) if (answer.prompt) met.add(answer.prompt);
+  const met = new Set<string>([...(practiceOf(state).prompts[skill] ?? []), ...checkPrompts(state, skill)]);
+  if (runId(state) === "r1" && skill === bonusSkills(state)?.taught) {
+    for (const checkpoint of BLIND_CHECKPOINTS) for (const item of generateBlindCheck({ childId: state.childId, skill, checkpoint }).items) met.add(item.prompt);
+  }
   return met;
 }
 
-/** Writes the question for the set's next place and saves its prompt; a reuse is counted and logged, never an error. */
+const isReview = (open: OpenSet, index: number) => Boolean(open.review?.at.includes(index));
+
+/** Writes the question for the set's next place and saves its prompt; a reused fact is counted and logged, never an error. */
 function withNextItem(state: BonusState, practice: PracticeState, open: OpenSet): PracticeState {
   const index = open.items.length;
   const slot = open.slots[index]!;
-  const draft = practiceDraft({ childId: state.childId, skill: open.skill, tag: `${open.setId}|${index}`, slot, seen: metPrompts({ ...state, practice }, open.skill) });
-  if (draft.reused) console.warn(` 🎮 [practice] [item] [reused] child=${state.childId} skill=${open.skill} set=${open.setId} question=${index + 1} reused_total=${practice.reused + 1}`);
-  const item: PracticeItem = { id: `${open.setId}:${index + 1}`, slot, prompt: draft.prompt, transfer: draft.transfer, answer: draft.answer };
+  const review = isReview(open, index);
+  const skill = review ? open.review!.skill : open.skill;
+  const draft = practiceDraft({ childId: state.childId, skill, tag: `${open.setId}|${index}`, slot, seen: metPrompts({ ...state, practice }, skill), never: missedPrompts(state, skill) });
+  if (draft.reused) console.warn(` 🎮 [practice] [item] [reused-fact] child=${state.childId} skill=${skill} set=${open.setId} question=${index + 1} reused_total=${practice.reused + 1}`);
+  if (draft.repeated) console.error(` 🎮 [practice] [item] [repeated-missed-question] child=${state.childId} skill=${skill} set=${open.setId} question=${index + 1}`);
+  const item: PracticeItem = { id: `${open.setId}:${index + 1}`, slot, prompt: draft.prompt, transfer: draft.transfer, answer: draft.answer, ...(review ? { review: true } : {}) };
   return {
     ...practice,
     open: { ...open, items: [...open.items, item] },
-    prompts: { ...practice.prompts, [open.skill]: [...(practice.prompts[open.skill] ?? []), draft.prompt] },
+    prompts: { ...practice.prompts, [skill]: [...(practice.prompts[skill] ?? []), draft.prompt] },
     reused: practice.reused + (draft.reused ? 1 : 0),
+    ...(draft.repeated ? { repeatedMissed: (practice.repeatedMissed ?? 0) + 1 } : {}),
   };
 }
 
@@ -115,20 +145,27 @@ export function setView(open: OpenSet): SetView {
   return { setId: open.setId, index: open.answers.length, total: SET_SIZE, marks: open.answers.map((a) => a.correct), item: { id: item.id, prompt: item.prompt, transfer: item.transfer } };
 }
 
-/** Her set in progress (she keeps her place), or a new one: the types she missed last time come first. */
+/**
+ * Her set in progress (she keeps her place), or a new one: the types she missed last time come first. When a passed
+ * skill's review is due (the most overdue one), 3 of the 10 places are review questions on it.
+ */
 export function openSet(state: BonusState, now: Date): { state: BonusState; started: boolean } {
   const practice = practiceOf(state);
   if (practice.open) return { state, started: false };
   const skill = bonusSkills(state)!.taught;
   const carry = [...new Set(practice.carry)].filter((slot) => SLOT_ORDER.includes(slot));
-  const open: OpenSet = { setId: `s${practice.started + 1}`, skill, startedAt: now.toISOString(), slots: [...carry, ...SLOT_ORDER.filter((slot) => !carry.includes(slot))], items: [], answers: [] };
+  const types = [...carry, ...SLOT_ORDER.filter((slot) => !carry.includes(slot))];
+  const due = reviewDue(state, now);
+  const review = due ? { id: `review-${due.reviews.length + 1}@${due.runId}`, runId: due.runId, skill: due.skill, at: [...REVIEW_PLACES] as number[] } : undefined;
+  const slots = review ? Array.from({ length: SET_SIZE }, (_, i) => (review.at.includes(i) ? REVIEW_TYPES[review.at.indexOf(i)]! : types.shift()!)) : types;
+  const open: OpenSet = { setId: `s${practice.started + 1}`, skill, startedAt: now.toISOString(), slots, items: [], answers: [], ...(review ? { review } : {}) };
   return { state: { ...state, practice: withNextItem(state, { ...practice, started: practice.started + 1, carry: [] }, open) }, started: true };
 }
 
 export type SetAnswer =
   | { ok: false; status: 400 | 409; error: string }
   | { ok: true; state: BonusState; changed: boolean; correct: boolean; finished: false; set: SetView }
-  | { ok: true; state: BonusState; changed: boolean; correct: boolean; finished: true; lit: boolean; done: FinishedSet };
+  | { ok: true; state: BonusState; changed: boolean; correct: boolean; finished: true; lit: boolean; done: FinishedSet; review?: { row: ReviewRow; skill: BlindCheckSkill; waitDays: number } };
 
 /**
  * One answer, graded here. Blank is refused. The same answer sent again changes nothing and gets the same reply, so a
@@ -153,17 +190,32 @@ export function answerSet(state: BonusState, input: { setId: string; itemId: str
   const answers = [...open.answers, { itemId: item.id, response: input.response.trim().slice(0, 20), correct, answeredAt: now.toISOString() }];
   const slots = [...open.slots];
   let carry = practice.carry;
-  if (!correct) {
-    if (index + RETURN_AFTER < SET_SIZE) slots[index + RETURN_AFTER] = item.slot;
+  // A miss on the skill being taught comes back (never in a review's place). A review miss is not one of those.
+  if (!correct && !isReview(open, index)) {
+    const back = slots.findIndex((_, i) => i >= index + RETURN_AFTER && !isReview(open, i));
+    if (back >= 0) slots[back] = item.slot;
     carry = [...carry.filter((slot) => slot !== item.slot), item.slot].slice(-MAX_CARRY);
   }
   if (answers.length < SET_SIZE) {
     const next = withNextItem(state, { ...practice, carry }, { ...open, slots, answers });
     return { ok: true, state: { ...state, practice: next }, changed: true, correct, finished: false, set: setView(next.open!) };
   }
+  const taught = answers.filter((_, i) => !isReview(open, i));
+  // Her review answers settle the passed skill's next wait; they are not part of this set's score on the taught skill.
+  const reviewed = open.review
+    ? settleReview(state, { runId: open.review.runId, id: open.review.id, setId: open.setId, answers: open.review.at.map((i) => ({ prompt: open.items[i]!.prompt, response: answers[i]!.response, correct: answers[i]!.correct })) }, now)
+    : null;
+  const barsBefore = loopBars(state, now).filled;
   const row: FinishedSet = {
-    setId: open.setId, skill: open.skill, finishedAt: now.toISOString(), right: answers.filter((a) => a.correct).length, total: SET_SIZE,
-    lit: loopBars(state).filled < METER_BARS, last: { itemId: item.id, correct },
+    setId: open.setId, skill: open.skill, finishedAt: now.toISOString(), right: taught.filter((a) => a.correct).length, total: taught.length,
+    lit: true, last: { itemId: item.id, correct },
+    ...(reviewed?.row ? { review: { id: reviewed.row.id, skill: open.review!.skill, right: reviewed.row.right, total: reviewed.row.total } } : {}),
   };
-  return { ok: true, state: { ...state, practice: { ...practice, carry, open: null, sets: [...practice.sets, row] } }, changed: true, correct, finished: true, lit: row.lit, done: row };
+  const next = (lit: boolean): BonusState => ({ ...(reviewed?.state ?? state), practice: { ...practice, carry, open: null, sets: [...practice.sets, { ...row, lit }] } });
+  // One rule for the bar (loopBars): the set lit one if the meter grew with it.
+  const lit = loopBars(next(true), now).filled > barsBefore;
+  return {
+    ok: true, state: next(lit), changed: true, correct, finished: true, lit, done: { ...row, lit },
+    ...(reviewed?.row ? { review: { row: reviewed.row, skill: open.review!.skill, waitDays: reviewed.waitDays! } } : {}),
+  };
 }

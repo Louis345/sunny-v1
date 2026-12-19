@@ -165,11 +165,11 @@ describe("the curtains", () => {
     await waitFor(() => expect(sent.find((row) => row.url.endsWith("/show-seen"))?.body).toEqual({ prizeId: "game:lab" }));
   });
 
-  it("a passed test plays the win only when the server says the prize was granted", async () => {
+  it("a passed test plays the win only when the server says the prize was granted; otherwise a cheer, and the door stays open for her next skill", async () => {
     const items = [{ id: "rounding:mastery-1:1", prompt: "Round 46 to the nearest ten.", transfer: "near" as const }];
     const view = { ...base, practice: false, phase: "check", kind: "mastery", checkpoint: "mastery-1", skill: "rounding", items, meter: { filled: 5, total: 5, unlocked: false, wrapped: false } };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url.endsWith("/answer")) return new Response(JSON.stringify({ saved: true, finished: true, outcome: "passed", unlocked: false }), { status: 200 });
+      if (url.endsWith("/answer")) return new Response(JSON.stringify({ saved: true, finished: true, outcome: "passed", unlocked: false, owned: true }), { status: 200 });
       return new Response(JSON.stringify(view), { status: 200 });
     }));
     const onCompanion = vi.fn();
@@ -180,5 +180,10 @@ describe("the curtains", () => {
     await waitFor(() => expect(curtains.length).toBeGreaterThanOrEqual(2));
     expect(curtains.some((data) => data.mode === "unlock")).toBe(false);
     expect(onCompanion).not.toHaveBeenCalledWith(expect.objectContaining({ moment: "unlock" }));
+    // An honest positive moment: every bar lit, the prize shown as already hers, and her companion told she passed.
+    expect(curtains[curtains.length - 1]).toMatchObject({ mode: "cheer", owned: true, filled: 5, total: 5 });
+    expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "passed", owned: true }));
+    // The pass does not use up her one check this session: her next skill's first check can open, then practice.
+    await waitFor(async () => expect((await screen.findByRole("button", { name: "tutor door" })).getAttribute("data-state")).toBe("glowing"));
   });
 });
