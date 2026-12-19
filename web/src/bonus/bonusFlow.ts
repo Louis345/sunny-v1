@@ -16,7 +16,27 @@ export type BonusView = {
   lessonUrl?: string;
   meter?: { filled: number; total: number; unlocked: boolean };
   prize?: { id: string; name: string; previewVideo: string; poster: string };
+  /** TUTOR-01: the tutor door's look, from the server: glowing (a visit is due) or sleeping until nextAt. */
+  door?: { state: "glowing" | "sleeping"; nextAt?: string };
+  /** TUTOR-01: this check is the mastery test that ends a loop, or a retention check after a pass. */
+  kind?: "mastery" | "retention";
 };
+
+/**
+ * The tutor door's look (TUTOR-01): absent when the bonus is off; sleeping when the server says the next visit is days
+ * away or she already had her one visit this session (resting); otherwise as the server says.
+ */
+export function tutorDoorLook(view: BonusView | null, resting: boolean): "glowing" | "sleeping" | null {
+  if (!view?.enabled) return null;
+  if (resting) return "sleeping";
+  if (view.door) return view.door.state;
+  return starAction(view) === "none" ? "sleeping" : "glowing";
+}
+
+/** After a mastery test (TUTOR-01): a pass plays the unlock; not yet shows the prize again with its empty bars. Never a score. */
+export function masteryCurtain(outcome: unknown): "unlock" | "reveal" | null {
+  return outcome === "passed" ? "unlock" : outcome === "not-yet" ? "reveal" : null;
+}
 
 /** The curtains open once per session when there is something for her to do. */
 export function shouldOpenCurtains(view: BonusView | null, alreadyOpened: boolean): boolean {
@@ -44,7 +64,7 @@ export function curtainData(view: BonusView, mode: "reveal" | "progress" | "unlo
   };
 }
 
-/** What a tap on the star does. */
+/** What a tap on the tutor door does (it was the star before TUTOR-01). */
 export function starAction(view: BonusView | null): "check" | "wait" | "lesson" | "none" {
   if (!view?.enabled) return "none";
   if (view.phase === "check") return "check";

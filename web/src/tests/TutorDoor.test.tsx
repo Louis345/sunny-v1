@@ -1,0 +1,159 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BonusLayer, forgetBonusSessions } from "../bonus/BonusLayer";
+import { tutorDoorLook } from "../bonus/bonusFlow";
+
+afterEach(forgetBonusSessions); // each case is a fresh session (the once-per-session state lives outside the layer)
+
+/**
+ * TUTOR-01 lab invariant (docs/tickets/session-2026-12-19/TUTOR-01-the-tutor-door.md): a child whose homework doors were
+ * all locked had nothing to do, and the bonus star could not reach her (it dropped only after a finished board stop).
+ * Logs showed `[subject-door] [refused]`, which looks correct; the lab had no invariant that a hallway offers an open
+ * door while review is due. The star is gone: the tutor's visits are a door in her hallway, beside the subject doors.
+ * It keeps the star's rules (BONUS-01): never over an activity, announced once per session, one visit per session.
+ */
+const prize = { id: "game:chess", name: "Chess", previewVideo: "/v.webm", poster: "/p.jpg" };
+const items = [{ id: "rounding:day0:1", prompt: "Round 46 to the nearest ten.", transfer: "near" as const }];
+
+function stubBonus(view: Record<string, unknown> = { phase: "check", checkpoint: "day0", skill: "rounding", items, door: { state: "glowing" } }, answer: Record<string, unknown> = { saved: true, finished: true }) {
+  const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+    if (url.endsWith("/answer")) return new Response(JSON.stringify(answer), { status: 200 });
+    if (url.endsWith("/door-opened")) return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    return new Response(JSON.stringify({ enabled: true, meter: { filled: 0, total: 3, unlocked: false }, prize, ...view }), { status: 200 });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+const door = () => screen.findByRole("button", { name: "tutor door" });
+
+async function finishOneCheck() {
+  { const tap = await door(); await act(async () => { fireEvent.click(tap); }); }
+  await screen.findByText("Round 46 to the nearest ten.");
+  fireEvent.click(screen.getByRole("button", { name: "4" }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
+  await waitFor(() => expect(screen.queryByText("Round 46 to the nearest ten.")).toBeNull());
+}
+
+describe("the tutor door's look", () => {
+  it("glows when a visit is due, sleeps when the next is days away or she already visited this session, and is absent when off", () => {
+    expect(tutorDoorLook({ enabled: true, phase: "ready", door: { state: "glowing" } }, false)).toBe("glowing");
+    expect(tutorDoorLook({ enabled: true, phase: "waiting", door: { state: "sleeping", nextAt: "2026-12-22T00:00:00.000Z" } }, false)).toBe("sleeping");
+    expect(tutorDoorLook({ enabled: true, phase: "ready", door: { state: "glowing" } }, true)).toBe("sleeping");
+    expect(tutorDoorLook({ enabled: false }, false)).toBeNull();
+    expect(tutorDoorLook(null, false)).toBeNull();
+  });
+});
+
+describe("the tutor door in her hallway", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("shows only in the hallway, never over her board or an activity", async () => {
+    stubBonus();
+    const view = render(<BonusLayer childId="door-child-a" inHallway onCompanion={vi.fn()} />);
+    expect((await door()).getAttribute("data-state")).toBe("glowing");
+    view.rerender(<BonusLayer childId="door-child-a" inHallway={false} onCompanion={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "tutor door" })).toBeNull();
+  });
+
+  it("is not drawn at all when the bonus is off for her, and says so to the hallway", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ enabled: false }), { status: 200 })));
+    const onDoorChange = vi.fn();
+    render(<BonusLayer childId="door-child-off" inHallway onCompanion={vi.fn()} onDoorChange={onDoorChange} />);
+    await tick();
+    expect(screen.queryByRole("button", { name: "tutor door" })).toBeNull();
+    expect(onDoorChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("tells the hallway it has a door when the bonus is on", async () => {
+    stubBonus();
+    const onDoorChange = vi.fn();
+    render(<BonusLayer childId="door-child-on" inHallway={false} onCompanion={vi.fn()} onDoorChange={onDoorChange} />);
+    await waitFor(() => expect(onDoorChange).toHaveBeenLastCalledWith(true));
+  });
+
+  it("her companion hears about the glowing door once per session, however often the hallway is drawn", async () => {
+    stubBonus();
+    const onCompanion = vi.fn();
+    const first = render(<BonusLayer childId="door-child-b" inHallway onCompanion={onCompanion} />);
+    await door();
+    await waitFor(() => expect(onCompanion.mock.calls.filter(([m]) => m.moment === "door")).toHaveLength(1));
+    first.unmount();
+    render(<BonusLayer childId="door-child-b" inHallway onCompanion={onCompanion} />);
+    await door();
+    await tick();
+    expect(onCompanion.mock.calls.filter(([m]) => m.moment === "door")).toHaveLength(1);
+  });
+
+  it("records the visit, with whether her homework doors were all locked", async () => {
+    const fetchMock = stubBonus();
+    render(<BonusLayer childId="door-child-f" inHallway homeworkLocked onCompanion={vi.fn()} />);
+    { const tap = await door(); await act(async () => { fireEvent.click(tap); }); }
+    const sent = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/door-opened"));
+    expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ homeworkLocked: true });
+  });
+
+  it("after one visit the door sleeps for the rest of the session, and glows again next session", async () => {
+    stubBonus();
+    const view = render(<BonusLayer childId="door-child-c" sessionId="session-1" inHallway onCompanion={vi.fn()} />);
+    await finishOneCheck();
+    expect((await door()).getAttribute("data-state")).toBe("sleeping");
+    { const tap = await door(); await act(async () => { fireEvent.click(tap); }); } // a sleeping door does not open
+    expect(screen.queryByText("Round 46 to the nearest ten.")).toBeNull();
+    view.rerender(<BonusLayer childId="door-child-c" sessionId="session-2" inHallway onCompanion={vi.fn()} />);
+    await waitFor(async () => expect((await door()).getAttribute("data-state")).toBe("glowing"));
+  });
+
+  it("a sleeping door (next visit days away) does not open", async () => {
+    stubBonus({ phase: "waiting", nextAt: "2026-12-22T00:00:00.000Z", door: { state: "sleeping", nextAt: "2026-12-22T00:00:00.000Z" } });
+    const onCompanion = vi.fn();
+    render(<BonusLayer childId="door-child-g" inHallway onCompanion={onCompanion} />);
+    expect((await door()).getAttribute("data-state")).toBe("sleeping");
+    { const tap = await door(); await act(async () => { fireEvent.click(tap); }); }
+    expect(onCompanion.mock.calls.some(([m]) => m.moment === "reveal")).toBe(false);
+  });
+
+  it("not yet on the mastery test: she sees the prize again with empty bars, never a score", async () => {
+    stubBonus({ phase: "check", checkpoint: "mastery-1", skill: "rounding", kind: "mastery", items, door: { state: "glowing" } }, { saved: true, finished: true, outcome: "not-yet" });
+    const onCompanion = vi.fn();
+    render(<BonusLayer childId="door-child-h" inHallway onCompanion={onCompanion} />);
+    await finishOneCheck();
+    await waitFor(() => expect(onCompanion.mock.calls.some(([m]) => m.moment === "not-yet")).toBe(true));
+    expect(document.body.textContent ?? "").not.toMatch(/\d+\s*(\/|of)\s*10/);
+    expect(onCompanion.mock.calls.some(([m]) => m.moment === "unlock")).toBe(false);
+  });
+
+  it("a pass on the mastery test plays the unlock", async () => {
+    stubBonus({ phase: "check", checkpoint: "mastery-1", skill: "rounding", kind: "mastery", items, door: { state: "glowing" } }, { saved: true, finished: true, outcome: "passed", unlocked: true });
+    const onCompanion = vi.fn();
+    render(<BonusLayer childId="door-child-i" inHallway onCompanion={onCompanion} />);
+    await finishOneCheck();
+    await waitFor(() => expect(onCompanion.mock.calls.some(([m]) => m.moment === "unlock")).toBe(true));
+  });
+
+  it("a tap that loses the race to leaving the hallway never opens the curtain over her board", async () => {
+    const plain = stubBonus();
+    const impl = plain.getMockImplementation()!;
+    const onCompanion = vi.fn();
+    const view = render(<BonusLayer childId="door-child-d" inHallway onCompanion={onCompanion} />);
+    const tap = await door();
+    let answer: () => void = () => {};
+    plain.mockImplementation((url: string) => new Promise<Response>((done) => { answer = () => { void impl(url).then(done); }; }));
+    fireEvent.click(tap); // she taps the door ...
+    view.rerender(<BonusLayer childId="door-child-d" inHallway={false} onCompanion={onCompanion} />); // ... and a subject door opens first
+    await act(async () => { answer(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(onCompanion.mock.calls.some(([m]) => m.moment === "reveal")).toBe(false);
+    expect(screen.queryByText("Round 46 to the nearest ten.")).toBeNull();
+  });
+
+  it("the App draws the bonus beside her hallway, not on her board (the star no longer drops onto boards)", () => {
+    const app = readFileSync(resolve(process.cwd(), "src/App.tsx"), "utf8");
+    const lines = app.split("\n").filter((row) => row.includes("<BonusLayer "));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("inHallway={subjectHallway.shown}");
+    expect(lines[0]).not.toContain("locallyCompletedPlannerNodeIds");
+  });
+});

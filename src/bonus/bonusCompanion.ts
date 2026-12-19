@@ -23,16 +23,18 @@ export function bonusBoardEventText(event: Record<string, unknown>): string | nu
   const filled = Math.max(0, Math.floor(Number(event.filled) || 0));
   const total = Math.max(0, Math.floor(Number(event.total) || 0));
   switch (event.moment) {
-    case "star":
-      return `[board_event] A beam of light just dropped a glowing bonus star onto her board. It is new; she has never seen one. Tapping it shows the prize she can play for (${prize}) and starts a bonus round. Meter: ${filled} of ${total} bars lit.`;
+    case "door":
+      return `[board_event] Her tutor door in the hallway, beside her subject doors, is glowing: a tutor visit is ready. It has a star on it. Behind it is the prize she is practising for (${prize}) and a meter with ${filled} of ${total} bars lit.`;
     case "reveal":
-      return `[board_event] Right now a bonus is being revealed on her board for the first time. Curtains opened on a stage and showed the prize she is playing for: ${prize}. Under it is a meter with ${total} bars, ${filled} of ${total} lit. Each bonus she finishes lights one bar; when all are lit, ${prize} is hers. A bonus star has just appeared on her board.`;
+      return `[board_event] She opened her tutor door. Curtains opened on a stage and showed the prize she is practising for: ${prize}. Under it is a meter with ${total} bars, ${filled} of ${total} lit. Each tutor visit she finishes lights one bar; then a short test on the skill, and when she passes it, ${prize} is hers.`;
     case "progress":
-      return `[board_event] The bonus curtains opened again on ${prize}. Her meter shows ${filled} of ${total} bars lit. A new bonus star is on her board.`;
+      return `[board_event] The tutor door's curtains opened again on ${prize}. Her meter shows ${filled} of ${total} bars lit.`;
     case "bar":
-      return `[board_event] She just finished a bonus and one more bar lit up: ${filled} of ${total} toward ${prize}.`;
+      return `[board_event] She just finished a tutor visit and one more bar lit up: ${filled} of ${total} toward ${prize}. The door sleeps until her next visit.`;
     case "unlock":
-      return `[board_event] She lit the last bar (${filled} of ${total}). The curtains opened for real: ${prize} is hers now.`;
+      return `[board_event] She passed her test on the skill her tutor taught. The curtains opened for real: ${prize} is hers now.`;
+    case "not-yet":
+      return `[board_event] She finished a test on the skill her tutor is teaching. It is not a pass yet, so her meter starts again from empty and ${prize} is still there for her; her tutor is planning new visits. Her screen showed her no numbers from the test.`;
     default:
       return null;
   }
