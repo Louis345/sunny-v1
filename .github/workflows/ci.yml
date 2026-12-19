@@ -37,7 +37,14 @@ jobs:
       - name: Build (root + web)
         run: npm run build
 
+      # PRs skip the 18 pre-deploy browser/full-flow files (src/testTiers.ts, ~24 min).
+      # Every push to main still runs them, so a break shows up right after merge.
+      - name: Test (Vitest root + web, everyday tier)
+        if: ${{ github.event_name == 'pull_request' }}
+        run: npm test
+
       - name: Test (Vitest root + web, including pre-deploy browser runs)
+        if: ${{ github.event_name != 'pull_request' }}
         run: npm run test:all
 
       - name: Save synthetic Sunny benchmark evidence
