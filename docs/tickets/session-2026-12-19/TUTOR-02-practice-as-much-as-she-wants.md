@@ -32,7 +32,8 @@ by tens, area of rectangles and elapsed time. It knows only what is in her recor
 1. The tutor reads the test she just took: each question she missed and what she answered. (Today it gets only "drill or
    word problem, right or wrong".) Those questions are never used again.
 2. It works out what she is struggling with and writes a Classroom lesson on that. What to teach and how is its call.
-3. Her companion teaches it at the chalkboard. The lesson lights one of the 5 new bars.
+3. Her companion teaches it at the chalkboard. The lesson lights one of the 5 new bars. Practice can light only 4 of them,
+   so one always waits for the lesson.
 4. She fills the rest and takes a new test. Passing it after the lesson is how we see whether the teaching helped.
 
 **Every Classroom lesson is tracked as an intervention**, so we can tell whether it teaches. One record per lesson, kept
@@ -56,9 +57,10 @@ tutor door.
 ## After she passes: spaced repetition until it is mastered
 
 - The skill comes back as 2 or 3 questions inside a normal practice set, after about **3 days, then 7, then 14**.
-- Right: the wait gets longer. Wrong: it goes back to the wait before.
+- 3 questions each time. All right: the next wait is longer. Any wrong: back to the wait before (never under 3 days).
 - Full surprise checks at **day 30 and day 60**. Pass both and the skill is **mastered**: reviews stop.
-- Miss one and the reviews start again at 3 days, and the tutor can pick the skill again. She keeps the prize she won.
+- Miss one and the reviews start again at 3 days, with new day-30 and day-60 checks counted from that miss. The tutor can
+  pick the skill again. She keeps the prize she won.
 - If she is not there on the day, the review waits for her next set.
 - 3, 7 and 14 are starting guesses, to be adjusted from her results.
 
@@ -87,8 +89,9 @@ Fastest win: 5 sets today, pass the test tomorrow.
 - [ ] A full meter shows the wrapped prize, never the win. The test opens the next day, never the same day.
 - [ ] Passing is 8 of 10 with at least 3 of the 4 word problems. Only a pass wins the prize on the stage.
 - [ ] After a "not yet", the tutor gets each missed question with her answer, and no later test reuses those questions.
-- [ ] After a "not yet", the next test needs a finished Classroom lesson among the 5 bars. If the lesson cannot be built,
-      the tutor's usual lesson counts instead, so she is never stuck.
+- [ ] After a "not yet", the next test needs a finished Classroom lesson among the 5 bars. If the lesson cannot be built
+      or breaks while she plays it, the tutor's usual lesson counts instead. If that fails too, practice fills the last bar,
+      so she is never stuck.
 - [ ] Each Classroom lesson leaves one record: the misses, the approach, the test before, the test after, and the day-30
       and day-60 results. The tutor gets these records before it makes the next lesson.
 - [ ] In a Classroom lesson, the answer is never on screen while she is being asked.
