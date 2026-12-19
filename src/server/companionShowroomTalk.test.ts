@@ -1300,3 +1300,13 @@ describe("empty companion reply (audit: no inserted line)", () => {
     expect(source).not.toMatch(/I'm here with you/);
   });
 });
+
+describe("self-look result is a fact, not a line (12/18 duplex review)", () => {
+  it("tells her the picture is coming without suggesting words to say", async () => {
+    const mod = await import("./companionShowroomTalk");
+    const results = mod.selfLookToolResults([{ type: "tool_use", name: mod.LOOK_AT_MYSELF_TOOL, id: "t1" }] as never);
+    const content = String((results[0] as { content: string }).content);
+    expect(content).not.toMatch(/let me look/i);
+    expect(content).toMatch(/picture/i);
+  });
+});

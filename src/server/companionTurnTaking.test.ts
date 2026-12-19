@@ -59,10 +59,6 @@ describe("Elli's spoken-turn rule", () => {
     expect(COMPANION_SPOKEN_TURN_PROMPT).toMatch(/every word you write is spoken aloud/i);
   });
 
-  it("tells Elli the child can talk over her and her words come next", () => {
-    expect(COMPANION_SPOKEN_TURN_PROMPT).toContain("She can talk over you: your reply stops there, and her words come to you next.");
-  });
-
   it("names no child or companion, since it serves every session", () => {
     for (const name of ["Ila", "Reina", "Elli", "Matilda"]) {
       expect(COMPANION_SPOKEN_TURN_PROMPT).not.toContain(name);
@@ -96,5 +92,14 @@ describe("speech before the companion's reply is heard", () => {
     const source = fs.readFileSync(path.join(process.cwd(), "src/server/session-manager.ts"), "utf8");
     expect(source).toContain("preAudioSpeechAction({");
     expect(source).toContain("[turn-taking] [pre-audio]");
+  });
+});
+
+describe("prompt truth (12/18 duplex review)", () => {
+  // The prompt promised "She can talk over you" while the browser stopped sending the mic during her audio,
+  // so the promise almost never held (12 mid-speech interruptions vs 26 before audio in a week).
+  it("never promises she can talk over Elli while the mic is paused during Elli's audio", () => {
+    expect(COMPANION_SPOKEN_TURN_PROMPT).not.toMatch(/can talk over you/i);
+    expect(COMPANION_SPOKEN_TURN_PROMPT).toMatch(/microphone is paused while your voice plays/i);
   });
 });

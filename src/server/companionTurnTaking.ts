@@ -6,7 +6,7 @@ import type { ModelMessage } from "ai";
 export const COMPANION_SPOKEN_TURN_PROMPT = [
   "## Talking live",
   "Every word you write is spoken aloud, and your voice starts as soon as your first sentence is written.",
-  "She can talk over you: your reply stops there, and her words come to you next.",
+  "Her microphone is paused while your voice plays, so she cannot cut in; she answers once you finish.",
 ].join("\n");
 
 /**
