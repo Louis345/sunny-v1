@@ -29,21 +29,27 @@ export function bonusBoardEventText(event: Record<string, unknown>): string | nu
   const prize = String(event.prize ?? "a prize").replace(/[^\p{L}\p{N} '’-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40) || "a prize";
   const filled = Math.max(0, Math.floor(Number(event.filled) || 0));
   const total = Math.max(0, Math.floor(Number(event.total) || 0));
+  // She already owns the prize and no next one is ready (TUTOR-02): nothing new is promised to her.
+  const owned = event.owned === true;
+  const noNew = ` She already won ${prize}, and no new prize is ready yet, so nothing new is promised.`;
+  const shown = owned ? `${prize}, which she already won` : `the prize she is practising for (${prize})`;
   switch (event.moment) {
     case "door":
-      return `[board_event] Her tutor door in the hallway, beside her subject doors, is glowing: a tutor visit is ready. It has a star on it. Behind it is the prize she is practising for (${prize}) and a meter with ${filled} of ${total} bars lit.`;
+      return `[board_event] Her tutor door in the hallway, beside her subject doors, is glowing: a tutor visit is ready. It has a star on it. Behind it is ${shown} and a meter with ${filled} of ${total} bars lit.`;
     case "reveal":
-      return `[board_event] She opened her tutor door. Curtains opened on a stage and showed the prize she is practising for: ${prize}. Under it is a meter with ${total} bars, ${filled} of ${total} lit. Each practice set or tutor lesson she finishes lights one bar. A full meter opens a short test on the skill on a later day, and when she passes it, ${prize} is hers.`;
+      return `[board_event] She opened her tutor door. Curtains opened on a stage and showed ${shown}. Under it is a meter with ${total} bars, ${filled} of ${total} lit. Each practice set or tutor lesson she finishes lights one bar. A full meter opens a short test on the skill on a later day${owned ? `.${noNew}` : `, and when she passes it, ${prize} is hers.`}`;
     case "progress":
-      return `[board_event] She opened her tutor door. The stage shows ${prize} and her meter: ${filled} of ${total} bars lit.`;
+      return `[board_event] She opened her tutor door. The stage shows ${prize} and her meter: ${filled} of ${total} bars lit.${owned ? noNew : ""}`;
     case "bar":
-      return `[board_event] She just finished a practice set or a tutor lesson and one more bar lit up: ${filled} of ${total} toward ${prize}. Her tutor door stays open for more practice.`;
+      return `[board_event] She just finished a practice set or a tutor lesson and one more bar lit up: ${filled} of ${total}${owned ? "" : ` toward ${prize}`}. Her tutor door stays open for more practice.${owned ? noNew : ""}`;
     case "wrapped":
       return `[board_event] All ${total} bars of her meter are lit. On the stage ${prize} is wrapped up with a sleeping moon on it: it is not hers yet. Her test on the skill opens on a later day, and passing it is what wins ${prize}. Her tutor door stays open for more practice.`;
     case "unlock":
       return `[board_event] She passed her test on the skill her tutor taught. The curtains opened for real: ${prize} is hers now.`;
+    case "passed":
+      return `[board_event] She passed her test on the skill her tutor taught. The stage lit all ${total} bars for her. No new prize was won: ${owned ? `she already has ${prize}` : `${prize} is not ready to play yet`}. Her tutor is choosing her next skill, and a new meter starts.`;
     case "not-yet":
-      return `[board_event] She finished a test on the skill her tutor is teaching. It is not a pass yet, so her meter starts again from empty and ${prize} is still there for her; her tutor is planning new visits. Her screen showed her no numbers from the test.`;
+      return `[board_event] She finished a test on the skill her tutor is teaching. It is not a pass yet, so her meter starts again from empty${owned ? "" : ` and ${prize} is still there for her`}; her tutor is planning new visits. Her screen showed her no numbers from the test.${owned ? noNew : ""}`;
     default:
       return null;
   }

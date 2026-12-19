@@ -61,7 +61,7 @@ if (require.main === module) {
     const chart = readChartEvents(childId);
     if (argv.includes("--tutor-door")) {
       const report = tutorDoorReport(readBonusState(childId), readBonusEvents(childId));
-      console.error(` 🎮 [value-report] [tutor-door] [ok] child=${childId} loops=${report.loops.length} passed=${Boolean(report.retention)}`);
+      console.error(` 🎮 [value-report] [tutor-door] [ok] child=${childId} loops=${report.loops.length} passed=${report.retention.length}`);
       process.stdout.write(`${argv.includes("--json") ? JSON.stringify(report, null, 2) : renderTutorDoorReport(report)}\n`);
     } else if (argv.includes("--free-builder")) {
       const from = arg("from"), through = arg("through");

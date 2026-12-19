@@ -67,8 +67,24 @@ describe("prize ceremony and empty answers (BONUS-02 review)", () => {
 describe("the mastery test's curtains (TUTOR-01)", () => {
   it("a pass plays the unlock; not yet shows the prize again with empty bars; a plain check plays none", async () => {
     const { masteryCurtain } = await import("../bonus/bonusFlow");
-    expect(masteryCurtain("passed")).toBe("unlock");
-    expect(masteryCurtain("not-yet")).toBe("reveal");
-    expect(masteryCurtain(undefined)).toBeNull();
+    expect(masteryCurtain("passed", true)).toBe("unlock");
+    expect(masteryCurtain("not-yet", false)).toBe("reveal");
+    expect(masteryCurtain(undefined, false)).toBeNull();
+  });
+
+  // TUTOR-02 part 2: the win plays only when the server granted the prize. A pass without a grant (she already owns it)
+  // still gets its own happy picture, which never says she won it again.
+  it("a pass with no prize granted is a cheer, never the unlock", async () => {
+    const { masteryCurtain } = await import("../bonus/bonusFlow");
+    expect(masteryCurtain("passed", false)).toBe("cheer");
+    expect(masteryCurtain("passed", undefined)).toBe("cheer");
+    expect(masteryCurtain("not-yet", true)).toBe("reveal");
+  });
+
+  it("the stage is told when she already owns the prize, and an owned prize is never shown wrapped", () => {
+    const owned = { enabled: true, prize, meter: { filled: 5, total: 5, unlocked: true, wrapped: true } };
+    expect(curtainData(owned, "reveal", true)).toMatchObject({ owned: true, wrapped: false, quick: true });
+    expect(curtainData(owned, "cheer", true)).toMatchObject({ mode: "cheer", owned: true, quick: true });
+    expect(curtainData({ enabled: true, prize, meter: { filled: 5, total: 5, unlocked: false, wrapped: true } }, "reveal", true)).toMatchObject({ owned: false, wrapped: true });
   });
 });

@@ -152,15 +152,6 @@ export function focusPhase(focus: BonusFocus, now: Date): BonusPhase {
   return { phase: "waiting", nextAt: new Date(dueAt).toISOString() };
 }
 
-/**
- * CHESS-01 (owner, 2026-12-12): in urgent focus the prize is the reward for finishing a tutor session, so one finished
- * urgent lesson earns it; the remaining lessons still fill their bars. The experiment's meter keeps its last-bar rule.
- */
-export const FOCUS_PRIZE_AFTER_LESSONS = 1;
-export function focusPrizeEarned(meter: FocusMeter | null | undefined): meter is FocusMeter {
-  return Boolean(meter && meter.finished.length >= FOCUS_PRIZE_AFTER_LESSONS);
-}
-
 /** One finished urgent lesson fills one bar of the focus meter, whatever the score (same rule as the experiment). */
 export function finishFocusLesson(focus: BonusFocus, finish: BonusFinish): BonusFocus {
   if (!focus.meter) return focus;

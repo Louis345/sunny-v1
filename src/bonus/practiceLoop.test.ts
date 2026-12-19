@@ -104,7 +104,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
   }
 
   it("END TO END, two children: check or lesson, 5 sets, full meter, refused the same day, the test the next day", async () => {
-    const ctx = start();
+    const ctx = start({ pickSkills: vi.fn(async () => ({ taught: "elapsed-time" as const, control: "three-digit-subtraction" as const, why: "next", usage: { inputTokens: 1, outputTokens: 1 } })) });
     // Child A: an old state file (no practice field), a running cycle with a plan of 5 and a ready lesson she has not started.
     writeLesson("child-a", "b1", okLesson, ctx.contextRoot);
     ctx.seed({
@@ -154,15 +154,17 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
       expect(due.items).toHaveLength(10);
       const result = await ctx.takeTest(childId, due);
       expect(result.body).toMatchObject({ finished: true, outcome: "passed", unlocked: true });
-      // After the pass (part 2 changes what follows): no more practice on the passed skill, and nothing crashes.
+      // After the pass (part 2): the tutor picks her next skill, a new meter starts, and practice opens after its day-0 check.
       const after = await ctx.view(childId);
-      expect(after.practice).toBe(false);
-      expect(after.meter).toMatchObject({ filled: 5, total: 5, unlocked: true, wrapped: false });
+      expect(after).toMatchObject({ phase: "check", checkpoint: "day0@r2", skill: "elapsed-time", practice: false });
+      expect(after.meter).toMatchObject({ filled: 0, total: 5, unlocked: true, wrapped: false });
       expect((await ctx.post(`/api/bonus/${childId}/set`)).status).toBe(409);
+      await ctx.takeTest(childId, after);
+      expect((await ctx.post(`/api/bonus/${childId}/set`)).status).toBe(200);
     }
     expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1 + 1);
     b = await ctx.view("child-b");
-    expect(b).toMatchObject({ phase: "check", checkpoint: "day0", skill: "three-digit-subtraction" }); // her owed check is still there
+    expect(b).toMatchObject({ phase: "check", checkpoint: "day0", skill: "three-digit-subtraction", practice: true }); // her owed comparison check is still there
     a = await ctx.view("child-a");
     expect(a.enabled).toBe(true);
   });
@@ -334,12 +336,12 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     for (let n = 0; n < 6; n++) expect((await ctx.playSet("child-b")).finished).toBe(true);
     const state = ctx.state("child-b");
     expect(state.practice!.reused).toBeGreaterThan(0);
-    expect(log.mock.calls.some(([line]) => String(line).includes("[practice] [item] [reused]"))).toBe(true);
+    expect(log.mock.calls.some(([line]) => String(line).includes("[practice] [item] [reused-fact]"))).toBe(true);
     expect(checkItems(state, "multiplication-facts", masteryCheckpoint(1))).toHaveLength(10); // the test still gets written
     log.mockRestore();
   });
 
-  it("after a not-yet the bars reset, and the next test also needs one finished tutor lesson in that meter", async () => {
+  it("after a not-yet the bars reset, and practice lights only 4 of the new 5: one waits for a finished tutor lesson", async () => {
     const ctx = start();
     ctx.seed(childB());
     for (let n = 0; n < 5; n++) await ctx.playSet("child-b");
@@ -360,9 +362,11 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     for (let n = 0; n < 5; n++) await ctx.playSet("child-b");
     ctx.clock.now = new Date("2026-12-21T13:00:00.000Z");
     const waiting = await ctx.view("child-b");
-    expect(waiting.kind).toBeUndefined(); // full bars, but no lesson yet: no test
-    expect(waiting).toMatchObject({ phase: "ready", practice: true, meter: { filled: 5, total: 5, wrapped: false } });
+    expect(waiting.kind).toBeUndefined(); // 5 sets, but no lesson yet: 4 bars and no test
+    expect(waiting).toMatchObject({ phase: "ready", practice: true, meter: { filled: 4, total: 5, wrapped: false } });
     await ctx.post("/api/bonus/child-b/finish", { bonusId: waiting.bonusId, right: 1, total: 1 });
+    expect(await ctx.view("child-b")).toMatchObject({ meter: { filled: 5, total: 5, wrapped: true } }); // the lesson is the fifth bar
+    ctx.clock.now = new Date("2026-12-22T13:00:00.000Z");
     expect(await ctx.view("child-b")).toMatchObject({ phase: "check", kind: "mastery", checkpoint: "mastery-2" });
   });
 

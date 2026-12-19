@@ -103,21 +103,21 @@ describe("the mastery test trigger", () => {
 });
 
 describe("pass and not yet", () => {
-  it("a pass ends the loop: the prize can unlock, and retention checks come at day 30 and day 60 after the pass", () => {
-    // The experiment's own day 7/14/30 checks (from the cycle start) are taken, so only retention is left.
-    const experiment = (["day7", "day14", "day30"] as const).flatMap((checkpoint) => [{ ...day0("division-facts", 5), checkpoint }, { ...day0("elapsed-time", 5), checkpoint }]);
+  it("a pass ends the run: the skill gets its own retention record, the next run starts, and its checks come at day 30 and day 60", () => {
     const base = finishedLessons(started(), ["b1", "b2", "b3"]);
-    const state = { ...base, checks: [...base.checks, ...experiment] };
-    const out = closeLoop(state, masteryRecord(state, 9, 3), new Date(at(5)));
+    const out = closeLoop(base, masteryRecord(base, 9, 3), new Date(at(5)));
     expect(out.outcome).toBe("passed");
-    expect(out.state.passed).toMatchObject({ skill: "division-facts", control: "elapsed-time", loop: 1 });
-    expect(bonusPhase(out.state, new Date(at(6)))).toMatchObject({ phase: "waiting", nextAt: at(35) });
-    expect(tutorDoorView(bonusPhase(out.state, new Date(at(6))))).toEqual({ state: "sleeping", nextAt: at(35) });
+    expect(out.state.retention).toHaveLength(1);
+    expect(out.state.retention![0]).toMatchObject({ runId: "r1", skill: "division-facts", control: "elapsed-time", status: "reviewing", passedAt: at(5) });
+    expect(out.state.run).toBe(2);
+    expect(out.state.loops![0]).toMatchObject({ runId: "r1", outcome: "passed" });
+    expect(bonusSkills(out.state)).toBeNull();
+    expect(bonusPhase(out.state, new Date(at(6)))).toEqual({ phase: "needs-tutor" }); // the door goes on: the tutor picks the next skill
+    expect(tutorMenu(out.state)).not.toContain("division-facts");
     expect(bonusPhase(out.state, new Date(at(35)))).toMatchObject({ phase: "check", checkpoint: "retain30", skill: "division-facts", kind: "retention" });
     const r30 = [{ ...day0("division-facts", 9), checkpoint: "retain30" as const }, { ...day0("elapsed-time", 4), checkpoint: "retain30" as const }];
-    expect(bonusPhase({ ...out.state, checks: [...out.state.checks, ...r30] }, new Date(at(40)))).toMatchObject({ phase: "waiting", nextAt: at(65) });
-    const r60 = r30.map((row) => ({ ...row, checkpoint: "retain60" as const }));
-    expect(bonusPhase({ ...out.state, checks: [...out.state.checks, ...r30, ...r60] }, new Date(at(70))).phase).toBe("complete");
+    expect(bonusPhase({ ...out.state, checks: [...out.state.checks, ...r30] }, new Date(at(40)))).toEqual({ phase: "needs-tutor" });
+    expect(bonusPhase({ ...out.state, checks: [...out.state.checks, ...r30] }, new Date(at(65)))).toMatchObject({ phase: "check", checkpoint: "retain60", skill: "division-facts", kind: "retention" });
   });
 
   it("not yet: the bars reset on the same skill, the tutor plans again, and she gets a new test next time", () => {
@@ -133,7 +133,7 @@ describe("pass and not yet", () => {
     expect(out.state.bonuses.map((row) => row.bonusId)).toEqual(["b1", "b2", "b3"]); // lesson ids keep counting, nothing overwritten
   });
 
-  it("the tutor gets the miss (which items, drill vs word problem), never the items themselves", () => {
+  it("the tutor gets the miss: drill vs word problem, and each question she missed with her answer (TUTOR-02)", () => {
     const state = finishedLessons(started(), ["b1", "b2", "b3"]);
     const record = masteryRecord(state, 6, 1);
     const out = closeLoop(state, record, new Date(at(5)));
@@ -142,8 +142,10 @@ describe("pass and not yet", () => {
     expect(misses[0]).toMatchObject({ loop: 1, skill: "division-facts", right: 6, total: 10, nearRight: 5, nearTotal: 6, farRight: 1, farTotal: 4, passed: false });
     expect(misses[0]!.items).toHaveLength(10);
     expect(misses[0]!.items[0]).toEqual({ position: 1, transfer: "near", correct: true });
-    const text = JSON.stringify(misses);
-    for (const answer of record.answers) expect(text).not.toContain(String(answer.prompt));
+    const wrong = record.answers.filter((a) => !a.correct);
+    expect(misses[0]!.missed).toEqual(wrong.map((a) => ({ question: a.prompt, herAnswer: "1", kind: a.transfer === "far" ? "word problem" : "drill" })));
+    const text = JSON.stringify(misses[0]!.missed);
+    for (const answer of record.answers.filter((a) => a.correct)) expect(text).not.toContain(String(answer.prompt)); // only what she missed
   });
 
   it(`after ${MAX_LOOPS_PER_SKILL} loops on one skill the tutor must pick a different skill`, () => {
@@ -158,7 +160,9 @@ describe("pass and not yet", () => {
     expect(out.state.skills ?? null).toBeNull();
     expect(bonusSkills(out.state)).toBeNull(); // never back to the first experiment's skills
     expect(tutorMenu(out.state)).not.toContain("division-facts");
-    expect(tutorMenu(out.state)).toHaveLength(BLIND_CHECK_SKILLS.length - 1);
+    expect(tutorMenu(out.state)).not.toContain("elapsed-time"); // her comparison skill stays untaught
+    expect(tutorMenu(out.state)).toHaveLength(BLIND_CHECK_SKILLS.length - 2);
+    expect(out.state.run).toBe(2);
   });
 });
 
@@ -194,7 +198,8 @@ describe("valueReport --tutor-door", () => {
     expect(report.loops[0]).toMatchObject({ loop: 1, skill: "division-facts", outcome: "not-yet", test: { right: 6, nearRight: 5, farRight: 1 } });
     expect(report.loops[1]).toMatchObject({ loop: 2, outcome: "passed", test: { right: 9, farRight: 4 }, bets: [{ bonusId: "b4", expectedScore: 7 }, { bonusId: "b5", expectedScore: 7 }] });
     // gain = (taught at day N - taught day 0) - (untaught at day N - untaught day 0)
-    expect(report.retention).toMatchObject({ skill: "division-facts", control: "elapsed-time", day30: { gain: (8 - 3) - (5 - 4) }, day60: { gain: (7 - 3) - (4 - 4) } });
+    expect(report.retention).toHaveLength(1);
+    expect(report.retention[0]).toMatchObject({ runId: "r1", status: "reviewing", skill: "division-facts", control: "elapsed-time", day30: { gain: (8 - 3) - (5 - 4) }, day60: { gain: (7 - 3) - (4 - 4) } });
     const text = renderTutorDoorReport(report);
     expect(text).toContain("division-facts");
     expect(text).toContain("from her chart");

@@ -3,7 +3,9 @@
 //   const reveal = createPrizeReveal(hostElement, { sounds });
 //   await reveal.play({ prizeName, previewVideo, poster, filled, total, mode });  // resolves when she taps to continue
 //   reveal.destroy();
-// mode: "reveal" (the bars she has lit) | "progress" (bar `filled` lights now) | "unlock" (the win: big finale).
+// mode: "reveal" (the bars she has lit) | "progress" (bar `filled` lights now) | "unlock" (the win: big finale)
+//   | "cheer" (she passed a test that wins no new prize: every bar lit and a small party, no lock opening).
+// owned: true = she already has this prize: its lock is drawn open from the start and nothing new is promised.
 // quick: true = the stage appears at once, curtains already open (the big show plays once per prize; TUTOR-02).
 // wrapped: true = the prize is wrapped up with a sleeping moon (her meter is full, her test opens on a later day).
 // The win is only ever "unlock", and it is never quick or wrapped.
@@ -19,7 +21,7 @@ const DEFAULT_SOUNDS = {
   finale: new URL("sfx/finale.mp3", HERE).href,
 };
 const GAIN = { drumroll: 0.8, curtain: 0.9, fanfare: 0.85, chime: 1.6, finale: 0.9 };
-const MODES = ["reveal", "progress", "unlock"];
+const MODES = ["reveal", "progress", "unlock", "cheer"];
 const log = (action, result = "") => console.log(` 🎮 [prize-reveal] [${action}] ${result}`);
 
 const CSS = `
@@ -135,11 +137,12 @@ export function normalize(data) {
   const total = Math.max(1, Math.min(12, Math.round(Number(data?.total) || 3)));
   let mode = MODES.includes(data?.mode) ? data.mode : "reveal";
   let filled = Math.max(0, Math.min(total, Math.round(Number(data?.filled) || 0)));
-  if (mode === "unlock") filled = total;
+  if (mode === "unlock" || mode === "cheer") filled = total;
   if (mode === "progress" && filled === 0) { log("data", `progress with filled=0 -> reveal`); mode = "reveal"; }
   const sources = Array.isArray(data?.previewVideo) ? data.previewVideo : data?.previewVideo ? [data.previewVideo] : [];
   const win = mode === "unlock";
-  return { prizeName: String(data?.prizeName || "prize"), sources, poster: data?.poster || "", total, filled, mode, quick: data?.quick === true && !win, wrapped: data?.wrapped === true && !win };
+  return { prizeName: String(data?.prizeName || "prize"), sources, poster: data?.poster || "", total, filled, mode, quick: data?.quick === true && !win,
+    wrapped: data?.wrapped === true && !win && mode !== "cheer", owned: data?.owned === true && !win };
 }
 
 export function createPrizeReveal(host = document.body, options = {}) {
@@ -224,6 +227,7 @@ export function createPrizeReveal(host = document.body, options = {}) {
     const barEls = $$(".pr-bar");
     const preLit = data.mode === "reveal" ? data.filled : data.filled - 1; // bars already lit before tonight's bar
     barEls.forEach((b, i) => b.classList.toggle("lit", i < preLit));
+    if (data.owned) $(".pr-lock").classList.add("open"); // already hers: the lock is open before anything plays
 
     // warm the video decoder while the stage is still invisible, so its first-frame stall never lands mid-animation
     const v = $(".pr-screen video");
@@ -242,7 +246,7 @@ export function createPrizeReveal(host = document.body, options = {}) {
     run = me;
     const at = (sec, fn) => me.timers.push(setTimeout(() => { if (run === me) fn(); }, sec * 1000));
     const anim = (el, frames, opts) => { if (!el) return null; const a = el.animate(frames, { fill: "forwards", ...opts }); me.anims.push(a); return a; };
-    log("run", `start mode=${data.mode} ${data.filled}/${data.total} prize=${data.prizeName} quick=${data.quick} wrapped=${data.wrapped}`);
+    log("run", `start mode=${data.mode} ${data.filled}/${data.total} prize=${data.prizeName} quick=${data.quick} wrapped=${data.wrapped} owned=${data.owned}`);
 
     // frame-rate probe for the whole ceremony (owner sees it in stats; console gets a summary)
     const t0 = performance.now();
@@ -341,12 +345,15 @@ export function createPrizeReveal(host = document.body, options = {}) {
 
     // 6. unlock: lock opens, finale, confetti, rays
     let goAt = data.quick ? (data.mode === "reveal" ? 0.4 : LIGHT + 1.0) : data.mode === "reveal" ? METER + 2.2 : LIGHT + 1.4;
-    if (data.mode === "unlock") {
+    // The cheer is the same party without the lock: she passed, and no prize changes hands.
+    if (data.mode === "unlock" || data.mode === "cheer") {
       const FIN = LIGHT + 0.8;
       at(FIN, () => {
         sfx("finale");
-        $(".pr-lock").classList.add("open");
-        anim($(".pr-lock"), [{ transform: "scale(1) rotate(0)" }, { transform: "scale(1.5) rotate(-8deg)", offset: 0.4 }, { transform: "scale(1.2) rotate(4deg)", offset: 0.7 }, { transform: "scale(1.25) rotate(0)" }], { duration: 900, easing: "ease-out" });
+        if (data.mode === "unlock") {
+          $(".pr-lock").classList.add("open");
+          anim($(".pr-lock"), [{ transform: "scale(1) rotate(0)" }, { transform: "scale(1.5) rotate(-8deg)", offset: 0.4 }, { transform: "scale(1.2) rotate(4deg)", offset: 0.7 }, { transform: "scale(1.25) rotate(0)" }], { duration: 900, easing: "ease-out" });
+        }
         barEls.forEach((b, i) => anim(b, [{ transform: "translateY(0)" }, { transform: "translateY(-2.2vh)" }, { transform: "translateY(0)" }], { duration: 520, delay: i * 110, iterations: 2, easing: "ease-in-out", fill: "none" }));
         anim($(".pr-rays"), [{ opacity: 0, transform: "rotate(0deg)" }, { opacity: 1, transform: "rotate(25deg)", offset: 0.2 }, { opacity: 1, transform: "rotate(120deg)" }], { duration: 9000, easing: "linear" });
         anim($(".pr-screen"), [{ transform: "scale(1)" }, { transform: "scale(1.07)" }, { transform: "scale(1.04)" }], { duration: 900, easing: "cubic-bezier(.3,1.5,.5,1)" });

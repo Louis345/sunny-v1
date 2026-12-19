@@ -90,3 +90,26 @@ describe("the practice loop's moments (TUTOR-02)", () => {
     expect(text).not.toMatch(/\bsay\b|"[^"]+!"/i);
   });
 });
+
+describe("after the test (TUTOR-02 part 2): what her companion is told", () => {
+  it("a pass that wins no new prize is told as a pass, never as winning the prize again", () => {
+    const text = bonusBoardEventText({ type: "bonus_event", moment: "passed", prize: "Chess", filled: 5, total: 5, owned: true }) ?? "";
+    expect(text).toContain("[board_event]");
+    expect(text).toMatch(/passed her test/);
+    expect(text).toMatch(/already has Chess/);
+    expect(text).toMatch(/next skill/);
+    expect(text).not.toMatch(/hers now|won Chess again|unlocked/i);
+    expect(text).not.toMatch(/\bsay\b|"[^"]+!"/i);
+  });
+
+  it("with the prize already hers, no moment promises it again", () => {
+    for (const moment of ["door", "reveal", "progress", "bar", "not-yet"]) {
+      const text = bonusBoardEventText({ type: "bonus_event", moment, prize: "Chess", filled: 2, total: 5, owned: true }) ?? "";
+      expect(text).toContain("Chess");
+      expect(text).toMatch(/already won|already has/);
+      expect(text).not.toMatch(/Chess is hers\.|is what wins|practising for|still there for her/);
+    }
+    // Not owned: the promise stays as it was.
+    expect(bonusBoardEventText({ type: "bonus_event", moment: "reveal", prize: "Chess", filled: 2, total: 5 })).toMatch(/when she passes it, Chess is hers/);
+  });
+});
