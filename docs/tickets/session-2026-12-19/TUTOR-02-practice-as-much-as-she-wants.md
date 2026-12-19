@@ -1,60 +1,78 @@
 # TUTOR-02: practice as much as she wants, toward one prize
 
-**Status:** audited 2026-12-19 by two AI companies, each checking the other; revised. Not built. Waiting for the owner's
-go. Builds on TUTOR-01.
+**Type:** feature refinement · **Status:** waiting for the owner's go · **Builds on:** TUTOR-01 (the tutor door, live)
 
-**Owner ask (2026-12-19):** "We have a meter, and every time that they do it, the meter just fills up, and if the meter
-fills up, they get their test. So if they want to spam it, it's all good. They have to pass the test."
+**Story:** As a child, I can open my tutor door and practice as much as I want, and see how close I am to my prize.
 
-## What she sees
+## What we are delivering
 
-1. The prize on its stage, with one meter of **5 bars** under it.
-2. She taps the door and practices. Every finished set lights a bar. She can do as many as she likes.
-3. Meter full: the prize wraps up with a moon on it. Her test is there the next day. She can keep practicing.
-4. Pass: the prize is hers. Not yet: same prize, new meter.
+Today the tutor door lets her do one thing per session, then goes to sleep. After this ticket:
 
-## The one rule for the door
+1. The door stays open for as much practice as she wants.
+2. Each finished practice set lights one of 5 bars.
+3. Five bars earn her a test the next day.
+4. Passing the test wins the prize (chess first) and starts the next skill.
+5. Skills she passed come back as a surprise check 30 and 60 days later.
 
-**At most one check or test and one tutor lesson per session. Every other tap is practice.**
+## What it looks like
 
-- A due check or test comes first, then a lesson that is ready, then practice.
-- A lesson she left, one still being built, or one that failed to build never blocks practice.
-- A check or test she left partway is finished before anything else opens.
-- Practice opens once her first check on the taught skill is done.
-- While an urgent homework focus runs, the door works as it does today.
+Mocks, not the finished screens.
 
-## The meter
+![Eight screens: hallway, prize and meter, practice set, bar lights up, meter full with a moon, next-day test, pass, not yet](img/tutor-02-mock.png)
 
-- A finished set or a finished lesson lights one bar. Checks light none.
-- Always 5 bars. This also fixes the "0 of 0" meter a child sees before the tutor has made a plan.
-- A blank answer does not count as an answer, a set lights its bar once, and the screen moves on only after the answer
-  is saved.
-- Guessing is allowed. The test protects the prize.
-- A full meter is the only thing that opens the test. The tutor's "ready for test" shortcut goes away.
-- **After a "not yet", one of the next 5 bars must be a tutor lesson.** Otherwise three guessed meters could fail three
-  tests in a few days, which drops the skill for good (TUTOR-01) without her being taught.
+## Where the skill comes from
 
-## A practice set: 10 questions, one piece of logic
+The AI tutor reads her record and picks the skill she most needs, from 8 maths skills the app can already write and
+grade questions for: rounding, 3-digit addition, 3-digit subtraction, multiplication facts, division facts, multiplying
+by tens, area of rectangles and elapsed time. It knows only what is in her record. Spelling is not in this ticket.
 
-- Code writes and grades them, so a set is instant and makes no AI call. Drill and word problems are both in it.
-- She sees right or wrong after each answer.
-- **A miss comes back** as the same type with new numbers, two or three questions later and again at the start of her
-  next set.
-- The question on screen goes into the companion's screen record, so she can read it aloud or help if asked. On checks
-  and tests she stays quiet, as today.
-- Her answers go to the tutor the next time it makes a lesson. They do not reach it today.
+## How often
 
-## After a pass
+| What | How often |
+|---|---|
+| Practice set (10 questions) | As many as she wants, any day |
+| Tutor lesson (the AI teaches) | At most one per session, on days the tutor chooses |
+| Test for the prize | Once per full meter, the next day at the earliest |
+| If she does not pass | Fill 5 bars again, one of them a tutor lesson. After 3 misses on one skill, the tutor switches skills and the owner gets an alert |
+| Surprise check on a passed skill | Day 30 and day 60 |
 
-- The tutor picks the next skill from her record, and the meter starts again.
-- The passed skill rests until its day-30 and day-60 checks. If it slips, the tutor can pick it again.
-- The passed skill and the comparison skill stay out of practice until those checks are done. The same comparison skill
-  is kept for the next skill.
-- **No next prize yet?** The stage shows the one she already won and practice goes on. Nothing is promised that does not
-  exist. The owner gets one alert.
-- **The prize on the stage is won only by passing its test.** Today one finished urgent homework lesson can also win it.
+Fastest win: 5 sets today, pass the test tomorrow.
 
-## What must change in the code
+## Done when
+
+- [ ] After a check, lesson or practice set, the door still opens to practice in the same session.
+- [ ] A finished set or lesson lights exactly one bar. A check lights none. The meter always shows 5 bars.
+- [ ] Right or wrong shows after every practice question. A miss comes back with new numbers later in the set, and again
+      at the start of the next set.
+- [ ] A blank answer does not count, and an answer is saved before the next question appears.
+- [ ] A full meter shows the wrapped prize, never the win. The test opens the next day, never the same day.
+- [ ] Passing is 8 of 10 with at least 3 of the 4 word problems. Only a pass wins the prize on the stage.
+- [ ] After a "not yet", the next test needs at least one tutor lesson among the 5 bars.
+- [ ] After a pass, the tutor picks a new skill and a new meter starts. With no new prize ready, the stage shows the one
+      she won, practice goes on, and the owner gets one alert.
+- [ ] A lesson she left, or one still building or broken, never blocks practice. A check or test she left is finished first.
+- [ ] The companion can see a practice question and help. She stays quiet on checks and tests.
+- [ ] The tutor gets her practice answers before it makes the next lesson.
+
+## Not in this ticket
+
+Spelling, small drops along the way, new prize games, and the system making its own games. The owner makes the second
+prize game; chess is the only one today.
+
+## How we will know it worked
+
+- **Main number:** first-try test passes out of tests taken, next to the sets she did before each one. Many sets and few
+  passes means tapping, not learning.
+- **Did it last:** does the skill still hold at day 30, compared with a skill we did not teach?
+- **It failed if** homework boards drop because she only does this, or 10 sets in a row lead to no pass.
+- Read 30 days after deploy. Day-30 checks are read 45 days after the first pass.
+- **Turn it off:** the same `SUNNY_BONUS_NODE` switch.
+
+<details><summary>For the builder: what changes in the code</summary>
+
+Practice opens once her first check on the taught skill is done. During an urgent homework focus the door works as today.
+The passed skill and the comparison skill stay out of practice until their day-60 checks; the same comparison skill is
+kept for the next skill. The tutor's "ready for test" shortcut goes away: only a full meter opens the test.
 
 | Today | Change |
 |---|---|
@@ -68,7 +86,9 @@ fills up, they get their test. So if they want to spam it, it's all good. They h
 
 Already fixed separately: a full meter played the win celebration before the test (PR #124).
 
-## What the science supports
+</details>
+
+<details><summary>The research behind it</summary>
 
 | Finding | Limit |
 |---|---|
@@ -80,20 +100,10 @@ Already fixed separately: a full meter played the win celebration before the tes
 Mostly read from abstracts. **The one-night wait is our choice, not a research finding.** A pass means she can do it now.
 We say a skill lasted only if it holds at day 30 and day 60.
 
-## Success, written first
+What it means here: spreading practice out helps, but for children this age the help may fade. That is why a pass is not
+the end, and the skill is checked again at day 30 and day 60.
 
-- **Number to watch:** first-try test passes out of tests taken, shown with the number of sets before each test. Many
-  sets and few passes means she is tapping, not learning.
-- 0 times the door refuses her while practice is possible.
-- Sets she starts on her own, per week.
-- Read 30 days after deploy. The day-30 results come later, so read those 45 days after the first pass.
-- **The proof:** the taught skill's gain over the comparison skill at day 30. It shows that the door helped, not which
-  part of it did. Two children is a hint. Flag any first check the companion talked through.
+</details>
 
-**Failure:** homework boards drop because she only does this, or 10 sets in a row pass no test. **Rollback:** the same
-`SUNNY_BONUS_NODE` switch.
-
-## Cut by the audit
-
-A daily AI choice of question types, difficulty levels, fixed mixing percentages, small drops, the 8-bar meter, spelling
-and prize-making by the system. Small drops, spelling and system-made games can each be their own ticket later.
+Audited 2026-12-19 by two AI companies, each checking the other, before this rewrite. Two rules were added after the
+audit and were not checked: the lesson after a "not yet", and the prize being won only by its test.
