@@ -116,13 +116,12 @@ const LOCK = `<svg class="pr-lock" viewBox="0 0 64 64" aria-hidden="true">
   <circle cx="32" cy="41" r="4.5" fill="#1c0918"/><rect x="30" y="43" width="4" height="8" rx="2" fill="#1c0918"/></svg>`;
 const GO = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.2-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z" fill="#fffbe9" stroke="#b8650a" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
 
-function normalize(data) {
+export function normalize(data) {
   const total = Math.max(1, Math.min(12, Math.round(Number(data?.total) || 3)));
   let mode = MODES.includes(data?.mode) ? data.mode : "reveal";
   let filled = Math.max(0, Math.min(total, Math.round(Number(data?.filled) || 0)));
   if (mode === "unlock") filled = total;
   if (mode === "progress" && filled === 0) { log("data", `progress with filled=0 -> reveal`); mode = "reveal"; }
-  if (mode === "progress" && filled === total) { log("data", `progress with full meter -> unlock`); mode = "unlock"; }
   const sources = Array.isArray(data?.previewVideo) ? data.previewVideo : data?.previewVideo ? [data.previewVideo] : [];
   return { prizeName: String(data?.prizeName || "prize"), sources, poster: data?.poster || "", total, filled, mode };
 }
