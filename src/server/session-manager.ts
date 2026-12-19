@@ -35,7 +35,7 @@ import { WsTtsBridge } from "./ws-tts-bridge";
 import { ServerVoiceFloor, type HeldLine } from "./voiceFloor";
 import { GameNarrationRouter, requestGameNarrationForSession } from "./gameNarrationRoute";
 import { createLoggedVoiceTurnLatency } from "./voiceTurnLatency";
-import { interruptedExchange, isBackchannel, isListeningNoise, selfEchoSource, isVerbatimEchoOfCompanion, normalizeUtterance, preAudioSpeechAction, shouldBargeIn } from "./companionTurnTaking";
+import { estimateHeardText, interruptedExchange, isBackchannel, isListeningNoise, selfEchoSource, isVerbatimEchoOfCompanion, normalizeUtterance, preAudioSpeechAction, shouldBargeIn } from "./companionTurnTaking";
 
 /** Sunny's own speech (narration or a reply) can come back through the room mic this long after it played. */
 const SELF_ECHO_WINDOW_MS = 15_000;
@@ -257,6 +257,8 @@ export class SessionManager {
   /** Her Claude call started on the early end-of-turn, held until the turn is confirmed (companionSpeculation.ts). */
   public companionSpeculation: CompanionSpeculation | null = null;
   private speakingStartedAt = 0;
+  /** When the browser started playing her current reply (client playback_started), for what the child heard. */
+  private companionPlayback: { requestId: string; startedAt: number } | null = null;
   private lastCanvasWasMath = false;
   /** Latest karaoke story body from canvasShow — used for optional story illustration after reading complete. */
   private lastKaraokeStoryText = "";
@@ -1124,6 +1126,28 @@ export class SessionManager {
     });
   }
 
+  /** The browser started playing a reply (client_audio_status playback_started). */
+  public notePlaybackStarted(requestId: unknown, now = Date.now()): void {
+    if (typeof requestId !== "string" || !requestId.startsWith("companion:")) return;
+    this.companionPlayback = { requestId, startedAt: now };
+  }
+
+  /** What the child most likely heard of her current reply before cutting in (estimate, never more than was played). */
+  private heardCompanionText(now = Date.now()): string {
+    const sent = this.turnSM.spokenText();
+    const delivered = this.ttsBridge?.deliveredAudio?.();
+    const playback = this.companionPlayback;
+    // No voice on this session: her words were only on screen, so she saw all that was sent.
+    if (!delivered) return sent;
+    if (!playback || delivered.requestId !== playback.requestId) {
+      console.log(` 🎮 [barge-in] [heard] [none] reason=no_playback sent_words=${sent.split(/\s+/).filter(Boolean).length}`);
+      return "";
+    }
+    const heard = estimateHeardText(sent, { playedMs: now - playback.startedAt, deliveredMs: delivered.ms, speechRate: this.ttsBridge?.getSpeechRate?.() });
+    console.log(` 🎮 [barge-in] [heard] [estimated] heard_words=${heard.split(/\s+/).filter(Boolean).length} sent_words=${sent.split(/\s+/).filter(Boolean).length} played_ms=${now - playback.startedAt} delivered_ms=${delivered.ms}`);
+    return heard;
+  }
+
   /** Inject a transcript directly — used by test harness to bypass Deepgram */
   injectTranscript(text: string): void {
     this.handleEndOfTurn(text).catch(console.error);
@@ -1340,7 +1364,7 @@ export class SessionManager {
     const stateBefore = this.turnSM.getState();
     const interrupted = this.inFlightReply;
     this.inFlightReply = null;
-    if (cause === "child_speech") this.conversationHistory.push(...interruptedExchange(interrupted, this.turnSM.spokenText(), stateBefore));
+    if (cause === "child_speech") this.conversationHistory.push(...interruptedExchange(interrupted, this.heardCompanionText(), stateBefore));
     this.turnSM.onInterrupt();
     auditLog("turn", {
       action: "barge_in",

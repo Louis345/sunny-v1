@@ -7,6 +7,8 @@ import {
   preAudioSpeechAction,
   isBackchannel,
   isEchoOfCompanion,
+  estimateHeardText,
+  interruptedExchange,
   shouldBargeIn,
 } from "./companionTurnTaking";
 
@@ -101,5 +103,38 @@ describe("prompt truth (12/18 duplex review)", () => {
   it("never promises she can talk over Elli while the mic is paused during Elli's audio", () => {
     expect(COMPANION_SPOKEN_TURN_PROMPT).not.toMatch(/can talk over you/i);
     expect(COMPANION_SPOKEN_TURN_PROMPT).toMatch(/microphone is paused while your voice plays/i);
+  });
+});
+
+describe("what the child heard before she cut in (12/18 duplex review)", () => {
+  // spokenText() is text SENT to the voice, not text played: after a barge-in her memory claimed words the child never
+  // heard. The heard part is now estimated from playback time, capped by the audio actually delivered.
+  const reply = "Okay so first we look at the ones place, then we carry the ten over to the tens place and add.";
+
+  it("no playback yet: she heard nothing", () => {
+    expect(estimateHeardText(reply, { playedMs: 0, deliveredMs: 4000 })).toBe("");
+  });
+
+  it("about a second of audio: only the first few words", () => {
+    const heard = estimateHeardText(reply, { playedMs: 1000, deliveredMs: 4000 });
+    expect(heard.split(" ").length).toBeGreaterThanOrEqual(2);
+    expect(heard.split(" ").length).toBeLessThanOrEqual(4);
+    expect(reply.startsWith(heard)).toBe(true);
+  });
+
+  it("never more than the audio actually delivered, never more than the text", () => {
+    expect(estimateHeardText(reply, { playedMs: 60_000, deliveredMs: 1000 }).split(" ").length).toBeLessThanOrEqual(4);
+    expect(estimateHeardText(reply, { playedMs: 60_000, deliveredMs: 60_000 })).toBe(reply);
+  });
+
+  it("a slower voice covers fewer words in the same time", () => {
+    const normal = estimateHeardText(reply, { playedMs: 3000, deliveredMs: 9000 }).split(" ").length;
+    const slow = estimateHeardText(reply, { playedMs: 3000, deliveredMs: 9000, speechRate: 0.7 }).split(" ").length;
+    expect(slow).toBeLessThan(normal);
+  });
+
+  it("the interrupted note says the heard part is an estimate", () => {
+    const [, , note] = interruptedExchange("wait", "Okay so first", "SPEAKING");
+    expect(String(note.content)).toMatch(/about/i);
   });
 });
