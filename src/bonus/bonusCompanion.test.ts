@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { bonusBoardEventText } from "./bonusCompanion";
+import { describe, expect, it, vi } from "vitest";
+import { bonusBoardEventText, handleBonusGameEvent } from "./bonusCompanion";
 
 /** Elli is told facts only, and reacts in her own words (no scripted lines in code). */
 describe("bonusBoardEventText", () => {
@@ -45,3 +45,27 @@ describe("the tutor door's moments (TUTOR-01)", () => {
   });
 });
 
+
+/** 2026-12-19 human catch: her companion talked through her blind check and answered a question she thought aloud. */
+describe("a check keeps her companion quiet (human catch 12/19)", () => {
+  const session = () => ({
+    chartChildId: "demo-child",
+    handleEndOfTurn: vi.fn(async () => undefined),
+    setCompanionPresence: vi.fn(),
+    bonusCheckOpen: false as boolean | undefined,
+  });
+
+  it("puts her companion to sleep when a check opens, says nothing, and every open does it again", () => {
+    const s = session();
+    handleBonusGameEvent(s, { type: "bonus_event", moment: "check-open" });
+    expect(s.bonusCheckOpen).toBe(true);
+    expect(s.setCompanionPresence).toHaveBeenCalledWith("collapsed", "client");
+    expect(s.handleEndOfTurn).not.toHaveBeenCalled();
+    handleBonusGameEvent(s, { type: "bonus_event", moment: "check-closed" });
+    expect(s.bonusCheckOpen).toBe(false);
+    handleBonusGameEvent(s, { type: "bonus_event", moment: "check-open" });
+    expect(s.bonusCheckOpen).toBe(true);
+    expect(s.setCompanionPresence).toHaveBeenCalledTimes(2);
+    expect(s.handleEndOfTurn).not.toHaveBeenCalled();
+  });
+});
