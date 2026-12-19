@@ -9,6 +9,8 @@ import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 import { boardWaits, renderBoardWaits } from "../engine/boardWaits";
 import { buildFreeBuilderReport, buildValueReport, renderFreeBuilderReport, renderValueReport } from "../engine/valueReport";
 import { resolveChildContextDir } from "../utils/contextRoot";
+import { readBonusEvents, readBonusState } from "../bonus/bonusStore";
+import { renderTutorDoorReport, tutorDoorReport } from "../bonus/tutorDoor";
 
 /**
  * Does Sunny work? (contract 71). Read-only: her learning cycles and her chart in, a markdown (or --json) report out.
@@ -16,6 +18,7 @@ import { resolveChildContextDir } from "../utils/contextRoot";
  *   npm run sunny:report:value -- --child ila [--subject spelling|math] [--since 2026-11-01] [--json]
  *   npm run sunny:report:value -- --child <id> --free-builder --from 2026-12-16 --through 2027-01-14 [--json]   (FREE-01 trial rows)
  *   npm run sunny:report:value -- --child <id> --board-waits [--since 2026-12-01]   (SPEED-01: the wait between boards)
+ *   npm run sunny:report:value -- --child <id> --tutor-door [--json]   (TUTOR-01: loops, mastery tests, retention gain)
  */
 export function readCycles(childId: string, rootDir?: string): LearningCycleRecordV2[] {
   const dir = path.join(resolveChildContextDir(childId, { rootDir }), "homework", "cycles");
@@ -56,7 +59,11 @@ if (require.main === module) {
     if (since && !/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error("--since must be YYYY-MM-DD");
     const cycles = readCycles(childId);
     const chart = readChartEvents(childId);
-    if (argv.includes("--free-builder")) {
+    if (argv.includes("--tutor-door")) {
+      const report = tutorDoorReport(readBonusState(childId), readBonusEvents(childId));
+      console.error(` 🎮 [value-report] [tutor-door] [ok] child=${childId} loops=${report.loops.length} passed=${Boolean(report.retention)}`);
+      process.stdout.write(`${argv.includes("--json") ? JSON.stringify(report, null, 2) : renderTutorDoorReport(report)}\n`);
+    } else if (argv.includes("--free-builder")) {
       const from = arg("from"), through = arg("through");
       if (!from || !through || ![from, through].every(value => /^\d{4}-\d{2}-\d{2}$/.test(value))) throw new Error("--free-builder needs --from YYYY-MM-DD --through YYYY-MM-DD");
       const trial = buildFreeBuilderReport({ childId, cycles, events: chart.events, from, through });

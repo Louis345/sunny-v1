@@ -70,3 +70,12 @@ describe("prize ceremony and empty answers (BONUS-02 review)", () => {
     expect(canSubmitAnswer({ enabled: true, phase: "check" }, "")).toBe(true); // the experiment's check is unchanged
   });
 });
+
+describe("the mastery test's curtains (TUTOR-01)", () => {
+  it("a pass plays the unlock; not yet shows the prize again with empty bars; a plain check plays none", async () => {
+    const { masteryCurtain } = await import("../bonus/bonusFlow");
+    expect(masteryCurtain("passed")).toBe("unlock");
+    expect(masteryCurtain("not-yet")).toBe("reveal");
+    expect(masteryCurtain(undefined)).toBeNull();
+  });
+});

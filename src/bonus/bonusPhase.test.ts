@@ -56,11 +56,12 @@ describe("bonusPhase", () => {
     expect(bonusPhase(state, now)).toMatchObject({ phase: "check", checkpoint: "day7", skill: "rounding" });
   });
 
-  it("is complete when the meter is full and no checkpoint is due", () => {
+  // TUTOR-01: a full meter no longer is the prize; it opens the mastery test, and the pass is what unlocks it.
+  it("opens the mastery test when the meter is full and no checkpoint is due", () => {
     const start = new Date(now.getTime() - 2 * day);
     const state = withCycle(start);
     state.cycle = { ...state.cycle!, finished: ["b1", "b2", "b3"].map((bonusId) => ({ bonusId, finishedAt: start.toISOString(), score: { right: 1, total: 10 } })) };
-    expect(bonusPhase(state, now).phase).toBe("complete");
+    expect(bonusPhase(state, now)).toEqual({ phase: "check", checkpoint: "mastery-1", skill: "rounding", kind: "mastery" });
   });
 });
 

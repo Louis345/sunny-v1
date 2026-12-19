@@ -15,6 +15,12 @@ export const BLIND_CHECK_SKILLS = [
 export type BlindCheckSkill = (typeof BLIND_CHECK_SKILLS)[number];
 export const BLIND_CHECKPOINTS = ["day0", "day7", "day14", "day30"] as const;
 export type BlindCheckpoint = (typeof BLIND_CHECKPOINTS)[number];
+/** TUTOR-01: the mastery test of each loop, and the retention checks at day 30 and day 60 after a pass. */
+export type MasteryCheckpoint = `mastery-${number}`;
+export const RETENTION_CHECKPOINTS = ["retain30", "retain60"] as const;
+export type RetentionCheckpoint = (typeof RETENTION_CHECKPOINTS)[number];
+export type CheckpointId = BlindCheckpoint | MasteryCheckpoint | RetentionCheckpoint;
+export const isBlindCheckpoint = (value: string): value is BlindCheckpoint => (BLIND_CHECKPOINTS as readonly string[]).includes(value);
 
 export type BlindCheckItem = {
   id: string;
@@ -232,17 +238,50 @@ const MAKERS: Partial<Record<BlindCheckSkill, (rand: Rand, farIndex: number) => 
   "elapsed-time": elapsedProblem,
 };
 
+function draftsFor(skill: BlindCheckSkill, seed: string, lane: number): Draft[] {
+  const rand = makeRandom(hashSeed(seed));
+  return skill === "rounding" ? roundingItems(rand, lane) : skill === "three-digit-subtraction" ? subtractionItems(rand, lane) : laneItems(rand, lane, MAKERS[skill]!);
+}
+
 export function generateBlindCheck(input: { childId: string; skill: BlindCheckSkill; checkpoint: BlindCheckpoint }): BlindCheck {
   const lane = BLIND_CHECKPOINTS.indexOf(input.checkpoint);
-  const rand = makeRandom(hashSeed(`${input.childId}|${input.skill}|${input.checkpoint}`));
-  const maker = MAKERS[input.skill];
-  const drafts = input.skill === "rounding" ? roundingItems(rand, lane) : input.skill === "three-digit-subtraction" ? subtractionItems(rand, lane) : laneItems(rand, lane, maker!);
+  const drafts = draftsFor(input.skill, `${input.childId}|${input.skill}|${input.checkpoint}`, lane);
   return {
     childId: input.childId,
     skill: input.skill,
     checkpoint: input.checkpoint,
     items: drafts.map((draft, index) => ({ id: `${input.skill}:${input.checkpoint}:${index + 1}`, skill: input.skill, ...draft })),
   };
+}
+
+const FRESH_ROUNDS = 40;
+
+/**
+ * TUTOR-01: a check on a checkpoint after day 30 (a mastery test, a retention check). Written by code, never by a tutor.
+ * Same shape as a blind check (6 drill, 4 word problems), and every item is one she has not met on an earlier check of
+ * this skill (`seen`: their prompts), when the skill has that many: each slot takes the first unseen draft over a bounded
+ * number of seeded rounds. A skill with too few facts left reuses the last draft for a slot, and says how many (`reused`).
+ */
+export function generateFreshCheck(input: { childId: string; skill: BlindCheckSkill; checkpoint: MasteryCheckpoint | RetentionCheckpoint; seen: ReadonlySet<string> }): { items: BlindCheckItem[]; reused: number } {
+  const slots: Array<Draft | null> = Array.from({ length: 10 }, () => null);
+  const used = new Set<string>();
+  let last: Draft[] = [];
+  for (let round = 0; round < FRESH_ROUNDS && slots.some((slot) => !slot); round++) {
+    last = draftsFor(input.skill, `${input.childId}|${input.skill}|${input.checkpoint}|${round}`, round % 4);
+    last.forEach((draft, index) => {
+      if (slots[index] || input.seen.has(draft.prompt) || used.has(draft.prompt)) return;
+      slots[index] = draft;
+      used.add(draft.prompt);
+    });
+  }
+  let reused = 0;
+  const drafts = slots.map((slot, index) => {
+    if (slot) return slot;
+    reused += 1;
+    return last[index]!;
+  });
+  if (reused) console.warn(` 🎮 [bonus] [fresh-check] [reused-items] skill=${input.skill} checkpoint=${input.checkpoint} reused=${reused}`);
+  return { items: drafts.map((draft, index) => ({ id: `${input.skill}:${input.checkpoint}:${index + 1}`, skill: input.skill, ...draft })), reused };
 }
 
 export function gradeBlindAnswer(item: Pick<BlindCheckItem, "answer">, response: string): boolean {
