@@ -31,7 +31,7 @@ export type PartialCheck = {
 
 export type TutorPlan = {
   plannedBonuses: number;
-  /** Days after the cycle start for each bonus, chosen by the tutor (its review spacing). */
+  /** The tutor's review spacing, as days from the plan; the gaps between them run from the lesson she last finished. */
   spacingDays: number[];
   why: string;
   expectedScore: number;
@@ -122,10 +122,16 @@ export function bonusSkills(state: BonusState): { taught: BlindCheckSkill; contr
   return null;
 }
 
+/** When teaching began: her first finished lesson. The plan alone starts no clock (2026-12-19). */
+const teachingStart = (state: BonusState): number | null => {
+  const first = state.cycle?.finished[0];
+  return first ? Date.parse(first.finishedAt) : null;
+};
+
 function dueCheck(state: BonusState, now: Date): { checkpoint: CheckpointId; skill: BlindCheckSkill } | null {
   const skills = bonusSkills(state);
   if (!skills) return null;
-  const start = state.cycle ? Date.parse(state.cycle.startedAt) : null;
+  const start = teachingStart(state);
   for (const checkpoint of BLIND_CHECKPOINTS) {
     if (checkpoint !== "day0") {
       if (start === null || now.getTime() < start + CHECKPOINT_DAYS[checkpoint] * DAY_MS) continue;
@@ -135,11 +141,11 @@ function dueCheck(state: BonusState, now: Date): { checkpoint: CheckpointId; ski
   return null;
 }
 
-/** When the next experiment checkpoint (day 7/14/30 from the cycle start) comes due, if one is still to take. */
+/** When the next experiment checkpoint (day 7/14/30 from her first finished lesson) comes due, if one is still to take. */
 function nextCheckAt(state: BonusState): number | null {
   const skills = bonusSkills(state);
-  if (!skills || !state.cycle) return null;
-  const start = Date.parse(state.cycle.startedAt);
+  const start = teachingStart(state);
+  if (!skills || start === null) return null;
   const left = BLIND_CHECKPOINTS.filter((cp) => cp !== "day0" && [skills.taught, skills.control].some((skill) => !taken(state, cp, skill)));
   return left.length ? start + CHECKPOINT_DAYS[left[0]!] * DAY_MS : null;
 }
@@ -159,9 +165,14 @@ export function bonusPhase(state: BonusState, now: Date): BonusPhase {
   const open = state.bonuses.find((row) => !row.finishedAt);
   if (open) return { phase: "ready", bonusId: open.bonusId };
   if (masteryDue(state)) return { phase: "check", checkpoint: masteryCheckpoint(currentLoop(state)), skill: state.cycle.taughtSkill, kind: "mastery" };
-  const next = state.cycle.finished.length;
-  const offset = state.plan.spacingDays[next] ?? state.plan.spacingDays[state.plan.spacingDays.length - 1] ?? 0;
-  const dueAt = Date.parse(state.cycle.startedAt) + offset * DAY_MS;
+  // The tutor's gap runs from the lesson she really finished, so a late lesson never bunches up with the next one.
+  const { finished, startedAt } = state.cycle;
+  const days = state.plan.spacingDays;
+  const day = (index: number) => days[index] ?? days[days.length - 1] ?? 0;
+  const last = finished[finished.length - 1];
+  const dueAt = last
+    ? Date.parse(last.finishedAt) + Math.max(0, day(finished.length) - day(finished.length - 1)) * DAY_MS
+    : Date.parse(startedAt) + day(0) * DAY_MS;
   if (now.getTime() >= dueAt) return { phase: "needs-tutor" };
   return { phase: "waiting", nextAt: new Date(dueAt).toISOString() };
 }

@@ -53,7 +53,39 @@ describe("bonusPhase", () => {
   it("puts a due checkpoint before anything else", () => {
     const start = new Date(now.getTime() - 8 * day);
     const state = withCycle(start);
+    state.cycle = { ...state.cycle!, finished: [{ bonusId: "b1", finishedAt: start.toISOString(), score: { right: 5, total: 10 } }] };
     expect(bonusPhase(state, now)).toMatchObject({ phase: "check", checkpoint: "day7", skill: "rounding" });
+  });
+
+  /**
+   * Lab invariant (2026-12-19): the day-7 check came due for a child who had not finished one lesson, because every clock
+   * started when the tutor planned. Found by reading live state; the logs showed a normal due check, and every lab
+   * child took her first lesson the day it was planned.
+   */
+  describe("the clocks start with teaching, not with the plan", () => {
+    const planned = new Date(now.getTime() - 8 * day);
+    const lesson = (bonusId: string, at: Date) => ({ bonusId, finishedAt: at.toISOString(), score: { right: 5, total: 10 } });
+
+    it("no day-7 check before her first lesson is finished: the lesson is what is ready", () => {
+      const state = withCycle(planned, { bonuses: [{ bonusId: "b1", builtAt: planned.toISOString(), startedAt: null, finishedAt: null, costUsd: 1 }] });
+      expect(bonusPhase(state, now)).toEqual({ phase: "ready", bonusId: "b1" });
+    });
+
+    it("day 7 is counted from her first finished lesson", () => {
+      const state = withCycle(planned);
+      state.cycle = { ...state.cycle!, plannedBonuses: 1, finished: [lesson("b1", now)] };
+      expect(bonusPhase(state, new Date(now.getTime() + 6.9 * day))).toMatchObject({ kind: "mastery" });
+      expect(bonusPhase(state, new Date(now.getTime() + 7 * day))).toMatchObject({ phase: "check", checkpoint: "day7" });
+    });
+
+    it("a late lesson keeps the tutor's gap before the next one, so late lessons never bunch up", () => {
+      const state = withCycle(planned);
+      state.cycle = { ...state.cycle!, finished: [lesson("b1", now)] };
+      expect(bonusPhase(state, now)).toEqual({ phase: "waiting", nextAt: new Date(now.getTime() + 2 * day).toISOString() });
+      const late = new Date(now.getTime() + 5 * day);
+      state.cycle = { ...state.cycle!, finished: [lesson("b1", now), lesson("b2", late)] };
+      expect(bonusPhase(state, late)).toEqual({ phase: "waiting", nextAt: new Date(late.getTime() + 2 * day).toISOString() });
+    });
   });
 
   // TUTOR-01: a full meter no longer is the prize; it opens the mastery test, and the pass is what unlocks it.
