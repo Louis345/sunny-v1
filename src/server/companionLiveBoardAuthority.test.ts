@@ -81,7 +81,9 @@ describe("Elli's live board is the only source of where Kit is", () => {
     expect(context).toMatch(/Warm-Up Pick.*Arcade Warm-Up.*Monster Dash Warm-Up/s);
     expect(context).toMatch(/Spelling Quest.*locked/);
     expect(context).toMatch(/Next step:.*Warm-Up Pick/);
-    expect(context).toMatch(/where she left off/i);
+    // A fact that this board is on her screen, never an order (12/19: "answer from this board only" is gone).
+    expect(context).toContain("This board is on her screen now");
+    expect(context).not.toMatch(/answer from this board only/i);
     // Remembered position facts never reach her.
     expect(context).not.toContain("Word Island");
     expect(context).not.toMatch(/Round 7/i);

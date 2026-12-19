@@ -1,3 +1,14 @@
+## 2026-12-19 — Surfaces that do not report to the screen record yet (open)
+
+The tutor door now reports every stage (fix/companion-one-screen-truth). These still render without a screen report of
+their own, so her companion is told the surface underneath:
+- Closet / dressing room and the store (inside the subject doors gate and the showroom route, not top-level in App).
+- FaceTime call (`CompanionVideoCallOverlay`, opened through the showroom route): the call has its own companion turn and no kiosk screen report.
+- Creature den overlay (`CreatureDenOverlay`, opened from the board).
+Next: each gets a kind in `web/src/utils/kioskScreenReport.ts` + `src/server/screenReport.ts`; the "renders => reports"
+checker in `web/src/tests/tutorScreenReport.test.tsx` shows how to prove it.
+Also next (plan step 3, not in this branch): board events still enter her history as child speech (`[board_event]`).
+
 ## Merge gate for PR #59 (owner, 2026-11-12)
 
 PR #59 (`weekend/economy-and-faster-planner`) merges only when all of these hold:
