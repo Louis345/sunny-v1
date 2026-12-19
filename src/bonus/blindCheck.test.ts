@@ -122,3 +122,90 @@ describe("division-rules transfer check", () => {
     expect(gradeBlindAnswer(items[0]!, String(numbers(items[0]!.prompt)[0]))).toBe(false);
   });
 });
+
+describe("the skill menu the tutor picks from (BONUS-03)", () => {
+  const checkpoints = ["day0", "day7", "day14", "day30"] as const;
+  const near = (skill: (typeof BLIND_CHECK_SKILLS)[number], checkpoint: (typeof checkpoints)[number] = "day0") =>
+    generateBlindCheck({ childId: "demo-child", skill, checkpoint }).items.filter((item) => item.transfer === "near");
+
+  it("holds eight grade-3 skills, each with code-written checks", () => {
+    expect([...BLIND_CHECK_SKILLS].sort()).toEqual([
+      "area-of-rectangles", "division-facts", "elapsed-time", "multiplication-facts", "multiply-by-tens",
+      "rounding", "three-digit-addition", "three-digit-subtraction",
+    ]);
+  });
+
+  it("gives whole-number answers and unique item ids at every checkpoint for every skill", () => {
+    for (const skill of BLIND_CHECK_SKILLS) {
+      for (const checkpoint of checkpoints) {
+        const items = generateBlindCheck({ childId: "demo-child", skill, checkpoint }).items;
+        expect(new Set(items.map((item) => item.id)).size).toBe(10);
+        for (const item of items) expect(Number.isInteger(item.answer) && item.answer >= 0).toBe(true);
+      }
+    }
+  });
+
+  it("three-digit addition: sums are right and need regrouping", () => {
+    for (const checkpoint of checkpoints) for (const item of near("three-digit-addition", checkpoint)) {
+      const m = /^(\d+) \+ (\d+) = \?$/.exec(item.prompt)!;
+      expect(m).not.toBeNull();
+      const [a, b] = [Number(m[1]), Number(m[2])];
+      expect(item.answer).toBe(a + b);
+      expect((a % 10) + (b % 10)).toBeGreaterThanOrEqual(10);
+      expect(a + b).toBeLessThanOrEqual(999);
+    }
+  });
+
+  it("multiplication facts: factors 2 to 10, products right", () => {
+    for (const checkpoint of checkpoints) for (const item of near("multiplication-facts", checkpoint)) {
+      const m = /^(\d+) × (\d+) = \?$/.exec(item.prompt)!;
+      expect(m).not.toBeNull();
+      const [a, b] = [Number(m[1]), Number(m[2])];
+      for (const f of [a, b]) expect(f >= 2 && f <= 10).toBe(true);
+      expect(item.answer).toBe(a * b);
+    }
+  });
+
+  it("division facts: divide evenly, quotients 2 to 10", () => {
+    for (const checkpoint of checkpoints) for (const item of near("division-facts", checkpoint)) {
+      const m = /^(\d+) ÷ (\d+) = \?$/.exec(item.prompt)!;
+      expect(m).not.toBeNull();
+      const [n, d] = [Number(m[1]), Number(m[2])];
+      expect(n % d).toBe(0);
+      expect(item.answer).toBe(n / d);
+      expect(item.answer >= 2 && item.answer <= 10).toBe(true);
+    }
+  });
+
+  it("multiplying by multiples of ten: products right", () => {
+    for (const checkpoint of checkpoints) for (const item of near("multiply-by-tens", checkpoint)) {
+      const m = /^(\d+) × (\d+) = \?$/.exec(item.prompt)!;
+      expect(m).not.toBeNull();
+      const [a, b] = [Number(m[1]), Number(m[2])];
+      expect(b % 10).toBe(0);
+      expect(item.answer).toBe(a * b);
+    }
+  });
+
+  it("area of rectangles: length times width", () => {
+    for (const checkpoint of checkpoints) for (const item of near("area-of-rectangles", checkpoint)) {
+      const m = /(\d+) units long and (\d+) units wide/.exec(item.prompt)!;
+      expect(m).not.toBeNull();
+      expect(item.answer).toBe(Number(m[1]) * Number(m[2]));
+    }
+  });
+
+  it("elapsed time: minutes between two clock times, across the hour too", () => {
+    let crossed = false;
+    for (const checkpoint of checkpoints) for (const item of near("elapsed-time", checkpoint)) {
+      const m = /From (\d+):(\d\d) to (\d+):(\d\d)/.exec(item.prompt)!;
+      expect(m).not.toBeNull();
+      const start = Number(m[1]) * 60 + Number(m[2]);
+      const end = Number(m[3]) * 60 + Number(m[4]);
+      expect(item.answer).toBe(end - start);
+      expect(item.answer > 0 && item.answer < 60).toBe(true);
+      if (m[1] !== m[3]) crossed = true;
+    }
+    expect(crossed).toBe(true);
+  });
+});
