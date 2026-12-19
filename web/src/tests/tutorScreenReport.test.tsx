@@ -100,13 +100,13 @@ describe("every tutor-door surface that renders reports itself", () => {
   it("the tutor's waiting star and its lesson report themselves", async () => {
     const bonus = stubBonus({ phase: "building", door: { state: "glowing" } });
     const { report } = mountLayer("demo-child-b");
-    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "tutor door" })); });
+    { const tap = await screen.findByRole("button", { name: "tutor door" }); await act(async () => { fireEvent.click(tap); }); }
     await act(async () => { finishCurtain(); });
     await waitFor(() => expect(report()).toEqual({ screen: "tutor", tutor: { stage: "waiting" } }));
     expect(unreportedSurfaces(report())).toEqual([]);
     bonus.set({ phase: "ready", lessonUrl: "/lesson.html", bonusId: "bonus-1", door: { state: "glowing" } });
     fireEvent.click(screen.getByRole("button", { name: "Leave" }));
-    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "tutor door" })); });
+    { const tap = await screen.findByRole("button", { name: "tutor door" }); await act(async () => { fireEvent.click(tap); }); }
     await act(async () => { finishCurtain(); });
     await waitFor(() => expect(report()).toEqual({ screen: "tutor", tutor: { stage: "lesson" } }));
     expect(screen.getByTitle("Bonus")).toBeTruthy();
