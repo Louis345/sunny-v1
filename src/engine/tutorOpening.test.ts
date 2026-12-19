@@ -55,6 +55,10 @@ describe("REL-01 review: what stays on the one page", () => {
   const base = (over: Partial<Parameters<typeof tutorOpening>[0]>) => tutorOpening({
     cycle: longHistoryCycle({ boards: 4, words: 20 }), now, childName: "Lab", subject: "spelling", goal: "The goal.", schoolTest: { line: "Test in 5 days.", daysLeft: 5 },
     menu: ["generated-game"], allowedActions: ["generate_support"], child: {}, notes: [], lookSections: ["observations"], ...over });
+  it("shows a graded paper whole on page one: a note is never cut mid-paper (owner 2026-12-19)", () => {
+    const paper = `[school:q1] 2026-12-01, teacher (graded test): ${Array.from({ length: 10 }, (_, i) => `Q${i + 1}: a made-up question about shells | she wrote: ${i} | answer: ${i} | teacher marked: right`).join(" / ")}`;
+    expect(base({ notes: [paper] })).toContain(paper);
+  });
   it("a stop Sunny failed to deliver is said as Sunny's failure, before her standing, so it is never read as hers", () => {
     const blocked = "Stops you planned that Sunny failed to deliver (system failures, counted by code; not her choice and not your plan):\n- Board 3: Lab Stop, blocked";
     const text = base({ systemBlocked: blocked });

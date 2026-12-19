@@ -128,7 +128,7 @@ export function tutorOpening(input: TutorOpeningInput): string {
     gradedLine(input.cycle),
     ...(input.trackRecord?.trim() ? [input.trackRecord.trim()] : []),
     `Notes from her parents and tutors (newest ${Math.min(5, input.notes.length)} of ${input.notes.length}; look read_record teaching_notes for all):`,
-    ...(input.notes.length ? input.notes.slice(-5).map(note => `- ${clip(note)}`) : ["- None yet."]),
+    ...(input.notes.length ? input.notes.slice(-5).map(note => `- ${note}`) : ["- None yet."]),
     `Allowed progression actions: ${input.allowedActions.join(", ")}`,
     `Everything else is one look away. read_record sections: ${input.lookSections.join(", ")}. Also read_board_wording (the exact words a board showed her), read_past_weeks (her earlier weeks), read_shelf (games she played, with first tries), query_record and allowed_values when offered.`,
   ].join("\n");
