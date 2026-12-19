@@ -95,6 +95,19 @@ describe("bonus routes", () => {
     expect(lesson.body).toContain("bonus_complete");
   });
 
+  // 2026-12-19 human catch: a child finished her check and saw nothing about how she did. She gets a score sheet.
+  it("the last answer returns her score sheet: each question, her answer, right or wrong, never the right answer", async () => {
+    const { get, post } = start();
+    await settle(get);
+    const items = generateBlindCheck({ childId: "demo-child", skill: "rounding", checkpoint: "day0" }).items;
+    let last: { body: any } = { body: null };
+    for (const [i, item] of items.entries()) last = await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: item.id, response: i === 0 ? String(item.answer) : "0" });
+    expect(last.body.finished).toBe(true);
+    expect(last.body.sheet).toHaveLength(items.length);
+    expect(last.body.sheet[0]).toEqual({ prompt: items[0].prompt, response: String(items[0].answer), correct: true });
+    expect(last.body.sheet[1]).toEqual({ prompt: items[1].prompt, response: "0", correct: false });
+  });
+
   it("saves each answer as she gives it, so leaving halfway loses nothing", async () => {
     const { get, post, contextRoot } = start();
     await settle(get);
@@ -158,7 +171,9 @@ describe("bonus routes", () => {
       await answerDay0(post, get);
       await playLessons(get, post, 3);
       const result = await takeMastery(get, post, contextRoot, 6, 3);
-      expect(result).toEqual({ saved: true, finished: true, outcome: "passed", unlocked: true });
+      expect(result).toMatchObject({ saved: true, finished: true, outcome: "passed", unlocked: true });
+      expect(result).not.toHaveProperty("right"); // her score sheet marks each answer (12/19); still no total
+      expect(Array.isArray((result as any).sheet)).toBe(true);
       expect(deps.grantPrize).toHaveBeenCalledTimes(1);
       expect(deps.grantPrize).toHaveBeenCalledWith("demo-child", "game:chess");
       const after = await get("/api/bonus/demo-child");
@@ -170,7 +185,9 @@ describe("bonus routes", () => {
       await answerDay0(post, get);
       await playLessons(get, post, 3);
       const result = await takeMastery(get, post, contextRoot, 6, 2); // 8 of 10, but only 2 of 4 word problems
-      expect(result).toEqual({ saved: true, finished: true, outcome: "not-yet" });
+      expect(result).toMatchObject({ saved: true, finished: true, outcome: "not-yet" });
+      expect(result).not.toHaveProperty("right"); // her score sheet marks each answer (12/19); still no total
+      expect(Array.isArray((result as any).sheet)).toBe(true);
       expect(JSON.stringify(result)).not.toMatch(/right|total|score/);
       expect(deps.grantPrize).not.toHaveBeenCalled();
       const again = await settle(get);

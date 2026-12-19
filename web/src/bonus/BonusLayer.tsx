@@ -262,6 +262,7 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
   const [index, setIndex] = useState(() => Math.max(0, nextOpen(items, done.current, 0)));
   const [answer, setAnswer] = useState("");
   const [sending, setSending] = useState(false);
+  const [sheet, setSheet] = useState<{ rows: SheetRow[]; result: { outcome?: unknown } | null } | null>(null);
   const item = items[index];
 
   // Each answer is saved the moment she taps done, so leaving halfway loses nothing.
@@ -276,9 +277,10 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
         body: JSON.stringify({ checkpoint: view.checkpoint, skill: view.skill, itemId: item.id, response: answer }),
       });
       if (!res.ok) throw new Error(`answer ${res.status}`);
-      const saved = (await res.json()) as { finished?: boolean; outcome?: unknown };
+      const saved = (await res.json()) as { finished?: boolean; outcome?: unknown; sheet?: SheetRow[] };
       finished = Boolean(saved.finished);
       result = saved;
+      if (finished && Array.isArray(saved.sheet) && saved.sheet.length) { setSending(false); setSheet({ rows: saved.sheet, result }); return; }
       log("answer", `saved ${view.checkpoint} ${view.skill} ${index + 1}/${items.length}`);
     } catch (error) {
       console.error(" 🎮 [bonus-layer] [answer] [send-failed]", error);
@@ -293,6 +295,7 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
     setIndex(next);
   }, [answer, childId, index, item, items, onDone, sending, view]);
 
+  if (sheet) return <ScoreSheet rows={sheet.rows} onNext={() => onDone(sheet.result)} />;
   if (!item) return null;
   const key = (k: string) => setAnswer((a) => (k === "⌫" ? a.slice(0, -1) : cleanAnswer(a + k)));
   return (
@@ -309,6 +312,31 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
               onClick={() => (k === "✓" ? void submit() : key(k))}
               style={{ height: 76, borderRadius: 18, border: 0, fontSize: 34, fontWeight: 900, cursor: "pointer", background: k === "✓" ? "#b6ff3b" : "rgba(255,255,255,.14)", color: k === "✓" ? "#1b0b33" : "#fff" }}>{k}</button>
           ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type SheetRow = { prompt: string; response: string; correct: boolean };
+
+/** Her score sheet when a check ends (human catch 12/19): each question, her answer, a big tick or cross. */
+function ScoreSheet({ rows, onNext }: { rows: SheetRow[]; onNext: () => void }) {
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 300, background: "radial-gradient(circle at 50% 30%, #3b1d5e, #12061f)", color: "#fff", display: "grid", placeItems: "center", fontFamily: "system-ui", overflowY: "auto" }}>
+      <div style={{ width: "min(820px, 94vw)", padding: "24px 0" }}>
+        <ol aria-label="score sheet" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 10 }}>
+          {rows.map((row, i) => (
+            <li key={i} style={{ display: "grid", gridTemplateColumns: "60px 1fr auto", alignItems: "center", gap: 14, padding: "10px 16px", borderRadius: 16, background: row.correct ? "rgba(182,255,59,.16)" : "rgba(255,90,90,.16)" }}>
+              <span aria-label={row.correct ? "right" : "wrong"} style={{ fontSize: 40, fontWeight: 900, color: row.correct ? "#b6ff3b" : "#ff6b6b" }}>{row.correct ? "✓" : "✗"}</span>
+              <span style={{ fontSize: 20, lineHeight: 1.3 }}>{row.prompt}</span>
+              <span style={{ fontSize: 30, fontWeight: 900, minWidth: 70, textAlign: "center", background: "#fff", color: "#241332", borderRadius: 12, padding: "4px 10px" }}>{row.response || "–"}</span>
+            </li>
+          ))}
+        </ol>
+        <div style={{ textAlign: "center", marginTop: 18 }}>
+          <button type="button" aria-label="Next" onClick={onNext}
+            style={{ width: 120, height: 84, borderRadius: 22, border: 0, fontSize: 44, fontWeight: 900, cursor: "pointer", background: "#b6ff3b", color: "#1b0b33" }}>➜</button>
         </div>
       </div>
     </div>

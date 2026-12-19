@@ -180,3 +180,25 @@ describe("her companion goes quiet for a check (human catch 12/19)", () => {
     await waitFor(() => expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "check-closed" })));
   });
 });
+
+/** 2026-12-19 human catch: she finished a check and nothing told her how she did; she wanted a score sheet. */
+describe("her score sheet after a check (human catch 12/19)", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("shows each question with her answer marked right or wrong, then goes on when she taps", async () => {
+    stubBonus(undefined, { saved: true, finished: true, sheet: [{ prompt: "Round 46 to the nearest ten.", response: "4", correct: false }] });
+    const onCompanion = vi.fn();
+    render(<BonusLayer childId="door-child-sheet" inHallway onCompanion={onCompanion} />);
+    { const tap = await door(); await act(async () => { fireEvent.click(tap); }); }
+    await screen.findByText("Round 46 to the nearest ten.");
+    fireEvent.click(screen.getByRole("button", { name: "4" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
+    const sheet = await screen.findByRole("list", { name: "score sheet" });
+    expect(sheet.textContent).toContain("Round 46 to the nearest ten.");
+    expect(sheet.textContent).toContain("4");
+    expect(screen.getByLabelText("wrong")).toBeTruthy();
+    expect(onCompanion).not.toHaveBeenCalledWith(expect.objectContaining({ moment: "check-closed" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Next" })); });
+    await waitFor(() => expect(screen.queryByRole("list", { name: "score sheet" })).toBeNull());
+  });
+});
