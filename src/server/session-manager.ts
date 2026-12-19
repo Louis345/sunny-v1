@@ -136,7 +136,8 @@ import { ServerCompanionBridge } from "./companion-bridge";
 import * as gev from "./game-event-handler";
 import { runHandleToolCall } from "./tool-call-router";
 import { runSessionStart } from "./session-bootstrap";
-import { runDirectCompanionTurnForSession, runCompanionResponseForSession } from "./companion-response-runner";
+import { runDirectCompanionTurnForSession, runCompanionResponseForSession, speculateCompanionResponse } from "./companion-response-runner";
+import type { CompanionSpeculation } from "./companionSpeculation";
 import {
   hostCanvasClear,
   hostCanvasShow,
@@ -253,6 +254,8 @@ export class SessionManager {
   private lastEagerTranscriptTime = 0;
   private heldCompanionEagerTranscript: string | null = null;
   private heldCompanionEagerTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Her Claude call started on the early end-of-turn, held until the turn is confirmed (companionSpeculation.ts). */
+  public companionSpeculation: CompanionSpeculation | null = null;
   private speakingStartedAt = 0;
   private lastCanvasWasMath = false;
   /** Latest karaoke story body from canvasShow — used for optional story illustration after reading complete. */
@@ -1616,7 +1619,7 @@ export class SessionManager {
       // A bare start-of-speech sound no longer stops Elli; real words in the live transcript do (onInterim).
       onStartOfTurn: () => {},
       onEagerEndOfTurn: (transcript: string) => this.handleFluxEndOfTurn(transcript, "eager"),
-      onTurnResumed: () => this.clearHeldCompanionEagerTranscript("turn_resumed"),
+      onTurnResumed: () => { this.clearHeldCompanionEagerTranscript("turn_resumed"); this.dropCompanionSpeculation("turn_resumed"); },
       onInterim: (text) => {
         this.send("interim", { text });
         // Same gate as a final transcript: only speech the open companion conversation would answer may stop Elli.
@@ -1678,7 +1681,7 @@ export class SessionManager {
     }
 
     this.voiceLatency?.startTurn("final");
-    this.handleEndOfTurn(transcript).catch(console.error);
+    this.handleEndOfTurn(transcript).catch(console.error).finally(() => this.dropCompanionSpeculation("not_adopted"));
   }
 
   private clearHeldCompanionEagerTranscript(reason: string): void {
@@ -1700,6 +1703,7 @@ export class SessionManager {
     this.heldCompanionEagerTranscript = transcript;
     this.voiceLatency?.noteEagerHeld();
     console.log("  🎮 [transcript] [eager-buffered] reason=companion_conversation");
+    this.speculateCompanionTurn(transcript);
     this.heldCompanionEagerTimer = setTimeout(() => {
       const held = this.heldCompanionEagerTranscript;
       this.heldCompanionEagerTimer = null;
@@ -1714,8 +1718,21 @@ export class SessionManager {
       this.voiceLatency?.startTurn("eager_promoted");
       this.handleEndOfTurn(held).catch((error: unknown) => {
         console.error("  🔴 [transcript] eager promotion failed:", error);
-      });
+      }).finally(() => this.dropCompanionSpeculation("not_adopted"));
     }, 750);
+  }
+
+  /** Think early (duplex 12/18): kill switch SUNNY_COMPANION_SPECULATION=off. A newer early turn replaces an older one. */
+  private speculateCompanionTurn(transcript: string): void {
+    if (process.env.SUNNY_COMPANION_SPECULATION === "off") return;
+    this.dropCompanionSpeculation("new_early_turn");
+    try { this.companionSpeculation = speculateCompanionResponse(this, transcript); }
+    catch (error: unknown) { console.error(" 🎮 [speculation] [start] [failed]", error); this.companionSpeculation = null; }
+  }
+
+  private dropCompanionSpeculation(reason: string): void {
+    this.companionSpeculation?.discard(reason);
+    this.companionSpeculation = null;
   }
 
   private shouldAcceptInterruptedTranscript(transcript: string): boolean {
