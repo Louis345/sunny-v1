@@ -50,22 +50,19 @@ describe("the tutor door's moments (TUTOR-01)", () => {
 describe("a check keeps her companion quiet (human catch 12/19)", () => {
   const session = () => ({
     chartChildId: "demo-child",
-    handleEndOfTurn: vi.fn(async () => undefined),
     setCompanionPresence: vi.fn(),
     bonusCheckOpen: false as boolean | undefined,
   });
 
   it("puts her companion to sleep when a check opens, says nothing, and every open does it again", () => {
     const s = session();
-    handleBonusGameEvent(s, { type: "bonus_event", moment: "check-open" });
+    expect(handleBonusGameEvent(s, { type: "bonus_event", moment: "check-open" })).toBeNull();
     expect(s.bonusCheckOpen).toBe(true);
     expect(s.setCompanionPresence).toHaveBeenCalledWith("collapsed", "client");
-    expect(s.handleEndOfTurn).not.toHaveBeenCalled();
-    handleBonusGameEvent(s, { type: "bonus_event", moment: "check-closed" });
+    expect(handleBonusGameEvent(s, { type: "bonus_event", moment: "check-closed" })).toBeNull();
     expect(s.bonusCheckOpen).toBe(false);
     handleBonusGameEvent(s, { type: "bonus_event", moment: "check-open" });
     expect(s.bonusCheckOpen).toBe(true);
     expect(s.setCompanionPresence).toHaveBeenCalledTimes(2);
-    expect(s.handleEndOfTurn).not.toHaveBeenCalled();
   });
 });
