@@ -38,6 +38,8 @@ export interface EggHatch3DProps {
   timeOfDay: SkyMood;
   season: Season;
   companionVrmUrl?: string;
+  /** Whose ElevenLabs voice says a test word that has no recorded clip; none means the word stays silent. */
+  companionId?: string;
   /** Whose recorded announcer bank to play; none means the game's own lines. */
   announcerChildId?: string;
   onHatched?: () => void;
@@ -105,7 +107,7 @@ function paintEgg(base: HTMLCanvasElement, glow: HTMLCanvasElement, hue: number,
   }
 }
 
-export function EggHatch3D({ creature, items, drilledOn, proven = [], today, theme = MEADOW_PACK, timeOfDay, season, companionVrmUrl, announcerChildId, onHatched }: EggHatch3DProps) {
+export function EggHatch3D({ creature, items, drilledOn, proven = [], today, theme = MEADOW_PACK, timeOfDay, season, companionVrmUrl, companionId, announcerChildId, onHatched }: EggHatch3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [egg, setEgg] = useState<CreatureEgg>({ itemIds: items.map((item) => item.id), drilledOn, proven });
   const eggRef = useRef(egg);
@@ -200,6 +202,7 @@ export function EggHatch3D({ creature, items, drilledOn, proven = [], today, the
 
     const scene = new THREE.Scene();
     const audio = new OrbAudio(theme.sounds);
+    audio.setCompanionVoice(companionId);
     audioRef.current = audio;
     audio.setMusic(musicOnRef.current);
     audio.setBeat(theme.beat);
@@ -541,7 +544,7 @@ export function EggHatch3D({ creature, items, drilledOn, proven = [], today, the
       releaseCompanionRenderer(renderer, "egg");
       console.log(" 🎮 [egg] [scene] [disposed]");
     };
-  }, [creature, timeOfDay, season, companionVrmUrl, theme, announcerChildId]);
+  }, [creature, timeOfDay, season, companionVrmUrl, companionId, theme, announcerChildId]);
 
   const total = egg.itemIds.length;
   return (
