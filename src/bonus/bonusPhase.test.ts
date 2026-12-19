@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bonusEnabledFor, bonusPhase, type BonusState } from "./bonusPhase";
+import { bonusEnabledFor, bonusPhase, bonusSkills, type BonusState } from "./bonusPhase";
 
 const empty: BonusState = { childId: "demo-child", cycle: null, plan: null, checks: [], bonuses: [] };
 const now = new Date("2026-12-09T18:00:00.000Z");
@@ -25,9 +25,10 @@ describe("bonusEnabledFor", () => {
 });
 
 describe("bonusPhase", () => {
-  it("asks for the day-0 checks first", () => {
-    expect(bonusPhase(empty, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "rounding" });
-    const half: BonusState = { ...empty, checks: [{ skill: "rounding", checkpoint: "day0", right: 2, total: 10, takenAt: now.toISOString(), answers: [] }] };
+  it("asks for the day-0 checks first, once her skills are picked", () => {
+    const picked: BonusState = { ...empty, skills: { taught: "rounding", control: "three-digit-subtraction", why: "w", pickedAt: now.toISOString() } };
+    expect(bonusPhase(picked, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "rounding" });
+    const half: BonusState = { ...picked, checks: [{ skill: "rounding", checkpoint: "day0", right: 2, total: 10, takenAt: now.toISOString(), answers: [] }] };
     expect(bonusPhase(half, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "three-digit-subtraction" });
   });
 
@@ -60,5 +61,37 @@ describe("bonusPhase", () => {
     const state = withCycle(start);
     state.cycle = { ...state.cycle!, finished: ["b1", "b2", "b3"].map((bonusId) => ({ bonusId, finishedAt: start.toISOString(), score: { right: 1, total: 10 } })) };
     expect(bonusPhase(state, now).phase).toBe("complete");
+  });
+});
+
+describe("which skills her checks are on (BONUS-03)", () => {
+  const picked = { taught: "division-facts", control: "elapsed-time", why: "from her chart", pickedAt: now.toISOString() } as const;
+
+  it("a new child has no check until the tutor has picked her skills", () => {
+    expect(bonusPhase(empty, now)).toEqual({ phase: "needs-tutor" });
+    expect(bonusSkills(empty)).toBeNull();
+  });
+
+  it("once picked, her day-0 checks are on the taught skill, then the comparison skill", () => {
+    const state: BonusState = { ...empty, skills: picked };
+    expect(bonusPhase(state, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "division-facts" });
+    const half: BonusState = { ...state, checks: [{ skill: "division-facts", checkpoint: "day0", right: 2, total: 10, takenAt: now.toISOString(), answers: [] }] };
+    expect(bonusPhase(half, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "elapsed-time" });
+  });
+
+  it("never asks a check on a skill that was not picked", () => {
+    const both: BonusState = { ...empty, skills: picked, checks: [
+      { skill: "division-facts", checkpoint: "day0", right: 2, total: 10, takenAt: now.toISOString(), answers: [] },
+      { skill: "elapsed-time", checkpoint: "day0", right: 2, total: 10, takenAt: now.toISOString(), answers: [] },
+    ] };
+    expect(bonusPhase(both, now)).toEqual({ phase: "needs-tutor" });
+  });
+
+  it("an experiment that already started keeps its skills (no switch partway through)", () => {
+    expect(bonusSkills(withCycle(now))).toMatchObject({ taught: "rounding", control: "three-digit-subtraction" });
+    const checksOnly: BonusState = { ...withCycle(now), cycle: null, plan: null };
+    expect(bonusSkills(checksOnly)).toMatchObject({ taught: "rounding", control: "three-digit-subtraction" });
+    const halfOld: BonusState = { ...empty, checks: [{ skill: "rounding", checkpoint: "day0", right: 2, total: 10, takenAt: now.toISOString(), answers: [] }] };
+    expect(bonusPhase(halfOld, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "three-digit-subtraction" });
   });
 });

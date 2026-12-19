@@ -1,4 +1,4 @@
-import { BLIND_CHECKPOINTS, BLIND_CHECK_SKILLS, type BlindCheckSkill, type BlindCheckpoint } from "./blindCheck";
+import { BLIND_CHECKPOINTS, type BlindCheckSkill, type BlindCheckpoint } from "./blindCheck";
 import { meterView, type BonusCycle } from "./bonusCycle";
 import { focusPhase, type BonusFocus, type PastFocus } from "./bonusFocus";
 
@@ -42,8 +42,12 @@ export type BonusRecord = {
   bet?: { plan: string; why: string; expectedScore: number };
 };
 
+/** BONUS-03: what the tutor picked from her chart before her first check; the cycle copies it when it starts. */
+export type SkillPick = { taught: BlindCheckSkill; control: BlindCheckSkill; why: string; pickedAt: string };
+
 export type BonusState = {
   childId: string;
+  skills?: SkillPick | null;
   cycle: BonusCycle | null;
   plan: TutorPlan | null;
   checks: CheckRecord[];
@@ -77,13 +81,26 @@ export function bonusEnabledFor(childId: string, env: Partial<Record<string, str
 const taken = (state: BonusState, checkpoint: BlindCheckpoint, skill: BlindCheckSkill) =>
   state.checks.some((row) => row.checkpoint === checkpoint && row.skill === skill);
 
+/** The owner's first pick (2026-12-09). Only an experiment that started before BONUS-03 keeps it; it is never a fallback. */
+export const FIRST_EXPERIMENT_SKILLS = { taught: "rounding", control: "three-digit-subtraction" } as const satisfies { taught: BlindCheckSkill; control: BlindCheckSkill };
+
+/** Her two skills: the running cycle's, else the tutor's pick, else (checks taken before BONUS-03) the first pick; null = not picked. */
+export function bonusSkills(state: BonusState): { taught: BlindCheckSkill; control: BlindCheckSkill } | null {
+  if (state.cycle) return { taught: state.cycle.taughtSkill, control: state.cycle.controlSkill };
+  if (state.skills) return { taught: state.skills.taught, control: state.skills.control };
+  if (state.checks.length || state.partial) return { ...FIRST_EXPERIMENT_SKILLS };
+  return null;
+}
+
 function dueCheck(state: BonusState, now: Date): { checkpoint: BlindCheckpoint; skill: BlindCheckSkill } | null {
+  const skills = bonusSkills(state);
+  if (!skills) return null;
   const start = state.cycle ? Date.parse(state.cycle.startedAt) : null;
   for (const checkpoint of BLIND_CHECKPOINTS) {
     if (checkpoint !== "day0") {
       if (start === null || now.getTime() < start + CHECKPOINT_DAYS[checkpoint] * DAY_MS) continue;
     }
-    for (const skill of BLIND_CHECK_SKILLS) if (!taken(state, checkpoint, skill)) return { checkpoint, skill };
+    for (const skill of [skills.taught, skills.control]) if (!taken(state, checkpoint, skill)) return { checkpoint, skill };
   }
   return null;
 }

@@ -30,7 +30,65 @@ export const URGENT_PROMPT = [
 export const SKILL_LABELS: Record<BlindCheckSkill, string> = {
   rounding: "rounding whole numbers to the nearest ten and the nearest hundred, and using rounding to estimate",
   "three-digit-subtraction": "subtracting three-digit numbers with regrouping",
+  "three-digit-addition": "adding three-digit numbers with regrouping",
+  "multiplication-facts": "multiplication facts with factors from 2 to 10",
+  "division-facts": "division facts that divide evenly, with quotients from 2 to 10",
+  "multiply-by-tens": "multiplying a one-digit number by a multiple of ten",
+  "area-of-rectangles": "finding the area of a rectangle from its length and width",
+  "elapsed-time": "finding how many minutes pass between two clock times, including across the hour",
 };
+
+/** BONUS-03: the owner's ask, "let the ai determine what she needs to learn". Pinned by a test. */
+export const PICK_PROMPT = [
+  "You are a tutor. This is your student.",
+  "Choose the one skill from the menu that she most needs to learn, from her record. You will teach it in a few bonus lessons over about a month.",
+  "Also choose a second skill from the menu that you will not teach. It is the untaught comparison: her blind checks on both skills show whether your teaching worked, so choose one she could also still improve on.",
+  "Write down why you chose them.",
+].join("\n");
+
+/** What the pick returns. Strings, not yet trusted: the routes check both are on the menu and differ. */
+export type SkillPickDelivery = { taught: string; control: string; why: string; usage: { inputTokens: number; outputTokens: number } };
+
+export async function runSkillPick(input: { client: Anthropic; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[] }): Promise<SkillPickDelivery> {
+  const enumOf = { type: "string", enum: [...input.menu] };
+  const tool: Anthropic.Messages.Tool = {
+    name: "pick_skills",
+    description: "Pick the skill you will teach and the untaught comparison skill, from the menu.",
+    input_schema: {
+      type: "object",
+      properties: {
+        taughtSkill: { ...enumOf, description: "The skill you will teach." },
+        controlSkill: { ...enumOf, description: "The comparison skill you will not teach." },
+        why: { type: "string", description: "Why, from her record." },
+      },
+      required: ["taughtSkill", "controlSkill", "why"],
+      additionalProperties: false,
+    } as Anthropic.Messages.Tool.InputSchema,
+  };
+  const { student } = tutorFolder({ chart: input.chart, skill: input.menu[0]!, day0: null, ownHistory: [] });
+  const user = [
+    PICK_PROMPT, "",
+    "Menu:", ...input.menu.map((skill) => `- ${skill}: ${SKILL_LABELS[skill]}`), "",
+    "Her record (JSON):", JSON.stringify(student), "",
+    "Answer with the pick_skills tool.",
+  ].join("\n");
+  const message = await requestPlannerMessage(input.client, {
+    model: TUTOR_MODEL,
+    max_tokens: 16000,
+    tools: [tool],
+    tool_choice: { type: "tool", name: tool.name },
+    messages: [{ role: "user", content: user }],
+  }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized" });
+  const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
+  if (!block || block.type !== "tool_use") throw new Error(`bonus_skill_pick_no_answer stop=${message.stop_reason}`);
+  const raw = block.input as { taughtSkill?: unknown; controlSkill?: unknown; why?: unknown };
+  return {
+    taught: String(raw.taughtSkill ?? ""),
+    control: String(raw.controlSkill ?? ""),
+    why: String(raw.why ?? "").slice(0, 2000),
+    usage: { inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0 },
+  };
+}
 
 export function tutorPrompt(skillLabel: string): string {
   return TUTOR_PROMPT.replace("{skill}", skillLabel);

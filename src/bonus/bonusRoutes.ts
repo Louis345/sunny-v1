@@ -3,11 +3,11 @@ import fs from "fs";
 import path from "path";
 import type { Express, Request, Response } from "express";
 import Anthropic from "@anthropic-ai/sdk";
-import { generateBlindCheck, gradeBlindAnswer, type BlindCheckSkill } from "./blindCheck";
+import { BLIND_CHECK_SKILLS, generateBlindCheck, gradeBlindAnswer, type BlindCheckSkill } from "./blindCheck";
 import { finishBonus, meterView, startBonusCycle } from "./bonusCycle";
-import { bonusEnabledFor, bonusPhase, type BonusState, type CheckRecord } from "./bonusPhase";
+import { bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, type BonusState, type CheckRecord } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, lessonPath, readBonusEvents, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
-import { lessonContractProblems, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type TutorAsk, type TutorDelivery } from "./bonusTutor";
+import { lessonContractProblems, runSkillPick, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type SkillPickDelivery, type TutorAsk, type TutorDelivery } from "./bonusTutor";
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
 import { grantBonusPrize, prizeGameInstalled } from "./bonusPrize";
 import { allTransferChecks, answerTransferItem, finishFocusLesson, focusPrizeEarned, nextFocusLessonId, numbersSeen, startTransferCheck, urgentBrief } from "./bonusFocus";
@@ -24,6 +24,8 @@ export type BonusRouteDeps = {
   now: () => Date;
   loadChart: (childId: string) => Record<string, unknown>;
   deliver: (input: TutorAsk) => Promise<TutorDelivery>;
+  /** BONUS-03: the tutor picks her taught and comparison skills from her chart and the menu, before her first check. */
+  pickSkills?: (input: { childId: string; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[] }) => Promise<SkillPickDelivery>;
   /** BONUS-02: her homework's learning cycle, through the existing repository (no new store). */
   loadCycle?: (childId: string, homeworkId: string) => unknown;
   grantPrize: (childId: string, prizeId: string) => void;
@@ -50,9 +52,6 @@ export async function speakWithElevenLabs(childId: string, text: string, env: Pa
   return Buffer.from(await response.arrayBuffer());
 }
 
-/** The owner chose the taught skill (rounding); the untouched comparison skill is fixed with it (2026-12-09). */
-export const TAUGHT_SKILL: BlindCheckSkill = "rounding";
-export const CONTROL_SKILL: BlindCheckSkill = "three-digit-subtraction";
 export const BONUS_PRIZE = {
   id: "game:chess",
   name: "Chess",
@@ -68,6 +67,7 @@ export function defaultBonusDeps(): BonusRouteDeps {
     loadChart: (childId) => getChildChart(childId) as unknown as Record<string, unknown>,
     loadCycle: (childId, homeworkId) => getLearningCycle(childId, homeworkId),
     deliver: (input) => runTutor({ client, ...input }),
+    pickSkills: (input) => runSkillPick({ client, chart: input.chart, menu: input.menu }),
     grantPrize: grantBonusPrize,
     prizeReady: prizeGameInstalled,
     speak: (childId, text) => speakWithElevenLabs(childId, text),
@@ -99,8 +99,8 @@ export function experimentFacts(state: BonusState): ChildExperimentFacts {
   const costs = state.bonuses.map((row) => row.costUsd);
   return {
     childId: state.childId,
-    taught: scores(state.cycle?.taughtSkill ?? TAUGHT_SKILL),
-    control: scores(state.cycle?.controlSkill ?? CONTROL_SKILL),
+    taught: scores((bonusSkills(state) ?? FIRST_EXPERIMENT_SKILLS).taught),
+    control: scores((bonusSkills(state) ?? FIRST_EXPERIMENT_SKILLS).control),
     bonusesStarted: started,
     bonusesFinished: finished,
     blockedSessions: state.blockedSessions ?? 0,
@@ -122,10 +122,12 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     const state = readBonusState(childId, root);
     const focus = state.focus ?? null;
     const firstBonus = focus ? !focus.meter : !state.cycle;
-    const taught = state.cycle?.taughtSkill ?? TAUGHT_SKILL;
     let chart: Record<string, unknown> = {};
     try { chart = deps.loadChart(childId); }
     catch (error) { console.warn(` 🎮 [bonus] [tutor] [chart-unavailable] child=${childId} ${error instanceof Error ? error.message : String(error)}`); }
+    const skills = bonusSkills(state);
+    if (!focus && !skills) return pick(childId, chart);
+    const taught = (skills ?? FIRST_EXPERIMENT_SKILLS).taught;
     let ask: TutorAsk;
     if (focus) {
       let cycle: unknown = null;
@@ -170,7 +172,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
         const { planned, spacingDays } = normalizedPlan(delivery);
         next = {
           ...fresh,
-          cycle: startBonusCycle({ childId, taughtSkill: TAUGHT_SKILL, controlSkill: CONTROL_SKILL, plannedBonuses: planned, prizeId: BONUS_PRIZE.id, startedAt: now }),
+          cycle: startBonusCycle({ childId, taughtSkill: (bonusSkills(fresh) ?? FIRST_EXPERIMENT_SKILLS).taught, controlSkill: (bonusSkills(fresh) ?? FIRST_EXPERIMENT_SKILLS).control, plannedBonuses: planned, prizeId: BONUS_PRIZE.id, startedAt: now }),
           plan: { plannedBonuses: planned, spacingDays, why: delivery.bet.why, expectedScore: delivery.bet.expectedScore, decidedAt: now },
         };
       }
@@ -184,6 +186,40 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       return;
     }
     throw new Error(callError ?? `bonus_tutor_page_unusable ${repairNotes?.join("; ") ?? ""}`);
+  }
+
+  /**
+   * BONUS-03: the tutor picks her two skills from the menu. Code checks both are on it and differ; one retry, then not
+   * ready (thrown). Never a silent fallback to the first experiment's skills.
+   */
+  async function pick(childId: string, chart: Record<string, unknown>): Promise<void> {
+    if (!deps.pickSkills) throw new Error("bonus_skill_pick_unavailable");
+    let problem = "";
+    for (let attempt = 1; attempt <= MAX_BUILD_ATTEMPTS; attempt++) {
+      let got: SkillPickDelivery;
+      try { got = await deps.pickSkills({ childId, chart, menu: BLIND_CHECK_SKILLS }); }
+      catch (error) {
+        problem = error instanceof Error ? error.message : String(error);
+        console.warn(` 🎮 [bonus] [skills] [call-failed] child=${childId} attempt=${attempt}/${MAX_BUILD_ATTEMPTS} ${problem}`);
+        continue;
+      }
+      const onMenu = (skill: string): skill is BlindCheckSkill => (BLIND_CHECK_SKILLS as readonly string[]).includes(skill);
+      if (!onMenu(got.taught) || !onMenu(got.control) || got.taught === got.control) {
+        problem = `bonus_skill_pick_invalid taught=${got.taught} control=${got.control}`;
+        console.warn(` 🎮 [bonus] [skills] [rejected] child=${childId} attempt=${attempt}/${MAX_BUILD_ATTEMPTS} ${problem}`);
+        continue;
+      }
+      const costUsd = tutorCostUsd(got.usage, deps.env ?? process.env);
+      const pickedAt = deps.now().toISOString();
+      const fresh = readBonusState(childId, root);
+      if (bonusSkills(fresh)) return; // picked or started meanwhile: keep what is there
+      writeBonusState({ ...fresh, skills: { taught: got.taught, control: got.control, why: got.why, pickedAt } }, root);
+      appendBonusEvent(childId, { type: "skills_picked", taught: got.taught, control: got.control, why: got.why, costUsd, attempts: attempt }, root);
+      console.log(` 🎮 [bonus] [skills] [picked] child=${childId} taught=${got.taught} control=${got.control} cost=$${costUsd.toFixed(2)}`);
+      notReady.delete(childId);
+      return;
+    }
+    throw new Error(problem || "bonus_skill_pick_failed");
   }
 
   /** The tutor's lesson count and days, clamped to what the meter supports. */
