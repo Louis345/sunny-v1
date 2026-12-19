@@ -315,6 +315,9 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     }
   });
 
+  /** Her score sheet when a check ends (human catch 12/19): each question, her answer, right or wrong; never the right answer. */
+  const scoreSheet = (record: CheckRecord) => record.answers.map((a) => ({ prompt: a.prompt, response: a.response, correct: a.correct }));
+
   // One answer at a time, saved as she gives it; the check is graded once every item has an answer.
   app.post("/api/bonus/:childId/answer", (req: Request, res: Response) => {
     const childId = childParam(req);
@@ -348,7 +351,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     writeBonusState({ ...state, partial: null, checks: [...state.checks, record] }, root);
     appendBonusEvent(childId, { type: "check_taken", skill, checkpoint, right: record.right, total: record.total, nearRight: record.nearRight, farRight: record.farRight }, root);
     console.log(` 🎮 [bonus] [check] [graded] child=${childId} ${checkpoint} ${skill} ${record.right}/${record.total}`);
-    res.json({ saved: true, finished: true, right: record.right, total: record.total });
+    res.json({ saved: true, finished: true, right: record.right, total: record.total, sheet: scoreSheet(record) });
   });
 
   /**
@@ -363,7 +366,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     console.log(` 🎮 [bonus] [mastery] [${closed.outcome}] child=${childId} skill=${record.skill} loop=${loop.loop} right=${record.right}/${record.total} word=${loop.test.farRight}/${loop.test.farTotal}`);
     if (closed.outcome === "passed") {
       const unlocked = settlePrize(childId, state.cycle!.prizeId, { via: "mastery_test", skill: record.skill, loop: loop.loop });
-      return res.json({ saved: true, finished: true, outcome: "passed", unlocked });
+      return res.json({ saved: true, finished: true, outcome: "passed", unlocked, sheet: scoreSheet(record) });
     }
     appendBonusEvent(childId, { type: "tutor_loop_reset", skill: record.skill, loop: loop.loop, exhausted: closed.exhausted }, root);
     console.log(` 🎮 [bonus] [loop] [${closed.exhausted ? "skill-exhausted" : "reset"}] child=${childId} skill=${record.skill} loop=${loop.loop}`);
@@ -373,7 +376,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       else void deps.alertParent(alert, `tutor_door_loops:${record.skill}`)
         .catch((error: unknown) => console.error(` 🎮 [bonus] [parent-alert] [failed] child=${childId}`, error));
     }
-    return res.json({ saved: true, finished: true, outcome: "not-yet" });
+    return res.json({ saved: true, finished: true, outcome: "not-yet", sheet: scoreSheet(record) });
   }
 
   // TUTOR-01: she opened the tutor door; whether her homework doors were all locked then is the 30-day check's question.
