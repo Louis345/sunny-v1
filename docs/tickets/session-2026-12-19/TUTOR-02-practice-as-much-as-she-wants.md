@@ -1,6 +1,6 @@
 # TUTOR-02: practice as much as she wants, toward one prize
 
-**Type:** feature refinement · **Status:** waiting for the owner's go · **Builds on:** TUTOR-01 (the tutor door, live)
+**Type:** feature refinement · **Status:** approved by the owner 2026-12-19, building · **Builds on:** TUTOR-01 (the tutor door, live)
 
 **Story:** As a child, I can open my tutor door and practice as much as I want, and see how close I am to my prize.
 
@@ -34,6 +34,20 @@ by tens, area of rectangles and elapsed time. It knows only what is in her recor
 2. It works out what she is struggling with and writes a Classroom lesson on that. What to teach and how is its call.
 3. Her companion teaches it at the chalkboard. The lesson lights one of the 5 new bars.
 4. She fills the rest and takes a new test. Passing it after the lesson is how we see whether the teaching helped.
+
+**Every Classroom lesson is tracked as an intervention**, so we can tell whether it teaches. One record per lesson, kept
+in her chart:
+
+| Saved | Example |
+|---|---|
+| What she missed, and what the tutor thinks is behind it | Rounds down every time |
+| How the lesson taught it | Number line, which ten is closer |
+| Test before, test after | 5 of 10, then 8 of 10 |
+| Did it last | Day-30 and day-60 checks |
+
+The tutor reads these records before its next lesson, so it can see what worked for her and what did not. What it does
+with them is its call. Practice sets between the lesson and the next test can help too, so a better score is a good sign
+for the lesson, not proof.
 
 The Classroom already runs on homework boards, but its two lessons were made by hand. New here: the tutor writes the
 lesson as a Classroom script in place of its usual page, so this adds no extra AI call, and the Classroom opens from the
@@ -75,6 +89,8 @@ Fastest win: 5 sets today, pass the test tomorrow.
 - [ ] After a "not yet", the tutor gets each missed question with her answer, and no later test reuses those questions.
 - [ ] After a "not yet", the next test needs a finished Classroom lesson among the 5 bars. If the lesson cannot be built,
       the tutor's usual lesson counts instead, so she is never stuck.
+- [ ] Each Classroom lesson leaves one record: the misses, the approach, the test before, the test after, and the day-30
+      and day-60 results. The tutor gets these records before it makes the next lesson.
 - [ ] In a Classroom lesson, the answer is never on screen while she is being asked.
 - [ ] A passed skill comes back inside practice sets when its review is due. Right moves it further out, wrong moves it
       back. Passing day 30 and day 60 marks it mastered and stops the reviews.
@@ -86,8 +102,12 @@ Fastest win: 5 sets today, pass the test tomorrow.
 
 ## Build order
 
-1. Open door, meter, practice sets, next-day test, one-time curtain show, reviews, next skill.
-2. The Classroom lesson after a "not yet". Until it lands, the tutor's usual lesson takes its place.
+1. **What she touches the first day:** open door, 5-bar meter, practice sets, one-time curtain show, next-day test.
+2. **After a pass:** next skill, reviews, mastered.
+3. **After a "not yet":** the missed questions go to the tutor, the Classroom lesson and its record. Until this lands, the
+   tutor's usual lesson takes its place.
+
+A test can come the day after part 1 goes live, so parts 2 and 3 follow right behind it.
 
 ## Not in this ticket
 
