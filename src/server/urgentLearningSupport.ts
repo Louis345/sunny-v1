@@ -523,6 +523,7 @@ export function handleCompanionPresenceTranscript(input: {
   presence: CompanionPresence;
   companionWakeNames: readonly string[];
   speechCaptureArmed: boolean;
+  checkOpen?: boolean;
   nodeId?: string;
   sendFinal: (text: string) => void;
   setPresence: (state: CompanionPresence, reason: CompanionPresenceReason) => void;
@@ -545,7 +546,7 @@ export function handleCompanionPresenceTranscript(input: {
     return true;
   }
   if (route.action === "ignore_ambient") {
-    const ignoredReason = normalizeSpeechText(input.transcript)
+    const ignoredReason = input.checkOpen ? "bonus_check_open" : normalizeSpeechText(input.transcript)
       ? "companion_collapsed_without_wake_phrase"
       : "transcript_empty_after_normalization";
     // The words go to the local console only; session events are uploaded.
@@ -571,9 +572,11 @@ export function routeCompanionPresenceTranscript(input: {
   presence: "collapsed" | "summoned";
   companionWakeNames: readonly string[];
   speechCaptureArmed?: boolean;
+  /** A tutor-door check is on her screen: it measures what she does on her own, so no room talk reaches her companion. */
+  checkOpen?: boolean;
 }): CompanionPresenceTranscriptRoute {
   const text = normalizeSpeechText(input.transcript);
-  if (!text) return { action: "ignore_ambient" };
+  if (!text || input.checkOpen) return { action: "ignore_ambient" };
   // Sunny wakes every companion; each companion file lists her own names.
   // "eddie" is how speech recognition hears Ila's "Ellie" (2026-11-05 dismissal transcript).
   const aliases = [...new Set(["sunny", "sonny", "sony", "eddie", ...input.companionWakeNames]
