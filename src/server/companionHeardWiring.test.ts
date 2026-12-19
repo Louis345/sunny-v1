@@ -5,6 +5,7 @@ import WebSocket from "ws";
 
 vi.mock("../agents/elli/run", () => ({ runAgent: vi.fn().mockResolvedValue(""), buildAgentTools: vi.fn(() => ({})) }));
 import { SessionManager } from "./session-manager";
+import { notePlaybackStarted } from "./companionDuplex";
 
 const REPLY = "Okay so first we look at the ones place, then we carry the ten over to the tens place and add.";
 
@@ -25,7 +26,7 @@ describe("barge-in keeps what the child heard", () => {
 
   it("one second of playback keeps the first few words, not the whole reply", () => {
     const sm = speaking(bridge(8000));
-    sm.notePlaybackStarted("companion:s:1", Date.now() - 1000);
+    notePlaybackStarted(sm, "companion:s:1", Date.now() - 1000);
     sm.bargeIn("child_speech");
     const heard = String(assistantLine(sm));
     expect(heard.split(" ").length).toBeLessThanOrEqual(4);

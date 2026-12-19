@@ -6,6 +6,7 @@ import WebSocket from "ws";
 
 vi.mock("../agents/elli/run", () => ({ runAgent: vi.fn().mockResolvedValue(""), buildAgentTools: vi.fn(() => ({})) }));
 import { SessionManager } from "./session-manager";
+import { duplexInterim } from "./companionDuplex";
 
 function speakingSession(mode: string) {
   vi.stubEnv("SUNNY_DUPLEX", mode);
@@ -27,7 +28,7 @@ describe("duplex modes in the session", () => {
   it("shadow: child words while Elli talks are logged, never stop her", () => {
     const log = vi.spyOn(console, "log");
     const sm = speakingSession("shadow");
-    sm.handleInterimTranscript("wait I know this");
+    duplexInterim(sm, "wait I know this");
     expect(sm.bargeIn).not.toHaveBeenCalled();
     expect(log.mock.calls.some((c) => String(c[0]).includes("[duplex] [shadow] [interim] would_barge_in=true echo=false"))).toBe(true);
   });
@@ -35,20 +36,26 @@ describe("duplex modes in the session", () => {
   it("shadow: her own echo is logged as echo", () => {
     const log = vi.spyOn(console, "log");
     const sm = speakingSession("shadow");
-    sm.handleInterimTranscript("count the tens first");
+    duplexInterim(sm, "count the tens first");
     expect(log.mock.calls.some((c) => String(c[0]).includes("would_barge_in=false echo=true"))).toBe(true);
   });
 
-  it("shadow: a finished turn heard while she talks is dropped, not answered", () => {
+  it("shadow: her own echo and early end-of-turns heard while she talks go nowhere", () => {
     const sm = speakingSession("shadow");
-    sm.handleFluxEndOfTurn("wait I know this", "final");
+    sm.handleFluxEndOfTurn("count the tens first and then", "final");
     sm.handleFluxEndOfTurn("wait I know", "eager");
     expect(sm.handleEndOfTurn).not.toHaveBeenCalled();
   });
 
+  it("shadow: a finished turn of real words keeps the old path (saved, answered after she finishes)", () => {
+    const sm = speakingSession("shadow");
+    sm.handleFluxEndOfTurn("wait I know this one", "final");
+    expect(sm.handleEndOfTurn).toHaveBeenCalledWith("wait I know this one");
+  });
+
   it("live: two real words stop her", () => {
     const sm = speakingSession("live");
-    sm.handleInterimTranscript("wait I know this");
+    duplexInterim(sm, "wait I know this");
     expect(sm.bargeIn).toHaveBeenCalledWith("child_speech");
   });
 
@@ -57,8 +64,8 @@ describe("duplex modes in the session", () => {
     expect(speakingSession("shadow").duplexMode).toBe("shadow");
   });
 
-  it("the browser is told the mode at session start", () => {
-    const sm = speakingSession("live");
-    expect(sm.sessionStartedDuplexFields()).toEqual({ duplexMode: "live" });
+  it("the browser is told the mode at session start", async () => {
+    const fs = await import("node:fs"); const path = await import("node:path");
+    expect(fs.readFileSync(path.join(__dirname, "session-bootstrap.ts"), "utf8")).toContain('duplexMode: session.duplexMode ?? "off"');
   });
 });

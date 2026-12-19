@@ -1551,7 +1551,7 @@ This is a safe space to test everything.
       openingLine: session.companion.openingLine,
       goodbye: session.companion.goodbye,
       debugMode: isDebugClaude(),
-      ...session.sessionStartedDuplexFields?.(),
+      duplexMode: session.duplexMode ?? "off",
       diagKiosk: session.diagKioskFast,
     });
     try {

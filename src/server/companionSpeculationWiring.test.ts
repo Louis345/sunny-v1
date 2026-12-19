@@ -7,6 +7,7 @@ const runAgent = vi.fn();
 vi.mock("../agents/elli/run", () => ({ runAgent: (...args: unknown[]) => runAgent(...args), buildAgentTools: vi.fn(() => ({})) }));
 
 import { SessionManager } from "./session-manager";
+import { dropCompanionSpeculation } from "./companionDuplex";
 import { createSessionContext } from "./session-context";
 
 function mockWs(): WebSocket {
@@ -57,7 +58,7 @@ describe("speculative companion reply through the session", () => {
     sm.handleFluxEndOfTurn("what about", "eager");
     expect(runAgent).toHaveBeenCalledTimes(1);
     sm.clearHeldCompanionEagerTranscript("turn_resumed");
-    sm.dropCompanionSpeculation("turn_resumed");
+    dropCompanionSpeculation(sm, "turn_resumed");
 
     expect(signal?.aborted).toBe(true);
     expect(sm.companionSpeculation).toBeNull();
