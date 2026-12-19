@@ -1,25 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, shouldPlayPrizeCeremony, starAction, type BonusView } from "./bonusFlow";
+import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, masteryCurtain, practiceAnswer, shouldPlayPrizeCeremony, starAction, tutorDoorLook, type BonusView } from "./bonusFlow";
 
 /**
- * The bonus experiment on top of her board (docs/tickets/bonus-node-ticket.md), in the owner's order (2026-12-09):
- * after her first stop, a beam drops a bonus star onto the board; tapping it opens the curtains on the prize
- * and the bars she has lit; then the work (blind check or the tutor's lesson); then the curtains again with one
- * more bar lit. It never edits the board; it only talks to /api/bonus. Off unless the server enables it.
+ * The tutor door (TUTOR-01, docs/tickets/session-2026-12-19/TUTOR-01-the-tutor-door.md): a third door in her hallway,
+ * beside the subject doors. It glows when a tutor visit is due and sleeps (moon) when the next visit is days away. A tap
+ * opens the curtains on the prize and the bars she has lit, then the work (a blind check, the tutor's lesson, or the
+ * mastery test); then the curtains again. One visit per session. It never edits a board; it only talks to /api/bonus.
+ * Off unless the server enables it. (Before TUTOR-01 this was a star that dropped onto her board after a finished stop.)
  */
-type Stage = "hidden" | "star" | "curtain" | "check" | "waiting" | "lesson";
-export type CompanionMoment = { moment: "star" | "reveal" | "bar" | "unlock"; prize: string; filled: number; total: number };
+type Stage = "door" | "curtain" | "check" | "waiting" | "lesson";
+export type CompanionMoment = { moment: "door" | "reveal" | "bar" | "unlock" | "not-yet"; prize: string; filled: number; total: number };
 
 const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [${action}] ${result}`);
 const POLL_MS = 4000;
 const MAX_POLLS = 150; // ten minutes of waiting for the tutor, then stop asking (Law 2)
 
 /**
- * Once per session, outside the component (BONUS-01): going to her doors and back draws the layer again, and that must
- * not beam or announce the star a second time, nor bring it back after her one check. Keyed by child and her voice
- * session id (the kiosk page is not reloaded between sessions, and her next session brings the star back).
+ * Once per session, outside the component (BONUS-01): drawing the hallway again must not announce the door a second
+ * time, nor wake it after her one visit. Keyed by child and her voice session id (the kiosk page is not reloaded between
+ * sessions, and her next session wakes the door again).
  */
-const bonusSessions = new Map<string, "beamed" | "resting">();
+const bonusSessions = new Map<string, "announced" | "resting">();
 const sessionKey = (childId: string, sessionId: string | null) => `${childId}:${sessionId ?? "no-session"}`;
 /** Tests start each case from a fresh session. */
 export function forgetBonusSessions(): void { bonusSessions.clear(); }
@@ -40,12 +41,29 @@ async function playCurtain(data: unknown): Promise<void> {
   }
 }
 
-export function BonusLayer({ childId, sessionId = null, ready, onCompanion }: { childId: string; sessionId?: string | null; ready: boolean; onCompanion: (moment: CompanionMoment) => void }) {
+type Props = {
+  childId: string;
+  sessionId?: string | null;
+  /** Her hallway of doors is on screen: the tutor door is drawn there and nowhere else. */
+  inHallway: boolean;
+  /** Every one of her homework doors is locked (recorded with each visit, for the 30-day check). */
+  homeworkLocked?: boolean;
+  onCompanion: (moment: CompanionMoment) => void;
+  /** Whether she has a tutor door at all (the bonus is on for her): the hallway shows even with one subject then. */
+  onDoorChange?: (on: boolean) => void;
+};
+
+export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocked = false, onCompanion, onDoorChange }: Props) {
   const [view, setView] = useState<BonusView | null>(null);
-  const [stage, setStage] = useState<Stage>(() => (bonusSessions.get(sessionKey(childId, sessionId)) === "beamed" ? "star" : "hidden"));
+  const [stage, setStage] = useState<Stage>("door");
+  const key = sessionKey(childId, sessionId);
+  const [resting, setResting] = useState(() => bonusSessions.get(key) === "resting");
+  useEffect(() => { setResting(bonusSessions.get(key) === "resting"); }, [key]); // her next session wakes the door
   const polls = useRef(0);
-  const readyNow = useRef(ready);
-  readyNow.current = ready;
+  const inHallwayNow = useRef(inHallway);
+  inHallwayNow.current = inHallway;
+  const doorChange = useRef(onDoorChange);
+  doorChange.current = onDoorChange;
 
   const refresh = useCallback(async (): Promise<BonusView | null> => {
     try {
@@ -59,29 +77,35 @@ export function BonusLayer({ childId, sessionId = null, ready, onCompanion }: { 
     }
   }, [childId]);
 
-  // After her first finished stop, with the board showing: the beam drops the star (once per session).
+  // Whether she has a door at all, before she reaches her hallway (the hallway needs it to draw itself with one subject).
+  useEffect(() => { void refresh(); }, [refresh]);
+  const enabled = view ? Boolean(view.enabled) : null;
   useEffect(() => {
-    if (!ready) return;
-    const session = bonusSessions.get(sessionKey(childId, sessionId));
-    if (session === "resting") return;
-    if (session === "beamed") { void refresh(); return; } // already landed this session: just show it, no beam
+    if (enabled === null) return;
+    log("door", enabled ? "[on]" : "[off]");
+    doorChange.current?.(enabled);
+  }, [enabled]);
+
+  // In her hallway: the door's look is fresh, and a glowing door is announced to her companion once per session.
+  useEffect(() => {
+    if (!inHallway) return;
     let cancelled = false;
     void refresh().then((next) => {
-      const key = sessionKey(childId, sessionId);
-      if (cancelled || !next || !shouldOpenCurtains(next, bonusSessions.has(key))) return;
-      bonusSessions.set(key, "beamed");
+      if (cancelled || !next?.enabled) return;
+      const look = tutorDoorLook(next, bonusSessions.get(key) === "resting");
+      log("door", `[shown] state=${look ?? "off"} phase=${next.phase ?? "none"}${next.door?.nextAt ? ` next=${next.door.nextAt}` : ""}`);
+      if (look !== "glowing" || bonusSessions.has(key)) return;
+      bonusSessions.set(key, "announced");
       const data = curtainData(next, "reveal");
-      log("star", `beamed phase=${next.phase} meter=${data.filled}/${data.total}`);
-      onCompanion({ moment: "star", prize: data.prizeName, filled: data.filled, total: data.total });
-      setStage("star");
-    }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [beam] [failed]", error));
+      onCompanion({ moment: "door", prize: data.prizeName, filled: data.filled, total: data.total });
+    }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [door] [refresh-failed]", error));
     return () => { cancelled = true; };
-  }, [childId, sessionId, ready, refresh, onCompanion]);
+  }, [inHallway, key, refresh, onCompanion]);
 
-  // A prize granted late (its game arrived after her meter filled) plays its unlock once, on her board (BONUS-02 review).
+  // A prize granted late (its game arrived after she earned it) plays its unlock once, in her hallway (BONUS-02 review).
   const ceremonyPlaying = useRef(false);
   useEffect(() => {
-    if (!shouldPlayPrizeCeremony(view, { onBoard: ready, playing: ceremonyPlaying.current }) || !view) return;
+    if (!shouldPlayPrizeCeremony(view, { onBoard: inHallway, playing: ceremonyPlaying.current }) || !view) return;
     ceremonyPlaying.current = true;
     const data = curtainData({ ...view, meter: view.meter ? { ...view.meter, unlocked: true } : view.meter }, "unlock");
     log("prize", `late-unlock ${view.prizeCeremonyId ?? ""}`);
@@ -92,21 +116,15 @@ export function BonusLayer({ childId, sessionId = null, ready, onCompanion }: { 
       .then(() => refresh())
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [prize] [ack-failed]", error))
       .finally(() => { ceremonyPlaying.current = false; });
-  }, [view, ready, childId, onCompanion, refresh]);
+  }, [view, inHallway, childId, onCompanion, refresh]);
 
-  // The star lives on the map only (BONUS-01): off the map it waits, unbeamed, for her to come back.
-  const onMap = stage === "star" && ready;
+  // While the tutor builds her visit, check every few seconds (bounded): on the waiting screen, or with the door in view.
   useEffect(() => {
-    if (stage === "star" && !ready) log("star", "[hidden-off-map]");
-  }, [stage, ready]);
-
-  // While the tutor builds her bonus, check every few seconds (bounded).
-  useEffect(() => {
-    if (view?.phase !== "building" || stage === "hidden") return;
+    if (view?.phase !== "building" || !(stage === "waiting" || (stage === "door" && inHallway))) return;
     if (polls.current >= MAX_POLLS) { log("poll", "stopped after limit"); return; }
     const timer = setTimeout(() => { polls.current += 1; void refresh(); }, POLL_MS);
     return () => clearTimeout(timer);
-  }, [view, stage, refresh]);
+  }, [view, stage, inHallway, refresh]);
 
   // When she is waiting and the lesson becomes ready, open it.
   useEffect(() => {
@@ -115,38 +133,56 @@ export function BonusLayer({ childId, sessionId = null, ready, onCompanion }: { 
 
   const go = useCallback((next: BonusView | null) => {
     const action = starAction(next);
-    setStage(action === "check" ? "check" : action === "lesson" ? "lesson" : action === "wait" ? "waiting" : "star");
+    setStage(action === "check" ? "check" : action === "lesson" ? "lesson" : action === "wait" ? "waiting" : "door");
   }, []);
 
-  // Tap the star: the curtains show what she's playing for, then the work.
-  const tapStar = useCallback(async () => {
+  // Her one visit this session is done: the door sleeps until her next session.
+  const rest = useCallback((why: string) => {
+    bonusSessions.set(key, "resting");
+    setResting(true);
+    log("door", `[sleeping] ${why}; until next session`);
+    setStage("door");
+  }, [key]);
+
+  // Tap the door: the curtains show what she's practising for, then the work. A sleeping door stays shut.
+  const tapDoor = useCallback(async () => {
+    if (tutorDoorLook(view, resting) !== "glowing") { log("door", "[sleeping-tap]"); return; }
+    void fetch(`/api/bonus/${encodeURIComponent(childId)}/door-opened`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ homeworkLocked }) })
+      .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [door] [record-failed]", error));
     const next = (await refresh()) ?? view;
     if (!next) return;
-    if (!readyNow.current) { log("star", "[tap-ignored-off-map]"); return; } // a stop opened while the tap loaded
+    if (!inHallwayNow.current) { log("door", "[tap-ignored-off-hallway]"); return; } // a subject door opened while the tap loaded
     const data = curtainData(next, "reveal");
-    log("curtain", `before-work ${data.filled}/${data.total}`);
+    log("door", `[opened] phase=${next.phase ?? "none"} meter=${data.filled}/${data.total} homeworkLocked=${homeworkLocked}`);
     setStage("curtain");
     onCompanion({ moment: "reveal", prize: data.prizeName, filled: data.filled, total: data.total });
     await playCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [curtain] [failed]", error));
     go(next);
-  }, [go, onCompanion, refresh, view]);
+  }, [childId, go, homeworkLocked, onCompanion, refresh, resting, view]);
 
-  // Her way out of any bonus screen: back to the board, star still there to come back to.
+  // Her way out of any bonus screen: back to her hallway, the door still there to come back to.
   const leave = useCallback(() => {
     log("leave", `from=${stage}`);
-    setStage("star");
+    setStage("door");
   }, [stage]);
 
-  // One check per session (owner, 2026-12-09: twenty questions in a row exhausted her). The next check or the
-  // tutor's lesson waits for her next session; the star comes back then.
-  const afterCheck = useCallback(async () => {
-    await refresh();
-    bonusSessions.set(sessionKey(childId, sessionId), "resting");
-    log("check", "finished; bonus rests until next session");
-    setStage("hidden");
-  }, [childId, sessionId, refresh]);
+  // One check per session (owner, 2026-12-09: twenty questions in a row exhausted her). After her mastery test
+  // (TUTOR-01) the curtains play: the unlock on a pass, the prize with empty bars on not yet. Never a score.
+  const afterCheck = useCallback(async (result: { outcome?: unknown } | null) => {
+    const curtain = masteryCurtain(result?.outcome);
+    const next = (await refresh()) ?? view;
+    if (curtain && next) {
+      const meter = curtain === "unlock" ? { filled: next.meter?.total || 3, total: next.meter?.total || 3, unlocked: true } : next.meter;
+      const data = curtainData({ ...next, meter }, curtain);
+      log("mastery", `[${String(result?.outcome)}] curtain=${curtain}`);
+      setStage("curtain");
+      onCompanion({ moment: curtain === "unlock" ? "unlock" : "not-yet", prize: data.prizeName, filled: data.filled, total: data.total });
+      await playCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [mastery] [curtain-failed]", error));
+    }
+    rest(curtain ? "mastery test finished" : "check finished");
+  }, [onCompanion, refresh, rest, view]);
 
-  // After the lesson: the curtains again, one more bar lit (or the finale on the last bar).
+  // After the lesson: the curtains again, one more bar lit.
   const finishLesson = useCallback(async (right: number, total: number) => {
     if (!view?.bonusId) return;
     try {
@@ -165,15 +201,17 @@ export function BonusLayer({ childId, sessionId = null, ready, onCompanion }: { 
     // An urgent lesson is followed by its code-made transfer check (BONUS-02), shown like any blind check.
     const after = afterLessonStage(await refresh());
     log("lesson", `finished; next=${after}`);
-    setStage(after);
-  }, [childId, view, refresh, onCompanion]);
+    if (after === "check") setStage("check");
+    else rest("lesson finished");
+  }, [childId, view, refresh, onCompanion, rest]);
 
   if (!view?.enabled) return null;
+  const look = tutorDoorLook(view, resting);
   return (
     <>
-      {onMap ? <BonusStar onTap={() => void tapStar()} dim={view.phase === "building"} /> : null}
+      {inHallway && stage === "door" && look ? <TutorDoorButton state={look} onTap={() => void tapDoor()} /> : null}
       {stage === "check" && view.phase === "check" && view.items ? (
-        <><BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onDone={() => void afterCheck()} /><WayOut onLeave={leave} /></>
+        <><BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onDone={(result) => void afterCheck(result)} /><WayOut onLeave={leave} /></>
       ) : null}
       {stage === "waiting" ? <><MakingBonus /><WayOut onLeave={leave} /></> : null}
       {stage === "lesson" && view.lessonUrl && view.bonusId ? (
@@ -183,16 +221,22 @@ export function BonusLayer({ childId, sessionId = null, ready, onCompanion }: { 
   );
 }
 
-function BonusStar({ onTap, dim }: { onTap: () => void; dim: boolean }) {
+/** The tutor door: a picture door with a star, no words. Glowing: gold light and a bob. Sleeping: dim, with a moon. */
+function TutorDoorButton({ state, onTap }: { state: "glowing" | "sleeping"; onTap: () => void }) {
+  const glowing = state === "glowing";
   return (
-    <button type="button" aria-label="Bonus" onClick={onTap}
-      style={{ position: "fixed", right: "18%", bottom: "16%", zIndex: 120, width: 120, height: 120, border: 0, background: "transparent", cursor: "pointer", animation: "bonusDrop 1.1s cubic-bezier(.2,1.4,.4,1) both" }}>
-      <span style={{ position: "absolute", left: "50%", bottom: 40, width: 90, height: "100vh", transform: "translateX(-50%)", pointerEvents: "none",
-        background: "linear-gradient(to top, rgba(255,230,140,0.5), rgba(255,230,140,0))", animation: "bonusBeam 2.4s ease-in-out infinite" }} />
-      <svg viewBox="0 0 100 100" width="120" height="120" style={{ position: "relative", filter: "drop-shadow(0 0 18px rgba(182,255,59,0.9))", opacity: dim ? 0.7 : 1, animation: "bonusStarPulse 1.4s ease-in-out infinite" }}>
-        <polygon points="50,4 61,37 96,37 68,58 78,92 50,71 22,92 32,58 4,37 39,37" fill="#b6ff3b" stroke="#ff4fd8" strokeWidth="4" strokeLinejoin="round" />
+    <button type="button" aria-label="tutor door" data-state={state} onClick={onTap} className="tutor-door"
+      style={{ position: "fixed", right: "5vw", bottom: "12vh", zIndex: 35, width: "17vmin", height: "27vmin", border: 0, padding: 0, background: "transparent", cursor: glowing ? "pointer" : "default" }}>
+      <style>{"@media (prefers-reduced-motion:no-preference){.tutor-door[data-state=glowing]{animation:tutorDoorBob 2.4s ease-in-out infinite}.tutor-door[data-state=glowing] .tutor-door-star{animation:tutorDoorStar 1.4s ease-in-out infinite;transform-origin:50px 36px}}@keyframes tutorDoorBob{50%{transform:translateY(-.8vmin)}}@keyframes tutorDoorStar{50%{transform:scale(1.12) rotate(8deg)}}"}</style>
+      <svg viewBox="0 0 100 160" width="100%" height="100%" aria-hidden="true"
+        style={{ filter: glowing ? "drop-shadow(0 0 2.4vmin rgba(255,214,90,.95))" : "saturate(.35) brightness(.7)" }}>
+        <path d="M6 158 V52 Q6 6 50 6 Q94 6 94 52 V158Z" fill="#5a3399" />
+        <path d="M14 158 V54 Q14 14 50 14 Q86 14 86 54 V158Z" fill={glowing ? "#ffd77a" : "#6b5a8a"} />
+        <path d="M20 158 V56 Q20 20 50 20 Q80 20 80 56 V158Z" fill="#7b4fd6" />
+        <circle cx="68" cy="104" r="4.5" fill="#ffd34d" />
+        <polygon className="tutor-door-star" points="50,14 57,32 76,32 61,44 66,62 50,51 34,62 39,44 24,32 43,32" fill={glowing ? "#b6ff3b" : "#9a93ad"} stroke="#ff4fd8" strokeWidth={glowing ? 3 : 0} strokeLinejoin="round" transform="translate(0 12)" />
+        {glowing ? null : <path data-testid="tutor-door-moon" d="M62 92 A20 20 0 1 1 62 132 A15 15 0 1 0 62 92Z" fill="#f4e7a1" />}
       </svg>
-      <style>{"@keyframes bonusStarPulse{50%{transform:scale(1.1) rotate(8deg)}}@keyframes bonusBeam{50%{opacity:.6}}@keyframes bonusDrop{from{transform:translateY(-70vh) scale(.4);opacity:0}to{transform:none;opacity:1}}"}</style>
     </button>
   );
 }
@@ -202,7 +246,7 @@ function nextOpen(items: { id: string }[], done: Set<string>, from: number): num
   return items.findIndex((row, i) => i >= from && !done.has(row.id));
 }
 
-function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusView; onDone: () => void }) {
+function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusView; onDone: (result: { outcome?: unknown } | null) => void }) {
   const items = view.items ?? [];
   const done = useRef(new Set(view.answered ?? []));
   const [index, setIndex] = useState(() => Math.max(0, nextOpen(items, done.current, 0)));
@@ -215,14 +259,16 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
     if (!item || sending || !canSubmitAnswer(view, answer)) return;
     setSending(true);
     let finished = false;
+    let result: { outcome?: unknown } | null = null;
     try {
       const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/answer`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ checkpoint: view.checkpoint, skill: view.skill, itemId: item.id, response: answer }),
       });
       if (!res.ok) throw new Error(`answer ${res.status}`);
-      const saved = (await res.json()) as { finished?: boolean };
+      const saved = (await res.json()) as { finished?: boolean; outcome?: unknown };
       finished = Boolean(saved.finished);
+      result = saved;
       log("answer", `saved ${view.checkpoint} ${view.skill} ${index + 1}/${items.length}`);
     } catch (error) {
       console.error(" 🎮 [bonus-layer] [answer] [send-failed]", error);
@@ -233,7 +279,7 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
     // Next question she hasn't answered; one she skipped earlier in the list comes after the end.
     const later = nextOpen(items, done.current, index + 1);
     const next = later >= 0 ? later : nextOpen(items, done.current, 0);
-    if (finished || next < 0) { onDone(); return; }
+    if (finished || next < 0) { onDone(result); return; }
     setIndex(next);
   }, [answer, childId, index, item, items, onDone, sending, view]);
 

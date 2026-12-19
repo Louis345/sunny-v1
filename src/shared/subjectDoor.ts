@@ -34,3 +34,7 @@ export const barFull = (sections: BarSection[]): boolean => sections.length > 0 
 
 /** For logs (never her screen): "math:12/30,spelling:3/10" or "none". */
 export const barLog = (sections: BarSection[]): string => sections.map((s) => `${s.domain}:${s.reps}/${s.need}`).join(",") || "none";
+
+/** The tutor door beside her subject doors (TUTOR-01): it glows when a tutor visit is due and sleeps (moon) until the next
+ * one (nextAt). Absent when the bonus is off for her. Its look only; the bonus routes decide what a visit holds. */
+export type TutorDoor = { state: "glowing" | "sleeping"; nextAt?: string };
