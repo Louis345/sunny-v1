@@ -2,12 +2,21 @@
  * How a live voice conversation works for the companion (facts), plus the code that handles the child talking over her.
  */
 import type { ModelMessage } from "ai";
+import type { DuplexMode } from "../shared/duplexMode";
 
-export const COMPANION_SPOKEN_TURN_PROMPT = [
-  "## Talking live",
-  "Every word you write is spoken aloud, and your voice starts as soon as your first sentence is written.",
-  "Her microphone is paused while your voice plays, so she cannot cut in; she answers once you finish.",
-].join("\n");
+/** How live talk works, true to the duplex mode: only "live" lets her cut in, so only then does the prompt say so. */
+export function companionSpokenTurnPrompt(mode: DuplexMode): string {
+  return [
+    "## Talking live",
+    "Every word you write is spoken aloud, and your voice starts as soon as your first sentence is written.",
+    mode === "live"
+      ? "She can talk over you: your reply stops there, and her words come to you next."
+      : "Her microphone is paused while your voice plays, so she cannot cut in; she answers once you finish.",
+  ].join("\n");
+}
+
+/** The prompt for the walkie-talkie and shadow modes (tests and replays that have no session). */
+export const COMPANION_SPOKEN_TURN_PROMPT = companionSpokenTurnPrompt("off");
 
 /**
  * What she can really do, from the tools this turn actually has (owner eval 11/22: "I promise… tomorrow", "I'll flag

@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   COMPANION_SPOKEN_TURN_PROMPT,
+  companionSpokenTurnPrompt,
   PRE_AUDIO_RESTART_LIMIT,
   preAudioSpeechAction,
   isBackchannel,
@@ -136,5 +137,16 @@ describe("what the child heard before she cut in (12/18 duplex review)", () => {
   it("the interrupted note says the heard part is an estimate", () => {
     const [, , note] = interruptedExchange("wait", "Okay so first", "SPEAKING");
     expect(String(note.content)).toMatch(/about/i);
+  });
+});
+
+describe("the live-talk prompt follows the duplex mode", () => {
+  it("live: she can talk over you; off and shadow: the mic is paused", () => {
+    expect(companionSpokenTurnPrompt("live")).toMatch(/she can talk over you/i);
+    expect(companionSpokenTurnPrompt("live")).not.toMatch(/paused/i);
+    for (const mode of ["off", "shadow"] as const) {
+      expect(companionSpokenTurnPrompt(mode)).toMatch(/microphone is paused while your voice plays/i);
+      expect(companionSpokenTurnPrompt(mode)).not.toMatch(/can talk over you/i);
+    }
   });
 });

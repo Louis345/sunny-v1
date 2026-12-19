@@ -35,7 +35,7 @@ import { WsTtsBridge } from "./ws-tts-bridge";
 import { ServerVoiceFloor, type HeldLine } from "./voiceFloor";
 import { GameNarrationRouter, requestGameNarrationForSession } from "./gameNarrationRoute";
 import { createLoggedVoiceTurnLatency } from "./voiceTurnLatency";
-import { estimateHeardText, interruptedExchange, isBackchannel, isListeningNoise, selfEchoSource, isVerbatimEchoOfCompanion, normalizeUtterance, preAudioSpeechAction, shouldBargeIn } from "./companionTurnTaking";
+import { estimateHeardText, interruptedExchange, isBackchannel, isEchoOfCompanion, isListeningNoise, selfEchoSource, isVerbatimEchoOfCompanion, normalizeUtterance, preAudioSpeechAction, shouldBargeIn } from "./companionTurnTaking";
 
 /** Sunny's own speech (narration or a reply) can come back through the room mic this long after it played. */
 const SELF_ECHO_WINDOW_MS = 15_000;
@@ -138,6 +138,7 @@ import { runHandleToolCall } from "./tool-call-router";
 import { runSessionStart } from "./session-bootstrap";
 import { runDirectCompanionTurnForSession, runCompanionResponseForSession, speculateCompanionResponse } from "./companion-response-runner";
 import type { CompanionSpeculation } from "./companionSpeculation";
+import { readDuplexMode, type DuplexMode } from "../shared/duplexMode";
 import {
   hostCanvasClear,
   hostCanvasShow,
@@ -257,6 +258,8 @@ export class SessionManager {
   /** Her Claude call started on the early end-of-turn, held until the turn is confirmed (companionSpeculation.ts). */
   public companionSpeculation: CompanionSpeculation | null = null;
   private speakingStartedAt = 0;
+  /** off | shadow | live (SUNNY_DUPLEX, default shadow): see src/shared/duplexMode.ts. */
+  public readonly duplexMode: DuplexMode = readDuplexMode(process.env.SUNNY_DUPLEX);
   /** When the browser started playing her current reply (client playback_started), for what the child heard. */
   private companionPlayback: { requestId: string; startedAt: number } | null = null;
   private lastCanvasWasMath = false;
@@ -1644,12 +1647,7 @@ export class SessionManager {
       onStartOfTurn: () => {},
       onEagerEndOfTurn: (transcript: string) => this.handleFluxEndOfTurn(transcript, "eager"),
       onTurnResumed: () => { this.clearHeldCompanionEagerTranscript("turn_resumed"); this.dropCompanionSpeculation("turn_resumed"); },
-      onInterim: (text) => {
-        this.send("interim", { text });
-        // Same gate as a final transcript: only speech the open companion conversation would answer may stop Elli.
-        const companionWouldAnswer = this.companionPresence === "summoned" && this.companionInteractionMode === "conversation" && !this.options?.sttOnly && !this.suppressTranscripts;
-        if (companionWouldAnswer && this.turnSM.getState() === "SPEAKING" && shouldBargeIn({ interim: text, companionSpoken: this.turnSM.spokenText(), speakingForMs: Date.now() - this.speakingStartedAt })) this.bargeIn("child_speech");
-      },
+      onInterim: (text) => this.handleInterimTranscript(text),
       onEndOfTurn: (transcript) => this.handleFluxEndOfTurn(transcript, "final"),
       onError: (err) => {
         this.debugRecorder.recordError("Deepgram error", err);
@@ -1662,12 +1660,37 @@ export class SessionManager {
     } else this.fluxHandle = handle;
   }
 
+  /** Live words. Same gate as a final transcript: only speech the open companion conversation would answer may stop Elli. */
+  private handleInterimTranscript(text: string): void {
+    this.send("interim", { text });
+    const companionWouldAnswer = this.companionPresence === "summoned" && this.companionInteractionMode === "conversation" && !this.options?.sttOnly && !this.suppressTranscripts;
+    if (!companionWouldAnswer || this.turnSM.getState() !== "SPEAKING") return;
+    const companionSpoken = this.turnSM.spokenText();
+    const wouldBargeIn = shouldBargeIn({ interim: text, companionSpoken, speakingForMs: Date.now() - this.speakingStartedAt });
+    if (this.duplexMode === "shadow") {
+      // Shadow: measure, never act (owner 12/18). Counts only; no child words in the log.
+      console.log(` 🎮 [duplex] [shadow] [interim] would_barge_in=${wouldBargeIn} echo=${isEchoOfCompanion(text, companionSpoken)} words=${text.trim().split(/\s+/).filter(Boolean).length}`);
+      return;
+    }
+    if (wouldBargeIn) this.bargeIn("child_speech");
+  }
+
+  /** What the browser needs at session start to know whether to keep the mic open while Elli talks. */
+  public sessionStartedDuplexFields(): { duplexMode: DuplexMode } {
+    return { duplexMode: this.duplexMode };
+  }
+
   private handleFluxEndOfTurn(
     transcript: string,
     source: "eager" | "final",
   ): void {
     const normalized = transcript.toLowerCase().trim();
     if (!normalized) return;
+    if (this.duplexMode === "shadow" && this.turnSM.getState() === "SPEAKING") {
+      // Shadow: a turn heard while her voice plays is only measured; the walkie-talkie never heard these at all.
+      console.log(` 🎮 [duplex] [shadow] [turn-heard-while-speaking] kind=${source} echo=${isEchoOfCompanion(transcript, this.turnSM.spokenText())} words=${normalized.split(/\s+/).length}`);
+      return;
+    }
 
     if (source === "eager") {
       // A call or game only listens: a pause mid-turn is not her finished turn, so it waits for the real end (12/2 call).

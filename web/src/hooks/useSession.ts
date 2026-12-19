@@ -1,3 +1,4 @@
+import { readDuplexMode, shouldSendMicFrame, type DuplexMode } from "../../../src/shared/duplexMode";
 import { SUBJECT_DOOR_OPENED_EVENT } from "../utils/subjectDoorEvents";
 import {
   useState,
@@ -420,6 +421,8 @@ export function useSession(options?: UseSessionOptions) {
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const audioQueueRef = useRef<ArrayBuffer[]>([]);
   const isPlayingRef = useRef(false);
+  /** off | shadow | live, from session_started; "off" until the server says otherwise. */
+  const duplexModeRef = useRef<DuplexMode>("off");
   const currentSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const analyserNodeRef = useRef<AnalyserNode | null>(null);
   const serverDoneRef = useRef(false);
@@ -858,6 +861,8 @@ export function useSession(options?: UseSessionOptions) {
         const m = msg as Record<string, string>;
         cancelPlayback();
         playbackCanceledRef.current = false;
+        duplexModeRef.current = readDuplexMode(String((msg as Record<string, unknown>).duplexMode ?? "off"));
+        console.log(` 🎮 [session-microphone] [duplex] [${duplexModeRef.current}]`);
         const debugMode =
           (msg as Record<string, unknown>).debugMode === true;
         setStateRef.current((s) => ({
@@ -1659,9 +1664,9 @@ export function useSession(options?: UseSessionOptions) {
             }
           }
 
-          // Speaker energy is not proof of child speech. Do not send it to
-          // Deepgram or use it to interrupt Elli's own playback.
-          if (isPlayingRef.current) return;
+          // While Elli's voice plays, the mic goes to Deepgram only in shadow or live duplex (12/18): the server decides
+          // what may stop her; speaker energy alone never does. "off" is the old walkie-talkie.
+          if (!shouldSendMicFrame({ playing: isPlayingRef.current, mode: duplexModeRef.current })) return;
 
           const int16 = new Int16Array(float32.length);
           for (let i = 0; i < float32.length; i++) {

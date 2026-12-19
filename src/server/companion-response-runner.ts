@@ -26,7 +26,7 @@ import { createThinkingEmoteOnFirstToolInStep } from "./companionThinkingEmote";
 import { COMPANION_EXPRESSION_PROMPT, createExpressionTagFilter } from "./companionExpressionTags";
 import { companionAbilitiesLine } from "./companionTurnTaking";
 import { answerGateForSession, filterAnswerReveal } from "./answerRevealGate";
-import { COMPANION_SPOKEN_TURN_PROMPT } from "./companionTurnTaking";
+import { companionSpokenTurnPrompt } from "./companionTurnTaking";
 
 export function claimCompanionResponseTurn(session: any): {
   turnId: number;
@@ -217,7 +217,7 @@ export function buildCompanionRequest(session: any, userMessage: string, source:
     history: historyWithPin,
     injectedContextMessages: gameContextMessages,
     userMessage: messageWithContext,
-    profile: { ...session.companion, systemPrompt: `${session.companion.systemPrompt}\n\n${COMPANION_SPOKEN_TURN_PROMPT}\n\n${COMPANION_EXPRESSION_PROMPT}\n\n${companionAbilitiesLine(Object.keys(finalTools))}` },
+    profile: { ...session.companion, systemPrompt: `${session.companion.systemPrompt}\n\n${companionSpokenTurnPrompt(session.duplexMode ?? "off")}\n\n${COMPANION_EXPRESSION_PROMPT}\n\n${companionAbilitiesLine(Object.keys(finalTools))}` },
     tools: finalTools as Record<string, unknown>,
   };
 }
