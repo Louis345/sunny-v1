@@ -26,7 +26,7 @@ import { conceptKey, paperConceptId, type PaperReadinessCall } from "../engine/r
 type Item = { n: string; teacherMark: string; skill?: string | null; prompt?: string | null; response?: string | null; help?: unknown[]; ownWork?: boolean;
   /** The Planner's concept for this item, and who confirmed the match (2026-12-09); both stay out of the chart row. */
   concept?: string | null; conceptConfirmedBy?: string | null };
-type Transcription = {
+export type Transcription = {
   document: { documentId: string; kind: string; subject: string | null; documentDate: string | null; author: string | null; pages: number };
   test: Record<string, unknown> & { testId: string; testDate: string; items: Item[]; score?: { points: number; max: number } | null;
     /** The homework weeks this paper grades, as the parent linked them; each week's cycle gets it as graded work. */
@@ -36,7 +36,7 @@ type Transcription = {
 };
 export type RecordGradedTestOptions = { chartDir?: string; archiveDir?: string; rootDir?: string; now?: Date };
 
-export function recordGradedTest(input: { childId: string; transcription: Transcription; originalFile: string }, opts: RecordGradedTestOptions = {}) {
+export function recordGradedTest(input: { childId: string; transcription: Transcription; originalFile: string; fileName?: string }, opts: RecordGradedTestOptions = {}) {
   const { childId, transcription: t } = input;
   const bytes = fs.readFileSync(input.originalFile);
   const fileHash = crypto.createHash("sha256").update(bytes).digest("hex");
@@ -50,7 +50,7 @@ export function recordGradedTest(input: { childId: string; transcription: Transc
     ({ event_id: factId(type as never, payload), child_id: childId, type, occurred_at, actor, cites, payload });
   const db = openChart(childId, opts.chartDir ? { chartDir: opts.chartDir } : {});
   try {
-    const document = appendEvent(db, row("document.ingested", "parent", { ...t.document, fileHash, fileName: path.basename(input.originalFile), keptAt }, []));
+    const document = appendEvent(db, row("document.ingested", "parent", { ...t.document, fileHash, fileName: input.fileName ?? path.basename(input.originalFile), keptAt }, []));
     const { homeworkIds: _links, ...chartTest } = t.test;
     const chartItems = t.test.items.map(({ concept: _concept, conceptConfirmedBy: _by, ...item }) => item);
     const test = appendEvent(db, row("graded_test.recorded", "parent", { ...chartTest, items: chartItems, documentId: t.document.documentId }, [document.event_id]));
