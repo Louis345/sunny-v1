@@ -1,139 +1,99 @@
 # TUTOR-02: practice as much as she wants, toward one prize
 
-**Status:** draft for audit. Nothing here is built. Builds on TUTOR-01 (the tutor door).
+**Status:** audited 2026-12-19 by two AI companies, each checking the other; revised. Not built. Waiting for the owner's
+go. Builds on TUTOR-01.
 
 **Owner ask (2026-12-19):** "We have a meter, and every time that they do it, the meter just fills up, and if the meter
 fills up, they get their test. So if they want to spam it, it's all good. They have to pass the test."
 
-## Why
+## What she sees
 
-A child finished her visit and asked for another. The door went to sleep instead: one visit per session, then days of
-waiting. She also could not see how far away the prize was. Wanting more practice should never meet a closed door.
+1. The prize on its stage, with one meter of **5 bars** under it.
+2. She taps the door and practices. Every finished set lights a bar. She can do as many as she likes.
+3. Meter full: the prize wraps up with a moon on it. Her test is there the next day. She can keep practicing.
+4. Pass: the prize is hers. Not yet: same prize, new meter.
 
-## What she sees (one picture, no reading)
+## The one rule for the door
 
-1. **The prize on its stage**, like a game show. She always knows what she is playing for.
-2. **One meter under it.** Every practice set fills it a little. She can do as many sets as she likes.
-3. **Meter full:** the prize wraps itself up with a moon on it. Her test is there the next day.
-4. **The test.** Pass: the prize is hers, and the next prize comes on stage. Not yet: the same prize, a new meter.
+**At most one check or test and one tutor lesson per session. Every other tap is practice.**
 
-That is the whole game. Spacing, lessons, skill picks and old-skill reviews happen behind the one door and are never
-explained to her. The door does not sleep while there is something to practice, so it needs no countdown.
+- A due check or test comes first, then a lesson that is ready, then practice.
+- A lesson she left, one still being built, or one that failed to build never blocks practice.
+- A check or test she left partway is finished before anything else opens.
+- Practice opens once her first check on the taught skill is done.
+- While an urgent homework focus runs, the door works as it does today.
 
-## What is behind the door
+## The meter
 
-She taps the same door every time. Code decides what opens, first match wins:
+- A finished set or a finished lesson lights one bar. Checks light none.
+- Always 5 bars. This also fixes the "0 of 0" meter a child sees before the tutor has made a plan.
+- A blank answer does not count as an answer, a set lights its bar once, and the screen moves on only after the answer
+  is saved.
+- Guessing is allowed. The test protects the prize.
+- A full meter is the only thing that opens the test. The tutor's "ready for test" shortcut goes away.
+- **After a "not yet", one of the next 5 bars must be a tutor lesson.** Otherwise three guessed meters could fail three
+  tests in a few days, which drops the skill for good (TUTOR-01) without her being taught.
 
-1. A check that is due (day 7/14/30, a day-30/60 retention check), or her test.
-2. A tutor lesson that is due: the AI teaches, with its own gaps between lessons.
-3. Otherwise a **practice set**, as many as she wants.
+## A practice set: 10 questions, one piece of logic
 
-A finished lesson and a finished practice set each fill one step of the meter. Eight steps fill it (a starting guess).
-Checks do not count.
+- Code writes and grades them, so a set is instant and makes no AI call. Drill and word problems are both in it.
+- She sees right or wrong after each answer.
+- **A miss comes back** as the same type with new numbers, two or three questions later and again at the start of her
+  next set.
+- The question on screen goes into the companion's screen record, so she can read it aloud or help if asked. On checks
+  and tests she stays quiet, as today.
+- Her answers go to the tutor the next time it makes a lesson. They do not reach it today.
 
-## How a practice set is made (not random)
+## After a pass
 
-Code writes the questions and grades them, so a set is instant and costs nothing. Three things choose *which* questions:
+- The tutor picks the next skill from her record, and the meter starts again.
+- The passed skill rests until its day-30 and day-60 checks. If it slips, the tutor can pick it again.
+- The passed skill and the comparison skill stay out of practice until those checks are done. The same comparison skill
+  is kept for the next skill.
+- **No next prize yet?** The stage shows the one she already won and practice goes on. Nothing is promised that does not
+  exist. The owner gets one alert.
+- **The prize on the stage is won only by passing its test.** Today one finished urgent homework lesson can also win it.
 
-| Who | Decides |
+## What must change in the code
+
+| Today | Change |
 |---|---|
-| The tutor (AI), at most once a day | Which question types to work on, from her actual misses. It reads results; it does not write these questions |
-| Code, inside the set | What comes next, from the answer she just gave |
-| Her record | Which older skills come back |
+| Finished lessons drive the test, the gaps and the day-7/14/30 clock | Count sets in their own field, so practice never moves the lesson gaps |
+| The day-7/14/30 clock starts at the first finished lesson | It starts at the first finished lesson or set, whichever is first |
+| After a pass no new skill starts, and scores are stored by skill and checkpoint only | Give each run its own id, so a later run never inherits or overwrites old scores |
+| The test avoids only earlier check questions | Save every practice question. The test avoids them, and practice avoids the numbers the day-0/7/14/30 checks use |
+| Swapped facts (3 × 7, 7 × 3) count as different | Count them as the same, and report the reuse. Times tables have only 45 facts, so some reuse is certain |
+| The tutor is told that finishing lessons wins the prize | Correct it: the meter opens the test, the test wins the prize |
+| The win can play even if the prize was not granted | Play it only when the server says it was granted |
 
-Rules inside a set. The numbers are starting guesses to tune, not findings:
+Already fixed separately: a full meter played the win celebration before the test (PR #124).
 
-- **10 questions, new numbers.** She learns the skill, not the answers.
-- **A miss comes back** 2 or 3 questions later as the same type with new numbers, and again at the start of her next set.
-- **Right or wrong is shown after each answer.** (On checks and the test, only at the end.)
-- **Mixed:** about a third word problems, and about a quarter from skills she has already passed.
-- **Harder when it is easy, easier when it is not.** This needs difficulty levels, which the question code lacks today.
-- **Under half right on first tries:** stop drilling. Repeating a misunderstanding does not fix it, so the tutor is asked
-  for a lesson on that question type.
+## What the science supports
 
-**Two fences:**
+| Finding | Limit |
+|---|---|
+| Extra problems in one sitting did not help maths scores 1 or 4 weeks later ([Rohrer & Taylor 2006](https://digitalcommons.usf.edu/psy_facpub/1770/)) | College students |
+| Mixed problem types beat blocks on a later surprise test, 61% vs 38% ([Rohrer 2020](https://ies.ed.gov/ncee/wwc/Study/88770)) | 7th grade. Scores during mixed practice can drop, so lower practice scores are not a failure sign |
+| For 3rd graders, spread-out maths practice helped at 1 week but was not shown to help at 6 ([2019](https://onlinelibrary.wiley.com/doi/full/10.1002/acp.3485)) | The closest evidence to these children, and it is modest |
+| Promised prizes can lower interest in something already enjoyed ([Deci 1999](https://pubmed.ncbi.nlm.nih.gov/10589297/)) | Applies to the big prize too. Not tested on this app |
 
-- Practice never shows a question reserved for a check or a test. Where a skill has too few facts for that (times
-  tables), the report says how many were reused.
-- The comparison skill is never practiced here, or we lose the proof that the tutor is what helped.
+Mostly read from abstracts. **The one-night wait is our choice, not a research finding.** A pass means she can do it now.
+We say a skill lasted only if it holds at day 30 and day 60.
 
-## What the science says, and how sure we are
+## Success, written first
 
-| Finding | What we do with it | How sure |
-|---|---|---|
-| Extra problems crammed into one sitting did not help maths scores 1 or 4 weeks later; spreading them out helped at 4 weeks ([Rohrer & Taylor 2006](https://digitalcommons.usf.edu/psy_facpub/1770/)) | Spamming is allowed but never counts as proof; the test waits a night and checks come back at day 30 and 60 | College students, one problem type |
-| Mixed problem types beat blocks of one type on a later surprise test, 61% vs 38% ([Rohrer et al. 2020](https://ies.ed.gov/ncee/wwc/Study/88770)) | Word problems and older skills are mixed into each set | Strong trial, but 7th grade |
-| Practise until right, then again on later days, gives less forgetting ([successive relearning](https://journals.sagepub.com/doi/full/10.1177/09637214221100484)) | A miss returns in the set and in the next one | Mostly facts and vocabulary; we found no direct maths evidence |
-| The best gap grows with how long it must last ([Cepeda et al. 2008](https://pubmed.ncbi.nlm.nih.gov/19076480/)) | The tutor's gaps grow; checks at day 30 and 60 | Adults, facts |
-| Promised prizes can lower interest in something a person already enjoys ([Deci et al. 1999](https://pubmed.ncbi.nlm.nih.gov/10589297/)) | Small rewards come second, and are measured (below) | 128 studies, debated |
+- **Number to watch:** first-try test passes out of tests taken, shown with the number of sets before each test. Many
+  sets and few passes means she is tapping, not learning.
+- 0 times the door refuses her while practice is possible.
+- Sets she starts on her own, per week.
+- Read 30 days after deploy. The day-30 results come later, so read those 45 days after the first pass.
+- **The proof:** the taught skill's gain over the comparison skill at day 30. It shows that the door helped, not which
+  part of it did. Two children is a hint. Flag any first check the companion talked through.
 
-Read from abstracts and summaries, not the full papers. The auditor should check them.
+**Failure:** homework boards drop because she only does this, or 10 sets in a row pass no test. **Rollback:** the same
+`SUNNY_BONUS_NODE` switch.
 
-**The honest limit:** a pass the day after filling the meter shows she can do it now. It does not show mastery. Mastery
-is claimed only when the skill still holds at day 30 and again at day 60.
+## Cut by the audit
 
-## The loop after a pass
-
-- The next prize comes on stage and the tutor picks the next skill from her record: the weakest, or one not seen for
-  months.
-- The old skill's day-30 and day-60 checks appear behind the same door. Holds: it rests. Slips: it goes back in the
-  queue, and the prize she won stays hers.
-- Every answer goes back to the tutor, so its next pick and next lesson start from what happened.
-- **Not yet:** TUTOR-01's rules stay (new plan from her misses, at most 3 loops on one skill, then a different skill and
-  one parent alert).
-
-## Prizes
-
-- **Big prizes are games the owner makes with AI.** Chess is the first, and the only one today. They go on a shelf in
-  order.
-- **The next one must exist before the first is won.** If the shelf is empty, the stage shows a covered prize, practice
-  still counts, and the owner gets one alert.
-- **Later, its own ticket:** once there are at least 3 games the children like, use them as examples so the system can
-  propose new ones for the owner to approve.
-
-## Small rewards along the way: second, on purpose
-
-The owner's pull: in World of Warcraft you chase the big sword, but small drops along the way feel good too. The risk:
-this child asked for more before any small reward existed, and paying for it could weaken that.
-
-- **Phase 1, 14 days: the meter only.** Count the sets she starts on her own.
-- **Phase 2, 14 days: a small surprise after some sets.** Existing common items and coins only, never announced
-  beforehand, never the big prize.
-- **Keep the drops** only if sets per day rise and first-try accuracy does not fall.
-
-Two children and one before/after is a hint, not proof.
-
-## Build order
-
-1. The loop: practice sets, meter, the one-night wait, the test.
-2. The next skill and the prize shelf.
-3. Small drops.
-4. Spelling, with her old words.
-
-A loop already running keeps its prize, its skill and its filled bars.
-
-## Success, written first (check 30 days after deploy)
-
-- **Number to watch:** skills that still hold at day 30 after a pass, compared with the untaught skill. This is
-  TUTOR-01's retention gain.
-- She never meets a closed door while something is left to practice. Target: 0 refusals in the log.
-- Sets started on her own, per child per week.
-- Test pass rate after a one-day fill vs a fill spread over 3 or more days. If one-day fills pass but slip at day 30,
-  the meter must start needing separate days.
-- No practice question ever appeared on a check or test, apart from the reported small-fact-set reuse.
-
-**Failure:** homework boards drop because she only does this, or first-try accuracy falls while sets rise (tapping for
-the meter). **Rollback:** the same `SUNNY_BONUS_NODE` switch.
-
-## Questions for the auditor
-
-1. Is one night enough before the test, or should the meter need practice on at least 3 separate days?
-2. Is 8 practice sets or lessons a sensible meter? It is a guess.
-3. Can she fill the meter by tapping anything? Should a set count only with a minimum of honest first tries?
-4. Do the inside-the-set rules match the evidence for 3rd graders, including children who find reading hard?
-5. What here is more complicated than it needs to be? What would you delete?
-6. Does the comparison skill still prove anything once practice is unlimited on the other skills?
-
-## Out of scope
-
-New prize games, system-made games, new store items, changes to homework boards.
+A daily AI choice of question types, difficulty levels, fixed mixing percentages, small drops, the 8-bar meter, spelling
+and prize-making by the system. Small drops, spelling and system-made games can each be their own ticket later.
