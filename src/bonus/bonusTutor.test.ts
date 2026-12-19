@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { STREAM_CEILING_MS } from "../engine/plannerTransport";
-import { LESSON_CONTRACT, TUTOR_PROMPT, TUTOR_STALL_MS, URGENT_CONTRACT, URGENT_PROMPT, lessonContractProblems, runTutor, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
+import { BLIND_CHECK_SKILLS } from "./blindCheck";
+import { LESSON_CONTRACT, PICK_PROMPT, SKILL_LABELS, runSkillPick, TUTOR_PROMPT, TUTOR_STALL_MS, URGENT_CONTRACT, URGENT_PROMPT, lessonContractProblems, runTutor, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
 
 describe("tutor prompt", () => {
   it("is pinned: any added steering shows up as a failing test in review", () => {
@@ -146,5 +147,38 @@ describe("urgent focus tutor (BONUS-02)", () => {
   it("tolerates a silent think as long as the one that succeeded (265 s), under the 15-minute ceiling", () => {
     expect(TUTOR_STALL_MS).toBeGreaterThanOrEqual(300000);
     expect(TUTOR_STALL_MS).toBeLessThan(STREAM_CEILING_MS);
+  });
+});
+
+describe("the tutor picks the skill (BONUS-03)", () => {
+  it("pins the pick prompt: her need from her record, an untaught comparison, and why; nothing else", () => {
+    expect(PICK_PROMPT).toBe([
+      "You are a tutor. This is your student.",
+      "Choose the one skill from the menu that she most needs to learn, from her record. You will teach it in a few bonus lessons over about a month.",
+      "Also choose a second skill from the menu that you will not teach. It is the untaught comparison: her blind checks on both skills show whether your teaching worked, so choose one she could also still improve on.",
+      "Write down why you chose them.",
+    ].join("\n"));
+    expect(PICK_PROMPT.toLowerCase()).not.toMatch(/fun|game|rounding|dopamine/);
+  });
+
+  it("has a plain label for every skill on the menu", () => {
+    for (const skill of BLIND_CHECK_SKILLS) expect(SKILL_LABELS[skill]).toMatch(/\w{4,}/);
+  });
+
+  it("sends her record and the menu with labels, and returns what the tutor picked with its usage", async () => {
+    const sent: Array<{ model: string; messages: Array<{ content: string }>; tools: Array<{ name: string; input_schema: { properties: Record<string, { enum?: string[] }> } }> }> = [];
+    const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 900, output_tokens: 80 }, content: [{ type: "tool_use", name: "pick_skills", input: { taughtSkill: "division-facts", controlSkill: "elapsed-time", why: "misses sharing problems" } }] };
+    const stream = vi.fn((request: (typeof sent)[number]) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const out = await runSkillPick({ client: { messages: { stream } } as never, chart: { childVoice: { said: ["likes owls"] }, planner: { theory: "secret" } }, menu: BLIND_CHECK_SKILLS });
+      expect(out).toEqual({ taught: "division-facts", control: "elapsed-time", why: "misses sharing problems", usage: { inputTokens: 900, outputTokens: 80 } });
+      const text = sent[0]!.messages[0]!.content;
+      expect(text).toContain(PICK_PROMPT);
+      expect(text).toContain("likes owls");
+      expect(text).not.toContain("secret");
+      for (const skill of BLIND_CHECK_SKILLS) expect(text).toContain(`${skill}: ${SKILL_LABELS[skill]}`);
+      expect(sent[0]!.tools[0]!.input_schema.properties.taughtSkill!.enum).toEqual([...BLIND_CHECK_SKILLS]);
+    } finally { log.mockRestore(); }
   });
 });
