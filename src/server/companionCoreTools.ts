@@ -30,6 +30,7 @@ import { readLivingProfile } from "./livingProfileFacts";
 import { todaysPlayLines } from "./todaysPlayFacts";
 import { companionActivityOnScreen, companionScreenReport, describeLiveBoardForCompanion, describeTutorPlanForCompanion } from "./urgentLearningSupport";
 import { companionChartWriteBlocked } from "../chart/companionMemory";
+import type { ScreenReport } from "./screenReport";
 
 /** Where the companion is when it looks something up or notes it. Code fills this in; the model never names a child. */
 export type CompanionPlace = {
@@ -50,6 +51,8 @@ export type CompanionPlace = {
   turnState?: string;
   activityState?: Record<string, unknown> | null;
   rootDir?: string;
+  /** The kiosk's screen report: board stops are listed only while that board is on her screen. */
+  screenReport?: ScreenReport | null;
 };
 
 const plain = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -100,7 +103,7 @@ export const DEFAULT_LOOK_UP_READERS: LookUpReaders = {
   },
   tutorPlan: place => {
     const { cycle } = readCycle(place);
-    return [cycle ? describeLiveBoardForCompanion(cycle) : "", cycle ? describeTutorPlanForCompanion(cycle, place.activityOnScreen ? place.nodeId : undefined) : "",
+    return [cycle ? describeLiveBoardForCompanion(cycle, place.screenReport) : "", cycle ? describeTutorPlanForCompanion(cycle, place.activityOnScreen ? place.nodeId : undefined) : "",
       todaysPlanSectionForChild(place.childId, { rootDir: place.rootDir })].filter(Boolean).join("\n\n");
   },
   testGoal: place => {
@@ -216,7 +219,7 @@ export function boardPlace(session: any): CompanionPlace {
     childId, companionId: String(session.companion?.name ?? ""), surface: "board", sessionId: session.sessionId,
     screen: session.screenReport?.screen ?? (activityOnScreen ? "activity" : "board"), activityOnScreen,
     ...(activityOnScreen && { activityId: String(activityState?.game ?? snapshot?.activityId ?? nodeId), nodeId, itemId: snapshot?.itemId }),
-    heardBy: "room_mic", persist: shouldPersistSessionData(), turnState: String(session.turnSM?.getState?.() ?? ""), activityState,
+    heardBy: "room_mic", persist: shouldPersistSessionData(), screenReport: session.screenReport ?? null, turnState: String(session.turnSM?.getState?.() ?? ""), activityState,
   };
 }
 

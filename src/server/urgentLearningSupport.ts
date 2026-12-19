@@ -14,7 +14,7 @@ import type {
 import type { ProductIssueInput } from "../engine/productIssues";
 import { buildCompanionWhoSheIsContext } from "./companionChildFacts";
 import { describeSubjectDoorsForCompanion, subjectDoorsFromChart } from "./subjectDoors";
-import { describeScreenForCompanion, screenShowsActivity, screenUnconfirmed, type ScreenReport } from "./screenReport";
+import { boardOnScreen, describeScreenForCompanion, screenShowsActivity, screenUnconfirmed, type ScreenReport } from "./screenReport";
 import { currentBoardInstance } from "../engine/learningBoardInstances";
 import { canonicalJourneyFrontier, canonicalJourneyLaunchable } from "../engine/learningCycleRepository";
 import type { CompanionCareMemory } from "../shared/companionCareTypes";
@@ -240,9 +240,9 @@ function resolveCompanionScreenTruth(input: ScreenTruthInput) {
   return { reported, chart, cycle, check, activityOnScreen, helpCounts, helpUnconfirmed, helpItemId: helpItemKnown ? helpItemId : undefined, nodeContract, lastOpened, openItemId, openWord, openProblem };
 }
 
-/** The homework board kiosk reports its screen; only there does the report decide what the companion is told and what counts as help. */
+/** The kiosk reports its screen in every mode; a received report always decides. Homework with no report yet is unknown. */
 export function companionScreenReport(options: { homeworkId?: string } | undefined, report: ScreenReport | null | undefined): { screenReport?: ScreenReport | null } {
-  return options?.homeworkId ? { screenReport: report ?? null } : {};
+  return report ? { screenReport: report } : options?.homeworkId ? { screenReport: null } : {};
 }
 
 /** For a help write: true when the activity holding `activityNodeId` is on her screen (always true with no screen report). */
@@ -309,7 +309,7 @@ export function buildActivityCompanionContext(input: {
   // activity (its state, problem, measurement rules, tries) is sent only when that activity is on screen. Work detail
   // (tutor plan, test goal, school results, today's play, pace) is one lookUp away, never pushed.
   const board = reported ? describeScreenForCompanion({ ...check, activityContext: activityState }) : activityState;
-  const liveBoard = cycle ? describeLiveBoardForCompanion(cycle) : "";
+  const liveBoard = cycle ? describeLiveBoardForCompanion(cycle, input.screenReport) : "";
   const problemText = openProblem ? `[The problem she has open, as Sunny saved it]\n"${openProblem}"` : "";
   // A game with problems that has not said which one is open: the companion is told it cannot see it (2026-11-10:
   // the companion guessed from counting aloud and gave a wrong answer three times). Code-owned fact, no script.
@@ -328,7 +328,7 @@ export function buildActivityCompanionContext(input: {
       shapeMemory: memory => withoutRememberedPosition(memory, (chart ?? readCompanionChart(input.childId))?.identity?.displayName ?? input.childId) },
   );
   const memory = remembered && [remembered,
-    "That memory is from past sessions. Where she is now, what she just did and what is next are on the live board and screen above."].join("\n");
+    "That memory is from past sessions. Where she is now is the screen above."].join("\n");
   let spelling = "";
   const assessment = input.spellingAssessment;
   if (assessment && activityOnScreen && input.snapshot?.itemId === assessment.itemId) {
@@ -401,11 +401,11 @@ function recentRepliesFact(childId: string, now = Date.now()): string {
   return ["[What you said to her in the last few minutes, oldest first]", ...rows.map(row => `- "${row.text.slice(0, 220)}"`)].join("\n");
 }
 
-/** The current board's path, its saved progress and the next step: the only answer to "where did I leave off". */
-export function describeLiveBoardForCompanion(cycle: CompanionCycle): string {
+/** The current board's stops, saved progress and next step, only while the kiosk reports that exact board on screen (12/19). */
+export function describeLiveBoardForCompanion(cycle: CompanionCycle, report: ScreenReport | null | undefined): string {
   try {
     const board = currentBoardInstance(cycle);
-    if (board.publishedAt === null) return "";
+    if (board.publishedAt === null || !boardOnScreen(report, board.boardId)) return "";
     const nodes = new Map(cycle.nodes.map(node => [node.nodeId, node]));
     // What a finished stop saved, so she never claims more than her record holds (11/29: "all twelve words" when 6 were saved).
     const byLength = [...cycle.nodes].sort((a, b) => b.nodeId.length - a.nodeId.length);
@@ -459,7 +459,7 @@ export function describeLiveBoardForCompanion(cycle: CompanionCycle): string {
       const choice = definition?.choices.find(candidate => candidate.id === frontier.choiceId);
       lines.push(`Next step: pick one at "${definition?.portals.find(portal => portal.id === choice?.portalId)?.label ?? frontier.choiceId}".`);
     } else if (frontier?.activityNodeId) lines.push(`Next step: ${nodes.get(frontier.activityNodeId)?.title ?? frontier.activityNodeId}.`);
-    lines.push("If she asks where she left off or what to do, answer from this board only. Her board has exactly these activities right now.");
+    lines.push("This board is on her screen now, with exactly these activities.");
     return lines.join("\n");
   } catch (error) {
     console.warn(" 🎮 [companion] [live-board] [unavailable]", error instanceof Error ? error.message : String(error));
