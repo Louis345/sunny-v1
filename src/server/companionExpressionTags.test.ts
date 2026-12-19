@@ -78,3 +78,11 @@ describe("companion expression tags", () => {
     }
   });
 });
+
+describe("expression prompt carries no reusable line (12/18 duplex review)", () => {
+  it("teaches the tag syntax without a greeting she could copy", async () => {
+    const { COMPANION_EXPRESSION_PROMPT } = await import("./companionExpressionTags");
+    expect(COMPANION_EXPRESSION_PROMPT).not.toMatch(/Hi there/i);
+    expect(COMPANION_EXPRESSION_PROMPT).toMatch(/\[smile\]/);
+  });
+});

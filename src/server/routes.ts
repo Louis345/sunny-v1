@@ -524,6 +524,8 @@ const SHOWROOM_VIDEO_CALL_GREETING_SPEECH_SOURCE = "video_call_greeting";
 const SHOWROOM_VIDEO_CALL_FAREWELL_SPEECH_SOURCE = "video_call_farewell";
 /** Her showroom intro or "why pick me", written by her from her persona (companionCallMoment). */
 const SHOWROOM_WRITTEN_LINE_SPEECH_SOURCE = "showroom_written_line";
+/** A game's test word that has no recorded clip: her ElevenLabs voice, never the browser's device voice (12/18). */
+const GAME_TEST_WORD_SPEECH_SOURCE = "game_test_word";
 const SHOWROOM_BANTER_SPEECH_MAX_CHARS = 180;
 
 export function normalizeShowroomBanterSpeechText(raw: unknown): string {
@@ -539,7 +541,8 @@ export function shouldUseShowroomBanterSpeech(input: {
     (input.source === SHOWROOM_BANTER_SPEECH_SOURCE ||
       input.source === SHOWROOM_VIDEO_CALL_GREETING_SPEECH_SOURCE ||
       input.source === SHOWROOM_VIDEO_CALL_FAREWELL_SPEECH_SOURCE ||
-      input.source === SHOWROOM_WRITTEN_LINE_SPEECH_SOURCE) &&
+      input.source === SHOWROOM_WRITTEN_LINE_SPEECH_SOURCE ||
+      input.source === GAME_TEST_WORD_SPEECH_SOURCE) &&
     normalizeShowroomBanterSpeechText(input.text).length > 0
   );
 }

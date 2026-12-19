@@ -18,6 +18,7 @@ const NOT_GAME_SOUND: Record<string, string> = {
   "utils/companionTalkStream.ts": "streamed companion speech",
   "stories/PronunciationScienceExpert.stories.tsx": "microphone recording in a story",
   "bonus/BonusLayer.tsx": "the bonus lesson's spoken lines (ElevenLabs clips from /api/bonus/:childId/say)",
+  "utils/voicedTestWord.ts": "a test word with no clip, in the companion's ElevenLabs voice (/api/companions/:id/speak)",
   // Debt, logged in BUGS.md: the dressing room's speech lip-sync shares this file with its power-up and
   // ringtone synths, which close their own context after playing but do not read the sensory sheet yet.
   "components/CompanionShowroom.tsx": "speech lip-sync (power-up/ringtone synths logged in BUGS.md)",

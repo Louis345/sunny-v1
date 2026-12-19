@@ -238,7 +238,7 @@ export function selfLookToolResults(content: ReadonlyArray<{ type: string; name?
     .map(block => ({
       type: "tool_result" as const,
       tool_use_id: block.id as string,
-      content: JSON.stringify({ type: "self_look_result", accepted: true, instruction: "Your picture comes right after this. Say only a few words like \"let me look\", or nothing." }),
+      content: JSON.stringify({ type: "self_look_result", accepted: true, instruction: "Your picture comes right after this. Your words are spoken before you see it." }),
     }));
 }
 

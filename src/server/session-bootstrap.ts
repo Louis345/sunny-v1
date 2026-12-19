@@ -1550,8 +1550,8 @@ This is a safe space to test everything.
       voiceId: session.companion.voiceId,
       openingLine: session.companion.openingLine,
       goodbye: session.companion.goodbye,
-      debugBrowserTts: process.env.DEBUG_BROWSER_TTS === "true",
       debugMode: isDebugClaude(),
+      duplexMode: session.duplexMode ?? "off",
       diagKiosk: session.diagKioskFast,
     });
     try {
