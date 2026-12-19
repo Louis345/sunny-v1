@@ -2,27 +2,27 @@
  * What her companion is told when a bonus moment plays (bonus-node ticket AC4). Facts only, in the same
  * [board_event] form as the Quest/Boss unlock ceremony; she reacts in her own words from live context.
  */
-/** The one hook in the game-event handler: tell her companion, once per moment. */
-export function handleBonusGameEvent(s: { handleEndOfTurn?: (text: string, system: boolean) => Promise<unknown>; bonusMomentsNoticed?: Set<string>; chartChildId?: string; childName?: string; bonusCheckOpen?: boolean; setCompanionPresence?: (state: "collapsed" | "summoned", reason: "client") => void }, event: Record<string, unknown>): void {
+/** The one hook in the game-event handler: returns the moment for her screen record, once per moment (it never speaks for her). */
+export function handleBonusGameEvent(s: { bonusMomentsNoticed?: Set<string>; chartChildId?: string; childName?: string; bonusCheckOpen?: boolean; setCompanionPresence?: (state: "collapsed" | "summoned", reason: "client") => void }, event: Record<string, unknown>): string | null {
   const child = s.chartChildId || s.childName || "unknown";
   // A check measures what she does on her own (human catch 12/19): her companion sleeps and hears no room talk until it closes.
   if (event.moment === "check-open" || event.moment === "check-closed") {
     s.bonusCheckOpen = event.moment === "check-open";
     if (s.bonusCheckOpen) s.setCompanionPresence?.("collapsed", "client");
     console.log(` 🎮 [bonus] [companion] [${s.bonusCheckOpen ? "quiet" : "check-closed"}] child=${child}`);
-    return;
+    return null;
   }
   const text = bonusBoardEventText(event);
-  if (!text || typeof s.handleEndOfTurn !== "function") {
+  if (!text) {
     console.warn(` 🎮 [bonus] [companion] [skipped] child=${child} moment=${String(event.moment ?? "none").slice(0, 20)}`);
-    return;
+    return null;
   }
   const key = `${String(event.moment)}:${String(event.filled)}`;
   const noticed = (s.bonusMomentsNoticed ??= new Set<string>());
-  if (noticed.has(key)) return;
+  if (noticed.has(key)) return null;
   noticed.add(key);
   console.log(` 🎮 [bonus] [companion] [notified] child=${child} moment=${String(event.moment)} meter=${String(event.filled)}/${String(event.total)}`);
-  void s.handleEndOfTurn(text, true).catch((err: unknown) => console.error("  🔴 [bonus] [companion] [notify-failed]", err));
+  return text;
 }
 
 export function bonusBoardEventText(event: Record<string, unknown>): string | null {
