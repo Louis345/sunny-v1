@@ -1,3 +1,4 @@
+import type { DoorClaim } from "../components/SubjectDoors/doorTrip";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TutorScreen } from "../utils/kioskScreenReport";
 import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, masteryCurtain, practiceAnswer, shouldPlayPrizeCeremony, starAction, tutorDoorLook, type BonusView } from "./bonusFlow";
@@ -27,9 +28,6 @@ const bonusSessions = new Map<string, "announced" | "resting">();
 const sessionKey = (childId: string, sessionId: string | null) => `${childId}:${sessionId ?? "no-session"}`;
 /** Tests start each case from a fresh session. */
 export function forgetBonusSessions(): void { bonusSessions.clear(); }
-
-/** The kind of door she is at, shared by her tutor door and her subject doors: the first one accepted has it alone. */
-export type DoorClaim = "tutor" | "subject" | null;
 
 type RevealApi = { play: (data: unknown) => Promise<void>; destroy: () => void };
 const CURTAIN_URL: string = "/bonus/curtain/prize-reveal.js"; // a static file in web/public, loaded at runtime
@@ -142,7 +140,7 @@ export function BonusLayer({ childId, sessionId = null, inHallway, doorAway = fa
     onCompanion({ moment: "unlock", prize: data.prizeName, filled: data.filled, total: data.total });
     void showCurtain(data)
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [prize] [curtain-failed]", error))
-      .then(() => fetch(`/api/bonus/${encodeURIComponent(childId)}/ceremony-shown`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: view.prizeCeremonyId }) }))
+      .then(() => fetch(`/api/bonus/${encodeURIComponent(childId)}/ceremony-shown`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: view.prizeCeremonyId }), signal: AbortSignal.timeout(ANSWER_LIMIT_MS) }))
       .then(() => refresh())
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [prize] [ack-failed]", error))
       .finally(() => { ceremonyPlaying.current = false; release(); });
@@ -207,6 +205,13 @@ export function BonusLayer({ childId, sessionId = null, inHallway, doorAway = fa
     await showCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [curtain] [failed]", error));
     go(next);
   }, [childId, go, homeworkLocked, onCompanion, refresh, release, resting, claim, showCurtain, view]);
+
+  // The bonus turned off during a visit: nothing of it is drawn any more, so the visit is over (a curtain ends by itself).
+  useEffect(() => {
+    if (enabled !== false || stage === "door" || stage === "curtain") return;
+    log("door", `[closed] bonus off during ${stage}`);
+    setStage("door");
+  }, [enabled, stage]);
 
   // Back at the door after a visit: her other doors may open again.
   const wasAway = useRef(false);

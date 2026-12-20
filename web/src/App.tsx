@@ -29,7 +29,8 @@ import type {
 import type { NodeConfig } from "../../src/shared/adventureTypes";
 import { buildNodeLaunchAction } from "../../src/shared/homeworkNodeRouting";
 import { RewardBreakPicker } from "./components/RewardBreakPicker";
-import { BonusLayer, type DoorClaim } from "./bonus/BonusLayer";
+import { BonusLayer } from "./bonus/BonusLayer";
+import type { DoorClaim } from "./components/SubjectDoors/doorTrip";
 import { ArcadeClock, rewardBreakArcadeTerms } from "./components/CallClock";
 import { CompanionLayer, type CompanionLayerProps } from "./components/CompanionLayer";
 import { TamagotchiSheet } from "./components/TamagotchiSheet";

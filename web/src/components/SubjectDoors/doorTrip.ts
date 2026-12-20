@@ -1,3 +1,6 @@
+/** The kind of door she is at, shared by her tutor door and her subject doors: the first one accepted has it alone. */
+export type DoorClaim = "tutor" | "subject" | null;
+
 /**
  * One trip from a subject door to her board (owner, 2026-12-19), in seconds from the accepted tap. The 3D hallway and the
  * flat picture doors both run this clock. The door swings, then one camera move carries her through the doorway; she

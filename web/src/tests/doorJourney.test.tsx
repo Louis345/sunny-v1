@@ -248,6 +248,37 @@ describe("from the tap to her board", () => {
     expect(sound.calls.at(-1)).toBe("close");
   });
 
+  it("her tutor door turns off while she walks home to one subject: her board is back in reach", async () => {
+    const one = { subjects: [ready("math", true)], loadPacket: later(0) };
+    const { rerender } = render(gateView({ ...one, tutorDoor: true }));
+    await tapMath(); await tick(LAND_MS + 2500);
+    fireEvent.click(screen.getByLabelText("back to my doors")); await tick(0);
+    rerender(gateView({ ...one, tutorDoor: false })); await tick(50);
+    expect(screen.getByText("her map").closest("[inert]")).toBeNull();
+    expect(screen.queryByTestId("door-portal")).toBeNull();
+  });
+
+  it("the hallway goes while her board is still loading: she still lands on it", async () => {
+    const one = { subjects: [ready("math", true)], loadPacket: later(1000) };
+    const { rerender } = render(gateView({ ...one, tutorDoor: true }));
+    await tapMath(); await tick(200);
+    rerender(gateView({ ...one, tutorDoor: false })); await tick(1500);
+    expect(screen.getByText("her map").closest("[inert]")).toBeNull();
+    expect(screen.queryByTestId("door-portal")).toBeNull();
+  });
+
+  it("a tap answered after the doors are gone makes no sound and takes no claim", async () => {
+    let answer: (value: unknown) => void = () => {};
+    fetchMock.mockImplementation(() => new Promise((resolve) => { answer = resolve as typeof answer; }));
+    const doorClaim = { current: null }, loadPacket = vi.fn(later(0));
+    const { unmount } = render(gateView({ doorClaim, loadPacket }));
+    await tapMath(); unmount(); sound.calls = [];
+    answer({ ok: true, json: async () => ({ ok: true }) }); await tick(100);
+    expect(sound.calls).toEqual([]);
+    expect(doorClaim.current).toBeNull();
+    expect(loadPacket).not.toHaveBeenCalled();
+  });
+
   it("a waiting screen comes while the doorway is still on screen, never after an empty sky", async () => {
     render(gateView({ loadPacket: later(0), arrivalKind: () => "waiting" }));
     await tapMath(); await tick(CALM_LAND_S * 1000 + SLACK);

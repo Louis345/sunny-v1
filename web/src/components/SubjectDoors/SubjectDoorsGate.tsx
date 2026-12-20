@@ -9,8 +9,7 @@ import { REWARD_CATALOG } from "../../../../src/shared/itemLedger";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../NodeTreasureChest";
 import { prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
 import { DoorPortal, placePortal, type PortalView } from "./DoorPortal";
-import { CALM_LAND_S, CROSSFADE_MS, LAND_S, TRIP_LIMIT_MS } from "./doorTrip";
-import type { DoorClaim } from "../../bonus/BonusLayer";
+import { CALM_LAND_S, CROSSFADE_MS, LAND_S, TRIP_LIMIT_MS, type DoorClaim } from "./doorTrip";
 import { SubjectHallway, TestBar, type HallwayCompanion } from "./SubjectHallway";
 
 import { SUBJECT_DOOR_OPENED_EVENT } from "../../utils/subjectDoorEvents";
@@ -174,12 +173,14 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
   const portalRef = useRef<HTMLDivElement | null>(null);
   const trip = useRef<Trip | null>(null);
   const tripLimit = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const gone = useRef(false);
   const latched = useRef<DoorDomain | null>(null);
   const [onWay, setOnWay] = useState(false);
   const [sound] = useState(createDoorJourneySound);
   useEffect(() => {
     preloadDoorJourneySounds().catch((error: unknown) => console.warn(" 🎮 [subject-door] [sound] [preload-failed]", error));
-    return () => { sound.cancel(); clearTimeout(tripLimit.current); if (claim.current === "subject") claim.current = null; };
+    gone.current = false;
+    return () => { gone.current = true; trip.current = null; sound.cancel(); clearTimeout(tripLimit.current); if (claim.current === "subject") claim.current = null; };
   }, [sound, claim]);
   const onTripRef = useRef(onTrip);
   onTripRef.current = onTrip;
@@ -298,7 +299,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
         }
         if (trip.current !== mine) return;
         console.log(` 🎮 [subject-door] [trip] [ready] child=${childId} domain=${domain} arrival=${mine.kind} picture=${mine.board ? "board" : "sky"}`);
-        if (flies) setTripReady(mine.kind); else landRef.current();
+        if (flies && hasHallwayRef.current) setTripReady(mine.kind); else landRef.current();
       })
       .catch((error: unknown) => { console.error(` 🎮 [subject-door] [trip] [failed] child=${childId} domain=${domain}`, error); if (trip.current === mine) turnBack("error"); });
     // No hallway to fly through (one subject): straight to the board. Already flying: the view changes, not the flight.
@@ -338,12 +339,13 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     })
       .then(async (response) => {
         const body = await response.json().catch(() => null) as { ok?: boolean; reason?: string } | null;
+        if (gone.current) { console.log(` 🎮 [subject-door] [open] [ignored-doors-gone] child=${childId} domain=${domain}`); return; }
         if (body?.ok) choose(domain, "tap");
         else refuse(domain, body?.reason ?? `status_${response.status}`);
       })
       .catch((error: unknown) => {
         console.error(` 🎮 [subject-door] [open] [failed] child=${childId} domain=${domain}`, error);
-        refuse(domain, "unreachable");
+        if (!gone.current) refuse(domain, "unreachable");
       })
       .finally(() => { busy.current = false; });
   }, [childId, choose, claim, pressDoor, refuse]);
@@ -387,6 +389,12 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
   }, [leaving]);
   const landRef = useRef(land);
   landRef.current = land;
+  // Her hallway is gone (her tutor door turned off): nothing is left to fly through or settle, so her board is hers again.
+  useEffect(() => {
+    if (hasHallway) return;
+    setOnWay(false); setBoardStays(false); setOpening(null); setLeaving(null); setPortal(null); setView("board");
+    landRef.current();
+  }, [hasHallway]);
   useEffect(() => {
     if (portal?.mode !== "leave") return;
     const timer = setTimeout(() => setPortal(null), portal.board ? SPARKLES_MS : portal.ms);
