@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { COMPANIONS_BY_CHILD } from "../companions/loader";
+import { NARRATOR_VOICE_ID } from "../server/narratorVoice";
 import fs from "fs";
 import path from "path";
 import type { Express, Request, Response } from "express";
@@ -37,7 +37,7 @@ export type BonusRouteDeps = {
   grantPrize: (childId: string, prizeId: string) => void;
   /** Whether the prize's game is installed; a full meter waits until it is (BONUS-02 review). Missing = installed. */
   prizeReady?: (prizeId: string) => boolean;
-  /** Her companion's ElevenLabs voice for a lesson line; never a browser voice (owner rule 2026-12-09). */
+  /** The narrator's ElevenLabs voice for a lesson line; never a browser voice (owner rule 2026-12-09). */
   speak?: (childId: string, text: string) => Promise<Buffer>;
   /** The existing parent-alert path: one alert when a skill used all its loops (TUTOR-01), one when no next prize is ready (TUTOR-02). Missing = no alert (logged). */
   alertParent?: (input: { childId: string; kind: string; text: string }, once: string) => Promise<void>;
@@ -45,13 +45,11 @@ export type BonusRouteDeps = {
 
 const MAX_SAY_CHARS = 600;
 
-/** ElevenLabs text-to-speech in her companion's own voice: ELEVENLABS_VOICE_ID_<CHILD> when set, else the companion file's default. */
+/** A lesson line in the narrator's ElevenLabs voice, never her companion's, so she does not think she can talk back to it (owner, 2026-12-20). */
 export async function speakWithElevenLabs(childId: string, text: string, env: Partial<Record<string, string | undefined>> = process.env): Promise<Buffer> {
-  const companion = Object.entries(COMPANIONS_BY_CHILD).find(([name]) => name.toLowerCase() === childId.toLowerCase())?.[1];
-  const voiceId = env[`ELEVENLABS_VOICE_ID_${childId.toUpperCase()}`] || companion?.voiceId || env.SUNNY_BONUS_VOICE_ID;
   const key = env.ELEVENLABS_API_KEY;
-  if (!voiceId || !key) throw new Error(`bonus_voice_unconfigured child=${childId}`);
-  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
+  if (!key) throw new Error(`bonus_voice_unconfigured child=${childId}`);
+  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${NARRATOR_VOICE_ID}?output_format=mp3_44100_128`, {
     method: "POST",
     headers: { "xi-api-key": key, "Content-Type": "application/json" },
     body: JSON.stringify({ text, model_id: env.SUNNY_BONUS_VOICE_ENGINE ?? "eleven_multilingual_v2" }),
@@ -60,6 +58,9 @@ export async function speakWithElevenLabs(childId: string, text: string, env: Pa
   if (!response.ok) throw new Error(`bonus_voice_failed ${response.status}: ${(await response.text()).slice(0, 200)}`);
   return Buffer.from(await response.arrayBuffer());
 }
+
+/** One recording per line and voice: a line kept in another voice is never replayed as the narrator's. */
+export const speechFileName = (text: string, voiceId = NARRATOR_VOICE_ID): string => `${crypto.createHash("sha1").update(`${voiceId}\n${text}`).digest("hex")}.mp3`;
 
 export const BONUS_PRIZE = {
   id: "game:chess",
@@ -762,14 +763,14 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     }
   });
 
-  // A lesson line spoken in her companion's voice; each distinct line is made once and kept.
+  // A lesson line read by the narrator; each distinct line is made once and kept.
   app.post("/api/bonus/:childId/say", async (req: Request, res: Response) => {
     const childId = childParam(req);
     if (!childId || !enabled(childId)) return res.status(404).json({ error: "bonus_off" });
     const text = String((req.body ?? {}).text ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_SAY_CHARS);
     if (!text) return res.status(400).json({ error: "bonus_say_empty" });
     if (!deps.speak) return res.status(503).json({ error: "bonus_voice_unavailable" });
-    const file = path.join(bonusDir(childId, root), "speech", `${crypto.createHash("sha1").update(text).digest("hex")}.mp3`);
+    const file = path.join(bonusDir(childId, root), "speech", speechFileName(text));
     try {
       if (!fs.existsSync(file)) {
         const audio = await deps.speak(childId, text);

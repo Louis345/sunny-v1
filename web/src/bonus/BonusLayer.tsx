@@ -592,7 +592,7 @@ function BonusLesson({ childId, bonusId, url, onComplete }: { childId: string; b
     void fetch(`/api/bonus/${encodeURIComponent(childId)}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId }) })
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [start] [failed]", error));
     const reply = (id: unknown, failed: boolean) => frame.current?.contentWindow?.postMessage({ type: "bonus_said", id, ...(failed ? { failed: true } : {}) }, "*");
-    // Every line the lesson says plays in her companion's ElevenLabs voice, one at a time (no robotic voices, ever).
+    // Every line the lesson says plays in the narrator's ElevenLabs voice, one at a time (no robotic voices, ever).
     let left = false; // she left the lesson: queued lines stay silent
     const say = (id: unknown, text: string) => {
       speech.current = speech.current.then(async () => {
