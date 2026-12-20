@@ -8,15 +8,19 @@ import {
   resolveWardrobeBodyProfileId,
   wardrobeBodyOwnerId,
 } from "../lib/wardrobeBodyProfiles";
+import { WARDROBE_STORE_CATALOG, isWardrobeStoreItemCompatible } from "../lib/wardrobeStore";
 
 // A companion sharing another's model (Hikari is the angel first ingested as Matilda) is classified by that body.
-const BODY_OWNER_IDS = [...new Set(COMPANION_MANIFEST.map((entry) => wardrobeBodyOwnerId(entry.id)))].sort();
+// Doozy's goblin body has no fitted clothes: she wears only what she came in, and the shop offers her nothing.
+const NO_WARDROBE_IDS = ["doozy"];
+const DRESSABLE = COMPANION_MANIFEST.filter((entry) => !NO_WARDROBE_IDS.includes(entry.id));
+const BODY_OWNER_IDS = [...new Set(DRESSABLE.map((entry) => wardrobeBodyOwnerId(entry.id)))].sort();
 
 describe("wardrobe body profiles", () => {
   it("classifies every showroom companion and both of its model contracts", () => {
     expect(Object.keys(WARDROBE_COMPANION_BODY_ASSIGNMENTS).sort()).toEqual(BODY_OWNER_IDS);
 
-    for (const entry of COMPANION_MANIFEST) {
+    for (const entry of DRESSABLE) {
       const assignment = WARDROBE_COMPANION_BODY_ASSIGNMENTS[wardrobeBodyOwnerId(entry.id)];
       expect(assignment?.activeModelUrl).toBe(
         entry.companionConfig?.vrmUrl ?? entry.vrmUrl,
@@ -29,8 +33,14 @@ describe("wardrobe body profiles", () => {
   });
 
   it("uses each companion complete prepared asset without tint or substituted geometry",()=>{
-    for(const entry of COMPANION_MANIFEST){const presentation=resolvePreparedWardrobePresentation(entry.id);expect(presentation?.bodyModelUrl).toContain("/companions/"+wardrobeBodyOwnerId(entry.id)+"-wardrobe-");expect(presentation).not.toHaveProperty("identityModelUrl");expect(presentation).not.toHaveProperty("bodySkinTint");}
+    for(const entry of DRESSABLE){const presentation=resolvePreparedWardrobePresentation(entry.id);expect(presentation?.bodyModelUrl).toContain("/companions/"+wardrobeBodyOwnerId(entry.id)+"-wardrobe-");expect(presentation).not.toHaveProperty("identityModelUrl");expect(presentation).not.toHaveProperty("bodySkinTint");}
     expect(resolvePreparedWardrobePresentation("unknown")).toBeNull();
+  });
+
+  it.each(NO_WARDROBE_IDS)("offers %s no clothes or accessories until some are fitted to that body", (id) => {
+    const modelUrl = COMPANION_MANIFEST.find((entry) => entry.id === id)!.vrmUrl;
+    expect(resolvePreparedWardrobePresentation(id)).toBeNull();
+    expect(WARDROBE_STORE_CATALOG.filter((item) => isWardrobeStoreItemCompatible(item, modelUrl, id))).toEqual([]);
   });
 
   it("keeps unknown or unreviewed models outside approved store profiles", () => {

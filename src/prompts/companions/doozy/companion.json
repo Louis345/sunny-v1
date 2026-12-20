@@ -1,0 +1,9 @@
+{
+  "name": "Doozy",
+  "voiceId": "vHJNWJV1N8bIl6t3X90c",
+  "voiceModelId": "eleven_multilingual_v2",
+  "ttsName": "DOO-zee",
+  "unlockCost": 750,
+  "vrmPath": "/companions/doozy.vrm",
+  "privateModel": true
+}

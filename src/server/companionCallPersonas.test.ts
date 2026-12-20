@@ -16,8 +16,8 @@ const CHILD_NAMES = /\b(Ila|Reina)\b/;
 const HARDCODED_AGE = /\b(she is|is|turned?|aged?)\s+(eight|nine|ten|\d+)\b|\b(\d+|eight|nine)-year-old\b/i;
 
 describe("companion call personas", () => {
-  it("covers all nine companions", () => {
-    expect(companionIds.sort()).toEqual(["elli", "hikari", "kefla", "matilda", "melty", "princess", "tene", "towa", "yukari"]);
+  it("covers all ten companions", () => {
+    expect(companionIds.sort()).toEqual(["doozy", "elli", "hikari", "kefla", "matilda", "melty", "princess", "tene", "towa", "yukari"]);
   });
 
   it.each(companionIds)("%s is a person: her own life and how she builds on ideas", (id) => {
