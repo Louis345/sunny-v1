@@ -9,6 +9,9 @@
 // quick: true = the stage appears at once, curtains already open (the big show plays once per prize; TUTOR-02).
 // wrapped: true = the prize is wrapped up with a sleeping moon (her meter is full, her test opens on a later day).
 // The win is only ever "unlock", and it is never quick or wrapped.
+// road: { at, from? } = the whole road under the stage (TUTOR-04): her stars, a moon (a night's sleep), the challenge, the
+// prize, and her marker at `at` ("stars" = her next star | "moon" | "challenge" | "prize"), gliding there from `from`.
+// Without a road the meter is the bars and a lock. prizeIcon: the prize's picture on the road.
 // The same ceremony works for any prize (game, outfit, pet) by swapping the data. Pictures and motion only:
 // the prize name is used for screen readers, never drawn. No white flashes: every light is a warm, slow glow.
 
@@ -69,11 +72,33 @@ const CSS = `
 .pr-lock.open .shackle { transform: translate(18%, -18%) rotate(-28deg); }
 .pr-lock .body { fill: #4a3446; stroke: #6b4a2c; transition: fill .4s; }
 .pr-lock.open .body { fill: #ffbf3a; stroke: #fff1c4; }
+.pr-road { gap: 0; margin-top: 9vh; position: relative; }
+.pr-road .pr-dash { width: 2.6vw; height: .6vh; background: repeating-linear-gradient(90deg, #c9922f 0 .7vw, #0000 .7vw 1.3vw); opacity: .55; }
+.pr-road .pr-bar, .pr-stop { width: clamp(50px, 9.5vh, 96px); height: clamp(50px, 9.5vh, 96px); }
+.pr-road .pr-bar { background: none; box-shadow: none; }
+.pr-road .pr-bar svg { width: 100%; height: 100%; overflow: visible; }
+.pr-road .pr-bar .star { fill: #2a1a2a; stroke: #7a5a3c; stroke-width: 1; stroke-linejoin: round; }
+.pr-road .pr-bar.lit .star { fill: #ffd04a; stroke: #fff1c4; filter: drop-shadow(0 0 1.1px #ffc24a); }
+.pr-stop { position: relative; border-radius: 50%; display: grid; place-items: center; background: #2a1a2a; box-shadow: 0 0 0 .4vh #7a5a3c; transition: background .4s, box-shadow .4s; }
+.pr-stop svg { width: 62%; height: 62%; }
+.pr-stop .ink { fill: #7a5a3c; transition: fill .4s; } .pr-stop .tick { stroke: #2a1a2a; fill: none; stroke-width: 2; transition: stroke .4s; }
+.pr-stop.moon.on { background: #27346e; box-shadow: 0 0 0 .4vh #ffe9a3, 0 0 2.4vh .3vh #8aa0ff66; } .pr-stop.moon.on .ink { fill: #ffe9a3; }
+.pr-stop.challenge.on { background: #5b1f52; box-shadow: 0 0 0 .5vh #ff5fb8, 0 0 2.6vh .5vh #ff5fb866; } .pr-stop.challenge.on .ink { fill: #fff; } .pr-stop.challenge.on .tick { stroke: #ff5fb8; }
+.pr-stop.prize { width: clamp(64px, 12.5vh, 124px); height: clamp(64px, 12.5vh, 124px); border-radius: 2.4vh; box-shadow: 0 0 0 .5vh #ffcf4a; color: #ffcf4a; font-size: clamp(38px, 8vh, 80px); line-height: 1; }
+.pr-stop.prize.on { background: linear-gradient(#ffe9a3, #ffbf3a); color: #3a2400; box-shadow: 0 0 0 .5vh #fff, 0 0 4vh 1vh #ffc24a99; }
+.pr-kid { position: absolute; left: 0; bottom: calc(100% + .6vh); width: 7vh; height: 9.5vh; margin-left: -3.5vh; pointer-events: none; }
+.pr-kid svg { width: 100%; height: 100%; animation: prKid 1.6s ease-in-out infinite; filter: drop-shadow(0 .4vh .6vh #0008); }
+@keyframes prKid { 50% { transform: translateY(-1vh); } }
+@media (prefers-reduced-motion: reduce) { .pr-kid svg { animation: none; } }
 .pr-go { position: absolute; right: 5vw; bottom: 5vh; width: clamp(84px, 17vh, 150px); height: clamp(84px, 17vh, 150px); border-radius: 50%; border: 0; cursor: pointer; z-index: 8;
   background: radial-gradient(circle at 40% 32%, #fff3c4, #ffc23a 55%, #d9800e); box-shadow: 0 1vh 0 #8a4a06, 0 0 3vh 1vh #ffc24a66;
   display: grid; place-items: center; opacity: 0; pointer-events: none; padding: 0; }
 .pr-go svg { width: 50%; height: 50%; margin-left: 8%; }
 .pr-go.show { pointer-events: auto; }
+/* With a road the right-hand corner is her companion's place, so the button sits above it. */
+.pr-go.up { right: 4vw; bottom: auto; top: 36vh; }
+.pr-go.play { width: clamp(110px, 23vh, 210px); height: clamp(110px, 23vh, 210px); top: 32vh; background: #35d07f; box-shadow: 0 0 0 .8vh #fff, 0 0 5vh 1.5vh #35d07f88; }
+.pr-go.home svg { margin-left: 0; width: 58%; height: 58%; }
 .pr-curtains { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
 .pr-curtain { position: absolute; top: 0; bottom: 0; width: 51%; will-change: transform; backface-visibility: hidden;
   background:
@@ -133,6 +158,12 @@ const WRAP = `<svg class="pr-wrap" viewBox="0 0 320 180" preserveAspectRatio="no
 </svg>`;
 const GO = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.2-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z" fill="#fffbe9" stroke="#b8650a" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
 
+const HOME = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 24 L24 8 L42 24" fill="none" stroke="#fffbe9" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 22 V40 H36 V22" fill="#fffbe9" stroke="#b8650a" stroke-width="1.5" stroke-linejoin="round"/><rect x="20" y="28" width="8" height="12" rx="2" fill="#8a4a06"/></svg>`;
+const MOON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="ink" d="M14 2.5A9.8 9.8 0 1 0 21 16.5 8 8 0 1 1 14 2.5Z"/></svg>`;
+const LIST = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect class="ink" x="4" y="1.5" width="16" height="21" rx="2"/>${[6, 12, 18].map((y) => `<path class="tick" d="M8 ${y}l2.2 2 4.6-4.4"/>`).join("")}</svg>`;
+const KID = `<svg viewBox="0 0 44 60" aria-hidden="true"><path d="M8 36h28L22 58z" fill="#7dffb0"/><circle cx="22" cy="21" r="20" fill="#7dffb0"/><circle cx="15" cy="18" r="3" fill="#123"/><circle cx="29" cy="18" r="3" fill="#123"/><path d="M13 26q9 9 18 0" stroke="#123" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`;
+const PLACES = ["stars", "moon", "challenge", "prize"];
+
 export function normalize(data) {
   const total = Math.max(1, Math.min(12, Math.round(Number(data?.total) || 3)));
   let mode = MODES.includes(data?.mode) ? data.mode : "reveal";
@@ -141,7 +172,8 @@ export function normalize(data) {
   if (mode === "progress" && filled === 0) { log("data", `progress with filled=0 -> reveal`); mode = "reveal"; }
   const sources = Array.isArray(data?.previewVideo) ? data.previewVideo : data?.previewVideo ? [data.previewVideo] : [];
   const win = mode === "unlock";
-  return { prizeName: String(data?.prizeName || "prize"), sources, poster: data?.poster || "", total, filled, mode, quick: data?.quick === true && !win,
+  const road = PLACES.includes(data?.road?.at) ? { at: data.road.at, ...(PLACES.includes(data.road.from) ? { from: data.road.from } : {}) } : null;
+  return { road, prizeIcon: String(data?.prizeIcon || "🎁"), prizeName: String(data?.prizeName || "prize"), sources, poster: data?.poster || "", total, filled, mode, quick: data?.quick === true && !win,
     wrapped: data?.wrapped === true && !win && mode !== "cheer", owned: data?.owned === true && !win };
 }
 
@@ -212,22 +244,26 @@ export function createPrizeReveal(host = document.body, options = {}) {
       ? `<video muted loop playsinline preload="auto" ${data.poster ? `poster="${data.poster}"` : ""}>${data.sources.map((s) => `<source src="${typeof s === "string" ? s : s.src}"${typeof s === "object" && s.type ? ` type="${s.type}"` : ""}>`).join("")}</video>`
       : `<img src="${data.poster}" alt="">`;
     const bars = Array.from({ length: data.total }, (_, i) => `<div class="pr-bar" data-i="${i}">${STAR}<i class="pr-ring"></i></div>`).join("");
+    const road = data.road;
+    const dash = '<i class="pr-dash"></i>';
+    const meter = !road ? `<div class="pr-meter">${bars}${LOCK}</div>` : `<div class="pr-meter pr-road" data-at="${road.at}">${bars.replaceAll('<div class="pr-bar"', `${dash}<div class="pr-bar"`).slice(dash.length)}${dash}<div class="pr-stop moon">${MOON}</div>${dash}<div class="pr-stop challenge">${LIST}</div>${dash}<div class="pr-stop prize"><span></span></div><div class="pr-kid">${KID}</div></div>`;
+    const goLook = !road ? "" : data.mode === "unlock" ? " up play" : road.at === "moon" ? " up home" : " up";
     root.innerHTML = `
       <div class="pr-back"></div><div class="pr-rays"></div><div class="pr-spot"></div><div class="pr-pool"></div><div class="pr-floor"></div>
-      <div class="pr-center"><div class="pr-screen"><div class="pr-glow"></div>${video}</div><div class="pr-meter">${bars}${LOCK}</div></div>
+      <div class="pr-center"><div class="pr-screen"><div class="pr-glow"></div>${video}</div>${meter}</div>
       <div class="pr-curtains"><div class="pr-curtain l"></div><div class="pr-curtain r"></div></div>
       ${VALANCE_SVG}
       <div class="pr-beam a"></div><div class="pr-beam b"></div>
       <div class="pr-lights">${'<i class="pr-bulb"></i>'.repeat(11)}</div>
       <canvas class="pr-confetti"></canvas>
-      <button class="pr-go" aria-label="continue">${GO}</button>`;
+      <button class="pr-go${goLook}" aria-label="${data.mode === "unlock" && road ? "play" : "continue"}">${goLook.endsWith("home") ? HOME : GO}</button>`;
     host.appendChild(root);
     const $ = (s) => root.querySelector(s);
     const $$ = (s) => [...root.querySelectorAll(s)];
     const barEls = $$(".pr-bar");
-    const preLit = data.mode === "reveal" ? data.filled : data.filled - 1; // bars already lit before tonight's bar
+    const preLit = road?.at === "prize" || (road?.from === "challenge" && road.at !== "stars") ? data.total : data.mode === "reveal" ? data.filled : data.filled - 1; // bars already lit before tonight's bar
     barEls.forEach((b, i) => b.classList.toggle("lit", i < preLit));
-    if (data.owned) $(".pr-lock").classList.add("open"); // already hers: the lock is open before anything plays
+    if (data.owned) $(".pr-lock")?.classList.add("open"); // already hers: the lock is open before anything plays
 
     // warm the video decoder while the stage is still invisible, so its first-frame stall never lands mid-animation
     const v = $(".pr-screen video");
@@ -270,6 +306,29 @@ export function createPrizeReveal(host = document.body, options = {}) {
     anim(root, [{ opacity: 0 }, { opacity: 1 }], { duration: data.quick ? 250 : 700, easing: "ease-out" });
     const bulbs = $$(".pr-bulb");
     bulbs.forEach((b, i) => (data.quick ? b.classList.add("on") : at(0.35 + Math.abs(i - 5) * 0.09, () => b.classList.add("on"))));
+
+    // The road: each stop she has reached is bright, and her marker stands on the one she is at.
+    const stops = { moon: $(".pr-stop.moon"), challenge: $(".pr-stop.challenge"), prize: $(".pr-stop.prize") };
+    const kid = $(".pr-kid");
+    const reach = (at) => PLACES.slice(1).forEach((name, i) => stops[name].classList.toggle("on", i + 1 <= PLACES.indexOf(at)));
+    const spot = (at, star) => { const el = at === "stars" ? barEls[Math.min(star, data.total - 1)] : stops[at]; return el.offsetLeft + el.offsetWidth / 2; };
+    let here = 0;
+    if (road) {
+      stops.prize.firstElementChild.textContent = data.prizeIcon;
+      const lighting = data.mode === "progress"; // tonight's star lights first, then the marker moves on
+      const from = road.from ?? (lighting ? "stars" : road.at);
+      reach(from);
+      here = spot(from, lighting ? data.filled - 1 : data.filled);
+      kid.style.transform = `translateX(${here}px)`;
+    }
+    /** The marker glides to where she is now; the stops she has reached light as it arrives. */
+    function glide(at0) {
+      at(at0, () => {
+        const to = spot(road.at, data.filled);
+        if (to !== here) anim(kid, [{ transform: `translateX(${here}px)` }, { transform: `translateX(${to}px)` }], { duration: reduce ? 1 : 1000, easing: "ease-in-out" });
+        at(to === here || reduce ? 0 : 0.9, () => { reach(road.at); log("road", `at=${road.at} stars=${data.filled}/${data.total}`); });
+      });
+    }
 
     // 2. drumroll: curtains breathe, two soft beams sweep across them
     const L = $(".pr-curtain.l"), R = $(".pr-curtain.r");
@@ -341,18 +400,19 @@ export function createPrizeReveal(host = document.body, options = {}) {
         sparkle(b);
       });
     }
-    if (data.mode !== "reveal") lightBar(data.filled - 1, LIGHT);
+    if (data.mode !== "reveal" && preLit < data.total) lightBar(data.filled - 1, LIGHT);
 
     // 6. unlock: lock opens, finale, confetti, rays
     let goAt = data.quick ? (data.mode === "reveal" ? 0.4 : LIGHT + 1.0) : data.mode === "reveal" ? METER + 2.2 : LIGHT + 1.4;
+    if (road) { const g = data.mode === "progress" ? LIGHT + 0.7 : METER + 0.5; glide(g); if (data.mode === "progress" || road.from) goAt = Math.max(goAt, g + 1.2); }
     // The cheer is the same party without the lock: she passed, and no prize changes hands.
     if (data.mode === "unlock" || data.mode === "cheer") {
       const FIN = LIGHT + 0.8;
       at(FIN, () => {
         sfx("finale");
         if (data.mode === "unlock") {
-          $(".pr-lock").classList.add("open");
-          anim($(".pr-lock"), [{ transform: "scale(1) rotate(0)" }, { transform: "scale(1.5) rotate(-8deg)", offset: 0.4 }, { transform: "scale(1.2) rotate(4deg)", offset: 0.7 }, { transform: "scale(1.25) rotate(0)" }], { duration: 900, easing: "ease-out" });
+          $(".pr-lock")?.classList.add("open");
+          anim($(".pr-lock") ?? stops.prize, [{ transform: "scale(1) rotate(0)" }, { transform: "scale(1.5) rotate(-8deg)", offset: 0.4 }, { transform: "scale(1.2) rotate(4deg)", offset: 0.7 }, { transform: "scale(1.25) rotate(0)" }], { duration: 900, easing: "ease-out" });
         }
         barEls.forEach((b, i) => anim(b, [{ transform: "translateY(0)" }, { transform: "translateY(-2.2vh)" }, { transform: "translateY(0)" }], { duration: 520, delay: i * 110, iterations: 2, easing: "ease-in-out", fill: "none" }));
         anim($(".pr-rays"), [{ opacity: 0, transform: "rotate(0deg)" }, { opacity: 1, transform: "rotate(25deg)", offset: 0.2 }, { opacity: 1, transform: "rotate(120deg)" }], { duration: 9000, easing: "linear" });
@@ -397,7 +457,9 @@ export function createPrizeReveal(host = document.body, options = {}) {
         at(0.75, () => anim(root, [{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: "ease-in" }));
         at(1.25, () => { me.resolve = null; teardown("continued"); resolve({ continued: true, stats }); });
       };
-      root.addEventListener("pointerdown", () => finish("tap"));
+      // The win has one thing to do, so only its Play button does it (a stray tap must not start the game).
+      const playOnly = Boolean(road) && data.mode === "unlock";
+      (playOnly ? go : root).addEventListener("pointerdown", () => finish("tap"));
       me.onKey = (e) => { if (e.key === "Enter" || e.key === " ") finish("key"); };
       addEventListener("keydown", me.onKey);
     });

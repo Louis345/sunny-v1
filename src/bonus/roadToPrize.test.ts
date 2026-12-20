@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { bonusPhase, PRIZE_ID, prizeLocked, runCheckpoint, type BonusState, type CheckRecord } from "./bonusPhase";
+import { practiceOpen, type FinishedSet } from "./practiceLoop";
+import { startRetention } from "./retention";
+import { bonusBoardEventText } from "./bonusCompanion";
+
+/**
+ * TUTOR-04 lab invariant (human catch, 2026-12-20). A child filled all 5 bars and kept practising, because her tutor door
+ * still glowed: practice could no longer bring the prize closer, and nothing said so. Her parent caught it by watching.
+ * The log held it (bar=meter-already-full, twice) but nothing treats that as a fault. The lab missed it because every
+ * test asked "may she practise?" and none asked "what does she believe if she keeps tapping?".
+ * Rule: when nothing more can bring the prize closer today, the door sleeps.
+ */
+process.env.TZ = "America/New_York";
+const EVENING = new Date("2026-12-20T01:00:00.000Z"); // 8 pm on the 19th, local
+const NEXT_MORNING = new Date("2026-12-20T13:00:00.000Z");
+const DAY = 24 * 60 * 60 * 1000;
+const check = (checkpoint: CheckRecord["checkpoint"], skill: CheckRecord["skill"], right = 6): CheckRecord => ({ skill, checkpoint, right, total: 10, takenAt: "2026-12-19T15:00:00.000Z", answers: [] });
+const set = (n: number): FinishedSet => ({ setId: `s${n}`, skill: "rounding", finishedAt: EVENING.toISOString(), right: 9, total: 10, lit: true, last: { itemId: "x", correct: true } });
+const withBars = (bars: number): BonusState => ({
+  childId: "child-a", skills: { taught: "rounding", control: "three-digit-subtraction", why: "w", pickedAt: "2026-12-19T15:00:00.000Z" }, cycle: null, plan: null, bonuses: [],
+  checks: [check("day0", "rounding"), check("day0", "three-digit-subtraction")],
+  practice: { started: bars, sets: Array.from({ length: bars }, (_, i) => set(i + 1)), open: null, carry: [], prompts: {}, reused: 0 },
+});
+const won = (extra: Partial<BonusState> = {}): BonusState => ({
+  childId: "child-a", skills: null, cycle: null, plan: null, bonuses: [], checks: [check("day0", "rounding")], run: 2,
+  prizes: { [PRIZE_ID]: { grantedAt: EVENING.toISOString(), ceremonyAt: EVENING.toISOString() } },
+  retention: [startRetention({ runId: "r1", skill: "rounding", control: "three-digit-subtraction", passedAt: EVENING.toISOString() })], ...extra,
+} as BonusState);
+
+describe("five stars: she is done for today", () => {
+  it("practice is open at 4 bars and closed at 5, until the challenge is taken", () => {
+    expect(practiceOpen(withBars(4), EVENING)).toBe(true);
+    expect(practiceOpen(withBars(5), EVENING)).toBe(false);
+    expect(practiceOpen(withBars(5), NEXT_MORNING)).toBe(false);
+  });
+  it("nothing opens her door the same day, not even a ready lesson or a new one being built; her local midnight does", () => {
+    const full = { ...withBars(5), bonuses: [{ bonusId: "b2", builtAt: EVENING.toISOString(), startedAt: null, finishedAt: null }] } as unknown as BonusState;
+    expect(bonusPhase(full, EVENING)).toEqual({ phase: "waiting", nextAt: "2026-12-20T05:00:00.000Z" });
+    expect(bonusPhase(withBars(5), EVENING).phase).toBe("waiting");
+  });
+  it("the next day it is the challenge", () => {
+    expect(bonusPhase(withBars(5), NEXT_MORNING)).toMatchObject({ phase: "check", kind: "mastery", skill: "rounding" });
+  });
+});
+
+describe("after she wins: the door sleeps until there is a new prize", () => {
+  it("no practice, no new skill is picked (no paid call), and it rests until day 30", () => {
+    expect(prizeLocked(won())).toBe(true);
+    expect(practiceOpen(won(), NEXT_MORNING)).toBe(false);
+    expect(bonusPhase(won(), NEXT_MORNING)).toEqual({ phase: "waiting", nextAt: new Date(EVENING.getTime() + 30 * DAY).toISOString() });
+  });
+  it("the day-30 check still opens it; a missed one starts no second round while she has no new prize", () => {
+    expect(bonusPhase(won(), new Date(EVENING.getTime() + 30 * DAY))).toMatchObject({ phase: "check", kind: "retention" });
+    const missed = won();
+    missed.retention = [{ ...missed.retention![0]!, round: 2 }];
+    missed.checks = [...missed.checks, ...(["retain30", "retain60"] as const).map((cp) => check(runCheckpoint(cp, "r1"), "three-digit-subtraction"))];
+    expect(bonusPhase(missed, new Date(EVENING.getTime() + 90 * DAY))).toEqual({ phase: "complete" });
+  });
+  it("another prize in her collection does not lock it, and urgent homework help still opens", () => {
+    expect(prizeLocked(won({ prizes: { "game:other": { grantedAt: "x", ceremonyAt: "x" } } }))).toBe(false);
+    expect(prizeLocked(won({ focus: { homeworkId: "h" } } as unknown as Partial<BonusState>))).toBe(false);
+  });
+});
+
+describe("her companion is told only what is true", () => {
+  const told = (moment: string) => bonusBoardEventText({ moment, prize: "Chess", filled: 5, total: 5 })!;
+  it("a full meter: no more practice today, the challenge is next", () => {
+    expect(told("wrapped")).toMatch(/done for today/i);
+    expect(told("wrapped")).not.toMatch(/stays open/i);
+  });
+  it("the win: she can play it now, later on a call, and the door sleeps until a new prize", () => {
+    expect(told("unlock")).toMatch(/Play button/);
+    expect(told("unlock")).toMatch(/FaceTime/);
+  });
+});

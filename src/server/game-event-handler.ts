@@ -318,7 +318,7 @@ export function handleGameEventForSession(
   const type = event.type as string;
 
   // The bonus experiment's one companion hook (docs/tickets/bonus-node-ticket.md).
-  if (type === "bonus_event") { const moment = handleBonusGameEvent(s, event); if (moment) noteScreenMoment(s, moment); return; }
+  if (type === "bonus_event") { const moment = handleBonusGameEvent(s, event); if (moment) noteScreenMoment(s, moment, event.moment !== "door"); return; }
 
   // The kiosk played a Quest or Boss unlock ceremony: proof in the server log (BUGS.md S21; owner never saw one).
   if (type === "unlock_ceremony") {

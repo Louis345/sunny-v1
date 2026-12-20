@@ -524,6 +524,8 @@ export function handleCompanionPresenceTranscript(input: {
   companionWakeNames: readonly string[];
   speechCaptureArmed: boolean;
   checkOpen?: boolean;
+  /** Tutor mode, on the road screen: a question reaches her without her name; any other room talk does not (TUTOR-04). */
+  proctor?: boolean;
   nodeId?: string;
   sendFinal: (text: string) => void;
   setPresence: (state: CompanionPresence, reason: CompanionPresenceReason) => void;
@@ -546,7 +548,7 @@ export function handleCompanionPresenceTranscript(input: {
     return true;
   }
   if (route.action === "ignore_ambient") {
-    const ignoredReason = input.checkOpen ? "bonus_check_open" : normalizeSpeechText(input.transcript)
+    const ignoredReason = input.checkOpen ? "bonus_check_open" : input.proctor ? "tutor_quiet" : normalizeSpeechText(input.transcript)
       ? "companion_collapsed_without_wake_phrase"
       : "transcript_empty_after_normalization";
     // The words go to the local console only; session events are uploaded.
@@ -567,6 +569,9 @@ export function handleCompanionPresenceTranscript(input: {
   return false;
 }
 
+/** A question, by its shape: a question mark, or a question word first (after "um", "so", "wait"). */
+const ASKS = /\?|^\W*(?:(?:um+|uh+|so|but|and|wait|okay|ok|hey|oh)\W+)*(?:who|what|when|where|why|how|which|is|am|are|do|does|did|can|could|should|will|would|may)(?:'?s|'?re)?\b/i;
+
 export function routeCompanionPresenceTranscript(input: {
   transcript: string;
   presence: "collapsed" | "summoned";
@@ -574,6 +579,8 @@ export function routeCompanionPresenceTranscript(input: {
   speechCaptureArmed?: boolean;
   /** A tutor-door check is on her screen: it measures what she does on her own, so no room talk reaches her companion. */
   checkOpen?: boolean;
+  /** Tutor mode, on the road screen: a question reaches her without her name; any other room talk does not (TUTOR-04). */
+  proctor?: boolean;
 }): CompanionPresenceTranscriptRoute {
   const text = normalizeSpeechText(input.transcript);
   if (!text || input.checkOpen) return { action: "ignore_ambient" };
@@ -606,6 +613,7 @@ export function routeCompanionPresenceTranscript(input: {
   }
   const wake = new RegExp(`(?:^|\\s)(?:${aliasPattern})(?:\\b|$)`, "i");
   if (wake.test(text)) return { action: "summon_and_respond" };
+  if (input.proctor) return { action: ASKS.test(input.transcript) ? "summon_and_respond" : "ignore_ambient" };
   if (input.speechCaptureArmed) return { action: "route_to_game" };
   return input.presence === "summoned"
     ? { action: "respond" }

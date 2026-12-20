@@ -1,5 +1,5 @@
 import { BLIND_CHECKPOINTS, generateBlindCheck, gradeBlindAnswer, practiceDraft, type BlindCheckSkill } from "./blindCheck";
-import { bonusSkills, openLesson, runCheckpoint, runId, taken, type BonusState } from "./bonusPhase";
+import { bonusSkills, openLesson, prizeLocked, runCheckpoint, runId, taken, type BonusState } from "./bonusPhase";
 import { REVIEW_PLACES, REVIEW_TYPES, reviewDue, settleReview, type ReviewRow } from "./retention";
 import { checkPrompts, currentLoop, missedPrompts, notYets } from "./tutorDoor";
 
@@ -104,9 +104,12 @@ export function prizeMeter(state: BonusState, now: Date, owned: boolean): { fill
 /**
  * Practice is open once her day-0 check on the skill of this run is done (the comparison check may still be owed). Closed
  * during an urgent focus, with no skill picked, and while a check or test she left partway is waiting to be finished.
+ * TUTOR-04: closed too with a full meter, until the challenge is taken, and after she has won the prize: more practice
+ * cannot bring it closer then, so the door never invites it.
  */
-export function practiceOpen(state: BonusState): boolean {
+export function practiceOpen(state: BonusState, now?: Date): boolean {
   const skills = bonusSkills(state);
+  if (prizeLocked(state) || loopBars(state, now).filled >= METER_BARS) return false;
   return Boolean(skills && !state.focus && !state.partial && taken(state, runCheckpoint("day0", runId(state)), skills.taught));
 }
 

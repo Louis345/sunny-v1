@@ -211,7 +211,7 @@ export class SessionManager {
   private activeGameNarrationText: string | null = null;
   private gameNarrationPlaybackTimer: ReturnType<typeof setTimeout> | null = null;
   private companionPresence: "collapsed" | "summoned" = "collapsed";
-  public bonusCheckOpen = false; // set by the tutor door (bonusCompanion.ts) while a check is on her screen
+  public bonusCheckOpen = false; public tutorVisit = false; // set by the tutor door (bonusCompanion.ts): she works on her own; she is inside tutor mode
   /** What the mic hears while her companion is minimized; one digest goes to her record at session end (2026-11-23). */
   private roomTalk = new RoomTalkBuffer();
   private companionDispositionAfterSpeech:
@@ -1814,23 +1814,23 @@ export class SessionManager {
     const generatedMathActivity =
       activeGame === "generated-baseline" || activeGame === "generated-math";
     const speechCaptureArmed = this.currentBoardSnapshot?.speechCaptureArmed === true;
-    const checkOpen = this.bonusCheckOpen === true; // a tutor-door check: she works on her own (human catch 12/19)
+    const checkOpen = this.bonusCheckOpen === true, proctor = this.tutorVisit === true && !checkOpen; // a tutor-door check: she works on her own (12/19); else a proctor (12/20)
     const presenceRoute = routeCompanionPresenceTranscript({
       transcript, presence: this.companionPresence,
-      companionWakeNames: COMPANION_WAKE_NAMES, speechCaptureArmed, checkOpen,
+      companionWakeNames: COMPANION_WAKE_NAMES, speechCaptureArmed, checkOpen, proctor,
     });
     if (this.companionPresence === "collapsed" && presenceRoute.action === "summon_and_respond") {
       this.setCompanionPresence("summoned", "voice");
     }
     const companionConversationOpen = this.companionPresence === "summoned"
       && this.companionInteractionMode === "conversation";
-    if ((presenceRoute.action === "dismiss" || !companionConversationOpen) && handleCompanionPresenceTranscript({
+    if ((presenceRoute.action === "dismiss" || proctor || !companionConversationOpen) && handleCompanionPresenceTranscript({
       enabled: !opts?.fromReadingComplete &&
-        (checkOpen || presenceRoute.action === "dismiss" || this.companionPresence === "collapsed" || generatedMathActivity || this.companionWakeGateEnabled || Boolean(this.spellingAssessment)),
+        (checkOpen || proctor || presenceRoute.action === "dismiss" || this.companionPresence === "collapsed" || generatedMathActivity || this.companionWakeGateEnabled || Boolean(this.spellingAssessment)),
       transcript,
       presence: this.companionPresence,
       companionWakeNames: COMPANION_WAKE_NAMES,
-      speechCaptureArmed, checkOpen,
+      speechCaptureArmed, checkOpen, proctor,
       nodeId: this.currentBoardSnapshot?.nodeId,
       sendFinal: (text) => this.send(/^[a-z]$/i.test(text.trim()) ? "interim" : "final", { text }),
       setPresence: (state, reason) => this.setCompanionPresence(state, reason),

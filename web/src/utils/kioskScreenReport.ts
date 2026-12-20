@@ -5,7 +5,10 @@ import type { PreparationWaitingReport } from "../components/AdventurePreparatio
  * The tutor door's visible stage (12/19): a check sends only its progress, never its questions, answers or score sheet.
  * A practice set (TUTOR-02) is not a check: it sends the question on her screen, never its answer.
  */
-export type TutorScreen = { stage: "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice"; door?: "glowing" | "sleeping"; answered?: number; total?: number; question?: string };
+export type TutorScreen = { stage: "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice" | "prize"; door?: "glowing" | "sleeping"; answered?: number; total?: number; question?: string;
+  /** The road to her prize on the stage (TUTOR-04): her stars, and where her marker stands. */
+  road?: { stars: number; total: number; at: RoadPlace; prize: string } };
+export type RoadPlace = "stars" | "moon" | "challenge" | "prize";
 
 /** What the kiosk is showing, as reported to Sunny. The only description of the screen Elli receives. */
 export type KioskScreenReport = {
