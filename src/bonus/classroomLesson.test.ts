@@ -131,6 +131,110 @@ describe("the page she plays (the existing engine, no demo)", () => {
   });
 });
 
+describe("the board's other drawings: clock, grid, groups, columns (code knows what each one shows)", () => {
+  const engine = fs.readFileSync(path.join(process.cwd(), "web/public/games/cookoff/elli-classroom/index.html"), "utf8");
+  const ask = (question: string, answer: number) => ["askNumber", question, answer];
+
+  it("accepts a short lesson on each: elapsed time, area, groups, column subtraction", () => {
+    expect(problems([["showClock", 2, 15], ["moveClock", 35], ask("How many minutes went by?", 35)])).toEqual([]);
+    expect(problems([["showGrid", 3, 6], ["fillGrid"], ask("How many squares are inside?", 18)])).toEqual([]);
+    expect(problems([["showGroups", 4, 5], ask("How many dots in all?", 20), ask("How many circles?", 4)])).toEqual([]);
+    expect(problems([["showColumns", 352, "-", 127], ask("What is 12 take away 7?", 5, ), ["writeDigit", 1, 5], ["writeDigit", 10, 2], ask("What goes in the hundreds place of the answer?", 2)]).join(" ")).toMatch(/2.*board/);
+    expect(problems([["showColumns", 352, "-", 127], ask("What is 12 take away 7?", 5), ["writeDigit", 1, 5], ["writeDigit", 10, 2], ask("What is 352 take away 127 in all?", 225)])).toEqual([]);
+  });
+
+  it("refuses bad arguments, and a follow-up step with nothing to follow", () => {
+    const bad = (step: unknown[]) => problems([step, ask("How many?", 4)]).join(" ");
+    for (const step of [["showClock", 0, 15], ["showClock", 13, 0], ["showClock", 3, 60], ["showClock", 3], ["showClock", 2.5, 10]]) expect(bad(step)).toMatch(/step 1 \(showClock\)/);
+    for (const step of [["showGrid", 0, 4], ["showGrid", 13, 4], ["showGrid", 4, 13], ["showGrid", 4]]) expect(bad(step)).toMatch(/step 1 \(showGrid\)/);
+    for (const step of [["showGroups", 0, 3], ["showGroups", 13, 3], ["showGroups", 3, 13], ["showGroups", 3, 0]]) expect(bad(step)).toMatch(/step 1 \(showGroups\)/);
+    for (const step of [["showColumns", 1000, "+", 1], ["showColumns", 12, "x", 3], ["showColumns", 120, "-", 300], ["showColumns", 12, "+"], ["showColumns", -4, "+", 3]]) expect(bad(step)).toMatch(/step 1 \(showColumns\)/);
+    expect(bad(["moveClock", 20])).toMatch(/showClock/);
+    expect(bad(["fillGrid"])).toMatch(/showGrid/);
+    expect(bad(["writeDigit", 1, 4])).toMatch(/showColumns/);
+    const after = (first: unknown[], step: unknown[]) => problems([first, step, ask("How many?", 4)]).join(" ");
+    for (const minutes of [0, 181, 2.5, "ten"]) expect(after(["showClock", 3, 0], ["moveClock", minutes])).toMatch(/step 2 \(moveClock\)/);
+    expect(after(["showColumns", 300, "-", 127], ["writeDigit", 1000, 1])).toMatch(/step 2 \(writeDigit\)/);
+    expect(after(["showColumns", 300, "-", 127], ["writeDigit", 5, 1])).toMatch(/step 2 \(writeDigit\)/);
+    expect(after(["showColumns", 300, "-", 127], ["writeDigit", 1, 10])).toMatch(/step 2 \(writeDigit\)/);
+    expect(after(["showColumns", 700, "+", 427], ["writeDigit", 1000, 1])).toBe("");
+    // A drawing that takes the whole board ends the one before it: the clock is gone once the grid is up.
+    expect(problems([["showClock", 3, 0], ["showGrid", 2, 2], ["moveClock", 10], ask("How many?", 4)]).join(" ")).toMatch(/showClock/);
+  });
+
+  it("refuses a question whose answer the drawing already shows: the clock's time, the side lengths, the written answer row", () => {
+    expect(problems([["showClock", 3, 45], ask("What hour is the short hand on?", 3)]).join(" ")).toMatch(/3.*board/);
+    expect(problems([["showClock", 3, 45], ask("How many minutes past the hour?", 45)]).join(" ")).toMatch(/45.*board/);
+    expect(problems([["showClock", 3, 45], ask("Type the time with no dots.", 345)]).join(" ")).toMatch(/345.*board/);
+    expect(problems([["showClock", 3, 45], ["moveClock", 20], ask("Type the time now with no dots.", 405)]).join(" ")).toMatch(/405.*board/);
+    expect(problems([["showClock", 3, 45], ["moveClock", 20], ask("How many minutes was the first hop?", 15)]).join(" ")).toMatch(/15.*board/);
+    expect(problems([["showClock", 3, 45], ["moveClock", 20], ask("How many minutes went by?", 20)])).toEqual([]);
+    // A single hop would write the total, so one move never is one: it goes in fives.
+    expect(problems([["showClock", 3, 40], ["moveClock", 20], ask("How many minutes went by?", 20)])).toEqual([]);
+    expect(problems([["showGrid", 3, 6], ask("How many rows?", 3)]).join(" ")).toMatch(/3.*board/);
+    expect(problems([["showGrid", 3, 6], ask("How long is the long side?", 6)]).join(" ")).toMatch(/6.*board/);
+    expect(problems([["showGrid", 3, 6], ["clearBoard"], ask("A rectangle had 3 rows of 6. How many squares?", 18)])).toEqual([]);
+    const sum = [["showColumns", 248, "+", 375]];
+    expect(problems([...sum, ask("What number is on top?", 248)]).join(" ")).toMatch(/248.*board/);
+    expect(problems([...sum, ["writeDigit", 1, 3], ask("What is 8 and 5? Type only its ones.", 3)]).join(" ")).toMatch(/3.*board/);
+    expect(problems([...sum, ["writeDigit", 1, 3], ask("What do we carry to the tens?", 1)]).join(" ")).toMatch(/1.*board/);
+    expect(problems([...sum, ["writeDigit", 1, 3], ["writeDigit", 10, 2], ["writeDigit", 100, 6], ask("What is the sum?", 623)]).join(" ")).toMatch(/623.*board/);
+    expect(problems([...sum, ["writeDigit", 1, 3], ["writeDigit", 10, 2], ask("What is the sum?", 623)])).toEqual([]);
+    expect(problems([...sum, ["writeDigit", 1, 3], ["writeDigit", 10, 2], ask("What do the last two digits say?", 23)]).join(" ")).toMatch(/23.*board/);
+    // Regrouping writes the new values over the crossed digits: 300 - 127 shows 10, 9 and 2.
+    const take = [["showColumns", 300, "-", 127], ["writeDigit", 1, 3]];
+    for (const shown of [10, 9, 2]) expect(problems([...take, ask("What does the board say now?", shown)]).join(" ")).toMatch(/board/);
+    expect(problems([...take, ask("What is 9 take away 2?", 7)])).toEqual([]);
+    // A digit written in a branch counts as showing afterwards.
+    expect(problems([...sum, ["askNumber", "What is 8 and 5? Type only its ones.", 3, { wrong: [["writeDigit", 1, 3]] }], ask("Again: the ones of 8 and 5?", 3)]).join(" ")).toMatch(/3.*board/);
+  });
+
+  it("allows counting questions: dots and squares are the work, and nothing is written beside them", () => {
+    expect(problems([["showGroups", 3, 7], ask("How many dots in each circle?", 7), ask("How many circles?", 3), ask("How many dots?", 21)])).toEqual([]);
+    expect(problems([["showGrid", 4, 5], ["fillGrid"], ask("How many squares?", 20)])).toEqual([]);
+  });
+
+  it("a branch cannot swap the drawing or move the clock, so the board after a question is the same either way", () => {
+    for (const step of [["showClock", 3, 0], ["showGrid", 2, 2], ["showGroups", 2, 2], ["showColumns", 1, "+", 1], ["moveClock", 5]]) {
+      expect(problems([["showClock", 1, 0], ["askNumber", "How many?", 4, { wrong: [step] }]]).join(" ")).toMatch(/inside a branch/);
+    }
+    expect(problems([["showGrid", 2, 3], ["askNumber", "How many squares?", 6, { wrong: [["fillGrid"]] }], ["fillGrid"]])).toEqual([]);
+  });
+
+  it("the engine draws every step the contract names, and the contract says what counts as showing", () => {
+    for (const [, step] of CLASSROOM_CONTRACT.matchAll(/^ {2}\["(\w+)"/gm)) expect(engine).toMatch(new RegExp(`\\basync ${step}\\(`));
+    for (const step of ["showClock", "moveClock", "showGrid", "fillGrid", "showGroups", "showColumns", "writeDigit"]) expect(CLASSROOM_CONTRACT).toContain(`["${step}"`);
+    expect(CLASSROOM_CONTRACT).toMatch(/counts as showing/);
+  });
+
+  it("code and the engine agree on the clock's hops and on what regrouping writes (the engine's own functions, run here)", () => {
+    const fn = (name: string) => new Function(`${new RegExp(`function ${name}\\([\\s\\S]*?\\n}`).exec(engine)![0]}; return ${name};`)() as (...args: number[]) => unknown;
+    const clockHops = fn("clockHops") as (t: number, minutes: number) => number[];
+    for (const [hour, minute, minutes] of [[3, 45, 20], [2, 15, 35], [2, 15, 45], [9, 0, 150], [11, 17, 180], [12, 58, 7], [1, 0, 60], [4, 30, 5], [6, 59, 1]] as const) {
+      const hops = clockHops(hour * 60 + minute, minutes);
+      expect(hops.reduce((a, b) => a + b, 0)).toBe(minutes);
+      expect(hops.length).toBeLessThanOrEqual(20);
+      if (minutes > 5 && minutes !== 60) expect(hops.length).toBeGreaterThan(1); // the total is never a hop
+      for (const hop of new Set(hops)) expect(problems([["showClock", hour, minute], ["moveClock", minutes], ask("How long was that hop?", hop === 60 ? 1 : hop)]).join(" ")).toMatch(/board/);
+    }
+    expect(clockHops(225, 20)).toEqual([15, 5]);
+    expect(clockHops(135, 130)).toEqual([45, 60, 5, 5, 5, 5, 5]);
+    const regroup = fn("regroup") as unknown as (a: number, op: string, b: number, i: number) => Array<[number, string]>;
+    expect(regroup(300, "-", 127, 0)).toEqual([[0, "10"], [1, "9"], [2, "2"]]);
+    expect(regroup(352, "-", 127, 0)).toEqual([[0, "12"], [1, "4"]]);
+    expect(regroup(352, "-", 127, 1)).toEqual([]);
+    // One trade at a time: the ones of 524 - 168 take a ten (14, and 1 ten left); the tens then take a hundred (11, and 4).
+    expect(regroup(524, "-", 168, 0)).toEqual([[0, "14"], [1, "1"]]);
+    expect(regroup(524, "-", 168, 1)).toEqual([[1, "11"], [2, "4"]]);
+    expect(regroup(300, "-", 127, 1)).toEqual([]); // that zero is already a 9 from the ones' trade
+    expect(regroup(248, "+", 375, 0)).toEqual([[1, "1"]]);
+    expect(regroup(248, "+", 375, 2)).toEqual([]);
+    for (const [a, op, b] of [[300, "-", 127], [904, "-", 586], [248, "+", 375], [999, "+", 999], [520, "-", 78], [524, "-", 168], [1, "+", 9], [100, "-", 1]] as const) for (const i of [0, 1, 2]) {
+      for (const [, text] of regroup(a, op, b, i)) expect(problems([["showColumns", a, op, b], ["writeDigit", 10 ** i, 0], ask("What does the small number say?", Number(text))]).join(" ")).toMatch(/board/);
+    }
+  });
+});
+
 // ---- the intervention record ----
 const day0 = (skill: "rounding" | "three-digit-subtraction"): CheckRecord => ({ skill, checkpoint: "day0", right: 3, total: 10, takenAt: "2026-01-05T15:00:00.000Z", answers: [] });
 const loopRow = (loop: number, outcome: "passed" | "not-yet", right: number, farRight: number): TutorLoop => ({
@@ -272,7 +376,7 @@ describe("the tutor's one call", () => {
   });
 
   it("names every step the room has, gives one example, and no teaching advice", () => {
-    for (const step of ["say", "gesture", "celebrate", "clearBoard", "drawNumberLine", "placeHouse", "placeNumber", "showTens", "markHalfway", "countSteps", "showCloser", "walkTo", "showPlaceValue", "askNumber", "ask"]) {
+    for (const step of ["say", "gesture", "celebrate", "clearBoard", "drawNumberLine", "placeHouse", "placeNumber", "showTens", "markHalfway", "countSteps", "showCloser", "walkTo", "showPlaceValue", "showClock", "moveClock", "showGrid", "fillGrid", "showGroups", "showColumns", "writeDigit", "askNumber", "ask"]) {
       expect(CLASSROOM_CONTRACT).toContain(`["${step}"`);
     }
     expect(CLASSROOM_CONTRACT.match(/Example of the format/g)).toHaveLength(1);

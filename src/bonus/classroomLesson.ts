@@ -17,8 +17,10 @@ const MAX_BRANCH_DEPTH = 2;
 const MAX_PROBLEMS = 12;
 const MOODS = ["warm", "happy", "excited", "proud", "surprised", "thinking", "curious", "gentle", "sad", "neutral"];
 const GESTURES = ["wave", "surprise_jump", "ponder_moment", "dance_victory", "silly_dancing"];
-/** Steps that redraw the whole board: a branch cannot use them, so the board after a question is the same either way. */
-const FRAME_STEPS = new Set(["clearBoard", "drawNumberLine", "showPlaceValue"]);
+/** Steps that redraw the whole board or move the clock: a branch cannot use them, so the board after a question is the same either way. */
+const FRAME_STEPS = new Set(["clearBoard", "drawNumberLine", "showPlaceValue", "showClock", "moveClock", "showGrid", "showGroups", "showColumns"]);
+const MAX_CLOCK_MOVE = 180;
+const MAX_SIDE = 12;
 
 /** The room's real steps, as plumbing facts with one neutral example. Nothing about how to teach. Pinned by a test. */
 export const CLASSROOM_CONTRACT = [
@@ -38,10 +40,18 @@ export const CLASSROOM_CONTRACT = [
   '  ["showCloser", n] after two countSteps: lights the house with the smaller count.',
   '  ["walkTo", n, target] the marker hops to target, its label changes to target, and the board writes n -> target. More than 12 steps: target is a multiple of 10.',
   '  ["showPlaceValue", n, focus?] takes the whole board: n (0 to 999) in hundreds, tens and ones columns, each digit with its blocks. focus (100, 10 or 1) lights one column.',
+  '  ["showClock", hour, minute] takes the whole board: an analog clock face with its numerals 1 to 12 and both hands at that time. hour is 1 to 12, minute is 0 to 59.',
+  `  ["moveClock", minutes] after showClock: the hands sweep forward 1 to ${MAX_CLOCK_MOVE} minutes, and each hop leaves a chalk mark with its own size: first to the next hour when the move goes past it, then whole hours, then fives. The total is not written.`,
+  `  ["showGrid", rows, columns] takes the whole board: a rectangle of unit squares, 1 to ${MAX_SIDE} each way, with its two side lengths written beside it. The number of squares is not written.`,
+  '  ["fillGrid"] after showGrid: colours the squares in, one row at a time. It writes no numbers.',
+  `  ["showGroups", groups, each] takes the whole board: that many circles (1 to ${MAX_SIDE}) with that many dots in each (1 to ${MAX_SIDE}). It writes no numbers.`,
+  '  ["showColumns", a, op, b] takes the whole board: a over b, lined up by place, with a line and an empty answer row. op is "+" or "-"; a and b are whole numbers from 0 to 999, and for "-" b is not more than a.',
+  '  ["writeDigit", place, digit] after showColumns: writes one digit (0 to 9) in the answer row at place 1, 10 or 100 (and 1000 for "+"). When that column carries or regroups, the board marks it: a small 1 over the next column, or the crossed-out digits with their new values over them.',
   '  ["askNumber", question, answer, branches?] she types a whole number (up to 4 digits) on a number pad.',
   '  ["ask", question, choices, answer, branches?] she taps one of 2 to 4 cards. choices are whole numbers or short words; answer is one of them.',
-  '  branches is optional: {"right": [steps], "wrong": [steps]}, played after her answer, at most two questions deep. A branch cannot use clearBoard, drawNumberLine or showPlaceValue.',
+  `  branches is optional: {"right": [steps], "wrong": [steps]}, played after her answer, at most two questions deep. A branch cannot use ${[...FRAME_STEPS].join(", ")}.`,
   "- The board draws only these pieces. It takes no free writing, no pictures, no drawing code and no video.",
+  "- What counts as showing on the board: every number it has written. That is labels and counts, the clock's time (its hour, its minutes, and the two read together), a move's hop sizes, a grid's two side lengths, both numbers of showColumns, each written digit, the answer row as far as it reads from the ones, and carry or regroup marks. The clock face's own numerals, dots and squares do not count.",
   `- Code checks the script before she sees it, and returns it to you once if it finds: an unknown step or argument; more than ${MAX_CLASSROOM_STEPS} steps in all; no question with an answer on the main path; a typed question whose answer is showing on the board or in the question's own words; a card question whose answer is showing on the board (a house counts only when no other choice is a house too) or is the only choice its words name; a question from one of her tests or checks.`,
   "- Each answer she gives is recorded as practice, never as a check. The lesson ends after the last step, and then lights one bar.",
   '- Example of the format only: [["say","Hello.","warm"],["drawNumberLine",20,30],["placeHouse",20],["placeHouse",30],["placeNumber",24],["askNumber","How many steps from 24 to 30?",6,{"right":[["say","Yes."]],"wrong":[["countSteps",24,30]]}],["celebrate"]]',
@@ -49,9 +59,44 @@ export const CLASSROOM_CONTRACT = [
 
 export type ClassroomScript = { cause: string; approach: string; steps: unknown[] };
 
-type Board = { line: { from: number; to: number } | null; houses: number[]; token: boolean; counts: { dist: number; target: number }[]; /** Numbers the board shows that are not houses. */ marks: Set<string> };
+type Columns = { a: number; op: "+" | "-"; b: number; /** Answer-row digits by column (0 = ones). */ written: Map<number, number> };
+type Board = {
+  line: { from: number; to: number } | null; houses: number[]; token: boolean; counts: { dist: number; target: number }[];
+  /** The time on the clock in minutes (hour * 60 + minute), whether a grid is up, the column sum. One whole-board drawing at a time. */
+  clock: number | null; grid: boolean; sum: Columns | null;
+  /** Numbers the board shows that are not houses. */ marks: Set<string>;
+};
 type Check = { problems: string[]; steps: number; graded: number; forbidden: string[] };
-const emptyBoard = (): Board => ({ line: null, houses: [], token: false, counts: [], marks: new Set() });
+const emptyBoard = (): Board => ({ line: null, houses: [], token: false, counts: [], clock: null, grid: false, sum: null, marks: new Set() });
+
+// ---- what the clock and the column sum write. The same arithmetic as the engine page (clockHops, regroup); a test runs both. ----
+/** A move as the hops the board marks: to the next hour when the move goes past it, then whole hours, then fives. */
+function clockHops(from: number, minutes: number): number[] {
+  const hops: number[] = [];
+  let t = from, left = minutes;
+  const hop = (n: number) => { hops.push(n); t += n; left -= n; };
+  const toHour = (60 - (t % 60)) % 60;
+  if (toHour && left > toHour) hop(toHour);
+  // Law 2: every hop is at least one minute, so at most `minutes` turns; the guard is the bound on a move.
+  for (let i = 0; left > 0 && i < MAX_CLOCK_MOVE; i++) hop(left >= 60 && t % 60 === 0 ? 60 : Math.min(left, 5 - (t % 5)));
+  return hops;
+}
+/** The clock's time as she could read or type it: the hour, the minutes, and the two together. */
+function timeMarks(t: number): string[] {
+  const hour = ((Math.floor(t / 60) + 11) % 12) + 1, minute = String(t % 60).padStart(2, "0");
+  return [String(hour), String(t % 60), `${hour}${minute}`, `${hour} ${minute}`];
+}
+const digitAt = (n: number, column: number) => Math.floor(n / 10 ** column) % 10;
+/** What writing the answer digit of `column` adds besides the digit: the carried 1, or a trade (this column's new value, the lender's, and 9 on each zero it passes through). */
+function regroupMarks(sum: Columns, column: number): string[] {
+  const into = [0]; // the carry (or the borrow) into each column
+  for (let j = 0; j < 4; j++) into.push(sum.op === "+" ? +(digitAt(sum.a, j) + digitAt(sum.b, j) + into[j]! >= 10) : +(digitAt(sum.a, j) - into[j]! < digitAt(sum.b, j)));
+  if (!into[column + 1] || digitAt(sum.a, column) < into[column]!) return []; // no carry or trade here, or an earlier trade already made this zero a 9
+  if (sum.op === "+") return ["1"];
+  const out = [String(digitAt(sum.a, column) - into[column]! + 10)];
+  for (let j = column + 1; j < 4; j++) { out.push(String(digitAt(sum.a, j) ? digitAt(sum.a, j) - 1 : 9)); if (digitAt(sum.a, j)) break; }
+  return out;
+}
 const whole = (value: unknown, min = 0, max = 9999): value is number => typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 const line = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= MAX_LINE && !/[<>\u0000-\u001f]/.test(value);
 const words = (text: string): string[] => text.toLowerCase().match(/[a-z]+|\d+/g) ?? [];
@@ -163,6 +208,51 @@ function checkSteps(steps: unknown, board: Board, depth: number, where: string, 
         for (const place of ["1", "10", "100"].slice(0, digits.length)) board.marks.add(place);
         return;
       }
+      case "showClock":
+        if (!count(2)) return;
+        if (!whole(args[0], 1, 12) || !whole(args[1], 0, 59)) { bad("hour is 1 to 12 and minute is 0 to 59"); return; }
+        Object.assign(board, emptyBoard(), { clock: args[0] * 60 + args[1] });
+        for (const mark of timeMarks(board.clock!)) board.marks.add(mark);
+        return;
+      case "moveClock":
+        if (!count(1)) return;
+        if (board.clock === null) { bad("needs showClock first"); return; }
+        if (!whole(args[0], 1, MAX_CLOCK_MOVE)) { bad(`moves 1 to ${MAX_CLOCK_MOVE} whole minutes`); return; }
+        for (const hop of clockHops(board.clock, args[0])) board.marks.add(String(hop === 60 ? 1 : hop));
+        board.clock += args[0];
+        for (const mark of timeMarks(board.clock)) board.marks.add(mark);
+        return;
+      case "showGrid":
+      case "showGroups":
+        if (!count(2)) return;
+        if (!whole(args[0], 1, MAX_SIDE) || !whole(args[1], 1, MAX_SIDE)) { bad(`takes two whole numbers from 1 to ${MAX_SIDE}`); return; }
+        Object.assign(board, emptyBoard(), { grid: name === "showGrid" });
+        if (board.grid) board.marks.add(String(args[0])).add(String(args[1]));
+        return;
+      case "fillGrid":
+        if (count(0) && !board.grid) bad("needs showGrid first");
+        return;
+      case "showColumns": {
+        if (!count(3)) return;
+        const [a, op, b] = args;
+        if (!whole(a, 0, 999) || !whole(b, 0, 999) || (op !== "+" && op !== "-") || (op === "-" && b > a)) { bad('takes a, "+" or "-", b: whole numbers from 0 to 999, and for "-" b is not more than a'); return; }
+        Object.assign(board, emptyBoard(), { sum: { a, op, b, written: new Map() } });
+        board.marks.add(String(a)).add(String(b));
+        return;
+      }
+      case "writeDigit": {
+        if (!count(2)) return;
+        const sum = board.sum;
+        if (!sum) { bad("needs showColumns first"); return; }
+        const column = [1, 10, 100, 1000].indexOf(args[0] as number);
+        if (column < 0 || (column === 3 && sum.op !== "+") || !whole(args[1], 0, 9)) { bad('takes a place (1, 10 or 100, and 1000 for "+") and a digit from 0 to 9'); return; }
+        sum.written.set(column, args[1]);
+        board.marks.add(String(args[1]));
+        for (const mark of regroupMarks(sum, column)) board.marks.add(mark);
+        // The answer row as far as it reads from the ones: 3, then 23, then 623.
+        for (let j = 0, row = ""; sum.written.has(j); j++) { row = sum.written.get(j) + row; board.marks.add(String(Number(row))).add(row); }
+        return;
+      }
       case "ask":
       case "askNumber": {
         const typed = name === "askNumber";
@@ -192,12 +282,13 @@ function checkSteps(steps: unknown, board: Board, depth: number, where: string, 
         for (const side of ["right", "wrong"] as const) {
           const next = (branches as Record<string, unknown>)[side];
           if (next === undefined) continue;
-          const copy: Board = { ...board, houses: [...board.houses], counts: [...board.counts], marks: new Set(board.marks) };
+          const copy: Board = { ...board, houses: [...board.houses], counts: [...board.counts], marks: new Set(board.marks), sum: board.sum && { ...board.sum, written: new Map(board.sum.written) } };
           checkSteps(next, copy, depth + 1, `${at} ${side} `, check);
           for (const mark of copy.marks) board.marks.add(mark);
           for (const house of copy.houses) if (!board.houses.includes(house)) board.houses.push(house);
           board.token ||= copy.token;
           if (copy.counts.length > board.counts.length) board.counts = copy.counts;
+          for (const [column, digit] of copy.sum?.written ?? []) board.sum?.written.set(column, digit);
         }
         return;
       }
