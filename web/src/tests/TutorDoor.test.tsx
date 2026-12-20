@@ -181,6 +181,21 @@ describe("her companion goes quiet for a check (human catch 12/19)", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
     await waitFor(() => expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "check-closed" })));
   });
+
+  // 2026-12-19, third catch: the quiet covered checks only, so her companion chatted over her tutor's lesson until she said
+  // "stop". Logs showed ordinary replies; the lab missed it because only a check was ever tested for quiet.
+  it("is mute for a tutor lesson as well, until she leaves it", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ enabled: true, phase: "ready", bonusId: "b1", lessonUrl: "about:blank",
+      door: { state: "glowing" }, prize: { id: "game:chess", name: "Chess" }, meter: { filled: 1, total: 5, unlocked: false } }), { status: 200 })));
+    const onCompanion = vi.fn();
+    render(<BonusLayer childId="door-child-lesson" inHallway onCompanion={onCompanion} />);
+    { const tap = await door(); await act(async () => { fireEvent.click(tap); }); }
+    await screen.findByTitle("Bonus");
+    await waitFor(() => expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "check-open" })));
+    expect(onCompanion).not.toHaveBeenCalledWith(expect.objectContaining({ moment: "check-closed" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Leave" })); });
+    await waitFor(() => expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "check-closed" })));
+  });
 });
 
 /** 2026-12-19 human catch: she finished a check and nothing told her how she did; she wanted a score sheet. */

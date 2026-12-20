@@ -87,9 +87,10 @@ describe("a practice set on her screen", () => {
     render(<BonusLayer childId="practice-child-a" inHallway onCompanion={onCompanion} onScreen={(s) => screens.push(s)} />);
     await openDoor();
     await screen.findByText("Round 67 to the nearest ten.");
-    // Her companion has the question (not an answer) on her screen record, and is not silenced as in a check.
+    // Her companion has the question (not an answer) on her screen record, and is mute while she studies (owner, 12/19).
     await waitFor(() => expect(screens.at(-1)).toEqual({ stage: "practice", question: "Round 67 to the nearest ten.", answered: 0, total: 10 }));
-    expect(onCompanion).not.toHaveBeenCalledWith(expect.objectContaining({ moment: "check-open" }));
+    expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "check-open" }));
+    expect(onCompanion).not.toHaveBeenCalledWith(expect.objectContaining({ moment: "check-closed" }));
     await type("60");
     expect(await screen.findByLabelText("wrong")).toBeTruthy();
     expect(sent.find((row) => row.url.endsWith("/set/answer"))!.body).toEqual({ setId: "s1", itemId: "s1:1", response: "60" });
