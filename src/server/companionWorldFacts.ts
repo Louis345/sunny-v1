@@ -7,6 +7,8 @@ import { skyMoodNow, type SkyMood } from "../shared/skyClock";
 import { familyDay } from "../utils/familyCalendar";
 import { readCompanionInteractionEvents } from "./companionInteractionMemory";
 import { kioskLiveWeather } from "./liveWeather";
+import { readCompanionAssignments, readFaceOffs, type CompanionAssignment, type FaceOffRecord } from "../chart/companionAssignment";
+import { CompanionRegistry } from "../prompts/companions/registry";
 
 /**
  * Her world, for every companion call (owner 2026-11-15): the day, the light and the weather where she is, how long
@@ -35,6 +37,8 @@ export type CompanionWorldInput = {
   birthDate?: string;
   lastTalkWithYou?: string;
   lastTalkWithAnyone?: { at: string; companionId: string };
+  /** Dated facts about her place with the child: face-offs she was in and who has been the companion since. */
+  standing?: string[];
 };
 
 const SCHOOL_NEWS_DAYS = 21;
@@ -108,6 +112,38 @@ function schoolLine(result: SchoolResult, lastTalkWithYou: string | undefined): 
   return `- ${quoted(result.title)} (${result.subject}) ${what} on ${spokenDay(result.testDay)}: ${marks}. ${news}`;
 }
 
+const MAX_FACE_OFFS_TOLD = 3;
+const stars = (count: number) => `${count} star${count === 1 ? "" : "s"}`;
+
+/**
+ * What one companion is told about her place with the child (companion swap): each recent face-off she was in, with
+ * its day, the stars and who won, and who has been the companion since. Facts only: no feelings and no words to say.
+ * A companion who was not in any of it is told nothing.
+ */
+export function companionStandingLines(input: { companionId: string; assignments: readonly CompanionAssignment[]; faceOffs: readonly FaceOffRecord[];
+  today: string; lastTalkWithYou?: string; nameOf: (companionId: string) => string }): string[] {
+  const me = input.companionId.trim().toLowerCase(), lines: string[] = [];
+  const mine = input.faceOffs.filter((row) => row.currentId === me || row.challengerId === me).slice(-MAX_FACE_OFFS_TOLD);
+  for (const row of mine) {
+    const wasCompanion = row.currentId === me, other = input.nameOf(wasCompanion ? row.challengerId : row.currentId);
+    const myStars = wasCompanion ? row.starsCurrent : row.starsChallenger, otherStars = wasCompanion ? row.starsChallenger : row.starsCurrent;
+    const outcome = row.winnerId === me
+      ? (wasCompanion ? "You won and stayed her companion." : "You won and became her companion.")
+      : (wasCompanion ? `${other} won and has been her companion since.` : `${other} won and stayed her companion.`);
+    const news = !input.lastTalkWithYou || input.lastTalkWithYou < row.at
+      ? "New since you last talked with her."
+      : "You have talked with her since, so it is not news.";
+    lines.push(`- On ${spokenDay(familyDay(row.at))} she held a face-off behind the big door and judged it herself: you${wasCompanion ? ", her companion then," : ", the challenger she picked,"} against ${other}. She gave you ${stars(myStars)} and ${other} ${otherStars}. ${outcome} ${news}`);
+  }
+  const latest = input.assignments.at(-1);
+  if (latest?.companionId === me) lines.push(`- You have been her companion since ${spokenDay(familyDay(latest.at))}.`);
+  else if (latest && input.assignments.some((row) => row.fromCompanionId === me || row.companionId === me)) {
+    const since = [...input.assignments].reverse().find((row) => row.fromCompanionId === me)?.at ?? latest.at;
+    lines.push(`- You have not been her companion since ${spokenDay(familyDay(since))} (${daysBetween(familyDay(since), input.today)} days). ${input.nameOf(latest.companionId)} is her companion now. She can pick you again at a later door.`);
+  }
+  return lines;
+}
+
 export function formatCompanionWorldFacts(input: CompanionWorldInput): string | undefined {
   const today = familyDay(input.now);
   const lines = [
@@ -126,6 +162,7 @@ export function formatCompanionWorldFacts(input: CompanionWorldInput): string | 
   }
   const school = formatSchoolResults(input.schoolResults, today, input.lastTalkWithYou);
   if (school) lines.push(school);
+  if (input.standing?.length) lines.push("Your place with her (dated facts; how you feel about them and whether to bring them up is yours):", ...input.standing);
   return lines.join("\n");
 }
 
@@ -193,11 +230,14 @@ export function companionWorldLines(
   const anyone = attempt("anyone_talk", () => readCompanionInteractionEvents(childId, null, { rootDir: opts.rootDir })
     .filter((event) => event.companionId !== companionId.toLowerCase()).at(-1), undefined);
   const birthDate = attempt("birthday", () => (opts.chart ?? getChildChart(childId, { rootDir: opts.rootDir })).demographics?.birthDate, undefined);
+  const standing = attempt("standing", () => companionStandingLines({ companionId, assignments: readCompanionAssignments(childId), faceOffs: readFaceOffs(childId),
+    today: familyDay(now), lastTalkWithYou: mine, nameOf: (id) => CompanionRegistry.getAll().find((companion) => companion.id === id)?.name ?? id }), []);
   const text = formatCompanionWorldFacts({
     now,
     skyMood: skyMoodNow(now),
     weather,
     schoolResults: [],
+    ...(standing.length ? { standing } : {}),
     ...(birthDate ? { birthDate } : {}),
     ...(mine ? { lastTalkWithYou: mine } : {}),
     ...(anyone ? { lastTalkWithAnyone: { at: anyone.createdAt, companionId: anyone.companionId } } : {}),
