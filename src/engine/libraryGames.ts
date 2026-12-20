@@ -96,7 +96,7 @@ function presentable(id: LibraryGameId, answer: string): boolean {
 }
 
 /** HTML for one stop: the game's index.html with <base href="/games/cookoff/<id>/"> and window.SUNNY_GAME_CONFIG injected, plus the evidence bridge. */
-export function libraryGameHtml(input: { id: LibraryGameId; childId: string; nodeId: string; homeworkId?: string; items: Array<{ itemId: string; prompt: string; answer: string }>; rootDir?: string }): { html: string; matchedItemIds: string[]; unmatchedTargets: string[]; assets: Array<{ from: string; name: string }> } {
+export function libraryGameHtml(input: { id: LibraryGameId; childId: string; nodeId: string; homeworkId?: string; items: Array<{ itemId: string; prompt: string; answer: string }>; rootDir?: string; /** The tutor door hands in its own checked lesson (TUTOR-02); absent = her newest saved lesson. */ lessonJson?: string }): { html: string; matchedItemIds: string[]; unmatchedTargets: string[]; assets: Array<{ from: string; name: string }> } {
   const game = LIBRARY_GAMES[input.id];
   if (!game) throw new Error(`library_game_unknown:${input.id}`);
   const publicDir = path.join(input.rootDir ?? process.cwd(), "web", "public", "games", "cookoff");
@@ -127,13 +127,15 @@ export function libraryGameHtml(input: { id: LibraryGameId; childId: string; nod
   const configTag = `<script type="application/json" id="sunny-game-config">${JSON.stringify(config).replace(/</g, "\\u003c")}</script>`;
   // A teach game plays the newest lesson saved for her; its voice and clips are copied beside the stop's page.
   let lessonTag = "", assets: Array<{ from: string; name: string }> = [];
-  if (game.role === "teach") {
+  const lessonTagOf = (json: string) => `\n<script type="application/json" id="classroom-lesson">${json.replace(/</g, "\\u003c")}</script>`;
+  if (game.role === "teach" && input.lessonJson) lessonTag = lessonTagOf(input.lessonJson);
+  else if (game.role === "teach") {
     const lesson = classroomLessons(input.childId, game.subject, { rootDir: input.rootDir })[0];
     if (!lesson) throw new Error(`classroom_no_lesson:${input.childId}`);
     if (!input.homeworkId) throw new Error("classroom_homework_missing");
     const stop = classroomLessonForStop(input.childId, input.homeworkId, lesson);
     assets = stop.assets;
-    lessonTag = `\n<script type="application/json" id="classroom-lesson">${stop.json.replace(/</g, "\\u003c")}</script>`;
+    lessonTag = lessonTagOf(stop.json);
     console.log(` 🎮 [classroom] [lesson] [chosen] child=${input.childId} lesson=${lesson.lessonId} assets=${assets.length}`);
   }
   const head = `<base href="/games/cookoff/${input.id}/">\n${configTag}${lessonTag}`;

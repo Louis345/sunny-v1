@@ -24,7 +24,7 @@ export type BonusView = {
   /** TUTOR-02: a practice set is open to her now. */
   practice?: boolean;
   /** TUTOR-02: a tutor lesson that is ready (or that she left), whatever else is due. */
-  readyLesson?: { bonusId: string; lessonUrl: string } | null;
+  readyLesson?: ReadyLesson | null;
   /** An urgent homework focus is on: the door works as it did before TUTOR-02 (one visit per session). */
   urgent?: boolean;
   /** TUTOR-02: she has seen the big curtain show for this prize (remembered on the server). */
@@ -34,8 +34,11 @@ export type BonusView = {
 /** What she has already had this session (TUTOR-02): at most one check or test and one tutor lesson; the rest is practice. */
 export type SessionDone = { check: boolean; lesson: boolean };
 
+/** kind "classroom" (TUTOR-02 part 3): the Classroom engine page plays it and reports its progress to the door. */
+export type ReadyLesson = { bonusId: string; lessonUrl: string; kind?: "classroom" };
+
 /** Her ready lesson, from the server's readyLesson or (the ready phase) its own fields. */
-export function lessonOf(view: BonusView | null): { bonusId: string; lessonUrl: string } | null {
+export function lessonOf(view: BonusView | null): ReadyLesson | null {
   if (view?.readyLesson) return view.readyLesson;
   return view?.phase === "ready" && view.bonusId && view.lessonUrl ? { bonusId: view.bonusId, lessonUrl: view.lessonUrl } : null;
 }
@@ -138,4 +141,23 @@ export function practiceAnswer(data: unknown, bonusId: string): { bonusId: strin
 /** Only digits count as an answer; spaces, commas and a dollar sign are allowed while she types. */
 export function cleanAnswer(raw: string): string {
   return raw.replace(/[^\d]/g, "").slice(0, 6);
+}
+
+/**
+ * The watch on a Classroom lesson's page (TUTOR-02 part 3). The page tells the door what step it is on every few seconds
+ * (bonus_progress). The door calls the lesson broken when the page never starts talking, goes quiet, or stays on one step
+ * too long while it is not waiting for her. Her thinking time on a question is never counted. Bounded waits, in ms.
+ */
+export const LESSON_WATCH = { startMs: 45000, silenceMs: 20000, stuckMs: 90000, everyMs: 2000 } as const;
+export type LessonPulse = { openedAt: number; lastBeatAt: number | null; calls: number; /** When the step last changed, or she was last being waited for. */ movedAt: number; waiting: boolean };
+
+export function lessonBeat(pulse: LessonPulse, beat: { calls: number; waiting: boolean }, now: number): LessonPulse {
+  const moved = beat.calls !== pulse.calls || beat.waiting || pulse.lastBeatAt === null;
+  return { ...pulse, lastBeatAt: now, calls: beat.calls, waiting: beat.waiting, movedAt: moved ? now : pulse.movedAt };
+}
+
+export function lessonBroken(pulse: LessonPulse, now: number): "no_start_signal" | "no_progress_signal" | "stuck_step" | null {
+  if (pulse.lastBeatAt === null) return now - pulse.openedAt > LESSON_WATCH.startMs ? "no_start_signal" : null;
+  if (now - pulse.lastBeatAt > LESSON_WATCH.silenceMs) return "no_progress_signal";
+  return !pulse.waiting && now - pulse.movedAt > LESSON_WATCH.stuckMs ? "stuck_step" : null;
 }

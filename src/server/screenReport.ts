@@ -54,7 +54,7 @@ export function normalizeScreenReport(raw: unknown): ScreenReport | null {
     // Allowlisted fields only: whatever else a check sends (its questions, her answers, the sheet) is dropped here.
     ...(stage ? { tutor: { stage,
       ...(stage === "door" && (tutor!.door === "glowing" || tutor!.door === "sleeping") ? { door: tutor!.door } : {}),
-      ...(stage === "practice" && typeof tutor!.question === "string" && name(tutor!.question) ? { question: tutor!.question.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) } : {}),
+      ...((stage === "practice" || stage === "lesson") && typeof tutor!.question === "string" && name(tutor!.question) ? { question: tutor!.question.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) } : {}),
       ...((stage === "check" || stage === "practice") && count(tutor!.answered) !== undefined && count(tutor!.total) ? { answered: count(tutor!.answered), total: count(tutor!.total) } : {}) } } : {}),
   };
 }
@@ -140,7 +140,7 @@ const TUTOR_FACTS: Record<TutorStage, (tutor?: TutorScreen) => string> = {
   check: tutor => `The tutor door's check is open over her hallway${tutor?.total ? ` (${tutor.answered ?? 0} of ${tutor.total} answered)` : ""}. She answers it on her own; its questions and her answers are not shown to you.`,
   score_sheet: () => "Her tutor check has ended and her score sheet is showing each question with her answer marked right or wrong. Its contents are not shown to you.",
   waiting: () => "The tutor is still making her lesson; a waiting star is showing over her hallway.",
-  lesson: () => "Her tutor's lesson is open over her hallway; it speaks its own lines.",
+  lesson: tutor => `Her tutor's lesson is open over her hallway; it speaks its own lines.${tutor?.question ? ` The line on her screen now: ${JSON.stringify(tutor.question)}.` : ""}`,
   practice: tutor => `Her practice set is open over her hallway${tutor?.total ? ` (${tutor.answered ?? 0} of ${tutor.total} answered)` : ""}. It is practice, not a check or a test.${tutor?.question ? ` The question on her screen: ${JSON.stringify(tutor.question)}.` : ""} Its answer is not on her screen and is not shown to you; her screen marks each answer right or wrong after she gives it.`,
 };
 

@@ -1,15 +1,13 @@
 <!doctype html>
 <!--
-  Elli's Classroom: look-and-feel demo (2026-11-26). Not wired to Sunny.
-  Shows a 3D classroom where Elli teaches rounding by pointing at a chalk number road:
-  the number sits between two "houses" (tens or hundreds), we count steps to each, the closer house wins,
-  and the number lands ON the house, so its ones (and tens) become 0.
-  Elli's teaching tools are a small JS API (window.ElliClassroom.tools) that a future AI tutor could call;
-  this page only plays a fixed demo LESSON of those calls. Her lines here are demo stand-ins: in Sunny she
-  would speak in her own words from live context.
-  Open: from the repo root run `python3 -m http.server 8765` then visit
-  http://localhost:8765/experiments/elli-classroom/  (Elli's VRM + Mixamo clips load from web/public/).
-  URL options: ?speed=2 (faster), ?auto=1 (auto-answer questions), ?auto=wrong (first tap wrong), ?standin=1
+  The Classroom: a 3D room where her companion teaches at a chalkboard (2026-11-26).
+  The teaching tools are a small JS API (window.ElliClassroom.tools); the page plays one lesson, a script of those calls.
+  The lesson always arrives inside the page (a JSON script tag with the id classroom-lesson): her saved lesson on
+  a homework board, or the tutor's checked script in the tutor door (lesson.door === true; TUTOR-02 part 3). There is no
+  built-in lesson: with no lesson, or one that cannot be read, the page says so and plays nothing.
+  In the tutor door the page talks to the door's frame: bonus_say / bonus_said (her companion's voice plays there),
+  bonus_answer (each graded answer), bonus_progress (what step it is on), one bonus_complete when the lesson has ended,
+  or bonus_broken when it cannot go on.
 -->
 <html lang="en">
 <head>
@@ -108,6 +106,35 @@ const VRM_URL = Q.get('vrm') || '/companions/sample.vrm';   // Elli's model (com
 const ANIM_DIR = '/animations/';
 const log = (...a) => console.log(' 🎮 [elli-classroom]', ...a);
 const $ = id => document.getElementById(id);
+
+// ============================ her lesson, and the tutor door ============================
+// The lesson arrives inside the page. No lesson (or one that cannot be read) = nothing plays: there is no built-in one.
+const LESSON = (() => { try { return JSON.parse(document.getElementById('classroom-lesson')?.textContent || 'null'); } catch (e) { console.error(' 🎮 [elli-classroom] [lesson] [unreadable]', e?.message); return null; } })();
+const DOOR = LESSON?.door === true;               // opened from the tutor door: voice, answers and the finish go to the door's frame
+const SAY_WAIT_MS = 30000, BEAT_MS = 4000;
+const door = { over: false, sayN: 0, saying: new Map(), right: 0, total: 0, beat: 0 };
+function toDoor(msg) { try { window.parent.postMessage(msg, '*'); } catch (e) { console.error(' 🎮 [elli-classroom] [door] [post-failed]', msg.type, e?.message); } }
+/** What step the lesson is on and the line on her screen (never an answer), so the door knows the page is alive. */
+function doorBeat() { if (!DOOR || door.over) return; const b = $('bubble');
+  toDoor({ type: 'bonus_progress', calls: state.calls, tool: state.tool, waiting: state.waiting || state.tool === 'start', line: b.classList.contains('on') ? b.textContent : '' }); }
+/** The one message that ends the lesson for the door: complete, or broken. Never both, never twice. */
+function doorEnd(msg) { if (!DOOR || door.over) return; door.over = true; clearInterval(door.beat); log('[door] [' + msg.type + ']', msg.reason || (msg.right + '/' + msg.total)); toDoor(msg); }
+/** Her companion's own voice plays in the door's frame. A line that fails or takes too long goes on with its caption. */
+function doorSay(text) {
+  const id = 'c' + (++door.sayN);
+  return new Promise(res => {
+    const guard = setTimeout(() => { door.saying.delete(id); console.warn(' 🎮 [elli-classroom] [voice] [timeout] caption only'); res(); }, SAY_WAIT_MS);
+    door.saying.set(id, failed => { clearTimeout(guard); door.saying.delete(id); if (failed) console.warn(' 🎮 [elli-classroom] [voice] [failed] caption only'); res(); });
+    toDoor({ type: 'bonus_say', id, text });
+  });
+}
+if (DOOR) {
+  addEventListener('message', e => { if (e.source === window.parent && e.data?.type === 'bonus_said') door.saying.get(e.data.id)?.(e.data.failed === true); });
+  addEventListener('error', e => doorEnd({ type: 'bonus_broken', reason: 'script_error: ' + String(e.message || '').slice(0, 120) }));
+  door.beat = setInterval(doorBeat, BEAT_MS);
+}
+/** On a homework board Sunny's bridge records her answers; in the tutor door they go to the door instead. */
+const evidence = () => (DOOR ? null : window.SunnyEvidence);
 
 // ============================ tiny tween clock (game time, so ?speed works) ============================
 const tweens = [];
@@ -674,7 +701,8 @@ function saveAnswers() {
 }
 function record(kind, question, choices, answer, given, correct, t0) {
   // Sunny records it through the bridge exactly as she gave it: her own problems as practice, lesson questions as play.
-  try { window.SunnyEvidence?.attemptRecorded?.({ target: question, childAction: kind === 'number' ? { typed: given } : { chose: given },
+  if (DOOR && correct != null) { door.total++; if (correct) door.right++; toDoor({ type: 'bonus_answer', correct, prompt: question, response: String(given) }); }
+  try { evidence()?.attemptRecorded?.({ target: question, childAction: kind === 'number' ? { typed: given } : { chose: given },
     result: { correct: correct == null ? undefined : correct, ms: Math.round(performance.now() - t0) } }); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [attempt-failed]', e?.message); }
   const row = { kind, question, choices, answer, given, correct, seconds: Math.round((performance.now() - t0) / 100) / 10 }; state.answers.push(row);
   log('[answer] [recorded]', JSON.stringify(row)); try { localStorage.setItem('elli-classroom-answers', JSON.stringify(state.answers)); } catch { /* private window */ }
@@ -704,7 +732,7 @@ const MOOD_KEYS = ['happy', 'surprised', 'relaxed', 'sad'];
 function setMood(name) { elli.mood = { name: MOODS[name] ? name : 'warm', at: T }; }
 /** Elli asks: she looks at the kid, a curious face, and the answers appear only after she has finished asking. */
 function askAloud(text) {
-  try { window.SunnyEvidence?.targetPresented?.({ target: text }); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [present-failed]', e?.message); }
+  try { evidence()?.targetPresented?.({ target: text }); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [present-failed]', e?.message); }
   setMood('curious'); bubble.innerHTML = text; bubble.classList.add('on'); tween(elli.st, 'talk', 1, .15);
   return Promise.race([speak(text), wait(1.2 + text.split(/\s+/).length * .25)]).then(() => tween(elli.st, 'talk', 0, .2));
 }
@@ -715,6 +743,7 @@ function waitTime() {
   return () => { timers.forEach(clearTimeout); tween(elli.st, 'lean', 0, .4); };
 }
 function speak(text) {
+  if (DOOR) return doorSay(text);
   const file = VOICE[text]; if (!file) return window.SunnyLibrary ? window.SunnyLibrary.speak(text, { reason: 'classroom_line' }).catch(e => console.warn(' 🎮 [elli-classroom] [voice] [narration-failed]', e?.message)) : Promise.resolve();
   return new Promise(res => { const a = new Audio(voiceBase + file); hookLipSync(a); a.onplay = () => { voice.playing = true; }; const guard = setTimeout(() => { voice.playing = false; res(); }, 15000);
     a.onended = a.onerror = () => { voice.playing = false; clearTimeout(guard); res(); }; a.play().catch(e => { console.warn(' 🎮 [elli-classroom] [voice] [blocked]', e?.message); clearTimeout(guard); res(); }); });
@@ -722,34 +751,12 @@ function speak(text) {
 function elliFocus(bx, by) { const p = toBoardWorld(bx, by); elli.pointAt.copy(p); focusTarget.copy(p); }
 const focusTarget = new THREE.Vector3();
 
-// ============================ the demo lesson (a fixed script of tool calls) ============================
-// In Sunny, an AI tutor would choose these calls and Elli's words from live context; this is one hand-written run.
-const LESSON = [
-  ['gesture', 'wave'], ['say', 'Hi there!'], ['say', "Let's find a home for 87."],
-  ['drawNumberLine', 80, 90], ['say', 'Here is the number road.'],
-  ['placeHouse', 80], ['placeHouse', 90], ['say', 'Two houses. 80 and 90.'],
-  ['placeNumber', 87], ['say', '87 lives here.'],
-  ['showTens', 87], ['say', 'See the 8? That is the 80 house.'],
-  ['ask', 'Which house is closer?', [80, 90], 90],
-  ['countSteps', 87, 80], ['say', '7 steps back.'],
-  ['countSteps', 87, 90], ['say', 'Only 3 steps!'],
-  ['showCloser', 90], ['say', '3 is less. 90 wins!'],
-  ['walkTo', 87, 90], ['say', 'We land ON the house.'], ['say', 'No steps left. So 7 turns to 0!'],
-  ['gesture', 'silly_dancing'], ['clearBoard'], ['say', 'Now big houses!'],
-  ['drawNumberLine', 200, 300], ['placeHouse', 200], ['placeHouse', 300],
-  ['placeNumber', 278], ['showTens', 278], ['say', 'The 2 means the 200 house.'],
-  ['markHalfway', 200, 300], ['say', 'The middle is 250.'],
-  ['ask', 'Which house is closer?', [200, 300], 300],
-  ['countSteps', 278, 200], ['say', '78 steps back. Far!'],
-  ['countSteps', 278, 300], ['say', 'Just 22 steps!'],
-  ['showCloser', 300], ['walkTo', 278, 300], ['say', '278 goes to 300!'],
-  ['gesture', 'dance_victory'], ['say', 'You did it!'],
-];
-const state = { step: -1, tool: '', waiting: false, done: false, autoWrongUsed: false, events: [], answers: [] };
+// ============================ playing the lesson (a script of tool calls) ============================
+const state = { step: -1, tool: 'loading', calls: 0, waiting: false, done: false, autoWrongUsed: false, events: [], answers: [] };
 async function run(script, depth = 0) {
   state.done = false;
   for (let i = 0; i < script.length; i++) {
-    const [name, ...args] = script[i]; state.step = i; state.tool = name;
+    const [name, ...args] = script[i]; state.step = i; state.tool = name; state.calls++; doorBeat();
     ticker.textContent = `${name}(${args.map(a => JSON.stringify(a)).join(', ')})`;
     state.events.push(name + ':' + args.join(',')); log('[tool] [call]', ticker.textContent);
     const fn = tools[name]; if (!fn) { console.warn(' 🎮 [elli-classroom] [tool] [unknown]', name); continue; }
@@ -762,14 +769,17 @@ async function run(script, depth = 0) {
     if (pointy && !/^(drawNumberLine|placeHouse|placeNumber|showTens|markHalfway|countSteps|walkTo|showCloser)$/.test(script[i + 1]?.[0] || '')) { tween(elli.st, 'point', 0, .4); tween(elli.st, 'turn', .28, .6, ease.inOut); }
   }
   if (depth) return;
-  ticker.textContent = ''; state.done = true; state.tool = 'done'; $('replay').classList.add('on'); $('report').classList.add('on'); log('[lesson] [done] answers=' + state.answers.length); if (window.SunnyEvidence?.activityCompleted) { try { window.SunnyEvidence.activityCompleted({ result: { answers: state.answers.length } }); } catch (e) { console.error(' 🎮 [elli-classroom] [evidence] [complete-failed]', e?.message); } } else if (!AUTO && state.answers.length) saveAnswers();
+  ticker.textContent = ''; state.done = true; state.tool = 'done'; log('[lesson] [done] answers=' + state.answers.length);
+  // In the tutor door the lesson has truly ended here: one bonus_complete, and no replay (it would end twice).
+  if (DOOR) { doorEnd({ type: 'bonus_complete', right: door.right, total: door.total }); return; }
+  $('replay').classList.add('on'); $('report').classList.add('on'); if (window.SunnyEvidence?.activityCompleted) { try { window.SunnyEvidence.activityCompleted({ result: { answers: state.answers.length } }); } catch (e) { console.error(' 🎮 [elli-classroom] [evidence] [complete-failed]', e?.message); } } else if (!AUTO && state.answers.length) saveAnswers();
 }
 $('report').addEventListener('click', () => { const box = $('reportBox'); box.classList.toggle('on');
   box.innerHTML = '<b>Her answers</b> (tap to close) <button id="saveAns" style="margin-left:12px;font-size:15px">💾 Save</button><table>' + state.answers.map((a, i) => `<tr><td>${i + 1}</td><td>${a.question}</td><td>${a.choices ? a.choices.join(' / ') : 'number pad'}</td><td>said <b>${a.given}</b></td><td>${a.correct == null ? 'her view' : a.correct ? '✅' : '❌ (' + a.answer + ')'}</td><td>${a.seconds}s</td></tr>`).join('') + '</table>'; });
 $('reportBox').addEventListener('click', e => { if (e.target.id === 'saveAns') { e.stopPropagation(); saveAnswers(); return; } $('reportBox').classList.remove('on'); });
 $('replay').addEventListener('click', () => { $('replay').classList.remove('on'); state.autoWrongUsed = false; state.answers = []; tools.clearBoard().then(() => run(currentScript)).catch(e => console.error(' 🎮 [elli-classroom] [lesson] [failed]', e)); });
-let currentScript = LESSON;
-window.ElliClassroom = { tools, run, LESSON, state, voice, mood: () => elli.mood.name, lean: () => elli.st.lean };
+let currentScript = [];
+window.ElliClassroom = { tools, run, state, voice, mood: () => elli.mood.name, lean: () => elli.st.lean };
 
 // ============================ confetti (screen space) ============================
 const conf = [];
@@ -841,15 +851,18 @@ function frameBody() {
   elliFocus(BW / 2, BH / 2); elli.gaze.position.copy(camera.position);
   requestAnimationFrame(frame);
   $('loading').classList.add('done');
-  const lessonUrl = null;
-  const embedded = document.getElementById('classroom-lesson');
-  let script = LESSON;
-  if (lessonUrl || embedded) {
-    const lesson = embedded ? JSON.parse(embedded.textContent || '{}') : await (await fetch(lessonUrl)).json(); script = lesson.steps; Object.assign(VOICE, lesson.voice || {}); Object.assign(VIDEOS, lesson.clips || {}); QUIET = lesson.quiet === true; if (QUIET) log('[lesson] [quiet] no right/wrong reactions');
-    for (const [id, code] of Object.entries(lesson.pieces || {})) { try { PIECES[id] = new Function('g', 'W', 'H', 'k', 's', 't', code); log('[piece] [compiled]', id); } catch (e) { console.error(' 🎮 [elli-classroom] [piece] [compile-failed]', id, e?.message); } }
+  // No lesson, no play: missing or broken lesson data is said plainly (and to the tutor door), never replaced by a demo.
+  const lesson = LESSON;
+  if (!lesson || !Array.isArray(lesson.steps) || !lesson.steps.length) { console.error(' 🎮 [elli-classroom] [lesson] [missing] nothing to play'); state.tool = 'missing'; doorEnd({ type: 'bonus_broken', reason: 'lesson_missing' }); return; }
+  let script = lesson.steps;
+  {
+    QUIET = lesson.quiet === true; if (QUIET) log('[lesson] [quiet] no right/wrong reactions');
+    // The tutor door's script is steps only: no recorded voice, no clips, and no drawing code from the tutor is ever run.
+    if (!DOOR) { Object.assign(VOICE, lesson.voice || {}); Object.assign(VIDEOS, lesson.clips || {});
+      for (const [id, code] of Object.entries(lesson.pieces || {})) { try { PIECES[id] = new Function('g', 'W', 'H', 'k', 's', 't', code); log('[piece] [compiled]', id); } catch (e) { console.error(' 🎮 [elli-classroom] [piece] [compile-failed]', id, e?.message); } } }
     const from = Q.get('from');   // for us: jump ahead. A step number, or 'reward' = just before the last clip
     if (from) { const lastClip = script.map(st => st[0]).lastIndexOf('playClip'); const at = from === 'reward' ? Math.max(0, lastClip - 2) : +from || 0; script = script.slice(at); log('[lesson] [jump] from=' + at); }
-    voiceBase = embedded ? '' : lessonUrl.replace(/[^/]*$/, ''); log('[lesson] [loaded]', embedded ? 'board:' + (lesson.lessonId || '?') : lessonUrl, 'steps=' + script.length);
+    log('[lesson] [loaded]', (DOOR ? 'door:' : 'board:') + (lesson.lessonId || '?'), 'steps=' + script.length);
     // Her turn: the step's own problems, after the teaching and before the reward, said in her companion's voice.
     const own = (window.SunnyLibrary?.items || []).filter(it => Number.isFinite(Number(it.answer)));
     if (own.length) {
@@ -860,13 +873,13 @@ function frameBody() {
     }
     if (!AUTO) { const go = document.createElement('button'); go.textContent = '▶'; go.setAttribute('aria-label', 'start');
       go.style.cssText = 'position:fixed;inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:180px;height:180px;border-radius:50%;border:8px solid #fff;background:#f6a83b;color:#fff;font-size:80px;z-index:50;cursor:pointer';
-      document.body.append(go); await new Promise(r => go.addEventListener('click', r, { once: true })); go.remove(); }
+      state.tool = 'start'; doorBeat(); document.body.append(go); await new Promise(r => go.addEventListener('click', r, { once: true })); go.remove(); }
   }
   await wait(.8);
   currentScript = script;
-  try { window.SunnyEvidence?.activityStarted?.({}); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [start-failed]', e?.message); }
+  try { evidence()?.activityStarted?.({}); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [start-failed]', e?.message); }
   await run(script);
-})().catch(e => console.error(' 🎮 [elli-classroom] [boot] [failed]', e));
+})().catch(e => { console.error(' 🎮 [elli-classroom] [boot] [failed]', e); doorEnd({ type: 'bonus_broken', reason: 'lesson_failed: ' + String(e?.message || e).slice(0, 120) }); });
 </script>
 </body>
 </html>

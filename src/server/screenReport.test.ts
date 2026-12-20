@@ -153,6 +153,19 @@ describe("the practice set on her screen record (TUTOR-02)", () => {
     expect(block).not.toMatch(/\b70\b/);
   });
 
+  // TUTOR-02 part 3: in a tutor lesson the line or question on her screen is in the record; an answer never is.
+  it("a lesson keeps the line on her screen, and drops an answer the page sent with it", async () => {
+    const { normalizeScreenReport, describeScreenForCompanion } = await import("./screenReport");
+    const report = normalizeScreenReport({ screen: "tutor", tutor: { stage: "lesson", question: "Which ten is 24 closer to,\n20 or 30?", answer: 20, correct: true } });
+    expect(report).toEqual({ screen: "tutor", tutor: { stage: "lesson", question: "Which ten is 24 closer to, 20 or 30?" } });
+    const block = describeScreenForCompanion({ report, boards: { published: [], newest: undefined }, activityContext: "", activityNodeId: undefined });
+    expect(block).toContain("Which ten is 24 closer to, 20 or 30?");
+    expect(block).toMatch(/speaks its own lines/);
+    const plain = describeScreenForCompanion({ report: normalizeScreenReport({ screen: "tutor", tutor: { stage: "lesson" } }), boards: { published: [], newest: undefined }, activityContext: "", activityNodeId: undefined });
+    expect(plain).toMatch(/speaks its own lines/);
+    expect(plain).not.toMatch(/line on her screen now/);
+  });
+
   it("a check never carries a question, even if the page sent one", async () => {
     const { normalizeScreenReport } = await import("./screenReport");
     expect(normalizeScreenReport({ screen: "tutor", tutor: { stage: "check", question: "Round 67 to the nearest ten.", answered: 1, total: 10 } }))
