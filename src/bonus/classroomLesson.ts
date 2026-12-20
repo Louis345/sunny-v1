@@ -46,7 +46,7 @@ export const CLASSROOM_CONTRACT = [
   '  ["fillGrid"] after showGrid: colours the squares in, one row at a time. It writes no numbers.',
   `  ["showGroups", groups, each] takes the whole board: that many circles (1 to ${MAX_SIDE}) with that many dots in each (1 to ${MAX_SIDE}). It writes no numbers.`,
   '  ["showColumns", a, op, b] takes the whole board: a over b, lined up by place, with a line and an empty answer row. op is "+" or "-"; a and b are whole numbers from 0 to 999, and for "-" b is not more than a.',
-  '  ["writeDigit", place, digit] after showColumns: writes one digit (0 to 9) in the answer row at place 1, 10 or 100 (and 1000 for "+"). When that column carries or regroups, the board marks it: a small 1 over the next column, or the crossed-out digits with their new values over them.',
+  '  ["writeDigit", place, digit] after showColumns: writes one digit (0 to 9, the true digit of the answer) in the answer row at place 1, 10 or 100 (and 1000 for "+"). When that column carries or regroups, the board marks it: a small 1 over the next column, or the crossed-out digits with their new values over them.',
   '  ["askNumber", question, answer, branches?] she types a whole number (up to 4 digits) on a number pad.',
   '  ["ask", question, choices, answer, branches?] she taps one of 2 to 4 cards. choices are whole numbers or short words; answer is one of them.',
   `  branches is optional: {"right": [steps], "wrong": [steps]}, played after her answer, at most two questions deep. A branch cannot use ${[...FRAME_STEPS].join(", ")}.`,
@@ -246,6 +246,7 @@ function checkSteps(steps: unknown, board: Board, depth: number, where: string, 
         if (!sum) { bad("needs showColumns first"); return; }
         const column = [1, 10, 100, 1000].indexOf(args[0] as number);
         if (column < 0 || (column === 3 && sum.op !== "+") || !whole(args[1], 0, 9)) { bad('takes a place (1, 10 or 100, and 1000 for "+") and a digit from 0 to 9'); return; }
+        if (args[1] !== digitAt(sum.op === "+" ? sum.a + sum.b : sum.a - sum.b, column)) { bad(`${args[1]} is not the digit that ${sum.a} ${sum.op} ${sum.b} has there`); return; }
         sum.written.set(column, args[1]);
         board.marks.add(String(args[1]));
         for (const mark of regroupMarks(sum, column)) board.marks.add(mark);

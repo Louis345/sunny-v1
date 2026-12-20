@@ -162,6 +162,16 @@ describe("the board's other drawings: clock, grid, groups, columns (code knows w
     expect(problems([["showClock", 3, 0], ["showGrid", 2, 2], ["moveClock", 10], ask("How many?", 4)]).join(" ")).toMatch(/showClock/);
   });
 
+  it("refuses a written digit that is not the true one, on the main path and in a branch", () => {
+    const sum = ["showColumns", 524, "-", 168];
+    const q = ask("What is the answer?", 356);
+    for (const [place, digit] of [[1, 6], [10, 5], [100, 3]]) expect(problems([sum, ["writeDigit", place, digit], q])).toEqual([]);
+    for (const [place, digit] of [[1, 4], [10, 4], [100, 4]]) expect(problems([sum, ["writeDigit", place, digit], q]).join(" ")).toMatch(/step 2 \(writeDigit\).*not the digit/);
+    expect(problems([["showColumns", 999, "+", 999], ["writeDigit", 1000, 1], ["writeDigit", 10, 9], q])).toEqual([]);
+    expect(problems([sum, ["askNumber", "What is 14 take away 8?", 6, { wrong: [["writeDigit", 1, 7]] }]]).join(" ")).toMatch(/writeDigit.*not the digit/);
+    expect(CLASSROOM_CONTRACT).toContain("the true digit");
+  });
+
   it("refuses a question whose answer the drawing already shows: the clock's time, the side lengths, the written answer row", () => {
     expect(problems([["showClock", 3, 45], ask("What hour is the short hand on?", 3)]).join(" ")).toMatch(/3.*board/);
     expect(problems([["showClock", 3, 45], ask("How many minutes past the hour?", 45)]).join(" ")).toMatch(/45.*board/);
@@ -230,7 +240,7 @@ describe("the board's other drawings: clock, grid, groups, columns (code knows w
     expect(regroup(248, "+", 375, 0)).toEqual([[1, "1"]]);
     expect(regroup(248, "+", 375, 2)).toEqual([]);
     for (const [a, op, b] of [[300, "-", 127], [904, "-", 586], [248, "+", 375], [999, "+", 999], [520, "-", 78], [524, "-", 168], [1, "+", 9], [100, "-", 1]] as const) for (const i of [0, 1, 2]) {
-      for (const [, text] of regroup(a, op, b, i)) expect(problems([["showColumns", a, op, b], ["writeDigit", 10 ** i, 0], ask("What does the small number say?", Number(text))]).join(" ")).toMatch(/board/);
+      for (const [, text] of regroup(a, op, b, i)) expect(problems([["showColumns", a, op, b], ["writeDigit", 10 ** i, Math.floor((op === "+" ? a + b : a - b) / 10 ** i) % 10], ask("What does the small number say?", Number(text))]).join(" ")).toMatch(/board/);
     }
   });
 });
