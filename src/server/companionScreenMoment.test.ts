@@ -6,6 +6,7 @@ vi.mock("../agents/elli/run", () => ({ runAgent: vi.fn(async () => "") }));
 import { runAgent } from "../agents/elli/run";
 import { handleGameEventForSession } from "./game-event-handler";
 import { SessionManager } from "./session-manager";
+import { runCompanionResponseForSession } from "./companion-response-runner";
 
 /**
  * Lab invariant (child session at the tutor door, December 2026): system moments (tutor door glowing, curtain, a shut
@@ -93,5 +94,28 @@ describe("a system moment is a fact on her screen, never her words", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(runAgent).not.toHaveBeenCalled();
     expect(userText(h)).not.toContain("board_event");
+  });
+
+  // 2026-12-19, second catch: the check put her companion to sleep, but a greeting already playing talked on over question 1.
+  // Logs missed it: they showed "quiet" while the sound went on. The lab missed it: every test opened the check in silence.
+  it("a check that opens while her companion is talking cuts the sound off at once", () => {
+    const h = session("summoned");
+    const send = vi.spyOn(h.ws, "send");
+    const cuts = () => send.mock.calls.filter(([frame]) => String(frame).includes('"audio_cancel"')).length;
+    h.turnSM.onEndOfTurn?.();
+    const turn = Number(h.companionResponseTurnId ?? 0);
+    handleGameEventForSession(h, { type: "bonus_event", moment: "check-open" });
+    expect(cuts()).toBe(1);
+    expect(h.companionResponseTurnId).toBeGreaterThan(turn); // the reply still being written is thrown away too
+    expect(h.turnSM.getState()).toBe("IDLE");
+    handleGameEventForSession(h, { type: "bonus_event", moment: "check-closed" });
+    expect(cuts()).toBe(1);
+  });
+
+  it("no reply of any kind starts while a check is open, whoever asks for it", async () => {
+    const h = session("summoned");
+    h.bonusCheckOpen = true;
+    for (const source of ["system", "user"] as const) await runCompanionResponseForSession(h, "Something happened.", source);
+    expect(runAgent).not.toHaveBeenCalled();
   });
 });
