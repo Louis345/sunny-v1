@@ -74,7 +74,7 @@ export type FaceOffLineDeps = {
 };
 
 const MODEL = process.env.SUNNY_COMPANION_TALK_MODEL ?? "claude-sonnet-5";
-const LANGUAGE_VOICE_MODEL = process.env.SUNNY_FACE_OFF_LANGUAGE_VOICE_MODEL ?? "eleven_v4";
+const LANGUAGE_VOICE_MODEL = process.env.SUNNY_FACE_OFF_LANGUAGE_VOICE ?? "eleven_v4";
 
 /**
  * Which voice speaks her line. In another language she uses her own native voice for it when she has one, because a
