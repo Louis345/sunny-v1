@@ -476,17 +476,17 @@ export class SessionManager {
     return null;
   }
 
-  /** Canonical math TTS, active word, reward takeover — shared by canvasShow surface types. */
+  /** Canonical math TTS, active word, reward takeover: decided by what is on the canvas, the same for every companion. */
   public applyCompanionCanvasSurfaceSync(legacyArgs: Record<string, unknown>): void {
     this.lastCanvasWasMath = this.isTeachingMathCanvas(legacyArgs);
-    if (this.companion.usesCanonicalMathProblem && this.lastCanvasWasMath) {
+    if (this.lastCanvasWasMath) {
       const spoken = this.mathContentToSpoken(legacyArgs.content as string);
       this.turnSM.setCanonicalProblem(spoken);
       console.log(`  📐 Canonical problem set: "${spoken}"`);
     } else {
       this.turnSM.setCanonicalProblem(null);
     }
-    if (this.companion.tracksActiveWord && this.isWordTeachingCanvas(legacyArgs)) {
+    if (this.isWordTeachingCanvas(legacyArgs)) {
       const word = (legacyArgs.content as string | undefined)?.trim() ?? null;
       this.activeWord = word;
       if (word) console.log(`  📝 Active word set: "${word}"`);
@@ -504,7 +504,7 @@ export class SessionManager {
           );
         }
       }
-    } else if (this.companion.tracksActiveWord) {
+    } else {
       if (legacyArgs.mode === "spelling") {
         const w = String(
           legacyArgs.spellingWord ?? legacyArgs.content ?? "",

@@ -68,8 +68,6 @@ export interface CompanionConfig {
   markdownPath: string;
   /** Names that wake this companion while she is collapsed: her name, then misheard spellings. */
   wakeNames: string[];
-  tracksActiveWord?: boolean;
-  usesCanonicalMathProblem?: boolean;
 }
 
 export type ChildName = "Ila" | "Reina" | "creator";
@@ -78,10 +76,6 @@ function loadCompanion(
   companionFile: string,
   voiceEnvKey: string,
   voiceFallback: string,
-  behavior: Pick<
-    CompanionConfig,
-    "tracksActiveWord" | "usesCanonicalMathProblem"
-  > = {},
 ): CompanionConfig {
   const markdownPath = path.resolve(DIR, companionFile);
   const companionMd = read(companionFile);
@@ -108,7 +102,6 @@ function loadCompanion(
     goodbye,
     markdownPath,
     wakeNames,
-    ...behavior,
   };
 }
 
@@ -116,10 +109,6 @@ export const ELLI = loadCompanion(
   "companions/elli.md",
   "ELEVENLABS_VOICE_ID_ILA",
   "MF3mGyEYCl7XYWbV9V6O",
-  {
-    tracksActiveWord: true,
-    usesCanonicalMathProblem: false,
-  },
 );
 
 export const MATILDA = loadCompanion(
@@ -127,10 +116,6 @@ export const MATILDA = loadCompanion(
   "ELEVENLABS_VOICE_ID_REINA",
   // Default: Gigi (premade) — bubbly/animation; override with ELEVENLABS_VOICE_ID_REINA
   "jBpfuIE2acCO8z3wKNLl",
-  {
-    tracksActiveWord: false,
-    usesCanonicalMathProblem: true,
-  },
 );
 
 /** Diagnostics / creator kiosk — Elli-class tools, Charlotte label + voice (diag TTS path). */
@@ -139,7 +124,6 @@ export const CHARLOTTE_CREATOR: CompanionConfig = {
   name: "Charlotte",
   wakeNames: ["Charlotte"],
   childName: "creator",
-  tracksActiveWord: false,
 };
 
 /** Every companion the live session can run, by the id her chart uses. */
