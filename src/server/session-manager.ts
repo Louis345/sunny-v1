@@ -797,7 +797,6 @@ export class SessionManager {
     }
     if (state.assessmentMode === true || state.practiceCapture === true) {
       this.spellingAssessmentHistory ??= new Map();
-      const itemId = String(state.itemId ?? "");
       this.spellingAssessment = gev.bindSpellingAssessment({ state, cycle: getChildChart(this.chartChildId).learningCycle,
         current: this.spellingAssessment, history: this.spellingAssessmentHistory, launch:this.spellingLaunch });
       const assessment=this.spellingAssessment;
@@ -1635,7 +1634,6 @@ export class SessionManager {
       console.log(" 🎮 [speech-connection] [closed] reason=opened_after_session_end");
     } else this.fluxHandle = handle;
   }
-
 
   private handleFluxEndOfTurn(
     transcript: string,
