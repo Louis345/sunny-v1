@@ -11,6 +11,7 @@
 // The win is only ever "unlock", and it is never quick or wrapped.
 // road: { at, from? } = the whole road under the stage (TUTOR-04): her stars, a moon (a night's sleep), the challenge, the
 // prize, and her marker at `at` ("stars" = her next star | "moon" | "challenge" | "prize"), gliding there from `from`.
+// The button shows where it goes: a star (to work), the challenge, a house (home: true, or the moon), or Play on the win.
 // Without a road the meter is the bars and a lock. prizeIcon: the prize's picture on the road.
 // The same ceremony works for any prize (game, outfit, pet) by swapping the data. Pictures and motion only:
 // the prize name is used for screen readers, never drawn. No white flashes: every light is a warm, slow glow.
@@ -98,7 +99,8 @@ const CSS = `
 /* With a road the right-hand corner is her companion's place, so the button sits above it. */
 .pr-go.up { right: 4vw; bottom: auto; top: 36vh; }
 .pr-go.play { width: clamp(110px, 23vh, 210px); height: clamp(110px, 23vh, 210px); top: 32vh; background: #35d07f; box-shadow: 0 0 0 .8vh #fff, 0 0 5vh 1.5vh #35d07f88; }
-.pr-go.home svg { margin-left: 0; width: 58%; height: 58%; }
+.pr-go.home svg, .pr-go.star svg, .pr-go.challenge svg { margin-left: 0; width: 58%; height: 58%; }
+.pr-go.star .star, .pr-go.challenge .ink { fill: #fffbe9; stroke: #b8650a; stroke-width: 1; stroke-linejoin: round; } .pr-go.challenge .tick { stroke: #b8650a; fill: none; stroke-width: 2; }
 .pr-curtains { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
 .pr-curtain { position: absolute; top: 0; bottom: 0; width: 51%; will-change: transform; backface-visibility: hidden;
   background:
@@ -173,7 +175,7 @@ export function normalize(data) {
   const sources = Array.isArray(data?.previewVideo) ? data.previewVideo : data?.previewVideo ? [data.previewVideo] : [];
   const win = mode === "unlock";
   const road = PLACES.includes(data?.road?.at) ? { at: data.road.at, ...(PLACES.includes(data.road.from) ? { from: data.road.from } : {}) } : null;
-  return { road, prizeIcon: String(data?.prizeIcon || "🎁"), prizeName: String(data?.prizeName || "prize"), sources, poster: data?.poster || "", total, filled, mode, quick: data?.quick === true && !win,
+  return { road, home: data?.home === true, prizeIcon: String(data?.prizeIcon || "🎁"), prizeName: String(data?.prizeName || "prize"), sources, poster: data?.poster || "", total, filled, mode, quick: data?.quick === true && !win,
     wrapped: data?.wrapped === true && !win && mode !== "cheer", owned: data?.owned === true && !win };
 }
 
@@ -247,7 +249,8 @@ export function createPrizeReveal(host = document.body, options = {}) {
     const road = data.road;
     const dash = '<i class="pr-dash"></i>';
     const meter = !road ? `<div class="pr-meter">${bars}${LOCK}</div>` : `<div class="pr-meter pr-road" data-at="${road.at}">${bars.replaceAll('<div class="pr-bar"', `${dash}<div class="pr-bar"`).slice(dash.length)}${dash}<div class="pr-stop moon">${MOON}</div>${dash}<div class="pr-stop challenge">${LIST}</div>${dash}<div class="pr-stop prize"><span></span></div><div class="pr-kid">${KID}</div></div>`;
-    const goLook = !road ? "" : data.mode === "unlock" ? " up play" : road.at === "moon" ? " up home" : " up";
+    const goes = !road || data.mode === "unlock" ? "play" : data.home || road.at === "moon" ? "home" : road.at === "stars" ? "star" : "challenge";
+    const goLook = road ? ` up ${goes}` : "";
     root.innerHTML = `
       <div class="pr-back"></div><div class="pr-rays"></div><div class="pr-spot"></div><div class="pr-pool"></div><div class="pr-floor"></div>
       <div class="pr-center"><div class="pr-screen"><div class="pr-glow"></div>${video}</div>${meter}</div>
@@ -256,7 +259,7 @@ export function createPrizeReveal(host = document.body, options = {}) {
       <div class="pr-beam a"></div><div class="pr-beam b"></div>
       <div class="pr-lights">${'<i class="pr-bulb"></i>'.repeat(11)}</div>
       <canvas class="pr-confetti"></canvas>
-      <button class="pr-go${goLook}" aria-label="${data.mode === "unlock" && road ? "play" : "continue"}">${goLook.endsWith("home") ? HOME : GO}</button>`;
+      <button class="pr-go${goLook}" aria-label="${data.mode === "unlock" && road ? "play" : "continue"}">${{ play: GO, home: HOME, star: STAR, challenge: LIST }[goes]}</button>`;
     host.appendChild(root);
     const $ = (s) => root.querySelector(s);
     const $$ = (s) => [...root.querySelectorAll(s)];

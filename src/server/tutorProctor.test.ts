@@ -50,7 +50,7 @@ describe("her companion in tutor mode is a proctor", () => {
     h.runCompanionResponse = vi.fn(async () => {});
     await h.handleEndOfTurn("Thirty five.");
     expect(h.runCompanionResponse).not.toHaveBeenCalled();
-    await h.handleEndOfTurn("Should I have one more?");
+    await h.handleEndOfTurn("Do I do another set?");
     expect(h.runCompanionResponse).toHaveBeenCalledOnce();
     await h.handleEndOfTurn("I love my new shoes.");
     expect(h.runCompanionResponse).toHaveBeenCalledOnce();
@@ -72,7 +72,7 @@ describe("her companion in tutor mode is a proctor", () => {
   });
 
   it("her context has the true road, and her part in it", () => {
-    const context = session().buildCurrentBoardContextForTurn("Should I have one more?") as string;
+    const context = session().buildCurrentBoardContextForTurn("Do I do another set?") as string;
     expect(context).toContain("5 of 5 stars");
     expect(context).toMatch(/done for today/i);
     expect(context).toMatch(/8 of 10/);
@@ -88,7 +88,7 @@ describe("her companion in tutor mode is a proctor", () => {
 
   it("a question is told from room talk by its shape", () => {
     const route = (transcript: string) => routeCompanionPresenceTranscript({ transcript, presence: "summoned", companionWakeNames: ["Matilda"], proctor: true }).action;
-    for (const asked of ["Should I have one more?", "am I done", "um, how do I get chess", "Matilda what's next", "wait what is the moon"]) expect(route(asked), asked).toBe("summon_and_respond");
+    for (const asked of ["Do I do another set?", "am I done", "um, how do I get chess", "Matilda what's next", "wait what is the moon"]) expect(route(asked), asked).toBe("summon_and_respond");
     for (const talk of ["Wow.", "I got all of them", "thirty five", "this is fun"]) expect(route(talk), talk).toBe("ignore_ambient");
   });
 });

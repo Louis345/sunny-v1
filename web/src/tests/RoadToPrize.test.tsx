@@ -99,6 +99,7 @@ describe("the stage itself", () => {
     expect(normalize({ mode: "reveal", filled: 5, total: 5, road: { at: "moon" } })).toMatchObject({ road: { at: "moon" } });
     expect(normalize({ mode: "reveal", filled: 5, total: 5, road: { at: "mars" } }).road).toBeNull();
     expect(normalize({ mode: "reveal", filled: 1, total: 3 }).road).toBeNull();
+    expect(normalize({ mode: "progress", filled: 1, total: 5, road: { at: "stars" }, home: true })).toMatchObject({ home: true }); // the button shows a house, not a play arrow
   });
   it("App shows her companion's portrait on the road only, never at the doors", () => {
     const app = readFileSync(resolve(process.cwd(), "src/App.tsx"), "utf8");

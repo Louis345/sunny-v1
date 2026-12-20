@@ -171,10 +171,10 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
       if (look !== "glowing" || memory.announced) return;
       remember({ announced: true });
       const data = curtainData(next, "reveal");
-      onCompanion({ moment: "door", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
+      companionNow.current({ moment: "door", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
     }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [door] [refresh-failed]", error));
     return () => { cancelled = true; };
-  }, [inHallway, key, refresh, onCompanion, remember]);
+  }, [inHallway, key, refresh, remember]);
 
   // A prize granted late (its game arrived after she earned it) plays its unlock once, in her hallway (BONUS-02 review).
   useEffect(() => {
@@ -280,7 +280,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     if (outcome && next) {
       const total = next.meter?.total || 3;
       const meter = passed ? { filled: total, total, unlocked: outcome === "cheer" && result?.owned === true } : next.meter;
-      const data = curtainData({ ...next, meter }, outcome, true, "challenge");
+      const data = { ...curtainData({ ...next, meter }, outcome, true, "challenge"), home: true }; // what follows is her doors (or, on the win, Play)
       log("mastery", `[${String(result?.outcome)}] granted=${result?.unlocked === true} owned=${data.owned} stage=${data.mode}`);
       setStage("curtain");
       onCompanion({ moment: outcome === "unlock" ? "unlock" : outcome === "cheer" ? "passed" : "not-yet", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
@@ -296,7 +296,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     const next = (await refresh()) ?? view;
     if (!hold()) return;
     if (next) {
-      const data = curtainData({ ...next, meter: result.meter }, result.lit ? "progress" : "reveal", true);
+      const data = { ...curtainData({ ...next, meter: result.meter }, result.lit ? "progress" : "reveal", true), home: true };
       log("practice", `[set-finished] bar=${result.lit ? "lit" : "none"} meter=${data.filled}/${data.total} wrapped=${data.wrapped}`);
       setStage("curtain");
       onCompanion({ moment: data.wrapped ? "wrapped" : result.lit ? "bar" : "progress", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
@@ -318,7 +318,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
       if (!hold()) return;
       // A lesson never wins the prize (TUTOR-02: only a passed test does), so this is never the win.
       const mode = finished.before && finished.before.filled >= finished.meter.filled ? "reveal" : "progress";
-      const data = curtainData({ ...view, meter: finished.meter }, mode, true);
+      const data = { ...curtainData({ ...view, meter: finished.meter }, mode, true), home: !view.urgent };
       setStage("curtain");
       onCompanion({ moment: data.wrapped ? "wrapped" : mode === "progress" ? "bar" : "progress", prize: data.prizeName, filled: finished.meter.filled, total: finished.meter.total, ...ownedFact(data) });
       await showCurtain(data);
@@ -395,8 +395,8 @@ function TutorDoorButton({ state, challenge, roadOnly, away, tapped, onStill, on
         <path d="M20 158 V56 Q20 20 50 20 Q80 20 80 56 V158Z" fill="#7b4fd6" />
         <circle cx="68" cy="104" r="4.5" fill="#ffd34d" />
         {glowing && challenge ? (
-          <g className="tutor-door-star" transform="translate(0 12)">
-            <circle cx="50" cy="38" r="25" fill="#5b1f52" stroke="#ff5fb8" strokeWidth="4" />
+          <g className="tutor-door-star" transform="translate(0 22)">
+            <circle cx="50" cy="38" r="24" fill="#5b1f52" stroke="#ff5fb8" strokeWidth="4" />
             <rect x="38" y="24" width="24" height="29" rx="3" fill="#fff" />
             {[0, 1, 2].map((i) => <path key={i} d={`M42 ${31 + i * 8} l3 3 l6 -6`} stroke="#ff5fb8" strokeWidth="2.6" fill="none" />)}
           </g>

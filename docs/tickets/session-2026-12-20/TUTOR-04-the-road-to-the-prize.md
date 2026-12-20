@@ -1,6 +1,6 @@
 # TUTOR-04: the road to the prize
 
-**Type:** fix and finish · **Status:** draft, waiting for the owner's yes · **For:** both children
+**Type:** fix and finish · **Status:** built, approved by the owner 2026-12-20 · **For:** both children
 
 **Why:** a child filled all five bars and kept practicing, because the door kept glowing and nothing showed her that a test
 comes next. She asked out loud whether to do one more, and her companion was asleep. The screen misled her.

@@ -97,7 +97,7 @@ describe("after the test (TUTOR-02 part 2): what her companion is told", () => {
     expect(text).toContain("[board_event]");
     expect(text).toMatch(/passed her test/);
     expect(text).toMatch(/already has Chess/);
-    expect(text).toMatch(/next skill/);
+    expect(text).toMatch(/door sleeps until there is a new prize/); // TUTOR-04: no next skill is picked after a win
     expect(text).not.toMatch(/hers now|won Chess again|unlocked/i);
     expect(text).not.toMatch(/\bsay\b|"[^"]+!"/i);
   });
