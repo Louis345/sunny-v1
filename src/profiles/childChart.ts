@@ -21,6 +21,7 @@ import type { CompanionConfig } from "../shared/companionTypes";
 import { resolveSensoryProfile, type SensoryProfile } from "../shared/sensoryProfile";
 import { COMPANION_DEFAULTS, cloneCompanionDefaults, mergeCompanionPresetWithLearningProfile } from "../shared/companionTypes";
 import { CompanionRegistry } from "../prompts/companions/registry";
+import { assignedCompanionId } from "../chart/companionAssignment";
 import { resolveAttentionModel, type ResolvedAttentionModel } from "../engine/attentionModel";
 import { companionCareToView } from "../engine/companionCareEngine";
 import {
@@ -459,6 +460,7 @@ export function getChildChart(childIdRaw: string, opts: ChildChartOptions | Spel
   const requestedCompanion = process.env.SUNNY_COMPANION_ID?.trim().toLowerCase();
   const namedCompanion =
     (requestedCompanion === "elli" ? "elli" : undefined) ??
+    assignedCompanionId(childId) ?? // the newest dated row in her own chart: the one reference a swap changes
     manifest.companion?.companionId ??
     learningProfile.companion?.companionId ??
     cfg?.childCompanionIds?.[childId] ??
