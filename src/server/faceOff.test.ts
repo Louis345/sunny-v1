@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readCompanionAssignments, readFaceOffs } from "../chart/companionAssignment";
 import { getChildChart } from "../profiles/childChart";
+import { CompanionRegistry } from "../prompts/companions/registry";
 import type { SubjectDoor } from "../shared/subjectDoor";
 import { faceOffOffer, recordFaceOff } from "./faceOff";
 
@@ -45,6 +46,9 @@ describe("the face-off behind the big door", () => {
     expect(offer.current).toMatchObject({ id: "elli", name: "Elli" });
     expect(offer.challengers.map((challenger) => challenger.id)).toContain("hikari");
     expect(offer.challengers.map((challenger) => challenger.id)).not.toContain("elli");
+    // Only companions marked ready for a face-off in their own file stand in one.
+    expect(offer.challengers.map((challenger) => challenger.id).sort()).toEqual(CompanionRegistry.getAll().filter((companion) => companion.faceOff && companion.id !== "elli").map((companion) => companion.id).sort());
+    expect(offer.challengers.length).toBeLessThan(CompanionRegistry.getAll().length - 1);
     for (const challenger of offer.challengers) { expect(challenger.name).toBeTruthy(); expect(challenger.body).toMatch(/\.vrm$/); }
   });
 
