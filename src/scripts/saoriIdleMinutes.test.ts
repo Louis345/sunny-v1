@@ -43,3 +43,16 @@ it("a board the Planner is still building reads as busy, even with no child ther
 it("no session ever recorded reads as idle", () => {
   expect(idle(kiosk(null, 1))).toBe(9999);
 });
+
+// 2026-12-19: a deploy restarted the kiosk 3 minutes after a child's last answer. With thousands of session files the file
+// list was split into batches and the batches' times were printed as one long number, so the gate said "idle" every time.
+// Why logs did not catch it: the line said [ok] with a 16-digit number of minutes. Why the lab missed it: one file per test.
+it("a child playing now reads as busy with thousands of old session files beside hers", () => {
+  const root = kiosk(2, 1);
+  const old = path.join(root, "src/context/demo/homework/cycles"); fs.mkdirSync(old, { recursive: true });
+  const then = new Date(Date.now() - 600 * 60_000);
+  for (let i = 0; i < 5200; i++) { const file = path.join(old, `hw-${i}.json`); fs.writeFileSync(file, "{}"); fs.utimesSync(file, then, then); }
+  const minutes = idle(root);
+  expect(minutes).toBeGreaterThanOrEqual(0);
+  expect(minutes).toBeLessThan(10);
+}, 30_000);
