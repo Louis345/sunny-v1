@@ -179,15 +179,16 @@ export function BonusLayer({ childId, sessionId = null, inHallway, doorAway = fa
     return () => clearTimeout(timer);
   }, [view, stage, inHallway, refresh]);
 
-  // A check measures what she does on her own: her companion sleeps and hears no room talk while it is open (human catch 12/19).
-  const checkShown = stage === "check";
+  // While she studies behind the tutor door (a check, a lesson, a practice set) her companion is mute (owner, 12/19).
+  // The moments keep their first names, check-open and check-closed: the server's quiet is the same for all three.
+  const studying = stage === "check" || stage === "lesson" || stage === "practice";
   const companionNow = useRef(onCompanion);
   companionNow.current = onCompanion;
   useEffect(() => {
-    if (!checkShown) return;
+    if (!studying) return;
     companionNow.current({ moment: "check-open" });
     return () => companionNow.current({ moment: "check-closed" });
-  }, [checkShown]);
+  }, [studying]);
 
   const go = useCallback((next: BonusView | null, memory: SessionDone) => {
     const action = doorAction(next, memory);
