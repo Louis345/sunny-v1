@@ -26,9 +26,9 @@ export function barOfferId(doors: SubjectDoor[]): string | null {
   return parts.length ? `bar:${parts.join("|")}` : null;
 }
 
-/** Every companion who can stand in a face-off: in the showroom, with her own body and voice. */
+/** Every companion who can stand in a face-off: marked ready for it in her own file, with her own body and voice. */
 function contestants(): FaceOffContestant[] {
-  return CompanionRegistry.getAll().filter((companion) => companion.showInShowroom && companion.vrmPath && companion.voiceId)
+  return CompanionRegistry.getAll().filter((companion) => companion.faceOff === true && companion.vrmPath && companion.voiceId)
     .map((companion) => ({ id: companion.id, name: companion.name, body: companion.vrmPath }));
 }
 

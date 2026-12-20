@@ -11,6 +11,8 @@ export interface CompanionDefinition {
   voiceModelId?: string;
   /** A native voice for another language (language code to voice id), for a child who speaks it. */
   languageVoices?: Record<string, string>;
+  /** She can stand in a face-off behind the big door: her body, voice and moves are ready for it. */
+  faceOff?: boolean;
   ttsName: string;
   unlockCost: number;
   vrmPath: string;
