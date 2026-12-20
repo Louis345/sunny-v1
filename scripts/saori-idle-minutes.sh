@@ -4,6 +4,6 @@
 # refreshes and the waiting screen write it every few minutes with nobody there (owner, 2026-11-29 and 11-30).
 set -uo pipefail
 newest=$(find logs/sessions src/context -type f \( -name events.ndjson -o -path '*/homework/cycles/*' \) -print0 2>/dev/null \
-  | xargs -0 perl -e 'my $m = 0; for (@ARGV) { my $t = (stat $_)[9]; $m = $t if $t > $m } print $m')
+  | perl -0ne 'chomp; my $t = (stat $_)[9]; $m = $t if defined $t && $t > ($m // 0); END { print $m // 0 }')  # one reader, however many files
 if [[ -z "$newest" || "$newest" == "0" ]]; then echo 9999; exit 0; fi
 echo $(( ($(date +%s) - newest) / 60 ))

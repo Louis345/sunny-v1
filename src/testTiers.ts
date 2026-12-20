@@ -2,7 +2,7 @@ import { configDefaults } from "vitest/config";
 
 // Browser and full-flow files: about 29 of the server suite's 32 minutes.
 // `npm test` skips them; `npm run test:predeploy` runs them before a Saori deploy;
-// `npm run test:all` (CI) runs everything.
+// `npm run test:all` runs everything (CI on push to main; PRs run `npm test`).
 export const PREDEPLOY_TESTS = [
   "src/scripts/spellingBrowserAcceptance.test.ts",
   "src/scripts/spellingNextBoardAcceptance.test.ts",

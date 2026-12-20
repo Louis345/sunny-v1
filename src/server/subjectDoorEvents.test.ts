@@ -42,6 +42,14 @@ describe("her subject doors in the session record", () => {
     expect(s.recordDebugEvent).toHaveBeenLastCalledWith("subject-door", "renderer", { renderer: "3d", fps: 44, level: 1 });
   });
 
+  it("records a trip that had to turn back, with its reason (door to board, 2026-12-19)", () => {
+    spyLogs();
+    const s = session();
+    handleGameEventForSession(s as never, door({ action: "turned_back", domain: "math", via: "voice", reason: "packet_unavailable" }));
+    expect(s.recordDebugEvent).toHaveBeenCalledWith("subject-door", "turned_back", { domain: "math", via: "voice", reason: "packet_unavailable" });
+    expect(logs).toContain(" 🎮 [subject-door] [turned_back] child=lab-child domain=math via=voice reason=packet_unavailable");
+  });
+
   it("ignores an unknown door action", () => {
     spyLogs();
     const s = session();

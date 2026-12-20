@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useId, useRef, useState } from "react";
 import {
   BookOpen,
   Check,
@@ -35,6 +35,7 @@ import {
   type CeremonyPoint,
   type UnlockCeremonyStage,
 } from "./UnlockCeremony";
+import { BoardArrivalContext, ENTRANCE_MS, NEXT_BEAT_MS, entrancePlan } from "./boardArrival";
 import "./AdventureBoard.css";
 
 type AdventureBoardProps = {
@@ -169,7 +170,7 @@ function nodeFallbackIcon(node: AdventureBoardNode): keyof typeof iconMap {
   return "game";
 }
 
-function boardBackground(board: AdventureBoardJson): React.CSSProperties {
+export function boardBackground(board: AdventureBoardJson): React.CSSProperties {
   const background = board.theme.background;
   if (background.type === "image") {
     // The panel colour shows if the illustration fails to load.
@@ -206,13 +207,18 @@ export function AdventureBoard({
   const [ceremonyPoints, setCeremonyPoints] = useState<{ at: CeremonyPoint; from: CeremonyPoint | null } | null>(null);
   const [preparingMessage, setPreparingMessage] = useState<string | null>(null);
   const [brokenThumbnails, setBrokenThumbnails] = useState<Set<string>>(() => new Set());
+  // She came through a subject door: the board arrives stop by stop. Any other mount draws it whole.
+  const arrival = useRef(useContext(BoardArrivalContext));
+  const [arriving, setArriving] = useState(arrival.current !== null);
+  const pathMaskId = useId();
 
   useEffect(() => {
     // A Quest or Boss plays its ceremony when it opens, or the first time she ever sees it open (owner,
     // 2026-11-05: "they never see the quest and boss node" until it is ready, built ahead of time).
     // Behind a game she cannot see it (11/18: the Boss ceremony played 7.5 s before she was back on the board).
     // Hold it: the remembered states stay as they were, so it plays the moment the board is on screen.
-    if (holdCeremony) return;
+    // Her arrival through a door comes first too: the ceremony waits until every stop is in.
+    if (holdCeremony || arriving) return;
     const revealed = readRevealedEncounters(board.childId);
     const newlyUnlocked = board.nodes.find((node) => {
       if (node.kind !== "quest" && node.kind !== "boss") return false;
@@ -245,7 +251,7 @@ export function AdventureBoard({
     rememberRevealedEncounter(board.childId, event.nodeId);
     onUnlockCeremony?.(event);
     console.log(` 🎮 [adventure-board] [unlock-ceremony] [started] kind=${event.kind} node=${event.nodeId}`);
-  }, [board.boardId, board.childId, board.nodes, board.edges, onUnlockCeremony, holdCeremony]);
+  }, [board.boardId, board.childId, board.nodes, board.edges, onUnlockCeremony, holdCeremony, arriving]);
 
   // The running ceremony owns its timers, so a remount (StrictMode, a reconnect) re-arms them instead of
   // leaving the node underground forever.
@@ -330,6 +336,28 @@ export function AdventureBoard({
   const savedNext = board.progress?.currentNodeId ? nodes.get(board.progress.currentNodeId) : undefined;
   const nextStopId = playableNow(savedNext) ? savedNext!.id : resolvedNodes.find(playableNow)?.id;
 
+  const arrivalPlan = arriving ? entrancePlan(board, resolvedNodes.filter((node) => node.state !== "hidden").map((node) => node.id)) : null;
+  const arriveStyle = (nodeId: string): React.CSSProperties | undefined =>
+    arrivalPlan ? { "--arrive-at": `${arrivalPlan.get(nodeId) ?? 0}ms` } as React.CSSProperties : undefined;
+  const arrivalPlanRef = useRef(arrivalPlan);
+  arrivalPlanRef.current = arrivalPlan;
+  useEffect(() => {
+    if (!arriving) return;
+    const times = [...(arrivalPlanRef.current?.values() ?? [])].sort((a, b) => a - b);
+    console.log(` 🎮 [adventure-board] [arrival] [started] stops=${times.length}`);
+    if (nextStopId) times.push(NEXT_BEAT_MS);
+    const timers = times.map((at, index) => setTimeout(() => arrival.current?.onStop(index), at));
+    timers.push(setTimeout(() => setArriving(false), ENTRANCE_MS));
+    return () => timers.forEach(clearTimeout);
+  }, [arriving]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wasArriving = useRef(arriving);
+  useEffect(() => {
+    if (arriving || !wasArriving.current) return;
+    wasArriving.current = false;
+    console.log(" 🎮 [adventure-board] [arrival] [finished]");
+    arrival.current?.onDone();
+  }, [arriving]);
+
   return (
     <section
       ref={boardRef}
@@ -339,6 +367,7 @@ export function AdventureBoard({
       className={[
         "adventure-board",
         board.definition ? "adventure-board--authored" : "",
+        arriving ? "adventure-board--arriving" : "",
         unlockCeremony ? `adventure-board--ceremony-${unlockCeremony.kind}` : "",
         unlockCeremony && !stageReached(ceremonyStage, "open") ? "adventure-board--ceremony-dim" : "",
         unlockCeremony && stageReached(ceremonyStage, "shake") && !ceremonyShakeAgain ? "adventure-board--ceremony-shake" : "",
@@ -358,19 +387,36 @@ export function AdventureBoard({
         "--board-preview": board.theme.palette.preview,
         "--board-text": board.theme.palette.text,
         "--board-panel": board.theme.palette.panel,
+        "--next-beat-at": `${NEXT_BEAT_MS}ms`,
       } as React.CSSProperties}
       aria-label={board.title ?? "Adventure board"}
+      // She does not have to wait for it: the first touch finishes the arrival, and still reaches the stop she touched.
+      onPointerDownCapture={arriving ? () => setArriving(false) : undefined}
     >
       {unlockCeremony ? <UnlockCeremonyDim stage={ceremonyStage} /> : null}
       <div className="adventure-board__composition">
-      {(["wide", "medium", "narrow"] as const).map(layout => <svg key={layout} className={`adventure-board__edges adventure-board__edges--${layout}`} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        {board.edges.map((edge) => {
+      {(["wide", "medium", "narrow"] as const).map(layout => {
+        const paths = board.edges.flatMap((edge) => {
           const from = nodes.get(edge.from);
           const to = nodes.get(edge.to);
-          if (!from || !to) return null;
+          if (!from || !to) return [];
           const fromPosition = layout === "narrow" ? narrowPosition(from) : layout === "medium" ? from.mediumPosition : from.position;
           const toPosition = layout === "narrow" ? narrowPosition(to) : layout === "medium" ? to.mediumPosition : to.position;
-          return (
+          const points = [fromPosition,...(edge.controlPoints?.[layout === 'narrow' ? 'portrait' : 'landscape'] ?? []),toPosition].map(point=>`${point.x*100},${point.y*100}`).join(' ');
+          return [{ edge, points }];
+        });
+        return <svg key={layout} className={`adventure-board__edges adventure-board__edges--${layout}`} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        {/* The path draws itself ahead of each stop: a white line grows in a mask over the real, dashed path. */}
+        {arrivalPlan ? (
+          <mask id={`${pathMaskId}-${layout}`} maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+            {paths.map(({ edge, points }) => (
+              <polyline key={edge.id} className="adventure-board__path-reveal" pathLength={1} fill="none" points={points} 
+                style={{ "--draw-at": `${arrivalPlan.get(edge.from) ?? 0}ms`, "--draw-for": `${Math.max(1, (arrivalPlan.get(edge.to) ?? 0) - (arrivalPlan.get(edge.from) ?? 0))}ms` } as React.CSSProperties} />
+            ))}
+          </mask>
+        ) : null}
+        <g mask={arrivalPlan ? `url(#${pathMaskId}-${layout})` : undefined}>
+          {paths.map(({ edge, points }) => (
             <polyline
               key={edge.id}
               className={[
@@ -380,11 +426,12 @@ export function AdventureBoard({
                 unlockCeremony?.nodeId === edge.to ? "adventure-board__edge--unlocking" : "",
               ].join(" ")}
               fill="none"
-              points={[fromPosition,...(edge.controlPoints?.[layout === 'narrow' ? 'portrait' : 'landscape'] ?? []),toPosition].map(point=>`${point.x*100},${point.y*100}`).join(' ')}
+              points={points}
             />
-          );
-        })}
-      </svg>)}
+          ))}
+        </g>
+      </svg>;
+      })}
 
       <div className="adventure-board__nodes">
         {resolvedNodes.filter((node) => node.state !== "hidden").map((node) => {
@@ -458,7 +505,7 @@ export function AdventureBoard({
                   "adventure-board__node--choice-guidance",
                   `adventure-board__node--${node.state}`,
                 ].join(" ")}
-                style={nodePositionStyle(node)}
+                style={{ ...nodePositionStyle(node), ...arriveStyle(node.id) }}
               >
                 {content}
               </div>
@@ -484,7 +531,7 @@ export function AdventureBoard({
                   ? "adventure-board__node--rising"
                   : "",
               ].join(" ")}
-              style={nodePositionStyle(node)}
+              style={{ ...nodePositionStyle(node), ...arriveStyle(node.id) }}
               onClick={() => {
                 // An authored stop with nothing to open (start, finish, a choice already made) is quiet, never a locked sound.
                 if (board.definition && (isLocked || !node.action)) return;

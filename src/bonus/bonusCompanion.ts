@@ -3,13 +3,14 @@
  * [board_event] form as the Quest/Boss unlock ceremony; she reacts in her own words from live context.
  */
 /** The one hook in the game-event handler: returns the moment for her screen record, once per moment (it never speaks for her). */
-export function handleBonusGameEvent(s: { bonusMomentsNoticed?: Set<string>; chartChildId?: string; childName?: string; bonusCheckOpen?: boolean; setCompanionPresence?: (state: "collapsed" | "summoned", reason: "client") => void }, event: Record<string, unknown>): string | null {
+export function handleBonusGameEvent(s: { bonusMomentsNoticed?: Set<string>; chartChildId?: string; childName?: string; bonusCheckOpen?: boolean; bargeIn?: () => void; setCompanionPresence?: (state: "collapsed" | "summoned", reason: "client") => void }, event: Record<string, unknown>): string | null {
   const child = s.chartChildId || s.childName || "unknown";
   // A check measures what she does on her own (human catch 12/19): her companion sleeps and hears no room talk until it closes.
   if (event.moment === "check-open" || event.moment === "check-closed") {
     s.bonusCheckOpen = event.moment === "check-open";
-    if (s.bonusCheckOpen) s.setCompanionPresence?.("collapsed", "client");
-    console.log(` 🎮 [bonus] [companion] [${s.bonusCheckOpen ? "quiet" : "check-closed"}] child=${child}`);
+    // Sleeping stops new replies only. A line already playing (her greeting, 12/19) has to be cut off as well.
+    if (s.bonusCheckOpen) { s.bargeIn?.(); s.setCompanionPresence?.("collapsed", "client"); }
+    console.log(` 🎮 [bonus] [companion] [${s.bonusCheckOpen ? "quiet" : "check-closed"}] child=${child}${s.bonusCheckOpen ? " voice=cut" : ""}`);
     return null;
   }
   const text = bonusBoardEventText(event);
