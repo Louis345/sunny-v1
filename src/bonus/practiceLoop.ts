@@ -87,13 +87,13 @@ const skillNotYets = (state: BonusState) => { const skills = bonusSkills(state);
 
 /**
  * Only a full meter opens the test. null = not full (or no test here: urgent focus, no skill); "tomorrow" = full today,
- * the test opens on a later local day; "open" = the test is due.
+ * the test opens on a later local day; "open" = the test is due (or the owner opened this one meter's test early).
  */
 export function testWait(state: BonusState, now: Date): "open" | "tomorrow" | null {
   if (!bonusSkills(state) || state.focus) return null;
   const bars = loopBars(state, now);
   if (bars.filled < METER_BARS || !bars.fullAt) return null;
-  return localDay(now) > localDay(new Date(bars.fullAt)) ? "open" : "tomorrow";
+  return localDay(now) > localDay(new Date(bars.fullAt)) || state.earlyTest?.fullAt === bars.fullAt ? "open" : "tomorrow";
 }
 
 /** What her stage shows: always 5 bars; unlocked = she already owns this prize; wrapped = full, waiting for tomorrow's test (never the win). */
