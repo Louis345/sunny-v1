@@ -198,6 +198,8 @@ export type ChildChart = {
   childMeta?: ChildProfileEntry;
   companion: {
     presetId: string;
+    /** Present after a swap: the file her wallet has always been in (the companion her files name). */
+    walletId?: string;
     config: CompanionConfig;
     displayName: string;
   };
@@ -458,14 +460,15 @@ export function getChildChart(childIdRaw: string, opts: ChildChartOptions | Spel
     Math.floor(Number(manifest.economy?.coinBalance ?? learningProfile.companionCurrency ?? 0)),
   );
   const requestedCompanion = process.env.SUNNY_COMPANION_ID?.trim().toLowerCase();
-  const namedCompanion =
-    (requestedCompanion === "elli" ? "elli" : undefined) ??
-    assignedCompanionId(childId) ?? // the newest dated row in her own chart: the one reference a swap changes
+  // The companion her files name: who she had before any swap, and the name of the file her wallet lives in.
+  const configuredCompanion =
     manifest.companion?.companionId ??
     learningProfile.companion?.companionId ??
     cfg?.childCompanionIds?.[childId] ??
     cfg?.defaultCompanionId ??
     "elli";
+  const assigned = requestedCompanion === "elli" ? null : assignedCompanionId(childId); // the newest dated row in her own chart: the one reference a swap changes
+  const namedCompanion = (requestedCompanion === "elli" ? "elli" : undefined) ?? assigned ?? configuredCompanion;
   // Any companion in the registry can be hers. An id nobody knows degrades to the default, so her chart still opens.
   const registered = CompanionRegistry.getAll().find((definition) => definition.id === namedCompanion);
   const known = !cfg || Boolean(cfg.companions?.[namedCompanion]) || Boolean(registered);
@@ -483,6 +486,7 @@ export function getChildChart(childIdRaw: string, opts: ChildChartOptions | Spel
   );
   const companion = {
     presetId,
+    ...(assigned && { walletId: configuredCompanion }),
     config: companionConfig,
     displayName: (known ? registered?.name : undefined) ?? capitalize(presetId),
   };
