@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SubjectDoorsGate, subjectDoorFlags } from "../components/SubjectDoors/SubjectDoorsGate";
+import type { ChildExperiencePacket } from "../../../src/profiles/childExperiencePacket";
 import { BoardBuildingWait } from "../components/AdventurePreparation/BoardBuildingWait";
 import type { SubjectDoor } from "../../../src/shared/subjectDoor";
 
@@ -20,7 +21,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 function drawn(subjects: SubjectDoor[], flags: ReturnType<typeof subjectDoorFlags>) {
   render(
     <SubjectDoorsGate childId="kid-a" subjects={subjects} inGame={flags.inGame} waiting={flags.waiting} completedStops={0} companion={null}
-      refreshPacket={vi.fn(async () => null)} sendEvent={vi.fn()}>
+      loadPacket={vi.fn(async () => ({ packet: {} as ChildExperiencePacket, apply: () => {} }))} sendEvent={vi.fn()}>
       <BoardBuildingWait childId="kid-a" status={null} flower={null} rightWords={[]} blocked={false} onReady={vi.fn(async () => null)} onRest={vi.fn()} />
     </SubjectDoorsGate>,
   );
