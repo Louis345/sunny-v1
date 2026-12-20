@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SubjectDoorsGate } from "../components/SubjectDoors/SubjectDoorsGate";
+import type { ChildExperiencePacket } from "../../../src/profiles/childExperiencePacket";
 import { BoardBuildingWait } from "../components/AdventurePreparation/BoardBuildingWait";
 import type { SubjectDoor } from "../../../src/shared/subjectDoor";
 import type { GenerationStatus } from "../hooks/useAdaptiveMathGenerationRefresh";
@@ -23,15 +24,15 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 function waitingGate(subjects: SubjectDoor[], waitStatus: GenerationStatus | null, opts: { blocked?: boolean; inGame?: boolean } = {}) {
-  const refreshPacket = vi.fn(async () => null);
+  const loadPacket = vi.fn(async () => ({ packet: {} as ChildExperiencePacket, apply: () => {} }));
   const sendEvent = vi.fn();
   const view = render(
     <SubjectDoorsGate childId="kid-a" subjects={subjects} inGame={opts.inGame ?? false} waiting completedStops={3} companion={null}
-      refreshPacket={refreshPacket} sendEvent={sendEvent}>
+      loadPacket={loadPacket} sendEvent={sendEvent}>
       <BoardBuildingWait childId="kid-a" status={waitStatus} flower={null} rightWords={["lantern"]} blocked={opts.blocked ?? false} onReady={vi.fn()} onRest={vi.fn()} />
     </SubjectDoorsGate>,
   );
-  return { ...view, refreshPacket, sendEvent };
+  return { ...view, loadPacket, sendEvent };
 }
 
 /** Her visit starts in the hallway: she opens the building subject's door (its old board is published) and waits. */
@@ -75,7 +76,7 @@ describe("the loading screen always shows a way out to the hallway (row 1)", { t
   it("with one subject and no waiting screen there is still no hallway (unchanged)", () => {
     render(
       <SubjectDoorsGate childId="kid-a" subjects={[ready("spelling", true)]} inGame={false} completedStops={0} companion={null}
-        refreshPacket={vi.fn(async () => null)} sendEvent={vi.fn()}>
+        loadPacket={vi.fn(async () => ({ packet: {} as ChildExperiencePacket, apply: () => {} }))} sendEvent={vi.fn()}>
         <div>her map</div>
       </SubjectDoorsGate>,
     );
@@ -85,7 +86,7 @@ describe("the loading screen always shows a way out to the hallway (row 1)", { t
 
 describe("other doors stay usable while one subject builds (row 2)", { timeout: 15_000 }, () => {
   it("she leaves the building subject, opens another door, and plays that board", async () => {
-    const { refreshPacket, sendEvent } = waitingGate([ready("spelling", true), ready("math"), building("reading")], status("board_generating"));
+    const { loadPacket, sendEvent } = waitingGate([ready("spelling", true), ready("math"), building("reading")], status("board_generating"));
     await enterWaiting();
     fireEvent.click(screen.getByRole("button", { name: "back to my doors" }));
     expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "home" }));
@@ -94,14 +95,14 @@ describe("other doors stay usable while one subject builds (row 2)", { timeout: 
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, domain: "math", switched: true }) });
     fireEvent.click(screen.getByRole("button", { name: "math door" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/child-experience/kid-a/subject", expect.objectContaining({ body: JSON.stringify({ domain: "math", via: "tap" }) })));
-    await waitFor(() => expect(refreshPacket).toHaveBeenCalledTimes(2), { timeout: 5000 });
+    await waitFor(() => expect(loadPacket).toHaveBeenCalledTimes(2), { timeout: 5000 });
   });
 
   it("coming back to the building subject's door opens it again (nothing is locked)", async () => {
-    const { refreshPacket } = waitingGate([ready("spelling", true), ready("math")], status("board_generating"));
+    const { loadPacket } = waitingGate([ready("spelling", true), ready("math")], status("board_generating"));
     await enterWaiting();
     fireEvent.click(screen.getByRole("button", { name: "back to my doors" }));
     await enterWaiting();
-    expect(refreshPacket).toHaveBeenCalledTimes(2);
+    expect(loadPacket).toHaveBeenCalledTimes(2);
   });
 });

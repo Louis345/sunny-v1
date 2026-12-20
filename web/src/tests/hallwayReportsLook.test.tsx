@@ -12,6 +12,8 @@ vi.mock("../components/SubjectDoors/subjectHallwayScene", () => ({
     measureFps() { return Promise.resolve(58); }
     setQualityLevel() {}
     open() {}
+    press() {}
+    retreat() {}
     refuse() {}
     startFinale() {}
     dispose() {}

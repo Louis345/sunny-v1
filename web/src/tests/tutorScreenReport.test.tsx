@@ -13,6 +13,11 @@ import { kioskScreenReport, type TutorScreen } from "../utils/kioskScreenReport"
  * A check reports only its progress, never its questions or answers.
  */
 let finishCurtain: () => void = () => {};
+/** She can only tap a curtain that is playing: its module loads first, so a tap sent right after the door went nowhere. */
+const tapCurtain = async () => {
+  await waitFor(() => expect(fullScreenSurfaces().length).toBeGreaterThan(0));
+  await act(async () => { finishCurtain(); });
+};
 vi.mock("/bonus/curtain/prize-reveal.js", () => ({
   createPrizeReveal: () => ({ play: () => new Promise<void>((resolve) => { finishCurtain = resolve; }), destroy: () => {} }),
 }));
@@ -73,10 +78,10 @@ describe("every tutor-door surface that renders reports itself", () => {
 
     await act(async () => { fireEvent.click(tap); });
     await waitFor(() => expect(report()).toEqual({ screen: "tutor", tutor: { stage: "curtain" } }));
-    expect(fullScreenSurfaces().length).toBeGreaterThan(0);
+    await waitFor(() => expect(fullScreenSurfaces().length).toBeGreaterThan(0));
     expect(unreportedSurfaces(report())).toEqual([]);
 
-    await act(async () => { finishCurtain(); });
+    await tapCurtain();
     await screen.findByText(items[0].prompt);
     await waitFor(() => expect(report()).toEqual({ screen: "tutor", tutor: { stage: "check", answered: 0, total: 2 } }));
     fireEvent.click(screen.getByRole("button", { name: "4" }));
@@ -101,13 +106,13 @@ describe("every tutor-door surface that renders reports itself", () => {
     const bonus = stubBonus({ phase: "building", door: { state: "glowing" } });
     const { report } = mountLayer("demo-child-b");
     { const tap = await screen.findByRole("button", { name: "tutor door" }); await act(async () => { fireEvent.click(tap); }); }
-    await act(async () => { finishCurtain(); });
+    await tapCurtain();
     await waitFor(() => expect(report()).toEqual({ screen: "tutor", tutor: { stage: "waiting" } }));
     expect(unreportedSurfaces(report())).toEqual([]);
     bonus.set({ phase: "ready", lessonUrl: "/lesson.html", bonusId: "bonus-1", door: { state: "glowing" } });
     fireEvent.click(screen.getByRole("button", { name: "Leave" }));
     { const tap = await screen.findByRole("button", { name: "tutor door" }); await act(async () => { fireEvent.click(tap); }); }
-    await act(async () => { finishCurtain(); });
+    await tapCurtain();
     await waitFor(() => expect(report()).toEqual({ screen: "tutor", tutor: { stage: "lesson" } }));
     expect(screen.getByTitle("Bonus")).toBeTruthy();
     expect(unreportedSurfaces(report())).toEqual([]);

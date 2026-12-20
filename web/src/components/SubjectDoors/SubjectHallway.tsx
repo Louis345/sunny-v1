@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { barFull, barLog, doorState, type BarSection, type SubjectDoor } from "../../../../src/shared/subjectDoor";
 import { DOOR_LOOK, doorArtUrl, prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
 import type { SubjectHallwayScene } from "./subjectHallwayScene";
+import { placePortal } from "./DoorPortal";
+import { FLY_S, LAND_S, TripClock, glide } from "./doorTrip";
 import { HallwaySfx } from "./hallwaySfx";
 import { loadBoardPortraitLook } from "../../lib/boardPortraitLook";
 import { postChartWearing } from "../../lib/wardrobeWallet";
@@ -18,8 +20,24 @@ export type SubjectHallwayProps = {
   /** The grand door, when her one bar has a section. */
   grand?: HallwayGrand | null;
   companion: HallwayCompanion | null;
-  /** The door the server opened: play it open, fly through (DOOR_OPEN_S + DOOR_FLIGHT_S), then call onOpened. */
+  /** The door the server opened: the trip through it (doorTrip.ts), then onOpened. Back to null mid-trip: turn back. */
   opening: Nonced | null;
+  /** Her board is known, so the trip may land. */
+  tripReady?: boolean;
+  /** When the trip hands over (doorTrip.ts): a waiting screen comes sooner than a board. */
+  arriveAt?: number;
+  /** What shows through the open door; the hallway moves the view in it. */
+  portal?: RefObject<HTMLDivElement | null>;
+  /** The door under her finger, or waiting for the server's answer. */
+  pressed?: DoorDomain | null;
+  onDoorPress?: (domain: DoorDomain | null) => void;
+  onFly?: () => void;
+  /** The hallway is drawn. */
+  onReady?: () => void;
+  /** The door she came back through has shut. */
+  onShut?: () => void;
+  /** Her view of the hallway stands still again after coming back. */
+  onSettled?: () => void;
   /** A door that stayed shut (its board is still being built). */
   refused: Nonced | null;
   /** She came home from this subject's board: the hallway starts inside that doorway. */
@@ -41,11 +59,6 @@ export const MIN_LOWEST_STEP_FPS = 30;
 export const MAX_QUALITY_LEVEL = 3;
 const FPS_SAMPLE_MS = 1500;
 const STEP_SAMPLE_MS = 800;
-/** The trip through a door (SES-1209-01): it swings open, then she flies through, slow enough to feel she travelled. */
-export const DOOR_OPEN_S = 1.0, DOOR_FLIGHT_S = 1.8;
-const FLIGHT_MS = (DOOR_OPEN_S + DOOR_FLIGHT_S) * 1000;
-/** The white-gold light at the end of the flight; her board is revealed from under the same light. */
-export const DOOR_FLASH_BG = "radial-gradient(circle at 50% 45%,#fffdf4 0,#fff4cc 45%,#ffd77a 100%)";
 let measuredFlat: number | null = null;
 
 function webglAvailable(): boolean {
@@ -84,7 +97,7 @@ const SPARKLE_MS = 1600;
  * with the gold chord; the whole bar full is what opens the big door (the server decides). Drawn at the top of the wall,
  * clear of her companion and the doors; nothing to tap, so it never stands in her way.
  */
-export function TestBar({ childId, sections }: { childId: string; sections: BarSection[] }) {
+export function TestBar({ childId, sections, away = false }: { childId: string; sections: BarSection[]; /** She is on her way through a door. */ away?: boolean }) {
   const [sparkling, setSparkling] = useState<DoorDomain[]>([]);
   useEffect(() => {
     if (!sections.length) { console.log(` 🎮 [subject-door] [bar] [hidden] child=${childId} reason=no_test_plans`); return; }
@@ -105,7 +118,7 @@ export function TestBar({ childId, sections }: { childId: string; sections: BarS
   return (
     <>
     <style>{BAR_CSS}</style>
-    <div className="sd-bar" data-testid="test-bar" data-full={String(barFull(sections))} aria-hidden="true">
+    <div className="sd-bar" data-testid="test-bar" data-full={String(barFull(sections))} data-away={String(away)} aria-hidden="true">
       {sections.map((section) => (
         <span key={section.domain} className="sd-bar-sec" data-testid={`bar-section-${section.domain}`} data-full={String(section.full)}
           style={{ flexGrow: section.need, ["--sd-c" as string]: DOOR_LOOK[section.domain].color }}>
@@ -121,7 +134,8 @@ export function TestBar({ childId, sections }: { childId: string; sections: BarS
 }
 
 const BAR_CSS = `
-.sd-bar{position:fixed;left:50%;top:9.5vh;transform:translateX(-50%);z-index:40;width:min(72vmin,86vw);display:flex;align-items:center;gap:1vmin;padding:.9vmin 1.4vmin;background:rgba(255,250,240,.88);border-radius:4vmin;box-shadow:0 .6vmin 1.6vmin rgba(90,50,20,.22);pointer-events:none}
+.sd-bar{position:fixed;left:50%;top:9.5vh;transform:translateX(-50%);z-index:40;width:min(72vmin,86vw);display:flex;align-items:center;gap:1vmin;padding:.9vmin 1.4vmin;background:rgba(255,250,240,.88);border-radius:4vmin;box-shadow:0 .6vmin 1.6vmin rgba(90,50,20,.22);pointer-events:none;transition:opacity .25s ease-out}
+.sd-bar[data-away="true"]{opacity:0}
 .sd-bar-sec{position:relative;flex-basis:0;min-width:9vmin;display:flex;align-items:center;gap:.6vmin}
 .sd-bar-icon{flex:none;width:4.6vmin;height:4.6vmin;border-radius:50%;background:#fffaf0;box-shadow:0 0 0 .35vmin var(--sd-c)}
 .sd-bar-well{position:relative;flex:1;height:2.8vmin;border-radius:2vmin;background:rgba(120,80,40,.16);overflow:hidden}
@@ -156,6 +170,14 @@ function Hallway3D(props: SubjectHallwayProps & { onSlow: (fps: number, level: n
           doors, companionUrl: companion?.vrmUrl ?? null, reducedMotion: prefersReducedMotion(), returningFrom, grand,
           onDoorTap: (domain) => latest.current.onDoorTap(domain),
           onOpened: (domain) => latest.current.onOpened(domain),
+          onDoorPress: (domain) => latest.current.onDoorPress?.(domain),
+          onFly: () => latest.current.onFly?.(),
+          onReady: () => latest.current.onReady?.(),
+          onShut: () => latest.current.onShut?.(),
+          onSettled: () => latest.current.onSettled?.(),
+          arriveAt: () => latest.current.arriveAt ?? LAND_S,
+          tripReady: () => latest.current.tripReady ?? true,
+          placeView: (x, y, size) => placePortal(latest.current.portal?.current ?? null, x, y, size),
           mouthLevel: () => latest.current.getMouthLevel?.() ?? 0,
           resolveLook: companion?.vrmUrl && companion.childId && companion.companionId
             ? () => loadBoardPortraitLook({
@@ -173,7 +195,8 @@ function Hallway3D(props: SubjectHallwayProps & { onSlow: (fps: number, level: n
         // Measure; below the floor step quality down and measure again (at most MAX_QUALITY_LEVEL steps, never back up);
         // flat only when the lowest step is still below MIN_LOWEST_STEP_FPS.
         const settle = (level: number): Promise<void> => scene.measureFps(level === 0 ? FPS_SAMPLE_MS : STEP_SAMPLE_MS).then((fps) => {
-          if (disposed) return;
+          // Nothing changes under her while she is on her way through a door; the next visit measures again.
+          if (disposed || latest.current.opening) return;
           if (fps === null) { console.warn(` 🎮 [subject-door] [renderer] [fps-unknown] page-hidden keeping=3d level=${level}`); return; }
           const floor = latest.current.minFps ?? MIN_HALLWAY_FPS;
           if (fps >= floor || (level === MAX_QUALITY_LEVEL && fps >= Math.min(floor, MIN_LOWEST_STEP_FPS))) {
@@ -200,28 +223,81 @@ function Hallway3D(props: SubjectHallwayProps & { onSlow: (fps: number, level: n
     };
   }, []);
 
-  useEffect(() => { if (props.opening) sceneRef.current?.open(props.opening.domain); }, [props.opening?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wasOpening = useRef(false);
+  useEffect(() => {
+    if (props.opening) sceneRef.current?.open(props.opening.domain);
+    else if (wasOpening.current) sceneRef.current?.retreat();
+    wasOpening.current = props.opening !== null;
+  }, [props.opening?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { sceneRef.current?.press(props.pressed ?? null); }, [props.pressed]);
   useEffect(() => { if (props.refused) sceneRef.current?.refuse(props.refused.domain); }, [props.refused?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (props.grand?.finale) sceneRef.current?.startFinale(); }, [props.grand?.finale]);
 
-  return <div ref={mount} data-testid="subject-hallway-3d" className="fixed inset-0 z-30 overflow-hidden" style={{ background: "#3a2618", touchAction: "manipulation" }} />;
+  return <div ref={mount} data-testid="subject-hallway-3d" className="fixed inset-0 z-30 overflow-hidden" style={{ touchAction: "manipulation" }} />;
 }
 
 /** The same screen as flat picture doors: each door its colour, shape and picture; a building door shimmers. The gems
  * and the grand door are drawn here too, so a slow kiosk sees the same surprise. */
-function FlatHallway({ doors, grand = null, opening, refused, onDoorTap, onOpened }: SubjectHallwayProps) {
+function FlatHallway(props: SubjectHallwayProps) {
+  const { doors, grand = null, opening, returningFrom, refused, pressed = null, onDoorTap, onDoorPress } = props;
   const reduced = prefersReducedMotion();
-  const onOpenedRef = useRef(onOpened);
-  onOpenedRef.current = onOpened;
+  const latest = useRef(props);
+  latest.current = props;
+  const hall = useRef<HTMLDivElement | null>(null);
+  const wentTo = useRef<DoorDomain | null>(null);
+  useEffect(() => { latest.current.onReady?.(); }, []);
+  // Back at her doors, from a board or from a trip that failed: the wall eases back, the door shuts, and all is still.
+  const back = opening ? null : returningFrom ?? wentTo.current;
+  useEffect(() => {
+    if (opening) { wentTo.current = opening.domain; return; }
+    const shut = back ? setTimeout(() => latest.current.onShut?.(), FLAT_BACK_MS / 2) : undefined;
+    const still = setTimeout(() => latest.current.onSettled?.(), back ? FLAT_BACK_MS : 0);
+    return () => { clearTimeout(shut); clearTimeout(still); };
+  }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
   const sfx = useRef<HallwaySfx | null>(null);
   if (!sfx.current) sfx.current = new HallwaySfx();
   const [wiggle, setWiggle] = useState(0);
   useEffect(() => { if (grand?.finale && !reduced) { sfx.current?.rattle(); sfx.current?.fanfare(); } }, [grand?.finale]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The same trip drawn flat: the door turns, her board shows in the doorway, and doorway and wall grow together until
+  // the board fills the screen. (Reduced motion: the door stands open and the gate crossfades.)
   useEffect(() => {
-    if (!opening) return;
-    const domain = opening.domain;
-    const timer = setTimeout(() => onOpenedRef.current(domain), reduced ? 350 : FLIGHT_MS);
-    return () => clearTimeout(timer);
+    const row = hall.current?.querySelector<HTMLElement>(".sd-row"), door = hall.current?.querySelector<HTMLElement>(".sd-open");
+    if (!opening || reduced || !row || !door) return;
+    const { domain } = opening, box = door.getBoundingClientRect(), area = row.getBoundingClientRect(), clock = new TripClock();
+    const W = window.innerWidth, H = window.innerHeight, cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+    row.style.transformOrigin = `${cx - area.left}px ${cy - area.top}px`;
+    row.style.transition = "";
+    let last = performance.now(), frame = 0, wait = 0;
+    const step = () => {
+      const now = performance.now(), dt = Math.min(0.25, (now - last) / 1000), before = clock.t, t = clock.advance(dt, latest.current.tripReady ?? true);
+      last = now;
+      if (before < FLY_S && t >= FLY_S) latest.current.onFly?.();
+      wait += ((1 - clock.rate) - wait) * Math.min(1, dt * 2);
+      const q = glide(t), grow = Math.max(W / (box.width || W), H / (box.height || H)) * 1.15, k = Math.pow(grow, q) * (1 + 0.02 * wait * Math.sin(now / 900));
+      const round = (box.width * (door.classList.contains("sd-rect") ? 0.06 : 0.42) * k * (1 - q)).toFixed(0);
+      const w = box.width * 0.88 * k / 2, h = box.height * 0.88 * k / 2, x = cx + (W / 2 - cx) * q, y = cy + (H / 2 - cy) * q;
+      row.style.transform = `translate(${x - cx}px,${y - cy}px) scale(${k})`;
+      const portal = latest.current.portal?.current;
+      if (portal) {
+        portal.style.zIndex = "81"; portal.style.opacity = String(Math.max(0, Math.min(1, (t - 0.35) / 0.3)));
+        portal.style.clipPath = `inset(${Math.max(0, y - h)}px ${Math.max(0, W - x - w)}px ${Math.max(0, H - y - h)}px ${Math.max(0, x - w)}px round ${round}px ${round}px 0 0)`;
+        // It slides a little behind the wall, and always reaches every edge of the doorway she can see.
+        const px = (x - W / 2) * (1 - q), py = (y - H / 2) * (1 - q), reach = (middle: number, half: number, view: number, at: number) =>
+          Math.max(Math.abs(Math.max(0, middle - half) - view / 2 - at), Math.abs(Math.min(view, middle + half) - view / 2 - at)) / (view / 2);
+        placePortal(portal, px, py, Math.max(0.5 + 0.5 * q, reach(x, w, W, px), reach(y, h, H, py)));
+      }
+      if (clock.reaches(latest.current.arriveAt ?? LAND_S)) latest.current.onOpened(domain);
+      if (clock.done) return;
+      frame = requestAnimationFrame(step); // ends with the trip, or with the cleanup below
+    };
+    frame = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(frame);
+      row.style.transition = `transform ${FLAT_BACK_MS}ms cubic-bezier(.4,0,.3,1)`;
+      row.style.transform = "";
+      const portal = latest.current.portal?.current;
+      if (portal) { portal.style.zIndex = ""; portal.style.clipPath = ""; portal.style.opacity = ""; placePortal(portal, 0, 0, 1); }
+    };
   }, [opening?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   // With a grand door, the subject doors stand either side of it (approved mock).
   const left = grand ? doors.slice(0, Math.ceil(doors.length / 2)) : doors, right = grand ? doors.slice(Math.ceil(doors.length / 2)) : [];
@@ -236,7 +312,9 @@ function FlatHallway({ doors, grand = null, opening, refused, onDoorTap, onOpene
         type="button"
         aria-label={`${door.domain} door`}
         data-state={state}
-        className={`sd-door sd-${look.kind}${isOpening ? " sd-open" : ""}`}
+        className={`sd-door sd-${look.kind}${isOpening ? " sd-open" : ""}${pressed === door.domain ? " sd-press" : ""}`}
+        onPointerDown={() => onDoorPress?.(door.domain)}
+        onPointerLeave={() => onDoorPress?.(null)}
         onClick={() => onDoorTap(door.domain)}
         style={{ ["--sd-c" as string]: look.color, ["--sd-side" as string]: look.side, width: `${look.w * 14}vmin`, height: `${look.h * 14}vmin` }}
       >
@@ -250,11 +328,10 @@ function FlatHallway({ doors, grand = null, opening, refused, onDoorTap, onOpene
       </button>
     );
   };
-  const order = [...left, ...right];
   return (
-    <div data-testid="subject-hallway-flat" className={`sd-hall${reduced ? " sd-rm" : ""}${opening ? " sd-flying" : ""}`}>
+    <div ref={hall} data-testid="subject-hallway-flat" className={`sd-hall${reduced ? " sd-rm" : ""}${opening && !reduced ? " sd-trip" : ""}`}>
       <style>{FLAT_CSS}</style>
-      <div className="sd-row" style={opening ? { transformOrigin: `${50 + (order.findIndex((door) => door.domain === opening.domain) - (order.length - 1) / 2) * 24}% 60%` } : undefined}>
+      <div className="sd-row">
         {left.map(renderDoor)}
         {grand ? (
           <div data-testid="grand-door" data-open={String(grand.open)} className={`sd-grand${grand.open ? " sd-gopen" : ""}${grand.finale ? " sd-finale" : ""}`}
@@ -274,31 +351,31 @@ function FlatHallway({ doors, grand = null, opening, refused, onDoorTap, onOpene
         ) : null}
         {right.map(renderDoor)}
       </div>
-      <div className="sd-flash" />
     </div>
   );
 }
 
+const FLAT_BACK_MS = 600;
+
 const FLAT_CSS = `
 .sd-hall{position:fixed;inset:0;z-index:30;overflow:hidden;background:radial-gradient(ellipse at 50% 30%,#fff3dc 0,#ffe7bd 55%,#e2a96d 100%);display:grid;place-items:center;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.sd-row{display:flex;gap:6vmin;align-items:flex-end;justify-content:center;transition:transform ${DOOR_FLIGHT_S}s cubic-bezier(.45,0,.75,.6) ${DOOR_OPEN_S}s}
-.sd-flying .sd-row{transform:scale(5)}
-.sd-rm .sd-row{transition:none}.sd-rm.sd-flying .sd-row{transform:none}
+.sd-row{display:flex;gap:6vmin;align-items:flex-end;justify-content:center}
 .sd-door{position:relative;border:0;padding:0;background:#9b6440;cursor:pointer;perspective:900px;box-shadow:0 1.2vmin 0 rgba(90,50,20,.35)}
 .sd-round{border-radius:50% 50% 1vmin 1vmin/30% 30% 1vmin 1vmin}.sd-pointed{border-radius:60% 60% 1vmin 1vmin/45% 45% 1vmin 1vmin}
 .sd-rect{border-radius:2vmin 2vmin 1vmin 1vmin}.sd-hatch{border-radius:1vmin;clip-path:polygon(0 18%,22% 0,78% 0,100% 18%,100% 100%,0 100%)}
 .sd-glow{position:absolute;inset:6%;border-radius:inherit;background:radial-gradient(circle at 50% 55%,#fffdf4,#ffd77a 60%,#ffa64d)}
-.sd-leaf{position:absolute;inset:6%;border-radius:inherit;background:var(--sd-c);display:grid;place-items:center;transform-origin:left center;transition:transform .9s cubic-bezier(.3,1.3,.5,1) .3s;box-shadow:inset 0 0 0 .8vmin rgba(255,255,255,.25)}
+.sd-leaf{position:absolute;inset:6%;border-radius:inherit;background:var(--sd-c);display:grid;place-items:center;transform-origin:left center;transform-style:preserve-3d;transition:transform .45s ease-in-out;box-shadow:inset 0 0 0 .8vmin rgba(255,255,255,.25)}
+.sd-leaf img,.sd-knob{backface-visibility:hidden}
 .sd-leaf img{width:70%;height:auto;background:#fffaf0;border-radius:50%;padding:6%;box-shadow:0 .6vmin 1.4vmin rgba(0,0,0,.2)}
 .sd-knob{position:absolute;right:10%;top:55%;width:1.8vmin;height:1.8vmin;border-radius:50%;background:#ffd34d}
-.sd-open .sd-leaf{transform:rotateY(-110deg)}
+.sd-trip .sd-door:not(.sd-open),.sd-trip .sd-grand{opacity:.35}.sd-door,.sd-grand{transition:opacity .5s ease-out}
+.sd-press .sd-leaf{transform:scale(.955) translateY(.4vmin);transition-duration:.1s}.sd-press .sd-knob{transform:rotate(40deg) scale(1.15)}.sd-press{box-shadow:0 1.2vmin 0 rgba(90,50,20,.35),0 0 4vmin 1vmin rgba(255,214,110,.9)}
+.sd-open .sd-leaf{transform:rotateY(-110deg);transition:transform .8s cubic-bezier(.35,-.25,.4,1.25)}
 .sd-rm .sd-leaf{transition:none}
 .sd-door[data-state="building"] .sd-leaf{filter:saturate(.55) brightness(.92)}
 .sd-door[data-state="locked"] .sd-leaf{filter:grayscale(.75) brightness(.8)}
 .sd-door-lock{position:absolute;left:50%;top:46%;width:7vmin;height:6vmin;margin-left:-3.5vmin;border-radius:1.2vmin;background:#ffd23f;box-shadow:0 -2.6vmin 0 -1.1vmin #d8dbe4,0 .6vmin 1.4vmin rgba(0,0,0,.35);pointer-events:none}
 .sd-shimmer{position:absolute;inset:6%;border-radius:inherit;pointer-events:none;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);background-size:250% 100%;opacity:.8}
-.sd-flash{position:absolute;inset:0;pointer-events:none;background:${DOOR_FLASH_BG};opacity:0;transition:opacity .5s ease-in ${(DOOR_OPEN_S + DOOR_FLIGHT_S - 0.55).toFixed(2)}s}
-.sd-flying .sd-flash{opacity:1}.sd-rm .sd-flash{transition:opacity .3s}
 .sd-grand{position:relative;width:30vmin;height:42vmin;border-radius:15vmin 15vmin 1vmin 1vmin;background:#e0ad2a;cursor:pointer;flex:none;box-shadow:0 0 0 1.4vmin #5a3399,0 1.2vmin 0 rgba(90,50,20,.35)}
 .sd-room{position:absolute;inset:5%;border-radius:inherit;overflow:hidden;background:radial-gradient(circle at 50% 75%,#fff6c8,#ffb3d9 45%,#9a6ae0 80%,#4a2e8f);display:grid;place-items:end center}
 .sd-present{position:relative;width:40%;height:28%;margin-bottom:8%;background:#7b4fd6;border-radius:1vmin;box-shadow:inset 0 0 0 .8vmin #ffd23f}
