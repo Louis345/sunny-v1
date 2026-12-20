@@ -117,6 +117,8 @@ describe("leaving the lesson silences it", () => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
     await openBonus();
     const frame = (await screen.findByTitle("Bonus")) as HTMLIFrameElement;
+    // The lesson listens once its effect has run (it also records the start then); a line sent before that is not heard.
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/start"))).toBe(true));
     await act(async () => {
       window.dispatchEvent(new MessageEvent("message", { data: { type: "bonus_say", id: 1, text: "Hop to the closest house." }, source: frame.contentWindow }));
     });

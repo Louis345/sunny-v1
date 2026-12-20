@@ -11,7 +11,9 @@ import type { TutorScreen } from "../utils/kioskScreenReport";
  */
 const curtains: Array<Record<string, unknown>> = [];
 let curtainBroken = false;
-vi.mock("/bonus/curtain/prize-reveal.js", () => ({
+// Slow on purpose: her tap comes while the glowing door is still loading the curtain. Two imports at once made vitest drop
+// this mock under load (2026-12-19); one shared load is the rule, and the first test checks that its curtain played.
+vi.mock("/bonus/curtain/prize-reveal.js", async () => (await new Promise((done) => setTimeout(done, 150)), {
   createPrizeReveal: () => ({ play: async (data: Record<string, unknown>) => { if (curtainBroken) throw new Error("curtain broke"); curtains.push(data); }, destroy: () => {} }),
 }));
 
@@ -89,6 +91,7 @@ describe("a practice set on her screen", () => {
     render(<BonusLayer childId="practice-child-a" inHallway onCompanion={onCompanion} onScreen={(s) => screens.push(s)} />);
     await openDoor();
     await screen.findByText("Round 67 to the nearest ten.");
+    expect(curtains).toHaveLength(1);
     // Her companion has the question (not an answer) on her screen record, and is not silenced as in a check.
     await waitFor(() => expect(screens.at(-1)).toEqual({ stage: "practice", question: "Round 67 to the nearest ten.", answered: 0, total: 10 }));
     expect(onCompanion).not.toHaveBeenCalledWith(expect.objectContaining({ moment: "check-open" }));

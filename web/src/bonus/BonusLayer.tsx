@@ -36,7 +36,10 @@ export function forgetBonusSessions(): void { bonusSessions.clear(); }
 
 type RevealApi = { play: (data: unknown) => Promise<void>; destroy: () => void };
 const CURTAIN_URL: string = "/bonus/curtain/prize-reveal.js"; // a static file in web/public, loaded at runtime
-const loadCurtain = () => import(/* @vite-ignore */ CURTAIN_URL) as Promise<{ createPrizeReveal: (h: HTMLElement) => RevealApi }>;
+type CurtainModule = { createPrizeReveal: (h: HTMLElement) => RevealApi };
+let curtainLoad: Promise<CurtainModule> | null = null;
+/** One load, shared by the glowing door and her tap; a failed one is tried again next time. */
+const loadCurtain = () => curtainLoad ??= (import(/* @vite-ignore */ CURTAIN_URL) as Promise<CurtainModule>).catch((error: unknown) => { curtainLoad = null; throw error; });
 async function playCurtain(data: unknown): Promise<void> {
   const mod = await Promise.race([loadCurtain(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error("curtain_timed_out")), ANSWER_LIMIT_MS))]);
   const host = document.createElement("div");
