@@ -76,6 +76,17 @@ export type FaceOffLineDeps = {
 const MODEL = process.env.SUNNY_COMPANION_TALK_MODEL ?? "claude-sonnet-5";
 const LANGUAGE_VOICE_MODEL = process.env.SUNNY_FACE_OFF_LANGUAGE_VOICE_MODEL ?? "eleven_v4";
 
+/**
+ * Which voice speaks her line. In another language she uses her own native voice for it when she has one, because a
+ * child who speaks that language hears an accent at once; otherwise her own voice, told which language it is.
+ */
+export function voiceFor(companion: { voiceId: string; voiceModelId?: string; languageVoices?: Record<string, string> }, language: string | undefined): { voiceId: string; modelId: string; languageCode?: string } {
+  const own = { voiceId: companion.voiceId, modelId: companion.voiceModelId ?? "eleven_multilingual_v2" };
+  if (!language) return own;
+  const native = companion.languageVoices?.[language];
+  return native ? { voiceId: native, modelId: "eleven_multilingual_v2" } : { voiceId: companion.voiceId, modelId: LANGUAGE_VOICE_MODEL, languageCode: language };
+}
+
 async function bufferOf(audio: unknown): Promise<Buffer> {
   if (Buffer.isBuffer(audio)) return audio;
   const chunks: Buffer[] = [];
@@ -90,12 +101,14 @@ const liveDeps: FaceOffLineDeps = {
     if (!apiKey) throw new Error("elevenlabs_api_key_missing");
     const companion = CompanionRegistry.getById(companionId), client = new ElevenLabsClient({ apiKey }), spoken = pronounceForTts(text);
     noteVoiceUsage({ kind: "tts", provider: "elevenlabs", characters: spoken.length });
-    // Another language: her own voice (so she still sounds like herself) on the newest multilingual model, told the language.
-    if (language) {
-      try { return await bufferOf(await client.textToSpeech.convert(companion.voiceId, { text: spoken, modelId: LANGUAGE_VOICE_MODEL, languageCode: language })); }
-      catch (error) { console.warn(` 🎮 [face-off] [voice] [language-model-refused] companion=${companionId} language=${language} using=default reason=${error instanceof Error ? error.message : String(error)}`); }
+    const chosen = voiceFor(companion, language);
+    try { return await bufferOf(await client.textToSpeech.convert(chosen.voiceId, { text: spoken, modelId: chosen.modelId, ...(chosen.languageCode && { languageCode: chosen.languageCode }) })); }
+    catch (error) {
+      if (!language) throw error;
+      // The language voice was refused: she still speaks, in her own voice.
+      console.warn(` 🎮 [face-off] [voice] [language-voice-refused] companion=${companionId} language=${language} using=own-voice reason=${error instanceof Error ? error.message : String(error)}`);
+      return bufferOf(await client.textToSpeech.convert(companion.voiceId, { text: spoken, modelId: companion.voiceModelId ?? "eleven_multilingual_v2" }));
     }
-    return bufferOf(await client.textToSpeech.convert(companion.voiceId, { text: spoken, modelId: companion.voiceModelId ?? "eleven_multilingual_v2" }));
   },
   about: (childId, companionId) => [formatCompanionChildFacts(readCompanionChildFacts(childId)), companionWorldLines(childId, companionId)].filter(Boolean).join("\n\n"),
 };

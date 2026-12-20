@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { faceOffFacts, faceOffLine, faceOffTeachItem, type FaceOffMoment } from "./faceOffLines";
+import { faceOffFacts, faceOffLine, faceOffTeachItem, voiceFor, type FaceOffMoment } from "./faceOffLines";
+import { CompanionRegistry } from "../prompts/companions/registry";
 
 /**
  * Companion swap: what a companion is handed for one moment of the face-off. Code hands her facts; the words are hers
@@ -87,5 +88,28 @@ describe("one companion's line", () => {
     await expect(faceOffLine({ ...input, moment: "teach" }, { write: async () => "x", voice, about: () => "" })).rejects.toThrow(/no facts/);
     await expect(faceOffLine(input, { write: async () => "  ", voice, about: () => "" })).rejects.toThrow(/said nothing/);
     expect(voice).not.toHaveBeenCalled();
+  });
+});
+
+describe("a companion's voice in another language", () => {
+  const own = { voiceId: "her-own", voiceModelId: "eleven_multilingual_v2" };
+
+  it("is her own voice in her own language", () => {
+    expect(voiceFor(own, undefined)).toEqual({ voiceId: "her-own", modelId: "eleven_multilingual_v2" });
+  });
+
+  it("is her native voice for that language when she has one, so a bilingual child hears it right", () => {
+    expect(voiceFor({ ...own, languageVoices: { ja: "her-japanese" } }, "ja")).toEqual({ voiceId: "her-japanese", modelId: "eleven_multilingual_v2" });
+  });
+
+  it("falls back to her own voice, told the language, when she has none for it", () => {
+    expect(voiceFor(own, "ja")).toMatchObject({ voiceId: "her-own", languageCode: "ja" });
+    expect(voiceFor({ ...own, languageVoices: { ja: "her-japanese" } }, "es")).toMatchObject({ voiceId: "her-own", languageCode: "es" });
+  });
+
+  it("no two of the main companions share a Japanese voice, so she can tell them apart in a face-off", () => {
+    const japanese = ["elli", "matilda", "hikari", "melty"].map((id) => CompanionRegistry.getById(id).languageVoices?.ja);
+    expect(japanese.every(Boolean)).toBe(true);
+    expect(new Set(japanese).size).toBe(japanese.length);
   });
 });
