@@ -32,3 +32,17 @@ it('keeps the last valid board during a temporary refresh failure and can recove
   expect(result.current.packet).toMatchObject({revision:2});
   expect(result.current.error).toBeNull();
 });
+
+it('a loaded board goes on screen only when applied, and never over a newer one',async()=>{
+  const reply=(revision:number)=>new Response(JSON.stringify({childId:'kid-a',revision}));
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(reply(1)).mockResolvedValueOnce(reply(2)).mockResolvedValueOnce(reply(3)));
+  const {result}=renderHook(()=>useChildExperiencePacket('kid-a',true));
+  await act(async()=>{});
+  let loaded:Awaited<ReturnType<typeof result.current.loadPacket>>=null;
+  await act(async()=>{loaded=await result.current.loadPacket();});
+  expect(loaded!.packet).toMatchObject({revision:2});
+  expect(result.current.packet).toMatchObject({revision:1});
+  await act(async()=>{await result.current.refreshPacket();});
+  act(()=>loaded!.apply());
+  expect(result.current.packet).toMatchObject({revision:3});
+});

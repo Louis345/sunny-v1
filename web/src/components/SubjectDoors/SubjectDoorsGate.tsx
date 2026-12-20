@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { HallwaySfx } from "./hallwaySfx";
+import type { AdventureBoardJson } from "../../../../src/shared/adventureBoardJson";
+import type { ChildExperiencePacket } from "../../../../src/profiles/childExperiencePacket";
+import type { LoadedPacket } from "../../hooks/useChildExperiencePacket";
+import { createDoorJourneySound, preloadDoorJourneySounds } from "../../utils/doorJourneySound";
+import { BoardArrivalContext, ENTRANCE_MS, type BoardArrival } from "../boardArrival";
 import { barLog, barSections, barFull, doorState, type SubjectDoor, type SurpriseRoom } from "../../../../src/shared/subjectDoor";
 import { REWARD_CATALOG } from "../../../../src/shared/itemLedger";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../NodeTreasureChest";
 import { prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
-import { DOOR_FLASH_BG, SubjectHallway, TestBar, type HallwayCompanion } from "./SubjectHallway";
+import { DoorPortal, placePortal, type PortalView } from "./DoorPortal";
+import { CALM_LAND_S, CROSSFADE_MS, LAND_S, TRIP_LIMIT_MS } from "./doorTrip";
+import type { DoorClaim } from "../../bonus/BonusLayer";
+import { SubjectHallway, TestBar, type HallwayCompanion } from "./SubjectHallway";
 
 import { SUBJECT_DOOR_OPENED_EVENT } from "../../utils/subjectDoorEvents";
 
@@ -53,7 +60,7 @@ export function subjectDoorFlags(facts: {
   return { inGame, waiting, houseButton: houseButtonDrawn(facts.subjects, inGame, waiting, facts.tutorDoor) };
 }
 
-export type SubjectDoorEvent = Record<string, unknown> & { action: "shown" | "chosen" | "home" | "refused" | "renderer" };
+export type SubjectDoorEvent = Record<string, unknown> & { action: "shown" | "chosen" | "home" | "refused" | "renderer" | "turned_back" };
 
 /** Surprise rooms already asked for this day on this kiosk: the server pays once a day; the kiosk asks once too. */
 const surpriseAsked = new Set<string>();
@@ -61,9 +68,14 @@ const surpriseAsked = new Set<string>();
 export const FINALE_MS = 3400;
 /** A beat in the hallway before a full bar asks for its surprise, so she sees her bar first. */
 const BAR_BEAT_MS = 900;
-/** After a door, her board fades in from the flight's light over this long (reduced motion: a short crossfade). */
-export const REVEAL_FADE_MS = 800;
-const REVEAL_FADE_RM_MS = 300;
+/** The doorway's view goes from over the board (the same picture, so only the buttons fade in) ; the landing's sparkles need a
+ * little longer. A waiting screen comes as the doorway, its light and the hallway fade off it together. */
+const ARRIVE_BOARD_MS = 200, SPARKLES_MS = 700, ARRIVE_WAITING_MS = 500;
+/** Leaving a board: its buttons fade under the same picture; then the hallway comes up. */
+const LEAVE_BOARD_MS = 200, HALLWAY_IN_MS = 300;
+/** How long the board's picture may take after the board itself is known; then the sky stays in the doorway. */
+const PICTURE_WAIT_MS = 1200;
+export type ArrivalKind = "board" | "waiting";
 
 type Props = {
   childId: string;
@@ -76,13 +88,20 @@ type Props = {
   /** Stops completed on the board on screen, for "stops done this visit" when she goes home. */
   completedStops: number;
   companion: HallwayCompanion | null;
-  refreshPacket: () => Promise<unknown>;
+  /** Reads her packet after a door opened; it goes on screen only at the end of the trip. */
+  loadPacket: () => Promise<LoadedPacket | null>;
+  /** Whether that packet opens onto a board or a waiting screen. */
+  arrivalKind?: (packet: ChildExperiencePacket) => ArrivalKind;
+  /** The board on her screen now, seen again through the door on her way home. */
+  board?: AdventureBoardJson | null;
+  /** She is on her way through a door, or back to her hallway: anything standing over the hallway steps aside. */
+  onTrip?: (on: boolean) => void;
+  /** Which kind of door she is at, shared with the tutor door: the first one accepted has it until she is done. */
+  doorClaim?: { current: DoorClaim };
   sendEvent: (event: SubjectDoorEvent) => void;
   /** The hallway is on screen (App draws no companion portrait then, DOOR-01). */
   onHallwayChange?: (shown: boolean) => void;
   getMouthLevel?: () => number;
-  /** A door is opening (the server said ok): the announcer's door line starts. */
-  onDoorOpening?: (domain: DoorDomain) => void;
   /** Today's surprise room as the server reports it; absent before the server sends it. */
   surpriseRoom?: SurpriseRoom | null;
   /** Her surprise chest opened in front of her (her companion can react to what it held). */
@@ -93,13 +112,32 @@ type Props = {
   children: ReactNode;
 };
 
-type Opening = { domain: DoorDomain; nonce: number };
+/** `crossfade`: no flight, because motion is reduced, the hallway has no such door, or she is already on a board. */
+type Opening = { domain: DoorDomain; nonce: number; crossfade?: boolean };
+type Trip = { domain: DoorDomain; via: "tap" | "voice"; loaded: LoadedPacket | null; kind: ArrivalKind; board: AdventureBoardJson | null };
+
+/** Resolves true once the board's picture can be drawn at once, false when it cannot be. */
+async function pictureDrawable(board: AdventureBoardJson | null): Promise<boolean> {
+  // The stops' pictures too, so none of them is decoded while it pops in; nothing waits for these.
+  for (const { thumbnailUrl } of board?.nodes ?? []) if (thumbnailUrl) { const stop = new Image(); stop.src = thumbnailUrl; }
+  const background = board?.theme.background;
+  if (background?.type !== "image") return Boolean(background);
+  try {
+    const image = new Image();
+    image.src = background.value;
+    await image.decode();
+    return true;
+  } catch (error) {
+    console.warn(" 🎮 [subject-door] [picture] [missing] showing=sky", error);
+    return false;
+  }
+}
 
 /**
  * Her subject doors (owner, 2026-12-01). Two or more subjects with a board: the hallway first, then the board she
  * picks; one subject: straight to her map, as before. The server alone decides whether a door opens.
  */
-export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, refreshPacket, sendEvent, onHallwayChange, getMouthLevel, onDoorOpening, surpriseRoom, onSurpriseChestOpened, tutorDoor = false, children }: Props) {
+export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, loadPacket, arrivalKind, board = null, onTrip, doorClaim, sendEvent, onHallwayChange, getMouthLevel, surpriseRoom, onSurpriseChestOpened, tutorDoor = false, children }: Props) {
   const doors = useMemo(() => hallwayDoors(subjects), [subjects]);
   // Her one bar to the tests (REPS-01): the big door and its gems follow it, never today's goals.
   const sections = useMemo(() => barSections(doors), [doors]);
@@ -117,10 +155,35 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
   const entryStops = useRef(completedStops);
   const sendRef = useRef(sendEvent);
   sendRef.current = sendEvent;
-  const doorOpeningRef = useRef(onDoorOpening);
-  doorOpeningRef.current = onDoorOpening;
   const current = subjects.find((door) => door.current)?.domain ?? null;
-  const showHallway = hasHallway && view === "hallway";
+  const ownClaim = useRef<DoorClaim>(null);
+  const claim = doorClaim ?? ownClaim;
+  // On her way home, the board stays until the hallway is drawn behind it: never an empty screen in between.
+  const [boardStays, setBoardStays] = useState(false);
+  const showHallway = hasHallway && view === "hallway" && !boardStays;
+  const [pressed, setPressed] = useState<DoorDomain | null>(null);
+  const [tripReady, setTripReady] = useState<ArrivalKind | null>(null);
+  /** The hallway fading off a waiting screen. */
+  const [leaving, setLeaving] = useState<Opening | null>(null);
+  /** One per landing, so the board she lands on is a new one and plays its entrance. */
+  const [landings, setLandings] = useState(0);
+  /** One per way home: a new hallway, even while the last one is still fading. */
+  const [visit, setVisit] = useState(0);
+  const [portal, setPortal] = useState<PortalView | null>(null);
+  const [arrival, setArrival] = useState<BoardArrival | null>(null);
+  const portalRef = useRef<HTMLDivElement | null>(null);
+  const trip = useRef<Trip | null>(null);
+  const tripLimit = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const latched = useRef<DoorDomain | null>(null);
+  const [onWay, setOnWay] = useState(false);
+  const [sound] = useState(createDoorJourneySound);
+  useEffect(() => {
+    preloadDoorJourneySounds().catch((error: unknown) => console.warn(" 🎮 [subject-door] [sound] [preload-failed]", error));
+    return () => { sound.cancel(); clearTimeout(tripLimit.current); if (claim.current === "subject") claim.current = null; };
+  }, [sound, claim]);
+  const onTripRef = useRef(onTrip);
+  onTripRef.current = onTrip;
+  useEffect(() => { onTripRef.current?.(onWay); }, [onWay]);
   const doorKey = doors.map((door) => `${door.domain}:${doorState(door)}`).join(",");
 
   useEffect(() => { onHallwayChange?.(showHallway); }, [onHallwayChange, showHallway]);
@@ -135,7 +198,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     // Shown once per visit to the hallway; a packet refresh with the same doors is the same visit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showHallway, childId]);
-  useEffect(() => { if (view === "board") entryStops.current = completedStops; }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (view === "board") entryStops.current = completedStops; }, [view, landings]); // eslint-disable-line react-hooks/exhaustive-deps
   // TUTOR-01: her tutor door is known only after the bonus answers; if it arrives before she chose any door (one subject
   // went straight to her board), her hallway opens, as it would have with the door known from the start.
   useEffect(() => {
@@ -149,30 +212,129 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
 
   const hasHallwayRef = useRef(hasHallway);
   hasHallwayRef.current = hasHallway;
-  const flightDoneRef = useRef<(domain: DoorDomain) => void>(() => undefined);
+  /** The board picture on her screen right now, if a board is what she sees. */
+  const onScreen = waiting || inGame ? null : board;
+  const now = { loadPacket, arrivalKind, doors, current, onScreen };
+  const propsRef = useRef(now);
+  propsRef.current = now;
+
+  /** Off her board to the hallway: its picture stays in front until the hallway is drawn, then stands in its doorway. */
+  const leaveBoard = useCallback(() => {
+    const { current: from, onScreen: picture } = propsRef.current;
+    setReturningFrom(from);
+    setOnWay(true); setOpening(null); setLeaving(null);
+    setVisit((count) => count + 1);
+    setArrival(null);
+    if (from) setPortal({ domain: from, board: picture, mode: "cover", ms: LEAVE_BOARD_MS });
+    setBoardStays(true);
+    setView("hallway");
+  }, []);
+  /** Her hallway stands still again: what stepped aside may come back. */
+  const settled = useCallback(() => { if (!trip.current) setOnWay(false); }, []);
+
+  const endTrip = useCallback(() => {
+    trip.current = null;
+    clearTimeout(tripLimit.current);
+    if (claim.current === "subject") claim.current = null;
+  }, [claim]);
+
+  /** Her board could not be read, or it is still the other subject's: never show that one; back to her doors. */
+  const turnBack = useCallback((reason: string) => {
+    if (!trip.current) return;
+    const { domain, via } = trip.current;
+    console.warn(` 🎮 [subject-door] [trip] [turned-back] child=${childId} domain=${domain} reason=${reason}`);
+    sendRef.current({ action: "turned_back", domain, via, reason });
+    sound.cancel();
+    endTrip();
+    setOpening(null); setPressed(null);
+    if (!hasHallwayRef.current) return;
+    if (viewRef.current === "board") leaveBoard();
+  }, [childId, endTrip, leaveBoard, sound]);
+
+  const refuse = useCallback((domain: DoorDomain, reason: string, via: "tap" | "voice" = "tap") => {
+    console.log(` 🎮 [subject-door] [refused] child=${childId} domain=${domain} via=${via} reason=${reason}`);
+    sendRef.current({ action: "refused", domain, via, reason });
+    setRefused({ domain, nonce: Date.now() });
+    if (trip.current) return; // a door her companion opened meanwhile goes on, with its sound
+    if (claim.current === "subject") claim.current = null;
+    sound.cancel();
+    setPressed(null);
+  }, [childId, claim, sound]);
+
   const choose = useCallback((domain: DoorDomain, via: "tap" | "voice", words?: string) => {
+    if (claim.current === "tutor") {
+      // She is at her tutor door: the server has switched, so her board waits behind this door for her next tap.
+      refuse(domain, "tutor_door_open", via);
+      propsRef.current.loadPacket().then((loaded) => loaded?.apply()).catch((error: unknown) => console.error(" 🎮 [subject-door] [refresh] [failed]", error));
+      return;
+    }
+    claim.current = "subject";
     chosenCount.current += 1;
     console.log(` 🎮 [subject-door] [chosen] child=${childId} domain=${domain} via=${via} order=${chosenCount.current}`);
     sendRef.current({ action: "chosen", domain, via, order: chosenCount.current, msToChoose: Date.now() - shownAt.current, ...(words ? { words } : {}) });
-    setReturningFrom(null);
-    doorOpeningRef.current?.(domain);
-    // No hallway to fly through (one subject): straight to the board.
-    if (!hasHallwayRef.current) { flightDoneRef.current(domain); return; }
-    setView("hallway");
-    setOpening({ domain, nonce: Date.now() });
-  }, [childId]);
+    const underWay = trip.current !== null, flies = hasHallwayRef.current;
+    const mine: Trip = { domain, via, loaded: null, kind: "waiting", board: null };
+    trip.current = mine;
+    clearTimeout(tripLimit.current);
+    tripLimit.current = setTimeout(() => { if (mine.loaded) landRef.current(); else turnBack("timed_out"); }, TRIP_LIMIT_MS);
+    setTripReady(null);
+    // The board and its picture load while the door swings, never after the trip.
+    propsRef.current.loadPacket()
+      .then(async (loaded) => {
+        if (trip.current !== mine) return;
+        const opened = loaded?.packet.subjects?.find((door) => door.current)?.domain;
+        if (!loaded || (opened && opened !== domain)) { turnBack(loaded ? `packet_is_${opened}` : "packet_unavailable"); return; }
+        mine.loaded = loaded;
+        const next = loaded.packet.activeSessionPlan?.adventureBoard ?? null;
+        mine.kind = propsRef.current.arrivalKind?.(loaded.packet) ?? (next ? "board" : "waiting");
+        if (flies && mine.kind === "board") {
+          // A slow picture holds her only so long, and still fades into the doorway if it comes before she lands.
+          const drawn = pictureDrawable(next).then((drawable) => {
+            if (!drawable || trip.current !== mine) return;
+            mine.board = next;
+            setPortal((shown) => (shown?.mode === "behind" ? { ...shown, domain, board: next } : shown));
+          });
+          await Promise.race([drawn, new Promise((resolve) => setTimeout(resolve, PICTURE_WAIT_MS))]);
+        }
+        if (trip.current !== mine) return;
+        console.log(` 🎮 [subject-door] [trip] [ready] child=${childId} domain=${domain} arrival=${mine.kind} picture=${mine.board ? "board" : "sky"}`);
+        if (flies) setTripReady(mine.kind); else landRef.current();
+      })
+      .catch((error: unknown) => { console.error(` 🎮 [subject-door] [trip] [failed] child=${childId} domain=${domain}`, error); if (trip.current === mine) turnBack("error"); });
+    // No hallway to fly through (one subject): straight to the board. Already flying: the view changes, not the flight.
+    if (!flies || underWay) return;
+    const crossfade = prefersReducedMotion() || viewRef.current === "board" || !propsRef.current.doors.some((door) => door.domain === domain);
+    setOnWay(true); setPressed(null); setReturningFrom(null);
+    sound.open();
+    placePortal(portalRef.current, 0, 0, 1);
+    setPortal(crossfade ? null : { domain, board: null, mode: "behind", ms: 0 });
+    setOpening({ domain, nonce: Date.now(), crossfade });
+  }, [childId, claim, refuse, sound, turnBack]);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  /** The hallway is drawn: the board in front of it goes. */
+  const hallwayReady = useCallback(() => {
+    setBoardStays(false);
+    setPortal((shown) => (shown ? { ...shown, mode: "behind" } : shown));
+  }, []);
 
-  const refuse = useCallback((domain: DoorDomain, reason: string) => {
-    console.log(` 🎮 [subject-door] [refused] child=${childId} domain=${domain} via=tap reason=${reason}`);
-    sendRef.current({ action: "refused", domain, via: "tap", reason });
-    setRefused({ domain, nonce: Date.now() });
-  }, [childId]);
+  /** The door answers her finger at once; it stays pressed while the server decides. */
+  const pressDoor = useCallback((domain: DoorDomain | null) => {
+    if (busy.current || trip.current || claim.current === "tutor") return;
+    // One latch for one touch: a finger leaves the door before its click comes.
+    if (domain) { sound.tap(); latched.current = domain; }
+    setPressed(domain);
+  }, [claim, sound]);
 
   const tapDoor = useCallback((domain: DoorDomain) => {
-    if (busy.current || opening) return;
+    if (busy.current || trip.current) return;
+    if (claim.current === "tutor") { refuse(domain, "tutor_door_open"); return; }
+    if (latched.current === domain) setPressed(domain); else pressDoor(domain);
+    latched.current = null;
+    claim.current = "subject";
     busy.current = true;
     fetch(`/api/child-experience/${encodeURIComponent(childId)}/subject`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ domain, via: "tap" }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ domain, via: "tap" }), signal: AbortSignal.timeout(15_000),
     })
       .then(async (response) => {
         const body = await response.json().catch(() => null) as { ok?: boolean; reason?: string } | null;
@@ -184,7 +346,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
         refuse(domain, "unreachable");
       })
       .finally(() => { busy.current = false; });
-  }, [childId, choose, opening, refuse]);
+  }, [childId, choose, claim, pressDoor, refuse]);
 
   // Her companion opened a door by voice: the server already switched; the kiosk plays the opening.
   useEffect(() => {
@@ -197,37 +359,64 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     return () => window.removeEventListener(SUBJECT_DOOR_OPENED_EVENT, onOpened);
   }, [choose]);
 
-  // The board's arrival has its own sound, a new place appearing (owner 2026-12-02).
-  const revealSfx = useRef(new HallwaySfx());
-  // SES-1209-01: the flight ends on full white-gold light; her board mounts under that same light, which fades away.
-  const [revealMs, setRevealMs] = useState<number | null>(null);
+  /** The end of the trip: her packet goes on screen under the picture she already sees, and the board arrives. */
+  const land = useCallback(() => {
+    const landed = trip.current;
+    if (!landed?.loaded) return;
+    endTrip();
+    landed.loaded.apply();
+    const flew = hasHallwayRef.current, onBoard = landed.kind === "board", shown = openingRef.current;
+    console.log(` 🎮 [subject-door] [board] [shown] child=${childId} domain=${landed.domain} arrival=${landed.kind}`);
+    // No picture of the new board to stand in for it: the hallway itself fades off what comes.
+    const fades = flew && viewRef.current === "hallway" && (!onBoard || Boolean(shown?.crossfade && !landed.board));
+    if (fades) setLeaving(shown); else setOpening(null);
+    setOnWay(false); setView("board");
+    if (!flew) return;
+    setLandings((count) => count + 1);
+    sound.land(landed.kind);
+    if (!fades) placePortal(portalRef.current, 0, 0, 1);
+    setPortal((view) => (view ? { ...view, mode: "leave", ms: onBoard ? ARRIVE_BOARD_MS : ARRIVE_WAITING_MS } : view));
+    setArrival(onBoard && !prefersReducedMotion() ? { onStop: (index) => sound.stopPop(index), onDone: () => setArrival(null) } : null);
+  }, [childId, endTrip, sound]);
+  const openingRef = useRef(opening);
+  openingRef.current = opening;
   useEffect(() => {
-    if (revealMs === null) return;
-    const timer = setTimeout(() => setRevealMs(null), revealMs);
+    if (!leaving) return;
+    const timer = setTimeout(() => { setLeaving(null); setOpening((open) => (open === leaving ? null : open)); }, ARRIVE_WAITING_MS);
     return () => clearTimeout(timer);
-  }, [revealMs]);
-  const flightDone = useCallback((domain: DoorDomain) => {
-    refreshPacket()
-      .catch((error: unknown) => console.error(` 🎮 [subject-door] [board] [refresh-failed] child=${childId} domain=${domain}`, error))
-      .finally(() => {
-        const fadeMs = hasHallwayRef.current ? (prefersReducedMotion() ? REVEAL_FADE_RM_MS : REVEAL_FADE_MS) : null;
-        console.log(` 🎮 [subject-door] [board] [shown] child=${childId} domain=${domain} reveal=${fadeMs ?? 0}ms`);
-        revealSfx.current.reveal();
-        setRevealMs(fadeMs);
-        setOpening(null);
-        setView("board");
-      });
-  }, [childId, refreshPacket]);
-  flightDoneRef.current = flightDone;
+  }, [leaving]);
+  const landRef = useRef(land);
+  landRef.current = land;
+  useEffect(() => {
+    if (portal?.mode !== "leave") return;
+    const timer = setTimeout(() => setPortal(null), portal.board ? SPARKLES_MS : portal.ms);
+    return () => clearTimeout(timer);
+  }, [portal]);
+  // A board that never mounted (a game opened straight away) cannot end its arrival: it ends here, so it plays only now.
+  useEffect(() => {
+    if (!arrival) return;
+    const timer = setTimeout(() => setArrival(null), ENTRANCE_MS + 1000);
+    return () => clearTimeout(timer);
+  }, [arrival]);
+  // No flight: what she sees stays until the new board's picture can fade in over it, and the board comes up under that.
+  useEffect(() => {
+    if (!opening?.crossfade || !trip.current) return;
+    if (!tripReady) { const timer = setTimeout(() => sound.fly(), CROSSFADE_MS * 2); return () => clearTimeout(timer); }
+    const picture = trip.current.board ?? (viewRef.current === "board" ? propsRef.current.onScreen : null);
+    if (picture) setPortal({ domain: opening.domain, board: picture, mode: "cover", ms: CROSSFADE_MS });
+    const timer = setTimeout(() => landRef.current(), picture ? CROSSFADE_MS : 0);
+    return () => clearTimeout(timer);
+  }, [opening, tripReady, sound]);
 
   const goHome = useCallback(() => {
     const stopsDone = Math.max(0, completedStops - entryStops.current);
     console.log(` 🎮 [subject-door] [home] child=${childId} from=${current ?? "none"} stopsDone=${stopsDone}`);
     sendRef.current({ action: "home", ...(current ? { from: current } : {}), stopsDone });
     if (waiting) { setWaitedOut(true); console.log(` 🎮 [subject-door] [home] [from-waiting] child=${childId} doors=${doors.length}`); }
-    setReturningFrom(current);
-    setView("hallway");
-  }, [childId, completedStops, current, waiting, doors.length]);
+    sound.cancel();
+    if (!hasHallway && !(waiting && doors.length)) return; // no doors to go home to
+    leaveBoard();
+  }, [childId, completedStops, current, hasHallway, leaveBoard, sound, waiting, doors.length]);
 
   // Her one bar, its gems and the grand door: the server counts and decides; the hallway shows and celebrates.
   const day = surpriseRoom?.day ?? new Date().toLocaleDateString("en-CA");
@@ -266,27 +455,45 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
   }, [childId, day, roomKey, surpriseRoom?.ready]);
   // The bar is full (the server says ready): after a beat for her bar to sparkle, ask once for the surprise room.
   useEffect(() => {
-    if (!showHallway || !surpriseRoom?.ready) return;
+    if (!showHallway || onWay || !surpriseRoom?.ready) return;
     const timer = setTimeout(askSurprise, prefersReducedMotion() ? 0 : BAR_BEAT_MS);
     return () => clearTimeout(timer);
-  }, [showHallway, surpriseRoom?.ready, askSurprise]);
+  }, [showHallway, onWay, surpriseRoom?.ready, askSurprise]);
 
-  if (showHallway) {
-    return (
+  // One tree for hallway, trip and board, so the doorway's view is the same element from the open door to her board.
+  return (
+    <BoardArrivalContext.Provider value={arrival}>
+      {portal ? <DoorPortal ref={portalRef} view={portal} /> : null}
+      {hasHallway && (view === "hallway" || leaving) ? (
+        <div className="sd-hallway" data-waiting={String(boardStays)} data-leaving={String(leaving !== null)}>
+          <style>{HALLWAY_CSS}</style>
+          <SubjectHallway
+            key={visit}
+            doors={doors}
+            grand={sections.length ? { gems: sections.map((section) => section.domain), full: sections.filter((section) => section.full).map((section) => section.domain), open: room.open, finale: room.finale } : null}
+            companion={companion}
+            opening={opening}
+            tripReady={tripReady !== null}
+            arriveAt={tripReady === "waiting" ? CALM_LAND_S : LAND_S}
+            portal={portalRef}
+            pressed={pressed}
+            refused={refused}
+            returningFrom={returningFrom}
+            onDoorPress={pressDoor}
+            onDoorTap={tapDoor}
+            onFly={() => sound.fly()}
+            onOpened={land}
+            onReady={hallwayReady}
+            onShut={() => sound.close()}
+            onSettled={settled}
+            onRenderer={(drawn, fps, level) => { sendRef.current({ action: "renderer", renderer: drawn, fps, level }); }}
+            getMouthLevel={getMouthLevel}
+          />
+        </div>
+      ) : null}
+      {showHallway ? (
       <>
-      <SubjectHallway
-        doors={doors}
-        grand={sections.length ? { gems: sections.map((section) => section.domain), full: sections.filter((section) => section.full).map((section) => section.domain), open: room.open, finale: room.finale } : null}
-        companion={companion}
-        opening={opening}
-        refused={refused}
-        returningFrom={returningFrom}
-        onDoorTap={tapDoor}
-        onOpened={flightDone}
-        onRenderer={(drawn, fps, level) => { sendRef.current({ action: "renderer", renderer: drawn, fps, level }); }}
-        getMouthLevel={getMouthLevel}
-      />
-      <TestBar childId={childId} sections={sections} />
+      <TestBar childId={childId} sections={sections} away={onWay} />
       {room.chest ? (
         <div data-testid="surprise-chest" className="fixed inset-0 z-40 grid place-items-center" style={{ background: "rgba(40,20,70,.45)" }}>
           <NodeTreasureChest {...chestFromServer(room.chest)} companionName={companion?.name}
@@ -312,23 +519,24 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
         </button>
       ) : null}
       </>
-    );
-  }
-  return (
-    <>
-      {children}
-      {houseButtonDrawn(subjects, inGame, waiting, hasTutorDoor) ? <HomeDoorButton onClick={goHome} /> : null}
-      {revealMs !== null ? (
-        <>
-          <style>{"@keyframes sd-board-reveal{from{opacity:1}to{opacity:0}}"}</style>
-          <div data-testid="board-reveal" aria-hidden="true" className="fixed inset-0"
-            style={{ zIndex: 80, pointerEvents: "none", background: DOOR_FLASH_BG, animationName: "sd-board-reveal",
-              animationDuration: `${revealMs}ms`, animationTimingFunction: "ease-out", animationFillMode: "forwards" }} />
-        </>
-      ) : null}
-    </>
+      ) : (
+        // Out of reach while she leaves it, so a touch on the fading board never opens anything.
+        <div key={landings} inert={onWay} style={{ display: "contents" }}>
+          {children}
+          {houseButtonDrawn(subjects, inGame, waiting, hasTutorDoor) ? <HomeDoorButton onClick={goHome} /> : null}
+        </div>
+      )}
+    </BoardArrivalContext.Provider>
   );
 }
+
+const HALLWAY_CSS = `
+.sd-hallway{position:fixed;inset:0;z-index:30;animation:sd-hallway-in ${HALLWAY_IN_MS}ms ease-out}
+.sd-hallway[data-waiting=true]{visibility:hidden;animation:none}
+.sd-hallway[data-leaving=true]{z-index:80;pointer-events:none;animation:sd-hallway-out ${ARRIVE_WAITING_MS}ms ease-in-out both}
+@keyframes sd-hallway-out{to{opacity:0}}
+@keyframes sd-hallway-in{from{opacity:0}to{opacity:1}}
+`;
 
 function HomeDoorButton({ onClick }: { onClick: () => void }) {
   return (

@@ -14,6 +14,8 @@ export type CompanionMoment = { moment: "door" | "reveal" | "bar" | "unlock" | "
 
 const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [${action}] ${result}`);
 const POLL_MS = 4000;
+/** How long her tap on the door may wait for an answer or the curtain (Law 2). */
+const ANSWER_LIMIT_MS = 8000;
 const MAX_POLLS = 150; // ten minutes of waiting for the tutor, then stop asking (Law 2)
 
 /**
@@ -26,14 +28,18 @@ const sessionKey = (childId: string, sessionId: string | null) => `${childId}:${
 /** Tests start each case from a fresh session. */
 export function forgetBonusSessions(): void { bonusSessions.clear(); }
 
+/** The kind of door she is at, shared by her tutor door and her subject doors: the first one accepted has it alone. */
+export type DoorClaim = "tutor" | "subject" | null;
+
 type RevealApi = { play: (data: unknown) => Promise<void>; destroy: () => void };
+const CURTAIN_URL: string = "/bonus/curtain/prize-reveal.js"; // a static file in web/public, loaded at runtime
+const loadCurtain = () => import(/* @vite-ignore */ CURTAIN_URL) as Promise<{ createPrizeReveal: (h: HTMLElement) => RevealApi }>;
 async function playCurtain(data: unknown): Promise<void> {
+  const mod = await Promise.race([loadCurtain(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error("curtain_timed_out")), ANSWER_LIMIT_MS))]);
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;inset:0;z-index:400;";
   document.body.appendChild(host);
   try {
-    const moduleUrl: string = "/bonus/curtain/prize-reveal.js"; // a static file in web/public, loaded at runtime
-    const mod = await import(/* @vite-ignore */ moduleUrl) as { createPrizeReveal: (h: HTMLElement) => RevealApi };
     const reveal = mod.createPrizeReveal(host);
     await reveal.play(data);
     reveal.destroy();
@@ -47,6 +53,9 @@ type Props = {
   sessionId?: string | null;
   /** Her hallway of doors is on screen: the tutor door is drawn there and nowhere else. */
   inHallway: boolean;
+  /** She is on her way through another door: the tutor door steps aside until she is back in the hallway. */
+  doorAway?: boolean;
+  doorClaim?: { current: DoorClaim };
   /** Every one of her homework doors is locked (recorded with each visit, for the 30-day check). */
   homeworkLocked?: boolean;
   onCompanion: (moment: CompanionMoment) => void;
@@ -58,13 +67,18 @@ type Props = {
 
 type CheckProgress = { answered: number; total: number } | "sheet";
 
-export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocked = false, onCompanion, onDoorChange, onScreen }: Props) {
+export function BonusLayer({ childId, sessionId = null, inHallway, doorAway = false, doorClaim, homeworkLocked = false, onCompanion, onDoorChange, onScreen }: Props) {
   const [view, setView] = useState<BonusView | null>(null);
   const [stage, setStage] = useState<Stage>("door");
   const key = sessionKey(childId, sessionId);
   const [resting, setResting] = useState(() => bonusSessions.get(key) === "resting");
   useEffect(() => { setResting(bonusSessions.get(key) === "resting"); }, [key]); // her next session wakes the door
   const polls = useRef(0);
+  const ownClaim = useRef<DoorClaim>(null);
+  const claim = doorClaim ?? ownClaim;
+  const release = useCallback(() => { if (claim.current === "tutor") claim.current = null; }, [claim]);
+  useEffect(() => release, [release]);
+  const [tapped, setTapped] = useState<"opening" | "shake" | null>(null);
   const inHallwayNow = useRef(inHallway);
   inHallwayNow.current = inHallway;
   const doorChange = useRef(onDoorChange);
@@ -80,7 +94,7 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
 
   const refresh = useCallback(async (): Promise<BonusView | null> => {
     try {
-      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}`);
+      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}`, { signal: AbortSignal.timeout(ANSWER_LIMIT_MS) });
       const next = (await res.json()) as BonusView;
       setView(next);
       return next;
@@ -107,6 +121,7 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
       if (cancelled || !next?.enabled) return;
       const look = tutorDoorLook(next, bonusSessions.get(key) === "resting");
       log("door", `[shown] state=${look ?? "off"} phase=${next.phase ?? "none"}${next.door?.nextAt ? ` next=${next.door.nextAt}` : ""}`);
+      if (look === "glowing") loadCurtain().catch((error: unknown) => console.warn(" 🎮 [bonus-layer] [curtain] [preload-failed]", error)); // ready before her tap
       if (look !== "glowing" || bonusSessions.has(key)) return;
       bonusSessions.set(key, "announced");
       const data = curtainData(next, "reveal");
@@ -119,6 +134,8 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
   const ceremonyPlaying = useRef(false);
   useEffect(() => {
     if (!shouldPlayPrizeCeremony(view, { onBoard: inHallway, playing: ceremonyPlaying.current }) || !view) return;
+    if (claim.current) { log("prize", `[held] ${claim.current} door first`); return; } // it plays when she is next in her hallway
+    claim.current = "tutor";
     ceremonyPlaying.current = true;
     const data = curtainData({ ...view, meter: view.meter ? { ...view.meter, unlocked: true } : view.meter }, "unlock");
     log("prize", `late-unlock ${view.prizeCeremonyId ?? ""}`);
@@ -128,8 +145,8 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
       .then(() => fetch(`/api/bonus/${encodeURIComponent(childId)}/ceremony-shown`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: view.prizeCeremonyId }) }))
       .then(() => refresh())
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [prize] [ack-failed]", error))
-      .finally(() => { ceremonyPlaying.current = false; });
-  }, [view, inHallway, childId, onCompanion, refresh, showCurtain]);
+      .finally(() => { ceremonyPlaying.current = false; release(); });
+  }, [view, inHallway, childId, claim, onCompanion, refresh, release, showCurtain]);
 
   // While the tutor builds her visit, check every few seconds (bounded): on the waiting screen, or with the door in view.
   useEffect(() => {
@@ -170,18 +187,33 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
   // Tap the door: the curtains show what she's practising for, then the work. A sleeping door stays shut.
   const tapDoor = useCallback(async () => {
     if (tutorDoorLook(view, resting) !== "glowing") { log("door", "[sleeping-tap]"); return; }
+    if (claim.current) {
+      log("door", `[tap-refused] ${claim.current} door first`);
+      if (claim.current === "subject") setTapped("shake");
+      return;
+    }
+    claim.current = "tutor";
+    setTapped("opening");
     void fetch(`/api/bonus/${encodeURIComponent(childId)}/door-opened`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ homeworkLocked }) })
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [door] [record-failed]", error));
     const next = (await refresh()) ?? view;
-    if (!next) return;
-    if (!inHallwayNow.current) { log("door", "[tap-ignored-off-hallway]"); return; } // a subject door opened while the tap loaded
+    setTapped(null);
+    if (!next) { release(); return; }
+    if (!inHallwayNow.current) { log("door", "[tap-ignored-off-hallway]"); release(); return; }
     const data = curtainData(next, "reveal");
     log("door", `[opened] phase=${next.phase ?? "none"} meter=${data.filled}/${data.total} homeworkLocked=${homeworkLocked}`);
     setStage("curtain");
     onCompanion({ moment: "reveal", prize: data.prizeName, filled: data.filled, total: data.total });
     await showCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [curtain] [failed]", error));
     go(next);
-  }, [childId, go, homeworkLocked, onCompanion, refresh, resting, showCurtain, view]);
+  }, [childId, go, homeworkLocked, onCompanion, refresh, release, resting, claim, showCurtain, view]);
+
+  // Back at the door after a visit: her other doors may open again.
+  const wasAway = useRef(false);
+  useEffect(() => {
+    if (stage === "door" && wasAway.current) release();
+    wasAway.current = stage !== "door";
+  }, [stage, release]);
 
   // Her way out of any bonus screen: back to her hallway, the door still there to come back to.
   const leave = useCallback(() => {
@@ -250,7 +282,7 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
   if (!view?.enabled) return null;
   return (
     <>
-      {inHallway && stage === "door" && look ? <TutorDoorButton state={look} onTap={() => void tapDoor()} /> : null}
+      {inHallway && stage === "door" && look ? <TutorDoorButton state={look} away={doorAway} tapped={tapped} onStill={() => setTapped((now) => (now === "shake" ? null : now))} onTap={() => void tapDoor()} /> : null}
       {stage === "check" && view.phase === "check" && view.items ? (
         <><BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onProgress={setCheckProgress} onDone={(result) => void afterCheck(result)} /><WayOut onLeave={leave} /></>
       ) : null}
@@ -263,12 +295,12 @@ export function BonusLayer({ childId, sessionId = null, inHallway, homeworkLocke
 }
 
 /** The tutor door: a picture door with a star, no words. Glowing: gold light and a bob. Sleeping: dim, with a moon. */
-function TutorDoorButton({ state, onTap }: { state: "glowing" | "sleeping"; onTap: () => void }) {
+function TutorDoorButton({ state, away, tapped, onStill, onTap }: { state: "glowing" | "sleeping"; away: boolean; tapped: "opening" | "shake" | null; onStill: () => void; onTap: () => void }) {
   const glowing = state === "glowing";
   return (
-    <button type="button" aria-label="tutor door" data-state={state} onClick={onTap} className="tutor-door"
-      style={{ position: "fixed", right: "5vw", bottom: "12vh", zIndex: 35, width: "17vmin", height: "27vmin", border: 0, padding: 0, background: "transparent", cursor: glowing ? "pointer" : "default" }}>
-      <style>{"@media (prefers-reduced-motion:no-preference){.tutor-door[data-state=glowing]{animation:tutorDoorBob 2.4s ease-in-out infinite}.tutor-door[data-state=glowing] .tutor-door-star{animation:tutorDoorStar 1.4s ease-in-out infinite;transform-origin:50px 36px}}@keyframes tutorDoorBob{50%{transform:translateY(-.8vmin)}}@keyframes tutorDoorStar{50%{transform:scale(1.12) rotate(8deg)}}"}</style>
+    <button type="button" aria-label="tutor door" data-state={state} data-opening={String(tapped === "opening")} data-shake={String(tapped === "shake")} onClick={onTap} onAnimationEnd={onStill} className="tutor-door"
+      style={{ position: "fixed", right: "5vw", bottom: "12vh", zIndex: 35, width: "17vmin", height: "27vmin", border: 0, padding: 0, background: "transparent", cursor: glowing ? "pointer" : "default", opacity: away ? 0 : 1, pointerEvents: away ? "none" : "auto", transition: "opacity .25s ease-out" }}>
+      <style>{"@media (prefers-reduced-motion:no-preference){.tutor-door[data-state=glowing]{animation:tutorDoorBob 2.4s ease-in-out infinite}.tutor-door[data-state=glowing] .tutor-door-star{animation:tutorDoorStar 1.4s ease-in-out infinite;transform-origin:50px 36px}}.tutor-door[data-opening=true]{scale:.93;filter:brightness(1.2)}.tutor-door[data-shake=true][data-state]{animation:tutorDoorShake .45s ease-in-out}@keyframes tutorDoorShake{20%,60%{transform:rotate(-4deg)}40%,80%{transform:rotate(4deg)}}@keyframes tutorDoorBob{50%{transform:translateY(-.8vmin)}}@keyframes tutorDoorStar{50%{transform:scale(1.12) rotate(8deg)}}"}</style>
       <svg viewBox="0 0 100 160" width="100%" height="100%" aria-hidden="true"
         style={{ filter: glowing ? "drop-shadow(0 0 2.4vmin rgba(255,214,90,.95))" : "saturate(.35) brightness(.7)" }}>
         <path d="M6 158 V52 Q6 6 50 6 Q94 6 94 52 V158Z" fill="#5a3399" />
