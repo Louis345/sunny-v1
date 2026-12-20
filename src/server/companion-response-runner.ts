@@ -227,6 +227,10 @@ export async function runCompanionResponseForSession(
   userMessage: string,
   source: "user" | "system" = "user",
 ): Promise<void> {
+    if (session.bonusCheckOpen) { // a tutor-door check: she works on her own, so no reply starts, whoever asks (12/19)
+      console.log(` 🎮 [companion] [reply] [held] reason=check_open source=${source}`);
+      return;
+    }
     if (source === "system" && (session.activeGameNarrationRequestId || session.pendingGameNarrationPlayback)) {
       console.log(" 🎮 [companion] [system-event] [skipped] reason=game_narration_owns_audio");
       return;
