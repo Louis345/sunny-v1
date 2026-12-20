@@ -168,7 +168,7 @@ export function describeSubjectDoorsForCompanion(doors: SubjectDoor[], opts: { d
   return ["[Her subjects: each has its own door and its own board]", ...rows].join("\n");
 }
 
-const DOOR_EVENT_ACTIONS = new Set(["shown", "chosen", "home", "refused", "renderer"]);
+const DOOR_EVENT_ACTIONS = new Set(["shown", "chosen", "home", "refused", "renderer", "turned_back"]);
 const short = (value: unknown, max = 200) => (typeof value === "string" && value.trim() ? value.replace(/\s+/g, " ").trim().slice(0, max) : undefined);
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined);
 

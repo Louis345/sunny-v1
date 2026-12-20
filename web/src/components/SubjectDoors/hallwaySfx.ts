@@ -5,7 +5,7 @@ type Tone = (f: number, f2: number | null, type: OscillatorType, t: number, d: n
 type Noise = (t: number, d: number, g: number, f1: number, f2: number, type?: BiquadFilterType) => void;
 
 /**
- * The hallway's sounds (approved mock, 2026-12-01), synthesized on the shared game-sound context at her chart's sensory
+ * The grand door's and the bar's sounds (approved mock, 2026-12-01; a subject door's trip is utils/doorJourneySound), synthesized on the shared game-sound context at her chart's sensory
  * volume (gameSfx is the one owner). The 3D hallway and the flat picture doors play the same sounds.
  */
 export class HallwaySfx {
@@ -32,25 +32,13 @@ export class HallwaySfx {
       });
     });
   }
-  click(): void { this.run("click", (tone, noise) => { tone(2200, 1300, "square", 0, 0.025, 0.035); noise(0, 0.04, 0.06, 3000, 5000, "highpass"); }); }
   rattle(): void { this.run("rattle", (tone, noise) => [0, 0.07, 0.14].forEach((t) => { tone(260, 200, "triangle", t, 0.04, 0.08); noise(t, 0.04, 0.05, 1800, 1400); })); }
   creak(): void { this.run("creak", (tone, noise) => { tone(75, 118, "sawtooth", 0, 0.9, 0.05); noise(0, 0.85, 0.08, 300, 1200); }); }
-  thud(): void { this.run("thud", (tone) => tone(130, 60, "sine", 0, 0.22, 0.2)); }
-  whoosh(up: boolean): void { this.run("whoosh", (_tone, noise) => noise(0, 1.1, 0.16, up ? 300 : 3000, up ? 4000 : 300)); }
+  whoosh(): void { this.run("whoosh", (_tone, noise) => noise(0, 1.1, 0.16, 300, 4000)); }
   /** A section of her one bar is full (and the surprise room's present opens). */
   goldChord(): void {
     this.run("gold", (tone) => { [60, 64, 67, 72, 76].forEach((m, i) => tone(hz(m), null, "triangle", i * 0.02, 1.8, 0.065)); tone(hz(48), null, "sine", 0, 1.5, 0.12);
       [84, 88, 91, 96, 100].forEach((m, i) => tone(hz(m), null, "sine", 0.15 + i * 0.06, 0.5, 0.05)); });
-  }
-  /** Her board appears after a door (owner 2026-12-02: "a magical sound when seeing the board, it's a new experience"):
-   *  a rising sparkle over a soft shimmer, then a warm landing chord. */
-  reveal(): void {
-    this.run("reveal", (tone, noise) => {
-      noise(0, 1.4, 0.05, 2500, 9000, "highpass");
-      [72, 76, 79, 84, 88, 91, 96].forEach((m, i) => tone(hz(m), null, "sine", i * 0.07, 0.7, 0.06));
-      [96, 100, 103, 108].forEach((m, i) => tone(hz(m), null, "triangle", 0.3 + i * 0.09, 0.35, 0.025));
-      [60, 67, 72, 76].forEach((m) => tone(hz(m), null, "triangle", 0.55, 1.6, 0.05));
-    });
   }
   /** The grand door swings open. */
   fanfare(): void {

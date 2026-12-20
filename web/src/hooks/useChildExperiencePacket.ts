@@ -6,9 +6,12 @@ export type ChildExperiencePacketState = {
   loading: boolean;
   error: string | null;
   refreshPacket: () => Promise<ChildExperiencePacket | null>;
+  /** Reads the packet without putting it on screen; `apply` does that. Null when the read failed. */
+  loadPacket: () => Promise<LoadedPacket | null>;
 };
+export type LoadedPacket = { packet: ChildExperiencePacket; apply: () => void };
 
-type ChildExperiencePacketSnapshot = Omit<ChildExperiencePacketState, "refreshPacket"> & {scope:string|null};
+type ChildExperiencePacketSnapshot = Omit<ChildExperiencePacketState, "refreshPacket" | "loadPacket"> & {scope:string|null};
 
 async function fetchPacket(childId: string): Promise<ChildExperiencePacket> {
   const controller = new AbortController();
@@ -33,11 +36,9 @@ export function useChildExperiencePacket(
     loading: false,
     error: null,
   });
-  const reloadRef = useRef<(() => Promise<ChildExperiencePacket | null>) | null>(null);
-  const refreshPacket = useCallback(
-    () => reloadRef.current?.() ?? Promise.resolve(null),
-    [],
-  );
+  const loadRef = useRef<(() => Promise<LoadedPacket | null>) | null>(null);
+  const loadPacket = useCallback(() => loadRef.current?.() ?? Promise.resolve(null), []);
+  const refreshPacket = useCallback(() => loadPacket().then((loaded) => { loaded?.apply(); return loaded?.packet ?? null; }), [loadPacket]);
 
   useEffect(() => {
     if (!scope) {
@@ -46,18 +47,21 @@ export function useChildExperiencePacket(
     }
 
     let cancelled = false;
-    let requestSequence = 0;
+    let requestSequence = 0, applied = 0;
     setState({ scope, packet: null, loading: true, error: null });
 
-    const loadPacket = () => {
+    const load = () => {
       const requestId = ++requestSequence;
       return fetchPacket(scope)
-      .then((packet) => {
-        if (!cancelled && requestId === requestSequence) {
+      .then((packet) => ({
+        packet,
+        // Never an older read over a newer one.
+        apply: () => {
+          if (cancelled || requestId < applied) return;
+          applied = requestId;
           setState((prev) => ({ ...prev, packet, loading: false, error: null }));
-        }
-        return packet;
-      })
+        },
+      }))
       .catch((err: unknown) => {
         console.warn(" 🎮 [child-experience] [refresh] [unavailable]", err);
         if (!cancelled && requestId === requestSequence) {
@@ -67,17 +71,17 @@ export function useChildExperiencePacket(
         return null;
       });
     };
-    reloadRef.current = loadPacket;
+    loadRef.current = load;
 
-    void loadPacket();
+    void refreshPacket();
 
     return () => {
       cancelled = true;
-      if (reloadRef.current === loadPacket) reloadRef.current = null;
+      if (loadRef.current === load) loadRef.current = null;
     };
-  }, [scope]);
+  }, [scope, refreshPacket]);
 
   return scope === state.scope
-    ? {packet:state.packet,loading:state.loading,error:state.error,refreshPacket}
-    : {packet:null,loading:Boolean(scope),error:null,refreshPacket};
+    ? {packet:state.packet,loading:state.loading,error:state.error,refreshPacket,loadPacket}
+    : {packet:null,loading:Boolean(scope),error:null,refreshPacket,loadPacket};
 }
