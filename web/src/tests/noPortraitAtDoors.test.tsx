@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SubjectDoorsGate } from "../components/SubjectDoors/SubjectDoorsGate";
+import type { ChildExperiencePacket } from "../../../src/profiles/childExperiencePacket";
 import type { SubjectDoor } from "../../../src/shared/subjectDoor";
 
 // DOOR-01 (human-caught, kiosk 2026-12-12): at the subject doors an empty companion portrait sat in the corner.
@@ -33,7 +34,7 @@ describe("DOOR-01: no companion portrait at the subject doors", { timeout: 10_00
     vi.stubGlobal("fetch", vi.fn());
     render(
       <SubjectDoorsGate childId="kid-a" subjects={[ready("spelling", true), ready("math")]} inGame={false} completedStops={0}
-        companion={null} refreshPacket={async () => null} sendEvent={() => {}} onHallwayChange={onHallwayChange}>
+        companion={null} loadPacket={async () => ({ packet: {} as ChildExperiencePacket, apply: () => {} })} sendEvent={() => {}} onHallwayChange={onHallwayChange}>
         <div>her map</div>
       </SubjectDoorsGate>,
     );
@@ -52,13 +53,13 @@ describe("DOOR-01: no companion portrait at the subject doors", { timeout: 10_00
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, domain: "math", switched: true }) }));
     render(
       <SubjectDoorsGate childId="kid-a" subjects={[ready("spelling", true), ready("math")]} inGame={false} completedStops={0}
-        companion={null} refreshPacket={async () => null} sendEvent={() => {}} onHallwayChange={onHallwayChange}>
+        companion={null} loadPacket={async () => ({ packet: {} as ChildExperiencePacket, apply: () => {} })} sendEvent={() => {}} onHallwayChange={onHallwayChange}>
         <div>her map</div>
       </SubjectDoorsGate>,
     );
     fireEvent.click(screen.getByRole("button", { name: "math door" }));
     await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 5000 });
-    expect(onHallwayChange).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(onHallwayChange).toHaveBeenLastCalledWith(false));
     // App re-renders the layer from that same state; the portrait has no other gate at the doors.
     expect(app).toContain("onHallwayChange={handleSubjectHallwayChange}");
   });

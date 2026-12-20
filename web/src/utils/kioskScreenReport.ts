@@ -1,9 +1,15 @@
 import type { ChildExperiencePacket } from "../../../src/profiles/childExperiencePacket";
 import type { PreparationWaitingReport } from "../components/AdventurePreparation/useAppAdventurePreparation";
 
+/**
+ * The tutor door's visible stage (12/19): a check sends only its progress, never its questions, answers or score sheet.
+ * A practice set (TUTOR-02) is not a check: it sends the question on her screen, never its answer.
+ */
+export type TutorScreen = { stage: "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice"; door?: "glowing" | "sleeping"; answered?: number; total?: number; question?: string };
+
 /** What the kiosk is showing, as reported to Sunny. The only description of the screen Elli receives. */
 export type KioskScreenReport = {
-  screen: "loading" | "unavailable" | "evaluation" | "waiting" | "board" | "activity" | "resting" | "hallway";
+  screen: "loading" | "unavailable" | "evaluation" | "waiting" | "board" | "activity" | "resting" | "hallway" | "tutor" | "session";
   boardId?: string;
   boardTitle?: string;
   nodeId?: string;
@@ -13,6 +19,7 @@ export type KioskScreenReport = {
   companionLook?: { outfit: string; accessory: string };
   /** Her board shows the home door back to her subject doors (2026-12-01). */
   homeDoor?: true;
+  tutor?: TutorScreen;
 };
 
 /** Mirrors the App's own render decisions, so the report names the screen the child actually sees. */
@@ -31,6 +38,10 @@ export function kioskScreenReport(input: {
   hallway?: boolean;
   /** Her board shows the home door to her subject doors. */
   homeDoor?: boolean;
+  /** What the tutor door layer shows: its door on the hallway, or a stage covering everything under it. */
+  tutor?: TutorScreen | null;
+  /** False outside the homework board (the talk session screen); the kiosk reports its screen in every mode. */
+  homeworkBoard?: boolean;
 }): KioskScreenReport {
   const report = screenReportOf(input);
   return input.companionLook ? { ...report, companionLook: input.companionLook } : report;
@@ -38,7 +49,9 @@ export function kioskScreenReport(input: {
 
 function screenReportOf(input: Parameters<typeof kioskScreenReport>[0]): KioskScreenReport {
   if (input.finished) return { screen: "resting" };
-  if (input.hallway && input.packet) return { screen: "hallway" };
+  if (input.homeworkBoard === false) return { screen: "session" };
+  if (input.tutor && input.tutor.stage !== "door") return { screen: "tutor", tutor: input.tutor };
+  if (input.hallway && input.packet) return input.tutor ? { screen: "hallway", tutor: input.tutor } : { screen: "hallway" };
   if (!input.packet) return { screen: input.packetLoading ? "loading" : "unavailable" };
   const board = input.packet.activeSessionPlan?.adventureBoard;
   const boardId = board?.boardId ? { boardId: board.boardId } : {};

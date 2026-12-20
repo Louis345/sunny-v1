@@ -13,7 +13,11 @@ const ALLOWED = new Set([
   "web/src/App.tsx",
   "web/src/tests/bonusFlow.test.ts",
   "web/src/tests/BonusWayOut.test.tsx",
-  "web/src/tests/BonusStarOnlyOnMap.test.tsx",
+  "web/src/tests/TutorDoor.test.tsx",
+  "web/src/tests/PracticeLoop.test.tsx",
+  "web/src/tests/tutorScreenReport.test.tsx",
+  // TUTOR-01: `valueReport --tutor-door` reads the bonus record (read-only); removing the bonus removes that one branch.
+  "src/scripts/valueReport.ts",
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {

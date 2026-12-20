@@ -1,0 +1,265 @@
+import {
+  BLIND_CHECK_SKILLS, checkpointBase, generateBlindCheck, generateFreshCheck, isBlindCheckpoint,
+  type BlindCheckItem, type BlindCheckSkill, type CheckpointId, type MasteryCheckpoint,
+} from "./blindCheck";
+import { bonusSkills, runCheckpoint, runId, withLessonsSetAside, type BonusPhase, type BonusState, type CheckRecord, type SkillPick, type TutorLoop } from "./bonusPhase";
+import { startRetention } from "./retention";
+import type { TutorDoor } from "../shared/subjectDoor";
+
+/**
+ * The tutor door (TUTOR-01, docs/tickets/session-2026-12-19/TUTOR-01-the-tutor-door.md). Pure: state in, facts out.
+ * Code owns the truth here: the mastery test's items, the pass rule, the 3-loop bound and the record (when the test is
+ * due is the meter's call, practiceLoop.ts; what follows a pass is retention.ts). The tutor owns the teaching: the skill,
+ * the lessons and their spacing.
+ */
+
+/** The pass rule (owner, 2026-12-19): at least 8 of 10, including at least 3 of the 4 word problems. */
+export const MASTERY_RULE = { right: 8, total: 10, wordRight: 3, wordTotal: 4 } as const;
+/** At most 3 loops on one skill in a run; then the tutor picks a different skill and the parent gets one alert (Law 2: bounded). */
+export const MAX_LOOPS_PER_SKILL = 3;
+
+export function masteryPassed(score: { right: number; farRight: number }): boolean {
+  return score.right >= MASTERY_RULE.right && score.farRight >= MASTERY_RULE.wordRight;
+}
+
+export const masteryCheckpoint = (loop: number, run = "r1"): CheckpointId => runCheckpoint(`mastery-${loop}` as MasteryCheckpoint, run);
+export const isMasteryCheckpoint = (checkpoint: string): boolean => /^mastery-\d+$/.test(checkpointBase(checkpoint));
+
+const runOf = (row: { runId?: string }) => row.runId ?? "r1";
+
+/** Her not-yets on a skill in one run (the run being taught unless another is named). */
+export const notYets = (state: BonusState, skill: BlindCheckSkill, run = runId(state)) =>
+  (state.loops ?? []).filter((row) => row.skill === skill && runOf(row) === run && row.outcome === "not-yet").length;
+
+/** Her loop on the skill being taught now: 1 + the tests on it in this run that were not yet a pass. */
+export function currentLoop(state: BonusState): number {
+  const skill = bonusSkills(state)?.taught;
+  return skill ? notYets(state, skill) + 1 : 1;
+}
+
+/** Skills that used all their loops in some run; the tutor's pick menu leaves them out. */
+export function exhaustedSkills(state: BonusState): BlindCheckSkill[] {
+  return BLIND_CHECK_SKILLS.filter((skill) => (state.loops ?? []).some((row) => row.skill === skill && notYets(state, skill, runOf(row)) >= MAX_LOOPS_PER_SKILL));
+}
+
+/** The comparison skill she already has: it stays the same, untaught, in every run. null = none yet (her first pick). */
+export function keptControl(state: BonusState): BlindCheckSkill | null {
+  const loops = state.loops ?? [];
+  const passed = state.retention ?? [];
+  return bonusSkills(state)?.control ?? loops[loops.length - 1]?.control ?? passed[passed.length - 1]?.control ?? null;
+}
+
+const everTaught = (state: BonusState): Set<BlindCheckSkill> =>
+  new Set([...(state.loops ?? []).map((row) => row.skill), ...(state.retention ?? []).map((row) => row.skill), ...(state.cycle ? [state.cycle.taughtSkill] : [])]);
+
+/**
+ * What the tutor may pick to teach: not a skill that used all its loops, not the comparison skill, and not a skill she
+ * passed, unless it has since missed a day-30 or day-60 check (TUTOR-02: "the tutor can pick the skill again").
+ */
+export function tutorMenu(state: BonusState): BlindCheckSkill[] {
+  const out = new Set<BlindCheckSkill>(exhaustedSkills(state));
+  const control = keptControl(state);
+  if (control) out.add(control);
+  // Records are oldest first, so the latest record of a skill decides.
+  const latest = new Map((state.retention ?? []).map((row) => [row.skill, row]));
+  for (const row of latest.values()) if (row.status === "mastered" || (row.status === "reviewing" && row.round === 1)) out.add(row.skill);
+  return BLIND_CHECK_SKILLS.filter((skill) => !out.has(skill));
+}
+
+/** What may be the untaught comparison skill: the one she has, always; with none yet, any skill that was never taught. */
+export function comparisonMenu(state: BonusState): BlindCheckSkill[] {
+  const control = keptControl(state);
+  if (control) return [control];
+  const taught = everTaught(state);
+  return BLIND_CHECK_SKILLS.filter((skill) => !taught.has(skill));
+}
+
+/** The tutor's pick starts the run's skill. Picking a passed skill again (after a miss) ends that skill's old reviews. */
+export function withPick(state: BonusState, pick: SkillPick): BonusState {
+  const retention = state.retention?.map((row) => (row.skill === pick.taught && row.status === "reviewing" ? { ...row, status: "retaught" as const, endedAt: pick.pickedAt } : row));
+  return { ...state, skills: pick, ...(retention ? { retention } : {}) };
+}
+
+/** Every question she has met on a check of this skill (any run), except the check being written. */
+export function checkPrompts(state: BonusState, skill: BlindCheckSkill, except?: CheckpointId): string[] {
+  const out: string[] = [];
+  for (const row of state.checks) {
+    if (row.skill !== skill || row.checkpoint === except) continue;
+    if (isBlindCheckpoint(row.checkpoint)) for (const item of generateBlindCheck({ childId: state.childId, skill, checkpoint: row.checkpoint }).items) out.push(item.prompt);
+    else for (const answer of row.answers) if (answer.prompt) out.push(answer.prompt);
+  }
+  return out;
+}
+
+/** The exact questions she missed on a mastery test of this skill, from her saved checks: no later test or practice shows one again. */
+export function missedPrompts(state: BonusState, skill: BlindCheckSkill): Set<string> {
+  const out = new Set<string>();
+  for (const row of state.checks) {
+    if (row.skill !== skill || !isMasteryCheckpoint(row.checkpoint)) continue;
+    for (const answer of row.answers) if (!answer.correct && answer.prompt) out.add(answer.prompt);
+  }
+  return out;
+}
+
+/**
+ * A check, written by code. The first run's day 0/7/14/30 checks are the blind checks as always; every other check (a
+ * mastery test, a day-30/60 check, any check of a later run) avoids every fact she met on an earlier check of this skill
+ * and in practice, and never repeats a question she missed on a test. The check being taken is never in state.checks
+ * while she takes it, and practice is closed while it is partway, so its items stay the same throughout.
+ */
+export function writeCheck(state: BonusState, skill: BlindCheckSkill, checkpoint: CheckpointId): { items: BlindCheckItem[]; reused: number; repeated: number } {
+  if (isBlindCheckpoint(checkpoint)) return { items: generateBlindCheck({ childId: state.childId, skill, checkpoint }).items, reused: 0, repeated: 0 };
+  const seen = new Set<string>([...(state.practice?.prompts[skill] ?? []), ...checkPrompts(state, skill, checkpoint)]);
+  return generateFreshCheck({ childId: state.childId, skill, checkpoint, seen, never: missedPrompts(state, skill) });
+}
+
+export const checkItems = (state: BonusState, skill: BlindCheckSkill, checkpoint: CheckpointId): BlindCheckItem[] => writeCheck(state, skill, checkpoint).items;
+
+/** Right in all, and the drill (near) and word-problem (far) parts on their own. */
+export function scoreCheck(answers: Array<{ correct: boolean; transfer?: "near" | "far" }>) {
+  const part = (kind: "near" | "far") => answers.filter((a) => a.transfer === kind);
+  return {
+    nearRight: part("near").filter((a) => a.correct).length, nearTotal: part("near").length,
+    farRight: part("far").filter((a) => a.correct).length, farTotal: part("far").length,
+  };
+}
+
+/** A check's score with its parts; an older record without transfers gets them from its regenerated blind items. */
+function recordScore(state: BonusState, record: CheckRecord) {
+  if (record.answers.some((a) => a.transfer) || !isBlindCheckpoint(record.checkpoint)) return { right: record.right, total: record.total, ...scoreCheck(record.answers) };
+  const kinds = new Map(generateBlindCheck({ childId: state.childId, skill: record.skill, checkpoint: record.checkpoint }).items.map((item) => [item.id, item.transfer]));
+  return { right: record.right, total: record.total, ...scoreCheck(record.answers.map((a) => ({ correct: a.correct, transfer: kinds.get(a.itemId) }))) };
+}
+
+/**
+ * Her mastery test is graded: the loop closes. Passed: the skill gets its own retention record, the run ends and the
+ * next one starts with nothing carried over (the tutor picks its skill; the routes grant the prize). Not yet: the bars
+ * reset on the same skill (lessons and practice sets both) and the tutor plans again; after MAX_LOOPS_PER_SKILL the run
+ * ends the same way without a retention record (exhausted = the routes raise the one parent alert). The comparison skill
+ * is kept in every case. A meter filled by practice alone has no cycle yet (TUTOR-02); the loop closes the same.
+ */
+export function closeLoop(state: BonusState, record: CheckRecord, now: Date): { state: BonusState; outcome: "passed" | "not-yet"; exhausted: boolean } {
+  const cycle = state.cycle;
+  const skills = bonusSkills(state);
+  if (!skills) throw new Error("tutor_door_no_skill_to_close");
+  const run = runId(state);
+  const startedAt = cycle?.startedAt ?? state.practice?.sets[0]?.finishedAt ?? now.toISOString();
+  const score = recordScore(state, record);
+  const outcome = masteryPassed(score) ? "passed" as const : "not-yet" as const;
+  const loop = currentLoop(state);
+  const lessonIds = new Set((cycle?.finished ?? []).map((row) => row.bonusId));
+  const row: TutorLoop = {
+    runId: run, skill: skills.taught, control: skills.control, loop, why: state.skills?.why ?? state.plan?.why ?? "",
+    startedAt, endedAt: now.toISOString(), outcome,
+    test: { checkpoint: record.checkpoint, ...score },
+    bets: state.bonuses.filter((b) => lessonIds.has(b.bonusId)).map((b) => ({ bonusId: b.bonusId, expectedScore: b.bet?.expectedScore ?? 0 })),
+    items: record.answers.map((a, index) => ({ position: index + 1, transfer: a.transfer ?? "near", correct: a.correct })),
+  };
+  const base: BonusState = { ...state, partial: null, cycle: null, plan: null, bonuses: withLessonsSetAside(state.bonuses, now.toISOString()), checks: [...state.checks, { ...record, ...score, runId: run }], loops: [...(state.loops ?? []), row] };
+  const exhausted = outcome === "not-yet" && notYets(base, skills.taught) >= MAX_LOOPS_PER_SKILL;
+  if (outcome === "not-yet" && !exhausted) {
+    const pick = { ...skills, why: state.skills?.why ?? row.why, pickedAt: state.skills?.pickedAt ?? startedAt };
+    return { state: { ...base, skills: pick, ...(state.practice ? { practice: { ...state.practice, sets: [] } } : {}) }, outcome, exhausted };
+  }
+  // The run is over: the next one has its own id, an empty meter, and no set, carried miss or lesson rule from this one.
+  const ended: BonusState = {
+    ...base, skills: null, noLesson: null, run: (state.run ?? 1) + 1,
+    ...(state.practice ? { practice: { ...state.practice, sets: [], open: null, carry: [] } } : {}),
+    ...(outcome === "passed" ? { retention: [...(state.retention ?? []), startRetention({ runId: run, skill: skills.taught, control: skills.control, passedAt: now.toISOString() })] } : {}),
+  };
+  return { state: ended, outcome, exhausted };
+}
+
+/**
+ * What the tutor gets about its earlier tests on this skill in this run: the score, drill vs word problem, and each
+ * question she missed with the answer she gave, from her saved checks (TUTOR-02). Those questions are never shown again.
+ */
+export function masteryMisses(state: BonusState) {
+  const skill = bonusSkills(state)?.taught;
+  return (state.loops ?? []).filter((row) => row.skill === skill && runOf(row) === runId(state)).map((row) => ({
+    loop: row.loop, skill: row.skill, passed: row.outcome === "passed",
+    right: row.test.right, total: row.test.total, nearRight: row.test.nearRight, nearTotal: row.test.nearTotal,
+    farRight: row.test.farRight, farTotal: row.test.farTotal, items: row.items,
+    missed: (state.checks.find((check) => check.skill === row.skill && check.checkpoint === row.test.checkpoint)?.answers ?? [])
+      .filter((a) => !a.correct && a.prompt)
+      .map((a) => ({ question: a.prompt!, herAnswer: a.response, kind: a.transfer === "far" ? "word problem" as const : "drill" as const })),
+  }));
+}
+
+/** The door's look: it glows when a visit is due, and sleeps (with when) when the next one is days away. */
+export function tutorDoorView(phase: BonusPhase | { phase: "building" | "not-ready" }): TutorDoor {
+  if (phase.phase === "waiting") return { state: "sleeping", nextAt: phase.nextAt };
+  if (phase.phase === "complete" || phase.phase === "not-ready") return { state: "sleeping" };
+  return { state: "glowing" };
+}
+
+// ---- valueReport --tutor-door: is it long-term skill, not a good day? ----
+
+type Gain = { taught: number; control: number; gain: number; wordGain: number | null; drillOnly: boolean };
+export type TutorDoorReport = {
+  childId: string;
+  skills: { taught: BlindCheckSkill; control: BlindCheckSkill } | null;
+  why: string | null;
+  loops: Array<Pick<TutorLoop, "loop" | "skill" | "control" | "why" | "outcome" | "bets" | "test" | "startedAt" | "endedAt"> & { meanBet: number | null }>;
+  /** Each skill she passed, oldest first; the gains are from the first day-30 and day-60 checks after the pass. */
+  retention: Array<{ runId: string; skill: BlindCheckSkill; control: BlindCheckSkill; passedAt: string; status: string; round: number; reviews: number; day30: Gain | null; day60: Gain | null }>;
+  /** The 30-day check: days she opened the tutor door, and of those, days her homework doors were all locked. */
+  doorDays: { opened: number; homeworkLocked: number };
+};
+
+export function tutorDoorReport(state: BonusState, events: Array<Record<string, unknown>> = []): TutorDoorReport {
+  const opens = events.filter((e) => e.type === "tutor_door_opened" && typeof e.at === "string");
+  const days = (rows: typeof opens) => new Set(rows.map((e) => String(e.at).slice(0, 10))).size;
+  const loops = (state.loops ?? []).map(({ loop, skill, control, why, outcome, bets, test, startedAt, endedAt }) => ({
+    loop, skill, control, why, outcome, bets, test, startedAt, endedAt,
+    meanBet: bets.length ? Math.round((bets.reduce((sum, bet) => sum + bet.expectedScore, 0) / bets.length) * 10) / 10 : null,
+  }));
+  const find = (skill: BlindCheckSkill, checkpoint: CheckpointId) => state.checks.find((row) => row.skill === skill && row.checkpoint === checkpoint);
+  // gain = (taught at day N after the pass - taught at day 0) - (untaught at day N - untaught at day 0); the word problems on their own.
+  const gainAt = (passed: { runId: string; skill: BlindCheckSkill; control: BlindCheckSkill }, base: "retain30" | "retain60"): Gain | null => {
+    const checkpoint = runCheckpoint(base, passed.runId);
+    const t0 = find(passed.skill, runCheckpoint("day0", passed.runId)), c0 = find(passed.control, "day0"), tN = find(passed.skill, checkpoint), cN = find(passed.control, checkpoint);
+    if (!t0 || !c0 || !tN || !cN) return null;
+    const gain = (tN.right - t0.right) - (cN.right - c0.right);
+    const parts = [t0, c0, tN, cN].map((row) => recordScore(state, row));
+    const known = parts.every((part) => part.farTotal > 0);
+    const wordGain = known ? (parts[2]!.farRight - parts[0]!.farRight) - (parts[3]!.farRight - parts[1]!.farRight) : null;
+    return { taught: tN.right, control: cN.right, gain, wordGain, drillOnly: gain > 0 && wordGain !== null && wordGain <= 0 };
+  };
+  return {
+    childId: state.childId,
+    skills: bonusSkills(state),
+    why: state.skills?.why ?? null,
+    loops,
+    doorDays: { opened: days(opens), homeworkLocked: days(opens.filter((e) => e.homeworkLocked === true)) },
+    retention: (state.retention ?? []).map((row) => ({
+      runId: row.runId, skill: row.skill, control: row.control, passedAt: row.passedAt, status: row.status, round: row.round, reviews: row.reviews.length,
+      day30: gainAt(row, "retain30"), day60: gainAt(row, "retain60"),
+    })),
+  };
+}
+
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+
+export function renderTutorDoorReport(report: TutorDoorReport): string {
+  const lines = [`# Tutor door: ${report.childId}`, ""];
+  lines.push(report.skills ? `Skill now: ${report.skills.taught} (untaught comparison: ${report.skills.control})${report.why ? `. Why: ${report.why}` : ""}` : "Skill now: not picked yet");
+  lines.push("", "| loop | skill | why | outcome | test | drill | word problems | tutor's bets (mean) |", "|---|---|---|---|---|---|---|---|");
+  for (const row of report.loops) {
+    lines.push(`| ${row.loop} | ${row.skill} | ${row.why.replace(/\|/g, "/").slice(0, 120)} | ${row.outcome} | ${row.test.right}/${row.test.total} | ${row.test.nearRight}/${row.test.nearTotal} | ${row.test.farRight}/${row.test.farTotal} | ${row.bets.map((b) => b.expectedScore).join(", ") || "none"} (${row.meanBet ?? "n/a"}) |`);
+  }
+  if (!report.loops.length) lines.push("| - | - | - | no mastery test yet | - | - | - | - |");
+  lines.push("");
+  if (!report.retention.length) lines.push("Retention: no pass yet, so no day 30 or day 60 check.");
+  for (const r of report.retention) {
+    lines.push(`Retention after the pass on ${r.passedAt.slice(0, 10)} (${r.skill} taught, ${r.control} untaught; ${r.status}, round ${r.round}, ${r.reviews} review(s)):`);
+    for (const [label, gain] of [["Day 30", r.day30], ["Day 60", r.day60]] as const) {
+      lines.push(gain
+        ? `- ${label}: retention gain ${signed(gain.gain)} (taught ${gain.taught}/10, untaught ${gain.control}/10); word problems ${gain.wordGain === null ? "not known" : signed(gain.wordGain)}${gain.drillOnly ? " FLAG: drill gain with no word-problem gain" : ""}`
+        : `- ${label}: not taken yet (too early to judge).`);
+    }
+  }
+  lines.push("", `Door: opened on ${report.doorDays.opened} day(s); ${report.doorDays.homeworkLocked} of them with every homework door locked.`);
+  lines.push("", "Not in this report: her graded school work on the skill after the pass (from intake).");
+  return lines.join("\n");
+}

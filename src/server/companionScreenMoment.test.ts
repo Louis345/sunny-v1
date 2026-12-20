@@ -1,0 +1,97 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import WebSocket from "ws";
+
+vi.mock("../agents/elli/run", () => ({ runAgent: vi.fn(async () => "") }));
+
+import { runAgent } from "../agents/elli/run";
+import { handleGameEventForSession } from "./game-event-handler";
+import { SessionManager } from "./session-manager";
+
+/**
+ * Lab invariant (child session at the tutor door, December 2026): system moments (tutor door glowing, curtain, a shut
+ * subject door tapped) reached her companion through the child-speech pipeline. The human caught it because the
+ * companion ignored the curtain she had just watched open and kept talking about an old board. Logs did not flag it:
+ * they printed each moment as the child's own line ("<child>: [board_event] ..."), so it looked like a normal accepted
+ * turn, and when the companion was asleep it was logged as ambient room talk, which is a normal drop. The AI lab missed
+ * it because every moment test stopped at "handleEndOfTurn was called"; none followed the text into the transcript,
+ * the room-talk buffer or the next turn's context. Rule: a system moment is a fact on the screen record, never her
+ * words; it rides with the screen report it happened on until that report moves to another surface or stage.
+ */
+const HEADER = "[Just happened on her screen]";
+const door = { type: "bonus_event", moment: "door", prize: "Lantern Kite", filled: 1, total: 3 };
+const refused = { type: "subject_door", action: "refused", domain: "math", via: "tap", reason: "board_building" };
+
+function session(presence: "summoned" | "collapsed") {
+  const s = new SessionManager({ readyState: WebSocket.OPEN, OPEN: WebSocket.OPEN, send: vi.fn() } as unknown as WebSocket, "creator");
+  const h = s as any;
+  h.companionPresence = presence;
+  h.companionInteractionMode = "conversation";
+  h.updateScreenReport({ screen: "hallway", tutor: { stage: "door", door: "glowing" } });
+  return h;
+}
+const userText = (h: any) => JSON.stringify([
+  h.conversationHistory.filter((m: { role: string }) => m.role === "user"),
+  h.roomTalk.lines(),
+  h.turnSM.consumePendingTranscript?.() ?? null,
+]);
+const logged = (log: ReturnType<typeof vi.spyOn>) => log.mock.calls.map((call) => call.map(String).join(" ")).join("\n");
+
+describe("a system moment is a fact on her screen, never her words", () => {
+  afterEach(() => { vi.mocked(runAgent).mockClear(); vi.restoreAllMocks(); });
+
+  it("awake: her companion gets a system turn, nothing is her speech, and her next turn still carries the moment", async () => {
+    const log = vi.spyOn(console, "log");
+    const h = session("summoned");
+    handleGameEventForSession(h, door);
+    await vi.waitFor(() => expect(runAgent).toHaveBeenCalledOnce());
+    expect(vi.mocked(runAgent).mock.calls[0]![0].source).toBe("system");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(userText(h)).not.toContain("board_event");
+    expect(logged(log)).not.toMatch(/💬 .*board_event/);
+    expect(h.buildCurrentBoardContextForTurn("what is that?")).toContain(`${HEADER}\nHer tutor door in the hallway`);
+  });
+
+  it("asleep: nothing is room talk or her speech, and the moment is in her context when she wakes", async () => {
+    const log = vi.spyOn(console, "log");
+    const h = session("collapsed");
+    handleGameEventForSession(h, refused);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(runAgent).not.toHaveBeenCalled();
+    expect(userText(h)).not.toContain("board_event");
+    expect(logged(log)).not.toMatch(/ambient|💬 .*board_event/);
+    const context = h.buildCurrentBoardContextForTurn("Elli, why won't it open?");
+    const screenAt = context.indexOf("[Screen: what the child sees");
+    expect(screenAt).toBeGreaterThanOrEqual(0);
+    expect(context.indexOf(HEADER)).toBeGreaterThan(screenAt);
+    expect(context).toContain("She tapped her math door");
+  });
+
+  it("the moment stays while the same screen is reported again, and is gone once her screen moves to another stage", () => {
+    const h = session("collapsed");
+    handleGameEventForSession(h, door);
+    h.updateScreenReport({ screen: "hallway", tutor: { stage: "door", door: "glowing" } });
+    expect(h.buildCurrentBoardContextForTurn("hi")).toContain(HEADER);
+    h.updateScreenReport({ screen: "tutor", tutor: { stage: "curtain" } });
+    expect(h.buildCurrentBoardContextForTurn("hi")).not.toContain(HEADER);
+  });
+
+  it("a newer moment replaces the older one", () => {
+    const h = session("collapsed");
+    handleGameEventForSession(h, door);
+    handleGameEventForSession(h, refused);
+    const context = h.buildCurrentBoardContextForTurn("hi");
+    expect(context).toContain("She tapped her math door");
+    expect(context).not.toContain("Her tutor door in the hallway");
+  });
+
+  it("an open tutor check: a moment never wakes her companion", async () => {
+    const h = session("summoned");
+    handleGameEventForSession(h, { type: "bonus_event", moment: "check-open" });
+    h.companionPresence = "summoned"; // even if something summoned her during the check
+    handleGameEventForSession(h, { type: "bonus_event", moment: "bar", prize: "Lantern Kite", filled: 2, total: 3 });
+    handleGameEventForSession(h, refused);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(runAgent).not.toHaveBeenCalled();
+    expect(userText(h)).not.toContain("board_event");
+  });
+});

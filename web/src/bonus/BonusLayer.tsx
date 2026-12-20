@@ -1,37 +1,51 @@
+import type { DoorClaim } from "../components/SubjectDoors/doorTrip";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, practiceAnswer, shouldOpenCurtains, shouldPlayPrizeCeremony, starAction, type BonusView } from "./bonusFlow";
+import type { TutorScreen } from "../utils/kioskScreenReport";
+import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doorAction, lessonOf, masteryCurtain, practiceAnswer, shouldPlayPrizeCeremony, tutorDoorLook, type BonusView, type SessionDone } from "./bonusFlow";
 
 /**
- * The bonus experiment on top of her board (docs/tickets/bonus-node-ticket.md), in the owner's order (2026-12-09):
- * after her first stop, a beam drops a bonus star onto the board; tapping it opens the curtains on the prize
- * and the bars she has lit; then the work (blind check or the tutor's lesson); then the curtains again with one
- * more bar lit. It never edits the board; it only talks to /api/bonus. Off unless the server enables it.
+ * The tutor door (TUTOR-01, docs/tickets/session-2026-12-19/TUTOR-01-the-tutor-door.md): a third door in her hallway,
+ * beside the subject doors. It glows while a tap would open something for her and sleeps (moon) otherwise. A tap shows
+ * the stage (the prize and the bars she has lit; the big curtain show plays once per prize), then the work. TUTOR-02
+ * (docs/tickets/session-2026-12-19/TUTOR-02-practice-as-much-as-she-wants.md): at most one check or test and one tutor
+ * lesson per session; every other tap is a practice set, as many as she wants. It never edits a board; it only talks to
+ * /api/bonus. Off unless the server enables it.
  */
-type Stage = "hidden" | "star" | "curtain" | "check" | "waiting" | "lesson";
-export type CompanionMoment = { moment: "star" | "reveal" | "bar" | "unlock"; prize: string; filled: number; total: number };
+type Stage = "door" | "curtain" | "check" | "waiting" | "lesson" | "practice";
+export type CompanionMoment = { moment: "door" | "reveal" | "progress" | "bar" | "wrapped" | "unlock" | "passed" | "not-yet"; prize: string; filled: number; total: number; /** She already owns the prize: nothing new is promised. */ owned?: boolean } | { moment: "check-open" | "check-closed" };
 
 const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [${action}] ${result}`);
+/** Told to her companion only when it is so: she already owns the prize, so nothing new is promised. */
+const ownedFact = (data: { owned: boolean }): { owned?: true } => (data.owned ? { owned: true } : {});
 const POLL_MS = 4000;
+/** How long her tap on the door may wait for an answer or the curtain (Law 2). */
+const ANSWER_LIMIT_MS = 8000;
 const MAX_POLLS = 150; // ten minutes of waiting for the tutor, then stop asking (Law 2)
 
 /**
- * Once per session, outside the component (BONUS-01): going to her doors and back draws the layer again, and that must
- * not beam or announce the star a second time, nor bring it back after her one check. Keyed by child and her voice
- * session id (the kiosk page is not reloaded between sessions, and her next session brings the star back).
+ * Once per session, outside the component (BONUS-01): drawing the hallway again must not announce the door a second
+ * time, nor offer a second check or lesson. Keyed by child and her voice session id (the kiosk page is not reloaded
+ * between sessions, and her next session starts fresh).
  */
-const bonusSessions = new Map<string, "beamed" | "resting">();
+type SessionMemory = SessionDone & { announced: boolean };
+const bonusSessions = new Map<string, SessionMemory>();
+const FRESH_SESSION: SessionMemory = { announced: false, check: false, lesson: false };
 const sessionKey = (childId: string, sessionId: string | null) => `${childId}:${sessionId ?? "no-session"}`;
 /** Tests start each case from a fresh session. */
 export function forgetBonusSessions(): void { bonusSessions.clear(); }
 
 type RevealApi = { play: (data: unknown) => Promise<void>; destroy: () => void };
+const CURTAIN_URL: string = "/bonus/curtain/prize-reveal.js"; // a static file in web/public, loaded at runtime
+type CurtainModule = { createPrizeReveal: (h: HTMLElement) => RevealApi };
+let curtainLoad: Promise<CurtainModule> | null = null;
+/** One load, shared by the glowing door and her tap; a failed one is tried again next time. */
+const loadCurtain = () => curtainLoad ??= (import(/* @vite-ignore */ CURTAIN_URL) as Promise<CurtainModule>).catch((error: unknown) => { curtainLoad = null; throw error; });
 async function playCurtain(data: unknown): Promise<void> {
+  const mod = await Promise.race([loadCurtain(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error("curtain_timed_out")), ANSWER_LIMIT_MS))]);
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;inset:0;z-index:400;";
   document.body.appendChild(host);
   try {
-    const moduleUrl: string = "/bonus/curtain/prize-reveal.js"; // a static file in web/public, loaded at runtime
-    const mod = await import(/* @vite-ignore */ moduleUrl) as { createPrizeReveal: (h: HTMLElement) => RevealApi };
     const reveal = mod.createPrizeReveal(host);
     await reveal.play(data);
     reveal.destroy();
@@ -40,16 +54,70 @@ async function playCurtain(data: unknown): Promise<void> {
   }
 }
 
-export function BonusLayer({ childId, sessionId = null, ready, onCompanion }: { childId: string; sessionId?: string | null; ready: boolean; onCompanion: (moment: CompanionMoment) => void }) {
+type Props = {
+  childId: string;
+  sessionId?: string | null;
+  /** Her hallway of doors is on screen: the tutor door is drawn there and nowhere else. */
+  inHallway: boolean;
+  /** She is on her way through another door: the tutor door steps aside until she is back in the hallway. */
+  doorAway?: boolean;
+  doorClaim?: { current: DoorClaim };
+  /** Every one of her homework doors is locked (recorded with each visit, for the 30-day check). */
+  homeworkLocked?: boolean;
+  onCompanion: (moment: CompanionMoment) => void;
+  /** Whether she has a tutor door at all (the bonus is on for her): the hallway shows even with one subject then. */
+  onDoorChange?: (on: boolean) => void;
+  /** What this layer shows right now, for the kiosk's one screen report (12/19); null when it shows nothing. */
+  onScreen?: (screen: TutorScreen | null) => void;
+};
+
+type CheckProgress = { answered: number; total: number } | "sheet";
+
+export function BonusLayer({ childId, sessionId = null, inHallway, doorAway = false, doorClaim, homeworkLocked = false, onCompanion, onDoorChange, onScreen }: Props) {
   const [view, setView] = useState<BonusView | null>(null);
-  const [stage, setStage] = useState<Stage>(() => (bonusSessions.get(sessionKey(childId, sessionId)) === "beamed" ? "star" : "hidden"));
+  const [stage, setStage] = useState<Stage>("door");
+  const key = sessionKey(childId, sessionId);
+  const [done, setDone] = useState<SessionMemory>(() => bonusSessions.get(key) ?? FRESH_SESSION);
+  useEffect(() => { setDone(bonusSessions.get(key) ?? FRESH_SESSION); }, [key]); // her next session starts fresh
+  const remember = useCallback((what: Partial<SessionMemory>) => {
+    const next = { ...(bonusSessions.get(key) ?? FRESH_SESSION), ...what };
+    bonusSessions.set(key, next);
+    setDone(next);
+    return next;
+  }, [key]);
   const polls = useRef(0);
-  const readyNow = useRef(ready);
-  readyNow.current = ready;
+  const inHallwayNow = useRef(inHallway);
+  inHallwayNow.current = inHallway;
+  const ceremonyPlaying = useRef(false);
+  const ownClaim = useRef<DoorClaim>(null);
+  const claim = doorClaim ?? ownClaim;
+  const release = useCallback(() => { if (claim.current === "tutor") claim.current = null; }, [claim]);
+  useEffect(() => () => { inHallwayNow.current = false; release(); }, [release]);
+  /** Every way back to her doors. */
+  const toDoor = useCallback(() => { setStage("door"); release(); }, [release]);
+  /** Before a stage that comes after an answer from the server: false when she left meanwhile and is at another door. */
+  const hold = useCallback(() => {
+    if (claim.current === "subject" || ceremonyPlaying.current) { log("door", "[stage-skipped] she left for another door"); return false; }
+    claim.current = "tutor";
+    return true;
+  }, [claim]);
+  const [tapped, setTapped] = useState<"opening" | "shake" | null>(null);
+  const doorChange = useRef(onDoorChange);
+  doorChange.current = onDoorChange;
+  // Every curtain, the late prize's too (it plays without a stage), is on screen while it plays.
+  const [curtainOn, setCurtainOn] = useState(false);
+  const showCurtain = useCallback(async (data: unknown) => {
+    setCurtainOn(true);
+    try { await playCurtain(data); } finally { setCurtainOn(false); }
+  }, []);
+  const [checkProgress, setCheckProgress] = useState<CheckProgress | null>(null);
+  useEffect(() => { if (stage !== "check") setCheckProgress(null); }, [stage]);
+  const [question, setQuestion] = useState<PracticeQuestion | null>(null);
+  useEffect(() => { if (stage !== "practice") setQuestion(null); }, [stage]);
 
   const refresh = useCallback(async (): Promise<BonusView | null> => {
     try {
-      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}`);
+      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}`, { signal: AbortSignal.timeout(ANSWER_LIMIT_MS) });
       const next = (await res.json()) as BonusView;
       setView(next);
       return next;
@@ -59,140 +127,242 @@ export function BonusLayer({ childId, sessionId = null, ready, onCompanion }: { 
     }
   }, [childId]);
 
-  // After her first finished stop, with the board showing: the beam drops the star (once per session).
+  // Whether she has a door at all, before she reaches her hallway (the hallway needs it to draw itself with one subject).
+  useEffect(() => { void refresh(); }, [refresh]);
+  const enabled = view ? Boolean(view.enabled) : null;
   useEffect(() => {
-    if (!ready) return;
-    const session = bonusSessions.get(sessionKey(childId, sessionId));
-    if (session === "resting") return;
-    if (session === "beamed") { void refresh(); return; } // already landed this session: just show it, no beam
+    if (enabled === null) return;
+    log("door", enabled ? "[on]" : "[off]");
+    doorChange.current?.(enabled);
+  }, [enabled]);
+
+  // In her hallway: the door's look is fresh, and a glowing door is announced to her companion once per session.
+  useEffect(() => {
+    if (!inHallway) return;
     let cancelled = false;
     void refresh().then((next) => {
-      const key = sessionKey(childId, sessionId);
-      if (cancelled || !next || !shouldOpenCurtains(next, bonusSessions.has(key))) return;
-      bonusSessions.set(key, "beamed");
+      if (cancelled || !next?.enabled) return;
+      const memory = bonusSessions.get(key) ?? FRESH_SESSION;
+      const look = tutorDoorLook(next, memory);
+      log("door", `[shown] state=${look ?? "off"} phase=${next.phase ?? "none"}${next.door?.nextAt ? ` next=${next.door.nextAt}` : ""}`);
+      if (look === "glowing") loadCurtain().catch((error: unknown) => console.warn(" 🎮 [bonus-layer] [curtain] [preload-failed]", error)); // ready before her tap
+      if (look !== "glowing" || memory.announced) return;
+      remember({ announced: true });
       const data = curtainData(next, "reveal");
-      log("star", `beamed phase=${next.phase} meter=${data.filled}/${data.total}`);
-      onCompanion({ moment: "star", prize: data.prizeName, filled: data.filled, total: data.total });
-      setStage("star");
-    }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [beam] [failed]", error));
+      onCompanion({ moment: "door", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
+    }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [door] [refresh-failed]", error));
     return () => { cancelled = true; };
-  }, [childId, sessionId, ready, refresh, onCompanion]);
+  }, [inHallway, key, refresh, onCompanion, remember]);
 
-  // A prize granted late (its game arrived after her meter filled) plays its unlock once, on her board (BONUS-02 review).
-  const ceremonyPlaying = useRef(false);
+  // A prize granted late (its game arrived after she earned it) plays its unlock once, in her hallway (BONUS-02 review).
   useEffect(() => {
-    if (!shouldPlayPrizeCeremony(view, { onBoard: ready, playing: ceremonyPlaying.current }) || !view) return;
+    if (!shouldPlayPrizeCeremony(view, { onBoard: inHallway, playing: ceremonyPlaying.current }) || !view) return;
+    if (claim.current) { log("prize", `[held] ${claim.current} door first`); return; } // it plays when she is next in her hallway
+    claim.current = "tutor";
     ceremonyPlaying.current = true;
     const data = curtainData({ ...view, meter: view.meter ? { ...view.meter, unlocked: true } : view.meter }, "unlock");
     log("prize", `late-unlock ${view.prizeCeremonyId ?? ""}`);
     onCompanion({ moment: "unlock", prize: data.prizeName, filled: data.filled, total: data.total });
-    void playCurtain(data)
+    void showCurtain(data)
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [prize] [curtain-failed]", error))
-      .then(() => fetch(`/api/bonus/${encodeURIComponent(childId)}/ceremony-shown`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: view.prizeCeremonyId }) }))
+      .then(() => fetch(`/api/bonus/${encodeURIComponent(childId)}/ceremony-shown`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: view.prizeCeremonyId }), signal: AbortSignal.timeout(ANSWER_LIMIT_MS) }))
       .then(() => refresh())
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [prize] [ack-failed]", error))
-      .finally(() => { ceremonyPlaying.current = false; });
-  }, [view, ready, childId, onCompanion, refresh]);
+      .finally(() => { ceremonyPlaying.current = false; release(); });
+  }, [view, inHallway, childId, claim, onCompanion, refresh, release, showCurtain]);
 
-  // The star lives on the map only (BONUS-01): off the map it waits, unbeamed, for her to come back.
-  const onMap = stage === "star" && ready;
+  // While the tutor builds her visit, check every few seconds (bounded): on the waiting screen, or with the door in view.
   useEffect(() => {
-    if (stage === "star" && !ready) log("star", "[hidden-off-map]");
-  }, [stage, ready]);
-
-  // While the tutor builds her bonus, check every few seconds (bounded).
-  useEffect(() => {
-    if (view?.phase !== "building" || stage === "hidden") return;
+    if (view?.phase !== "building" || !(stage === "waiting" || (stage === "door" && inHallway))) return;
     if (polls.current >= MAX_POLLS) { log("poll", "stopped after limit"); return; }
     const timer = setTimeout(() => { polls.current += 1; void refresh(); }, POLL_MS);
     return () => clearTimeout(timer);
-  }, [view, stage, refresh]);
+  }, [view, stage, inHallway, refresh]);
 
-  // When she is waiting and the lesson becomes ready, open it.
+  // A check measures what she does on her own: her companion sleeps and hears no room talk while it is open (human catch 12/19).
+  const checkShown = stage === "check";
+  const companionNow = useRef(onCompanion);
+  companionNow.current = onCompanion;
   useEffect(() => {
-    if (stage === "waiting" && view?.phase === "ready") setStage("lesson");
-  }, [stage, view]);
+    if (!checkShown) return;
+    companionNow.current({ moment: "check-open" });
+    return () => companionNow.current({ moment: "check-closed" });
+  }, [checkShown]);
 
-  const go = useCallback((next: BonusView | null) => {
-    const action = starAction(next);
-    setStage(action === "check" ? "check" : action === "lesson" ? "lesson" : action === "wait" ? "waiting" : "star");
-  }, []);
+  const go = useCallback((next: BonusView | null, memory: SessionDone) => {
+    const action = doorAction(next, memory);
+    log("door", `[next] action=${action} check_done=${memory.check} lesson_done=${memory.lesson}`);
+    if (action === "none") toDoor(); else setStage(action === "wait" ? "waiting" : action);
+  }, [toDoor]);
 
-  // Tap the star: the curtains show what she's playing for, then the work.
-  const tapStar = useCallback(async () => {
+  // When she is waiting and the tutor has finished building, go on to what is ready.
+  useEffect(() => {
+    if (stage === "waiting" && view && view.phase !== "building") go(view, done);
+  }, [stage, view, done, go]);
+
+  // Tap the door: the stage shows what she's practising for, then the work. A sleeping door stays shut.
+  const tapDoor = useCallback(async () => {
+    if (tutorDoorLook(view, done) !== "glowing") { log("door", "[sleeping-tap]"); return; }
+    if (claim.current) {
+      log("door", `[tap-refused] ${claim.current} door first`);
+      if (claim.current === "subject") setTapped("shake");
+      return;
+    }
+    claim.current = "tutor";
+    setTapped("opening");
+    void fetch(`/api/bonus/${encodeURIComponent(childId)}/door-opened`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ homeworkLocked }) })
+      .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [door] [record-failed]", error));
     const next = (await refresh()) ?? view;
-    if (!next) return;
-    if (!readyNow.current) { log("star", "[tap-ignored-off-map]"); return; } // a stop opened while the tap loaded
-    const data = curtainData(next, "reveal");
-    log("curtain", `before-work ${data.filled}/${data.total}`);
+    setTapped(null);
+    if (!next) { release(); return; }
+    if (!inHallwayNow.current) { log("door", "[tap-ignored-off-hallway]"); release(); return; } // a subject door opened while the tap loaded
+    // The big curtain show plays once per prize (the server remembers); after that the stage appears at once with her bars.
+    const bigShow = !next.showSeen;
+    const data = curtainData(next, "reveal", !bigShow);
+    log("door", `[opened] phase=${next.phase ?? "none"} meter=${data.filled}/${data.total} show=${bigShow ? "big" : "stage"} wrapped=${data.wrapped} homeworkLocked=${homeworkLocked}`);
     setStage("curtain");
-    onCompanion({ moment: "reveal", prize: data.prizeName, filled: data.filled, total: data.total });
-    await playCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [curtain] [failed]", error));
-    go(next);
-  }, [go, onCompanion, refresh, view]);
+    onCompanion({ moment: data.wrapped ? "wrapped" : bigShow ? "reveal" : "progress", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
+    await showCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [curtain] [failed]", error));
+    if (bigShow && next.prize) {
+      void fetch(`/api/bonus/${encodeURIComponent(childId)}/show-seen`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: next.prize.id }) })
+        .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [show] [record-failed]", error));
+    }
+    go(next, done);
+  }, [childId, claim, done, go, homeworkLocked, onCompanion, refresh, release, showCurtain, view]);
 
-  // Her way out of any bonus screen: back to the board, star still there to come back to.
+  // Her way out of any bonus screen: back to her hallway, the door still there to come back to.
   const leave = useCallback(() => {
     log("leave", `from=${stage}`);
-    setStage("star");
-  }, [stage]);
+    toDoor();
+  }, [stage, toDoor]);
 
-  // One check per session (owner, 2026-12-09: twenty questions in a row exhausted her). The next check or the
-  // tutor's lesson waits for her next session; the star comes back then.
-  const afterCheck = useCallback(async () => {
-    await refresh();
-    bonusSessions.set(sessionKey(childId, sessionId), "resting");
-    log("check", "finished; bonus rests until next session");
-    setStage("hidden");
-  }, [childId, sessionId, refresh]);
+  // One check or test per session (owner, 2026-12-09: twenty questions in a row exhausted her). After her mastery test
+  // the stage shows: the win only when the server says the prize was granted (TUTOR-02); the cheer (every bar lit, no
+  // lock opening) for a pass that wins no new prize; the prize with empty bars on not yet. Never a score. A pass does not
+  // use up her one check: the door goes straight on to her next skill, whose first check opens its practice.
+  const afterCheck = useCallback(async (result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null) => {
+    const outcome = masteryCurtain(result?.outcome, result?.unlocked);
+    const passed = outcome === "unlock" || outcome === "cheer";
+    remember({ check: !passed });
+    const next = (await refresh()) ?? view;
+    if (!hold()) return;
+    if (outcome && next) {
+      const total = next.meter?.total || 3;
+      const meter = passed ? { filled: total, total, unlocked: outcome === "cheer" && result?.owned === true } : next.meter;
+      const data = curtainData({ ...next, meter }, outcome, true);
+      log("mastery", `[${String(result?.outcome)}] granted=${result?.unlocked === true} owned=${data.owned} stage=${data.mode}`);
+      setStage("curtain");
+      onCompanion({ moment: outcome === "unlock" ? "unlock" : outcome === "cheer" ? "passed" : "not-yet", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
+      await showCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [mastery] [curtain-failed]", error));
+    }
+    log("door", `[check-done] ${passed ? "mastery test passed; the door stays open for her next skill" : outcome ? "mastery test finished; one check per session" : "check finished; one check per session"}`);
+    toDoor();
+  }, [hold, onCompanion, refresh, remember, showCurtain, toDoor, view]);
 
-  // After the lesson: the curtains again, one more bar lit (or the finale on the last bar).
+  // A finished practice set: the stage at once, its new bar lighting; a full meter shows the wrapped prize, never the win.
+  const finishSet = useCallback(async (result: SetResult) => {
+    const next = (await refresh()) ?? view;
+    if (!hold()) return;
+    if (next) {
+      const data = curtainData({ ...next, meter: result.meter }, result.lit ? "progress" : "reveal", true);
+      log("practice", `[set-finished] bar=${result.lit ? "lit" : "none"} meter=${data.filled}/${data.total} wrapped=${data.wrapped}`);
+      setStage("curtain");
+      onCompanion({ moment: data.wrapped ? "wrapped" : result.lit ? "bar" : "progress", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
+      await showCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [practice] [curtain-failed]", error));
+    }
+    toDoor();
+  }, [hold, onCompanion, refresh, showCurtain, toDoor, view]);
+
+  // After the lesson: the stage again, one more bar lit. One tutor lesson per session.
+  const lesson = lessonOf(view);
   const finishLesson = useCallback(async (right: number, total: number) => {
-    if (!view?.bonusId) return;
+    if (!view || !lesson) return;
+    remember({ lesson: true });
     try {
       const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/finish`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: view.bonusId, right, total }),
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: lesson.bonusId, right, total }), signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
       });
-      const done = (await res.json()) as { meter: { filled: number; total: number; unlocked: boolean } };
-      const mode = done.meter.unlocked ? "unlock" : "progress";
-      const data = curtainData({ ...view, meter: done.meter }, mode);
+      const finished = (await res.json()) as { before?: { filled: number }; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean } };
+      if (!hold()) return;
+      // A lesson never wins the prize (TUTOR-02: only a passed test does), so this is never the win.
+      const mode = finished.before && finished.before.filled >= finished.meter.filled ? "reveal" : "progress";
+      const data = curtainData({ ...view, meter: finished.meter }, mode, true);
       setStage("curtain");
-      onCompanion({ moment: mode === "unlock" ? "unlock" : "bar", prize: data.prizeName, filled: done.meter.filled, total: done.meter.total });
-      await playCurtain(data);
+      onCompanion({ moment: data.wrapped ? "wrapped" : mode === "progress" ? "bar" : "progress", prize: data.prizeName, filled: finished.meter.filled, total: finished.meter.total, ...ownedFact(data) });
+      await showCurtain(data);
     } catch (error) {
       console.error(" 🎮 [bonus-layer] [finish] [failed]", error);
     }
     // An urgent lesson is followed by its code-made transfer check (BONUS-02), shown like any blind check.
     const after = afterLessonStage(await refresh());
     log("lesson", `finished; next=${after}`);
-    setStage(after);
-  }, [childId, view, refresh, onCompanion]);
+    if (!hold()) return;
+    if (after === "check") setStage("check"); else toDoor();
+  }, [childId, hold, view, lesson, refresh, onCompanion, remember, showCurtain, toDoor]);
+
+  // Renders => reports (12/19 lab invariant): the stage on screen goes up to the kiosk's one screen report, from the same
+  // conditions that draw it below. A check sends only its progress, never its questions, her answers or the sheet.
+  // A practice set is not a check: it sends the question on her screen (never its answer), so her companion can help.
+  const look = tutorDoorLook(view, done);
+  const checkOpen = stage === "check" && view?.phase === "check" && Boolean(view.items);
+  const shown: TutorScreen | null = !view?.enabled ? null
+    : curtainOn || stage === "curtain" ? { stage: "curtain" }
+    : checkOpen ? (checkProgress === "sheet" ? { stage: "score_sheet" } : { stage: "check", ...(checkProgress ?? { answered: view.answered?.length ?? 0, total: view.items?.length ?? 0 }) })
+    : stage === "waiting" ? { stage: "waiting" }
+    : stage === "lesson" && lesson ? { stage: "lesson" }
+    : stage === "practice" ? { stage: "practice", ...(question ?? {}) }
+    : inHallway && stage === "door" && look ? { stage: "door", door: look } : null;
+  const shownKey = JSON.stringify(shown);
+  // Nothing of her visit is drawn (the bonus turned off, or its check or lesson is gone): the visit is over. A moment's
+  // grace, because a stage may be on its way; a curtain ends by itself.
+  const lost = shown === null && stage !== "door" && stage !== "curtain";
+  useEffect(() => {
+    if (!lost) return;
+    const timer = setTimeout(() => { log("door", `[closed] nothing to show for ${stage}`); toDoor(); }, 1000);
+    return () => clearTimeout(timer);
+  }, [lost, stage, toDoor]);
+  const screenNow = useRef(onScreen);
+  screenNow.current = onScreen;
+  useEffect(() => {
+    log("screen", `[reported] ${shownKey}`);
+    screenNow.current?.(JSON.parse(shownKey) as TutorScreen | null);
+  }, [shownKey]);
+  useEffect(() => () => screenNow.current?.(null), []);
 
   if (!view?.enabled) return null;
   return (
     <>
-      {onMap ? <BonusStar onTap={() => void tapStar()} dim={view.phase === "building"} /> : null}
+      {inHallway && stage === "door" && look ? <TutorDoorButton state={look} away={doorAway} tapped={tapped} onStill={() => setTapped((now) => (now === "shake" ? null : now))} onTap={() => void tapDoor()} /> : null}
       {stage === "check" && view.phase === "check" && view.items ? (
-        <><BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onDone={() => void afterCheck()} /><WayOut onLeave={leave} /></>
+        <><BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onProgress={setCheckProgress} onDone={(result) => void afterCheck(result)} /><WayOut onLeave={leave} /></>
       ) : null}
       {stage === "waiting" ? <><MakingBonus /><WayOut onLeave={leave} /></> : null}
-      {stage === "lesson" && view.lessonUrl && view.bonusId ? (
-        <><BonusLesson childId={childId} bonusId={view.bonusId} url={view.lessonUrl} onComplete={(r, t) => void finishLesson(r, t)} /><WayOut onLeave={leave} /></>
+      {stage === "lesson" && lesson ? (
+        <><BonusLesson childId={childId} bonusId={lesson.bonusId} url={lesson.lessonUrl} onComplete={(r, t) => void finishLesson(r, t)} /><WayOut onLeave={leave} /></>
+      ) : null}
+      {stage === "practice" ? (
+        <><PracticeSet childId={childId} onQuestion={setQuestion} onDone={(result) => void finishSet(result)} onClosed={leave} /><WayOut onLeave={leave} /></>
       ) : null}
     </>
   );
 }
 
-function BonusStar({ onTap, dim }: { onTap: () => void; dim: boolean }) {
+/** The tutor door: a picture door with a star, no words. Glowing: gold light and a bob. Sleeping: dim, with a moon. */
+function TutorDoorButton({ state, away, tapped, onStill, onTap }: { state: "glowing" | "sleeping"; away: boolean; tapped: "opening" | "shake" | null; onStill: () => void; onTap: () => void }) {
+  const glowing = state === "glowing";
   return (
-    <button type="button" aria-label="Bonus" onClick={onTap}
-      style={{ position: "fixed", right: "18%", bottom: "16%", zIndex: 120, width: 120, height: 120, border: 0, background: "transparent", cursor: "pointer", animation: "bonusDrop 1.1s cubic-bezier(.2,1.4,.4,1) both" }}>
-      <span style={{ position: "absolute", left: "50%", bottom: 40, width: 90, height: "100vh", transform: "translateX(-50%)", pointerEvents: "none",
-        background: "linear-gradient(to top, rgba(255,230,140,0.5), rgba(255,230,140,0))", animation: "bonusBeam 2.4s ease-in-out infinite" }} />
-      <svg viewBox="0 0 100 100" width="120" height="120" style={{ position: "relative", filter: "drop-shadow(0 0 18px rgba(182,255,59,0.9))", opacity: dim ? 0.7 : 1, animation: "bonusStarPulse 1.4s ease-in-out infinite" }}>
-        <polygon points="50,4 61,37 96,37 68,58 78,92 50,71 22,92 32,58 4,37 39,37" fill="#b6ff3b" stroke="#ff4fd8" strokeWidth="4" strokeLinejoin="round" />
+    <button type="button" aria-label="tutor door" data-state={state} data-opening={String(tapped === "opening")} data-shake={String(tapped === "shake")} onClick={onTap} onAnimationEnd={onStill} className="tutor-door"
+      style={{ position: "fixed", right: "5vw", bottom: "12vh", zIndex: 35, width: "17vmin", height: "27vmin", border: 0, padding: 0, background: "transparent", cursor: glowing ? "pointer" : "default", opacity: away ? 0 : 1, pointerEvents: away ? "none" : "auto", transition: "opacity .25s ease-out" }}>
+      <style>{"@media (prefers-reduced-motion:no-preference){.tutor-door[data-state=glowing]{animation:tutorDoorBob 2.4s ease-in-out infinite}.tutor-door[data-state=glowing] .tutor-door-star{animation:tutorDoorStar 1.4s ease-in-out infinite;transform-origin:50px 36px}}.tutor-door[data-opening=true]{scale:.93;filter:brightness(1.2)}.tutor-door[data-shake=true][data-state]{animation:tutorDoorShake .45s ease-in-out}@keyframes tutorDoorShake{20%,60%{transform:rotate(-4deg)}40%,80%{transform:rotate(4deg)}}@keyframes tutorDoorBob{50%{transform:translateY(-.8vmin)}}@keyframes tutorDoorStar{50%{transform:scale(1.12) rotate(8deg)}}"}</style>
+      <svg viewBox="0 0 100 160" width="100%" height="100%" aria-hidden="true"
+        style={{ filter: glowing ? "drop-shadow(0 0 2.4vmin rgba(255,214,90,.95))" : "saturate(.35) brightness(.7)" }}>
+        <path d="M6 158 V52 Q6 6 50 6 Q94 6 94 52 V158Z" fill="#5a3399" />
+        <path d="M14 158 V54 Q14 14 50 14 Q86 14 86 54 V158Z" fill={glowing ? "#ffd77a" : "#6b5a8a"} />
+        <path d="M20 158 V56 Q20 20 50 20 Q80 20 80 56 V158Z" fill="#7b4fd6" />
+        <circle cx="68" cy="104" r="4.5" fill="#ffd34d" />
+        <polygon className="tutor-door-star" points="50,14 57,32 76,32 61,44 66,62 50,51 34,62 39,44 24,32 43,32" fill={glowing ? "#b6ff3b" : "#9a93ad"} stroke="#ff4fd8" strokeWidth={glowing ? 3 : 0} strokeLinejoin="round" transform="translate(0 12)" />
+        {glowing ? null : <path data-testid="tutor-door-moon" d="M62 92 A20 20 0 1 1 62 132 A15 15 0 1 0 62 92Z" fill="#f4e7a1" />}
       </svg>
-      <style>{"@keyframes bonusStarPulse{50%{transform:scale(1.1) rotate(8deg)}}@keyframes bonusBeam{50%{opacity:.6}}@keyframes bonusDrop{from{transform:translateY(-70vh) scale(.4);opacity:0}to{transform:none;opacity:1}}"}</style>
     </button>
   );
 }
@@ -202,27 +372,129 @@ function nextOpen(items: { id: string }[], done: Set<string>, from: number): num
   return items.findIndex((row, i) => i >= from && !done.has(row.id));
 }
 
-function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusView; onDone: () => void }) {
+type PracticeQuestion = { question: string; answered: number; total: number };
+type SetView = { setId: string; index: number; total: number; marks: boolean[]; item: { id: string; prompt: string; transfer: "near" | "far" } };
+type SetResult = { lit: boolean; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean } };
+const MARK_MS = 900; // how long her right or wrong mark stays before the next question
+
+/**
+ * A practice set (TUTOR-02): 10 questions written and graded by the server. Her mark (right or wrong) shows after each
+ * answer; the next question comes with the server's reply, so it shows only after her answer is saved. A blank answer
+ * is not sent. If the save fails she stays on the question with what she typed and can send it again.
+ */
+function PracticeSet({ childId, onQuestion, onDone, onClosed }: { childId: string; onQuestion: (question: PracticeQuestion | null) => void; onDone: (result: SetResult) => void; onClosed: () => void }) {
+  const [set, setSet] = useState<SetView | null>(null);
+  const [answer, setAnswer] = useState("");
+  const [sending, setSending] = useState(false);
+  const [mark, setMark] = useState<{ correct: boolean; marks: boolean[] } | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closed = useRef(onClosed);
+  closed.current = onClosed;
+  const base = `/api/bonus/${encodeURIComponent(childId)}/set`;
+
+  useEffect(() => {
+    let left = false;
+    void fetch(base, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(ANSWER_LIMIT_MS) })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`set ${res.status}`);
+        const opened = (await res.json()) as { set: SetView };
+        if (left) return;
+        log("practice", `[opened] set=${opened.set.setId} question=${opened.set.index + 1}/${opened.set.total}`);
+        setSet(opened.set);
+      })
+      .catch((error: unknown) => { console.error(" 🎮 [bonus-layer] [practice] [open-failed]", error); if (!left) closed.current(); });
+    return () => { left = true; if (timer.current) clearTimeout(timer.current); };
+  }, [base]);
+
+  useEffect(() => { onQuestion(set ? { question: set.item.prompt, answered: set.index, total: set.total } : null); }, [set, onQuestion]);
+
+  const submit = useCallback(async () => {
+    if (!set || sending || mark || !answer.trim()) return;
+    setSending(true);
+    setSaveFailed(false);
+    try {
+      const res = await fetch(`${base}/answer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ setId: set.setId, itemId: set.item.id, response: answer }) });
+      if (!res.ok) throw new Error(`answer ${res.status}`);
+      const saved = (await res.json()) as { correct: boolean; finished: boolean; set?: SetView } & Partial<SetResult>;
+      log("practice", `[answer-saved] set=${set.setId} question=${set.index + 1}/${set.total} correct=${saved.correct}`);
+      setMark({ correct: saved.correct, marks: [...set.marks, saved.correct] });
+      timer.current = setTimeout(() => {
+        if (saved.finished && saved.meter) { onDone({ lit: saved.lit === true, meter: saved.meter }); return; }
+        if (saved.set) setSet(saved.set);
+        setAnswer("");
+        setMark(null);
+      }, MARK_MS);
+    } catch (error) {
+      // Not saved: she stays on this question with her answer still typed, and ✓ sends it again.
+      console.error(" 🎮 [bonus-layer] [practice] [save-failed]", error);
+      setSaveFailed(true);
+    } finally {
+      setSending(false);
+    }
+  }, [answer, base, mark, onDone, sending, set]);
+
+  if (!set) return <MakingBonus />;
+  const key = (k: string) => { if (!mark) setAnswer((a) => (k === "⌫" ? a.slice(0, -1) : cleanAnswer(a + k))); };
+  const marks = mark?.marks ?? set.marks;
+  const edge = mark ? (mark.correct ? "#b6ff3b" : "#ff6b6b") : saveFailed ? "#ffb347" : "transparent";
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 300, background: "radial-gradient(circle at 50% 30%, #3b1d5e, #12061f)", color: "#fff", display: "grid", placeItems: "center", fontFamily: "system-ui" }}>
+      <div style={{ width: "min(760px, 92vw)", textAlign: "center" }}>
+        <div aria-label="practice progress" style={{ display: "flex", gap: 6, justifyContent: "center", marginBottom: 18 }}>
+          {Array.from({ length: set.total }, (_, i) => (
+            <span key={i} data-mark={i < marks.length ? (marks[i] ? "right" : "wrong") : i === set.index ? "now" : "todo"}
+              style={{ width: 18, height: 18, borderRadius: 9, background: i < marks.length ? (marks[i] ? "#b6ff3b" : "#ff6b6b") : i === set.index ? "#ffd23f" : "rgba(255,255,255,.2)" }} />
+          ))}
+        </div>
+        <div style={{ fontSize: set.item.transfer === "far" ? 30 : 44, fontWeight: 800, lineHeight: 1.3, minHeight: 130 }}>{set.item.prompt}</div>
+        <div style={{ margin: "18px auto", display: "flex", alignItems: "center", justifyContent: "center", gap: 16 }}>
+          <span style={{ width: 64 }} />
+          <div aria-label="answer" data-save={saveFailed ? "failed" : undefined}
+            style={{ width: 260, height: 76, borderRadius: 18, background: "#fff", color: "#241332", fontSize: 48, fontWeight: 900, display: "grid", placeItems: "center", boxSizing: "border-box", border: `6px ${saveFailed && !mark ? "dashed" : "solid"} ${edge}` }}>{answer || " "}</div>
+          <span style={{ width: 64, fontSize: 60, fontWeight: 900, lineHeight: 1, color: mark?.correct ? "#b6ff3b" : "#ff6b6b" }}>
+            {mark ? <span role="img" aria-label={mark.correct ? "right" : "wrong"}>{mark.correct ? "✓" : "✗"}</span> : null}
+          </span>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 90px)", gap: 10, justifyContent: "center" }}>
+          {["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓"].map((k) => (
+            <button key={k} type="button" aria-label={k === "✓" ? "Done" : k === "⌫" ? "Erase" : k}
+              onClick={() => (k === "✓" ? void submit() : key(k))}
+              style={{ height: 76, borderRadius: 18, border: 0, fontSize: 34, fontWeight: 900, cursor: "pointer", background: k === "✓" ? "#b6ff3b" : "rgba(255,255,255,.14)", color: k === "✓" ? "#1b0b33" : "#fff" }}>{k}</button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; view: BonusView; onProgress: (progress: CheckProgress) => void; onDone: (result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null) => void }) {
   const items = view.items ?? [];
   const done = useRef(new Set(view.answered ?? []));
   const [index, setIndex] = useState(() => Math.max(0, nextOpen(items, done.current, 0)));
   const [answer, setAnswer] = useState("");
   const [sending, setSending] = useState(false);
+  const [sheet, setSheet] = useState<{ rows: SheetRow[]; result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null } | null>(null);
   const item = items[index];
+  // How far along she is (a count only) and whether her sheet is up, for the screen report.
+  useEffect(() => { onProgress(sheet ? "sheet" : { answered: done.current.size, total: items.length }); }, [index, sheet, items.length, onProgress]);
 
   // Each answer is saved the moment she taps done, so leaving halfway loses nothing.
   const submit = useCallback(async () => {
     if (!item || sending || !canSubmitAnswer(view, answer)) return;
     setSending(true);
     let finished = false;
+    let result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null = null;
     try {
       const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/answer`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ checkpoint: view.checkpoint, skill: view.skill, itemId: item.id, response: answer }),
       });
       if (!res.ok) throw new Error(`answer ${res.status}`);
-      const saved = (await res.json()) as { finished?: boolean };
+      const saved = (await res.json()) as { finished?: boolean; outcome?: unknown; unlocked?: unknown; sheet?: SheetRow[] };
       finished = Boolean(saved.finished);
+      result = saved;
+      if (finished && Array.isArray(saved.sheet) && saved.sheet.length) { setSending(false); setSheet({ rows: saved.sheet, result }); return; }
       log("answer", `saved ${view.checkpoint} ${view.skill} ${index + 1}/${items.length}`);
     } catch (error) {
       console.error(" 🎮 [bonus-layer] [answer] [send-failed]", error);
@@ -233,10 +505,11 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
     // Next question she hasn't answered; one she skipped earlier in the list comes after the end.
     const later = nextOpen(items, done.current, index + 1);
     const next = later >= 0 ? later : nextOpen(items, done.current, 0);
-    if (finished || next < 0) { onDone(); return; }
+    if (finished || next < 0) { onDone(result); return; }
     setIndex(next);
   }, [answer, childId, index, item, items, onDone, sending, view]);
 
+  if (sheet) return <ScoreSheet rows={sheet.rows} onNext={() => onDone(sheet.result)} />;
   if (!item) return null;
   const key = (k: string) => setAnswer((a) => (k === "⌫" ? a.slice(0, -1) : cleanAnswer(a + k)));
   return (
@@ -253,6 +526,31 @@ function BlindCheck({ childId, view, onDone }: { childId: string; view: BonusVie
               onClick={() => (k === "✓" ? void submit() : key(k))}
               style={{ height: 76, borderRadius: 18, border: 0, fontSize: 34, fontWeight: 900, cursor: "pointer", background: k === "✓" ? "#b6ff3b" : "rgba(255,255,255,.14)", color: k === "✓" ? "#1b0b33" : "#fff" }}>{k}</button>
           ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type SheetRow = { prompt: string; response: string; correct: boolean };
+
+/** Her score sheet when a check ends (human catch 12/19): each question, her answer, a big tick or cross. */
+function ScoreSheet({ rows, onNext }: { rows: SheetRow[]; onNext: () => void }) {
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 300, background: "radial-gradient(circle at 50% 30%, #3b1d5e, #12061f)", color: "#fff", display: "grid", placeItems: "center", fontFamily: "system-ui", overflowY: "auto" }}>
+      <div style={{ width: "min(820px, 94vw)", padding: "24px 0" }}>
+        <ol aria-label="score sheet" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 10 }}>
+          {rows.map((row, i) => (
+            <li key={i} style={{ display: "grid", gridTemplateColumns: "60px 1fr auto", alignItems: "center", gap: 14, padding: "10px 16px", borderRadius: 16, background: row.correct ? "rgba(182,255,59,.16)" : "rgba(255,90,90,.16)" }}>
+              <span aria-label={row.correct ? "right" : "wrong"} style={{ fontSize: 40, fontWeight: 900, color: row.correct ? "#b6ff3b" : "#ff6b6b" }}>{row.correct ? "✓" : "✗"}</span>
+              <span style={{ fontSize: 20, lineHeight: 1.3 }}>{row.prompt}</span>
+              <span style={{ fontSize: 30, fontWeight: 900, minWidth: 70, textAlign: "center", background: "#fff", color: "#241332", borderRadius: 12, padding: "4px 10px" }}>{row.response || "–"}</span>
+            </li>
+          ))}
+        </ol>
+        <div style={{ textAlign: "center", marginTop: 18 }}>
+          <button type="button" aria-label="Next" onClick={onNext}
+            style={{ width: 120, height: 84, borderRadius: 22, border: 0, fontSize: 44, fontWeight: 900, cursor: "pointer", background: "#b6ff3b", color: "#1b0b33" }}>➜</button>
         </div>
       </div>
     </div>

@@ -1,11 +1,11 @@
 /**
  * The 3D hallway of her subject doors, ported from the approved mock (2026-12-01): a warm hallway, one door per
  * subject she has (2 to 4), each its own colour, silhouette and props, swinging OUTWARD toward her so the doorway is
- * clear and glowing; her own companion (the VRM her chart names) stands in the hallway. The grand door has one gem per
+ * clear and she sees her board through it; her own companion (the VRM her chart names) stands in the hallway. The grand door has one gem per
  * section of her one bar to the tests (REPS-01: no star arches; the bar is the only progress display) and opens onto
  * the surprise room once a day when the bar is full (lock off, doors swing, confetti, present opens).
  * Not ported: the mock's map and practice items.
- * All motion is time-based (wall clock), so a slow frame never drags the swing or the ~1.2 s flight.
+ * All motion is time-based (wall clock), so a slow frame never drags the swing or the trip (doorTrip.ts).
  */
 import * as THREE from "three";
 import { VRMUtils, type VRM } from "@pixiv/three-vrm";
@@ -22,7 +22,8 @@ import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind } from "./subjectDoo
 import type { BoardPortraitLook } from "../../lib/boardPortraitLook";
 import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin } from "../../lib/dressCompanion";
 import { HallwaySfx } from "./hallwaySfx";
-import { DOOR_FLASH_BG, DOOR_FLIGHT_S, DOOR_OPEN_S, type HallwayGrand } from "./SubjectHallway";
+import { FLY_S, GLIDE_START_S, TripClock, glide } from "./doorTrip";
+import type { HallwayGrand } from "./SubjectHallway";
 
 export type HallwaySceneOptions = {
   doors: SubjectDoor[];
@@ -30,7 +31,24 @@ export type HallwaySceneOptions = {
   reducedMotion: boolean;
   returningFrom: DoorDomain | null;
   onDoorTap: (domain: DoorDomain) => void;
+  /** She has come through the door: the view in the doorway fills her screen. */
   onOpened: (domain: DoorDomain) => void;
+  /** Her finger is on a door, or has left it. */
+  onDoorPress: (domain: DoorDomain | null) => void;
+  /** The camera sets off through the door. */
+  onFly: () => void;
+  /** The hallway is drawn: whatever stood in front of it can go. */
+  onReady: () => void;
+  /** The door she came back through has shut. */
+  onShut: () => void;
+  /** The view stands still in the hallway. */
+  onSettled: () => void;
+  /** Seconds into the trip at which she is handed over (doorTrip.ts). */
+  arriveAt: () => number;
+  /** Her board is known, so the trip may land. */
+  tripReady: () => boolean;
+  /** Where the doorway's view stands on her screen: pixels from the middle, and size (1 = it fills the screen). */
+  placeView: (x: number, y: number, size: number) => void;
   /** 0..1 loudness of her companion's real voice, for the mouth. */
   mouthLevel: () => number;
   /** The look her board portrait draws (her closet's chart look), so the hallway companion wears the same clothes. */
@@ -45,10 +63,10 @@ const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const JT = 0.13, ZB = -0.14, ND = 2.7, OPEN = 1.92, HZ = 0.1; // jamb, leaf back plane, niche depth, open angle (110°, outward), hinge plane
 const WALL_W = 36, WALL_H = 5.6, SPACING = 3.6, FOV = 34;
-const OPEN_BEFORE_FLIGHT_S = DOOR_OPEN_S, FLIGHT_S = DOOR_FLIGHT_S, BACK_S = 1.2;
+const BACK_S = 1.2, FOV_IN = 22, VIEW_DEPTH = 4, JAMB_BACK = -0.36; // home again, wider view through the door, how far behind it her board stands
 const GW = 2.3, GH = 3.2, GT = 0.22, ROOM_HW = 2.05, GRAND_INNER_X = 3.15, GRAND_STEP_X = 2.55; // grand door, surprise room, doors either side
-const FINALE_CAM_Z = 0.62;
-const ANIMS = ["idle_stand", "wave", "talking", "surprise_jump", "dance_victory"] as const;
+const FINALE_CAM_Z = 0.62, RELEASE_AFTER_MS = 2500;
+const ANIMS = ["idle_stand", "wave", "talking", "surprise_jump", "dance_victory", "salsa_dancing"] as const;
 type AnimName = (typeof ANIMS)[number];
 
 // ---------------------------------------------------------------- shapes
@@ -80,7 +98,7 @@ function cnv(w: number, h = w): [HTMLCanvasElement, CanvasRenderingContext2D] { 
 type DoorRig = {
   domain: DoorDomain; x: number; w: number; h: number; state: "ready" | "building" | "locked";
   g: THREE.Group; hinge: THREE.Group; lever: THREE.Group; faceMat: THREE.MeshStandardMaterial; backMat: THREE.MeshStandardMaterial;
-  pic: THREE.Mesh; motes: Array<{ sp: THREE.Sprite; ph: number; y: number }>; spill: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  nicheMat: THREE.ShaderMaterial; swing: THREE.Group; press: number; motes: Array<{ sp: THREE.Sprite; ph: number; y: number; z: number; out: number; speed: number }>; spill: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   sparkles: Array<{ sp: THREE.Sprite; ph: number }>; ringMat: THREE.MeshBasicMaterial; ring: THREE.Mesh;
   ang: { x: number; v: number }; isOpen: boolean; openT: number; refuseT: number; dim: number;
 };
@@ -108,19 +126,26 @@ export class SubjectHallwayScene {
   private readonly hits: THREE.Mesh[] = [];
   private readonly animators: Array<(t: number) => void> = [];
   private readonly textures: THREE.Texture[] = [];
-  private readonly flash: HTMLDivElement;
   private readonly resizeObserver: ResizeObserver;
   private readonly camHome = { pos: new V3(0, 2, 12), look: new V3(0, 2.05, 0) };
   private readonly camLook = new V3();
-  private readonly P0 = new V3(); private readonly L0 = new V3(); private readonly P1 = new V3(); private readonly L1 = new V3(); private readonly P2 = new V3(); private readonly L2 = new V3();
+  private readonly P0 = new V3(); private readonly L0 = new V3(); private readonly P1 = new V3(); private readonly P2 = new V3(); private readonly L2 = new V3(); private readonly view = new V3();
   private readonly companionPos = new V3();
   private companion: Companion | null = null;
   private qualityLevel = 0;
-  private phase: "hall" | "opening" | "flight" | "back" | "done" = "hall";
+  private phase: "hall" | "trip" | "back" | "done" = "hall";
   private chosen: DoorDomain | null = null;
   private hover: DoorDomain | null = null;
   private phaseT = 0;
-  private flashK = 0;
+  private clock = new TripClock();
+  /** Her place on the way through the door (0 hallway, 1 board), and where the way home begins. */
+  private along = 0; private backFrom = 1;
+  private pressed: DoorDomain | null = null;
+  private light!: THREE.PointLight;
+  private lights: Array<{ light: THREE.Light; full: number }> = [];
+  /** 0 = the hallway lit as always, 1 = its lights down. */
+  private dim = 0;
+  private shutting: DoorDomain | null = null;
   private last = performance.now() / 1000;
   private viewW = 1; private viewH = 1;
   private disposed = false;
@@ -139,7 +164,7 @@ export class SubjectHallwayScene {
   constructor(host: HTMLElement, opts: HallwaySceneOptions) {
     this.host = host;
     this.opts = opts;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     const pr = Math.min(window.devicePixelRatio || 1, 1.5);
     this.renderer.setPixelRatio(pr);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -147,9 +172,6 @@ export class SubjectHallwayScene {
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFShadowMap;
     Object.assign(this.renderer.domElement.style, { display: "block", width: "100%", height: "100%" });
     host.appendChild(this.renderer.domElement);
-    this.flash = document.createElement("div");
-    Object.assign(this.flash.style, { position: "absolute", inset: "0", pointerEvents: "none", opacity: "0", background: DOOR_FLASH_BG });
-    host.appendChild(this.flash);
     this.scene.background = new THREE.Color(0x3a2618);
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture; this.scene.environmentIntensity = 0.3;
@@ -181,6 +203,7 @@ export class SubjectHallwayScene {
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
     this.renderer.domElement.addEventListener("pointermove", this.onPointerMove);
+    this.renderer.domElement.addEventListener("pointercancel", this.onPointerCancel);
     this.renderer.setAnimationLoop(this.frame);
     console.log(` 🎮 [subject-door] [hallway-3d] [ready] doors=${domains.join(",")} pixelRatio=${pr}`);
     if (opts.companionUrl) this.loadCompanion(opts.companionUrl).catch((error: unknown) => console.error(" 🎮 [subject-door] [companion] [load-failed]", error));
@@ -225,15 +248,28 @@ export class SubjectHallwayScene {
     console.log(` 🎮 [subject-door] [hallway-3d] [quality] level=${this.qualityLevel}`);
   }
 
+  /** Her finger is on this door: it gives a little, its handle turns and it glows, until it opens or stays shut. */
+  press(domain: DoorDomain | null): void { this.pressed = domain; }
+
   open(domain: DoorDomain): void {
     const door = this.doors.find((candidate) => candidate.domain === domain);
-    if (!door || this.phase === "flight" || this.phase === "done") return;
-    if (this.phase === "back") { this.phase = "hall"; this.camera.position.copy(this.camHome.pos); this.camLook.copy(this.camHome.look); this.setFov(FOV); }
-    this.chosen = domain; this.phase = "opening"; this.phaseT = 0;
+    if (!door || this.phase === "trip" || this.phase === "done") return;
+    this.chosen = domain; this.phase = "trip"; this.phaseT = 0; this.clock = new TripClock(); this.pressed = null;
     door.isOpen = true; door.openT = 0;
-    this.play("surprise_jump", 0.2); if (this.companion) this.companion.happy = 1;
-    this.sfx.click();
+    this.setWay(domain);
+    this.P0.copy(this.camera.position); this.L0.copy(this.camLook);
+    this.light.position.set(door.x, 0.9, 1.7);
+    this.play("salsa_dancing", 0.25); // an arm out to her door, then a happy step
+    if (this.companion) this.companion.happy = 1;
     console.log(` 🎮 [subject-door] [hallway-3d] [opening] domain=${domain}`);
+  }
+
+  /** Her board could not be read: back out of the doorway to her hallway, and the door swings shut. */
+  retreat(): void {
+    if (this.phase !== "trip") { this.opts.onSettled(); return; }
+    this.phase = "back"; this.phaseT = 0; this.backFrom = this.along;
+    this.P0.copy(this.camHome.pos); this.L0.copy(this.camHome.look);
+    console.log(` 🎮 [subject-door] [hallway-3d] [retreat] domain=${this.chosen}`);
   }
 
   /** Today's surprise room opened (the server said so): lock off, doors swing, confetti, the present opens. */
@@ -244,7 +280,7 @@ export class SubjectHallwayScene {
     console.log(" 🎮 [subject-door] [hallway-3d] [finale] [start]");
     if (this.opts.reducedMotion) { grand.lockGone = true; grand.lock.visible = false; grand.open = true; grand.giftT = 3; this.sfx.fanfare(); return; }
     grand.lockT = 0; this.cheer(); this.sfx.rattle();
-    this.later(0.6, () => this.sfx.whoosh(true));
+    this.later(0.6, () => this.sfx.whoosh());
     this.later(1.3, () => { grand.open = true; this.sfx.creak(); this.sfx.fanfare(); });
     this.later(1.6, () => { this.startConfetti(); this.burst(new V3(0, 2.6, 0.6), 0xffd23f, 120, 3.2, 1.6); this.burst(new V3(0, 2.6, 0.6), 0xff8fb8, 70, 2.6, 1.4); });
     this.later(2.4, () => { grand.giftT = 0; });
@@ -264,18 +300,26 @@ export class SubjectHallwayScene {
   refuse(domain: DoorDomain): void {
     const door = this.doors.find((candidate) => candidate.domain === domain);
     if (!door) return;
-    door.refuseT = 0; this.sfx.rattle();
+    door.refuseT = 0;
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.timers.forEach(clearTimeout);
     this.renderer.setAnimationLoop(null);
+    // Freeing the GPU memory takes long enough to drop frames, so it waits until her board has arrived.
+    setTimeout(() => this.release(), RELEASE_AFTER_MS);
+    this.timers.forEach(clearTimeout);
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
     this.renderer.domElement.removeEventListener("pointermove", this.onPointerMove);
+    this.renderer.domElement.removeEventListener("pointercancel", this.onPointerCancel);
+    this.sfx.close();
+    this.renderer.domElement.remove();
+  }
+
+  private release(): void {
     this.scene.traverse((object) => {
       const mesh = object as THREE.Mesh;
       mesh.geometry?.dispose?.();
@@ -287,9 +331,6 @@ export class SubjectHallwayScene {
     this.pmrem.dispose();
     this.composer.dispose();
     this.renderer.dispose();
-    this.sfx.close();
-    this.renderer.domElement.remove();
-    this.flash.remove();
     console.log(" 🎮 [subject-door] [hallway-3d] [disposed]");
   }
 
@@ -357,19 +398,19 @@ export class SubjectHallwayScene {
     const look = DOOR_LOOK[door.domain], w = look.w, h = look.h;
     const g = new THREE.Group(); g.position.set(x, 0, 0); this.scene.add(g);
     const twinkle = this.twinkleTex();
-    // each doorway opens into its own deep, warm, glowing space
-    const nicheMat = new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { tint: { value: new THREE.Color(look.color) }, D: { value: ND }, H: { value: h + 0.36 } },
-      vertexShader: "varying vec3 vL; void main(){ vL=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
-      fragmentShader: `uniform vec3 tint; uniform float D,H; varying vec3 vL; void main(){ float dep=clamp(.5-vL.z/D,0.,1.), up=clamp(vL.y/H+.5,0.,1.);
-        vec3 c=mix(vec3(1.,.64,.3),vec3(1.,.96,.82),smoothstep(.1,.95,dep)); c=mix(c,c*mix(vec3(1.),tint*1.6,.6),.3*(1.-dep)); c*=.8+.2*up;
-        gl_FragColor=vec4(pow(c,vec3(2.2))*(.8+.85*smoothstep(.45,1.,dep)),1.); }` });
+    // Each doorway is a window onto her board: the canvas is left clear there and the page's own picture shows through
+    // (no texture to upload, no colour shift). Warm light stays on the sides of the way in, and goes as she passes.
+    const nicheMat = new THREE.ShaderMaterial({ side: THREE.BackSide, blending: THREE.NoBlending, uniforms: { open: { value: 0 }, D: { value: ND } },
+      vertexShader: "varying vec3 vL; varying vec3 vN; void main(){ vL=position; vN=normal; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
+      fragmentShader: `uniform float open,D; varying vec3 vL; varying vec3 vN; void main(){ float dep=clamp(.5-vL.z/D,0.,1.); float side=1.-step(.5,abs(vN.z));
+        float a=mix(1.,side*pow(1.-dep,1.6)*.85,open>0.?1.:0.)*(open>0.?open:1.);
+        gl_FragColor=vec4(mix(vec3(1.,.42,.1),vec3(1.,.86,.5),dep)*a,a); }` });
     const niche = new THREE.Mesh(new THREE.BoxGeometry(w + 0.36, h + 0.36, ND), nicheMat);
     niche.position.set(0, (h + 0.36) / 2 - 0.02, ZB + 0.02 - ND / 2); g.add(niche);
-    const picMat = new THREE.MeshBasicMaterial({ transparent: true, color: new THREE.Color(1.15, 1.15, 1.15) });
-    const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), picMat); pic.position.set(0.12, 1.25, ZB - 1.7); g.add(pic);
-    const motes = [0, 1, 2, 3, 4].map((i) => {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: twinkle, color: 0xfff0b0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8 }));
-      sp.position.set(rand(-0.45, 0.45), rand(0.5, 2), ZB - rand(0.8, 2.2)); sp.scale.setScalar(0.12); g.add(sp); return { sp, ph: i * 1.3, y: sp.position.y };
+    const motes = Array.from({ length: 9 }, (_, i) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: twinkle, color: 0xfff0b0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+      sp.position.set(rand(-0.5, 0.5), rand(0.4, 2), ZB - rand(0.3, 1.6)); sp.scale.setScalar(rand(0.07, 0.15)); g.add(sp);
+      return { sp, ph: i * 1.3, y: sp.position.y, z: sp.position.z, out: 0, speed: rand(0.5, 1.3) };
     });
     const jambMat = std(WOOD.clone(), { roughness: 0.6 });
     const jamb = shadowy(new THREE.Mesh(ext(frameShape(look.kind, w, h, JT), 0.24, 0.03, 3, 40), jambMat)); jamb.position.z = ZB - 0.03; g.add(jamb);
@@ -397,11 +438,11 @@ export class SubjectHallwayScene {
     const sg = new THREE.PlaneGeometry(2.6, 2.4); sg.translate(0, -1.2, 0);
     const spill = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ map: this.spillTex(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, color: new THREE.Color(1.6, 1.3, 0.6) }));
     spill.rotation.x = -Math.PI / 2; spill.position.set(0, 0.008, 0.02); g.add(spill);
-    const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7ee8fa).multiplyScalar(1.6), transparent: true, opacity: 0, depthWrite: false });
+    const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(doorState(door) === "building" ? 0x7ee8fa : 0xffcf6a).multiplyScalar(1.6), transparent: true, opacity: 0, depthWrite: false });
     const ring = new THREE.Mesh(ext(frameShape(look.kind, w + 0.5, h + 0.3, 0.07), 0.01, 0, 1, 40), ringMat); ring.position.set(0, 0, 0.2); g.add(ring);
     const hit = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, h + 0.9, 0.5), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     hit.position.set(0, (h + 0.9) / 2, 0.2); hit.userData.domain = door.domain; g.add(hit); this.hits.push(hit);
-    const rig: DoorRig = { domain: door.domain, x, w, h, state: doorState(door), g, hinge, lever, faceMat, backMat, pic, motes, spill, sparkles, ringMat, ring,
+    const rig: DoorRig = { domain: door.domain, x, w, h, state: doorState(door), g, hinge, lever, faceMat, backMat, nicheMat, swing, press: 0, motes, spill, sparkles, ringMat, ring,
       ang: { x: 0, v: 0 }, isOpen: false, openT: -1, refuseT: -1, dim: 0 };
     // A locked door (all played, no new homework; DONE-01): a brass padlock on the leaf, never the "almost ready" shimmer.
     if (rig.state === "locked") this.addDoorLock(swing, lw);
@@ -414,7 +455,6 @@ export class SubjectHallwayScene {
       .then(() => {
         if (this.disposed) return;
         faceMat.map = this.doorFaceTex(door.domain, img, lw, lh); faceMat.needsUpdate = true;
-        const [c, x2] = cnv(512); x2.drawImage(img, 0, 0, 512, 512); picMat.map = this.tex(c); picMat.needsUpdate = true;
       })
       .catch((error: unknown) => console.warn(` 🎮 [subject-door] [art] [decode-failed] domain=${door.domain}`, error));
   }
@@ -613,13 +653,17 @@ export class SubjectHallwayScene {
   }
 
   private buildLights(): void {
-    this.scene.add(new THREE.HemisphereLight(0xfff2e0, 0x8a5a3a, 0.75));
+    const sky = new THREE.HemisphereLight(0xfff2e0, 0x8a5a3a, 0.75); this.scene.add(sky);
     const key = new THREE.DirectionalLight(0xfff0dc, 1.7);
     key.position.set(4.5, 8, 10); key.target.position.set(0, 1, 0); key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024); key.shadow.radius = 5; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
     Object.assign(key.shadow.camera, { left: -9, right: 9, top: 7, bottom: -4, near: 2, far: 30 });
     this.scene.add(key, key.target);
     const fill = new THREE.DirectionalLight(0xffd9f0, 0.55); fill.position.set(-6, 4, 6); this.scene.add(fill);
+    this.lights = [sky, key, fill].map((light) => ({ light, full: light.intensity }));
+    // The light that falls out of an opening door onto the floor and her companion; always in the scene, so opening a
+    // door never rebuilds a shader.
+    this.light = new THREE.PointLight(0xffd08a, 0, 7, 1.4); this.scene.add(this.light);
   }
 
   private resize(): void {
@@ -692,7 +736,12 @@ export class SubjectHallwayScene {
     const hit = this.ray.intersectObjects(this.hits, false)[0];
     return hit ? (hit.object.userData.grand ? "grand" : hit.object.userData.domain as DoorDomain) : null;
   }
-  private readonly onPointerDown = (e: PointerEvent) => { this.sfx.init(); this.downAt = [e.clientX, e.clientY]; };
+  private readonly onPointerDown = (e: PointerEvent) => {
+    this.sfx.init(); this.downAt = [e.clientX, e.clientY];
+    const picked = this.phase === "hall" ? this.pick(e) : null;
+    if (picked && picked !== "grand") this.opts.onDoorPress(picked);
+  };
+  private readonly onPointerCancel = () => { this.downAt = null; this.opts.onDoorPress(null); };
   private readonly onPointerMove = (e: PointerEvent) => {
     if (e.pointerType !== "mouse" || this.phase !== "hall") return;
     const picked = this.pick(e);
@@ -700,43 +749,59 @@ export class SubjectHallwayScene {
   };
   private readonly onPointerUp = (e: PointerEvent) => {
     const down = this.downAt; this.downAt = null;
-    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 12 || this.phase !== "hall") return;
-    const domain = this.pick(e);
+    const domain = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 12 && this.phase === "hall" ? this.pick(e) : null;
+    if (!domain) { this.opts.onDoorPress(null); return; }
     // The grand door is locked until today's surprise: a tap rattles the lock.
     if (domain === "grand") { if (this.grand && !this.grand.open && !this.opts.reducedMotion) { this.grand.wiggleT = 0; this.sfx.rattle(); if (this.companion) this.companion.happy = 0.6; } return; }
-    if (domain) this.opts.onDoorTap(domain);
+    this.opts.onDoorTap(domain);
   };
 
   // ---------------------------------------------------------------- motion
   private setFov(fov: number): void { if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); } }
 
-  private flightPoints(domain: DoorDomain): void {
+  /** The way through this door: the doorway's edges have just left the screen where it ends. */
+  private setWay(domain: DoorDomain): void {
     const door = this.doors.find((candidate) => candidate.domain === domain)!;
-    this.P1.set(door.x, 1.3, 2.6); this.L1.set(door.x, 1.25, -2); this.P2.set(door.x, 1.25, ZB - 1.1); this.L2.set(door.x, 1.2, -3);
+    const tan = Math.tan(THREE.MathUtils.degToRad((FOV + FOV_IN) / 2)), y = 1.25;
+    const z = JAMB_BACK + 0.97 * Math.min((door.w / 2 - 0.03) / (tan * this.camera.aspect), Math.min(y, door.h - y - 0.3) / tan);
+    this.P1.set(door.x, 1.35, 3.4); this.P2.set(door.x, y, z); this.L2.set(door.x, y, z - 5); this.view.set(door.x, y, z - VIEW_DEPTH);
   }
 
-  private startFlight(): void {
-    const domain = this.chosen!;
-    this.flightPoints(domain);
-    this.P0.copy(this.camera.position); this.L0.copy(this.camLook);
-    this.phase = "flight"; this.phaseT = 0; this.sfx.whoosh(true);
-    console.log(` 🎮 [subject-door] [hallway-3d] [flight] domain=${domain}${this.opts.reducedMotion ? " (crossfade)" : ""}`);
+  /** One curve from her place in the hallway, in front of the door, to the board. */
+  private placeCamera(q: number): void {
+    this.along = q; const r = 1 - q;
+    this.camera.position.copy(this.P0).multiplyScalar(r * r).addScaledVector(this.P1, 2 * r * q).addScaledVector(this.P2, q * q);
+    this.camLook.lerpVectors(this.L0, this.L2, 1 - r * r * r); // she looks at the door before she gets there
+    this.setFov(FOV + FOV_IN * q * q);
   }
 
-  private finishFlight(): void {
-    const domain = this.chosen!;
-    this.phase = "done"; this.flashK = 1;
-    this.opts.onOpened(domain);
+  /** Her board stands a little behind the doorway, so it slides and grows as she comes closer, and fills the screen at the end. */
+  private placeDoorView(): void {
+    if (this.opts.reducedMotion) return; // nothing moves: the gate crossfades
+    this.camera.updateMatrixWorld();
+    const at = this.tmp.copy(this.view).applyMatrix4(this.camera.matrixWorldInverse), far = -at.z;
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), half = this.viewH / 2;
+    const x = at.x / (far * tan), y = at.y / (far * tan), aspect = this.camera.aspect; // in half-screens
+    let size = (VIEW_DEPTH * Math.tan(THREE.MathUtils.degToRad((FOV + FOV_IN) / 2))) / (far * tan);
+    // The doorway is taller than her screen is wide: the picture always reaches every edge of it she can see.
+    const door = this.doors.find((candidate) => candidate.domain === this.chosen);
+    for (const corner of door ? [[-1, 0], [1, 0], [-1, 1], [1, 1]] : []) {
+      const p = this.tmp.set(door!.x + corner[0] * door!.w / 2, corner[1] * door!.h, JAMB_BACK).applyMatrix4(this.camera.matrixWorldInverse), d = Math.max(0.05, -p.z) * tan;
+      size = Math.max(size, Math.abs(THREE.MathUtils.clamp(p.y / d, -1, 1) - y), Math.abs(THREE.MathUtils.clamp(p.x / d, -aspect, aspect) - x) / aspect);
+    }
+    this.opts.placeView(x * half, -y * half, size);
+  }
+
+  private finishTrip(): void {
+    this.phase = "done"; this.opts.placeView(0, 0, 1);
   }
 
   /** Home from a board: start inside that doorway and glide back to the hallway; the door swings shut. */
   private startBack(domain: DoorDomain): void {
     const door = this.doors.find((candidate) => candidate.domain === domain)!;
-    this.flightPoints(domain); this.chosen = domain;
-    door.isOpen = true; door.openT = 9; door.ang.x = OPEN;
-    this.phase = "back"; this.phaseT = 0; this.flashK = 1;
-    this.camera.position.copy(this.P2); this.camLook.copy(this.L2); this.setFov(FOV + 22);
-    this.sfx.whoosh(false);
+    this.setWay(domain); this.chosen = domain; this.P0.copy(this.camHome.pos); this.L0.copy(this.camHome.look);
+    door.isOpen = true; door.openT = 9; door.ang.x = OPEN; this.dim = 1;
+    this.phase = "back"; this.phaseT = 0; this.backFrom = 1; this.placeCamera(1);
   }
 
   private spring(o: { x: number; v: number }, target: number, dt: number, k: number, c: number): void {
@@ -748,37 +813,48 @@ export class SubjectHallwayScene {
     if (this.disposed) return;
     const now = performance.now() / 1000, raw = now - this.last, dt = Math.min(raw, 0.05), rdt = Math.min(raw, 0.25); this.last = now;
     this.frames += 1;
-    const RM = this.opts.reducedMotion, inHall = this.phase === "hall" || this.phase === "opening";
+    if (this.frames === 3) { this.opts.onReady(); if (this.phase === "hall") this.opts.onSettled(); } // shaders are built and the picture is up
+    const RM = this.opts.reducedMotion;
     this.animators.forEach((animate) => animate(now));
+    // The hallway's lights go down as the door opens, so the way in is the brightest thing she sees.
+    this.dim += ((this.phase === "trip" || this.phase === "done" ? 1 : 0) - this.dim) * (RM ? 1 : Math.min(1, rdt * 4));
+    this.lights.forEach(({ light, full }) => { light.intensity = full * (1 - 0.8 * this.dim); });
+    this.scene.environmentIntensity = 0.3 * (1 - 0.85 * this.dim);
     for (const d of this.doors) {
       let jig = 0, k = 120, c = 15, target = this.hover === d.domain && this.phase === "hall" && d.state === "ready" ? 0.3 : 0;
       if (d.isOpen && d.openT >= 0) {
         const t = (d.openT += rdt);
-        if (t - rdt < 0.15 && t >= 0.15) this.sfx.rattle();
-        if (t - rdt < 0.4 && t >= 0.4) this.sfx.creak();
-        d.lever.rotation.z = RM ? 0 : 0.65 * (t < 0.15 ? t / 0.15 : t < 0.5 ? 1 : Math.max(0, 1 - (t - 0.5) / 0.25)); // knob turns first
-        if (!RM && t >= 0.15 && t < 0.4) jig = Math.sin((t - 0.15) * 58) * 0.03 * (1 - (t - 0.15) / 0.25);         // anticipation rattle
-        target = t >= 0.4 || RM ? OPEN : 0; k = 38; c = 8.6;                                                        // swing + soft settle
-      } else d.lever.rotation.z = 0;
+        target = t >= 0.1 || RM ? OPEN : -0.06; k = 30; c = 7.4; // it gives inward a touch, then swings with weight and settles
+      }
+      d.press += ((this.pressed === d.domain ? 1 : 0) - d.press) * (RM ? 1 : Math.min(1, rdt * 20));
+      d.swing.position.z = -0.11 - 0.05 * d.press;
+      d.lever.rotation.z = RM ? 0 : 0.65 * Math.max(d.press, d.isOpen ? 1 - clamp01((d.openT - 0.25) / 0.25) : 0);
       if (d.refuseT >= 0) { d.refuseT += rdt; if (!RM) jig = Math.sin(d.refuseT * 50) * 0.04 * (1 - d.refuseT / 0.5); if (d.refuseT > 0.5) d.refuseT = -1; }
       for (let r = rdt, n = 0; r > 1e-6 && n < 16; r -= 1 / 60, n++) this.spring(d.ang, target, Math.min(r, 1 / 60), k, c); // bounded substeps (Law 2)
-      d.hinge.rotation.y = -(Math.max(0, d.ang.x) + jig); // negative = outward, toward her
-      d.spill.material.opacity = 0.85 * clamp01(d.ang.x / OPEN);
-      d.pic.position.y = 1.25 + (RM ? 0 : Math.sin(now * 2.4 + d.x) * 0.05);
-      d.motes.forEach((m) => { m.sp.position.y = m.y + (RM ? 0 : Math.sin(now * 1.2 + m.ph) * 0.1); m.sp.material.opacity = RM ? 0.6 : 0.4 + 0.4 * Math.sin(now * 2 + m.ph); });
+      d.hinge.rotation.y = -(Math.max(-0.06, d.ang.x) + jig); // negative = outward, toward her
+      const wide = clamp01(d.ang.x / OPEN);
+      if (this.shutting === d.domain && wide < 0.04) { this.shutting = null; this.opts.onShut(); }
+      d.spill.material.opacity = Math.max(0.85 * wide, 0.4 * d.press);
+      d.nicheMat.uniforms.open.value = d.isOpen || wide > 0.02 ? Math.max(0.001, 1 - clamp01((this.along - 0.5) / 0.4)) : 0;
+      d.motes.forEach((m) => {
+        m.out = wide > 0.15 ? (m.out + rdt * m.speed) % 3 : 0; // they keep drifting out for as long as she waits
+        m.sp.position.set(m.sp.position.x, m.y + (RM ? 0 : Math.sin(now * 1.2 + m.ph) * 0.1) + m.out * 0.12, m.z + m.out);
+        m.sp.material.opacity = wide * (0.55 + 0.35 * Math.sin(now * 2 + m.ph)) * clamp01(3 - m.out) * clamp01(m.out * 3)
+          * clamp01((m.sp.getWorldPosition(this.tmp2).distanceTo(this.camera.position) - 0.6) / 0.8); // never a big star against her eye
+      });
+      if (d.domain === this.chosen) this.light.intensity = (2.4 + 2.1 * this.dim) * wide * (1 - clamp01((this.along - 0.4) / 0.4));
       // a building door: dimmer face, cyan shimmer and sparkles; a locked door: greyer face, no shimmer
       const building = d.state === "building", locked = d.state === "locked";
-      d.dim += (((this.chosen && this.chosen !== d.domain && inHall) || building || locked ? 1 : 0) - d.dim) * Math.min(1, dt * 6);
+      d.dim += (((this.chosen && this.chosen !== d.domain && this.phase === "trip") || building || locked ? 1 : 0) - d.dim) * Math.min(1, dt * 6);
       d.faceMat.color.setRGB(1, 1, 1).lerp(this.tmpColor.setRGB(0.55, 0.55, 0.56), d.dim * (locked ? 0.8 : building ? 0.6 : 0.45)); d.backMat.color.copy(d.faceMat.color);
       d.sparkles.forEach(({ sp, ph }) => { const tw = RM ? 0.8 : 0.5 + 0.5 * Math.sin(now * 3.2 + ph); sp.material.opacity = building ? 0.8 * tw : 0; sp.scale.setScalar(building ? 0.18 + 0.22 * tw : 0.001); sp.material.rotation = RM ? 0 : now * 0.8 + ph; });
       if (building) { const q = RM ? 0.5 : (now * 0.6 + d.x) % 1; d.ring.scale.set(0.95 + 0.17 * q, 0.95 + 0.12 * q, 1); d.ringMat.opacity = RM ? 0.5 : 0.7 * (1 - q); }
-      else d.ringMat.opacity = 0;
+      else { d.ring.scale.set((d.w + 2 * JT + 0.1) / (d.w + 0.5), (d.h + JT + 0.05) / (d.h + 0.3), 1); d.ringMat.opacity = d.press * (RM ? 0.8 : 0.65 + 0.2 * Math.sin(now * 7)); }
     }
     this.updateGrand(now, dt);
     this.updateEffects(now, dt);
-    this.updateCamera(now, dt, rdt, inHall);
+    this.updateCamera(now, dt, rdt);
     this.updateCompanion(now, dt);
-    this.flash.style.opacity = this.flashK.toFixed(3);
     this.composer.render();
   };
   private readonly tmpColor = new THREE.Color();
@@ -794,7 +870,7 @@ export class SubjectHallwayScene {
       gem.halo.material.opacity = gem.on * (RM ? 0.3 : 0.25 + 0.08 * Math.sin(now * 2.4));
       if (gem.pop >= 0) { gem.pop += dt / 0.8; const p = clamp01(gem.pop); gem.gg.scale.setScalar(RM ? 1 : 1 + Math.sin(Math.PI * p) * 0.45); if (gem.pop >= 1) { gem.pop = -1; gem.gg.scale.setScalar(1); } }
     }
-    grand.leak.material.opacity = this.finale ? 0 : 0.45 + (RM ? 0 : 0.2 * Math.sin(now * 2.6));
+    grand.leak.material.opacity = this.finale ? 0 : (0.45 + (RM ? 0 : 0.2 * Math.sin(now * 2.6))) * (1 - 0.8 * this.dim);
     if (grand.wiggleT >= 0) { grand.wiggleT += dt; grand.lock.rotation.z = Math.sin(grand.wiggleT * 30) * 0.12 * (1 - grand.wiggleT / 0.5); if (grand.wiggleT > 0.5) { grand.wiggleT = -1; grand.lock.rotation.z = 0; } }
     if (grand.lockT >= 0 && !grand.lockGone) {
       grand.lockT += dt; const t = grand.lockT;
@@ -868,43 +944,38 @@ export class SubjectHallwayScene {
     c.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  private updateCamera(now: number, dt: number, rdt: number, inHall: boolean): void {
+  private updateCamera(now: number, dt: number, rdt: number): void {
     const RM = this.opts.reducedMotion;
-    if (this.phase === "opening") {
-      this.phaseT += rdt;
-      if (this.phaseT >= (RM ? 0.6 : OPEN_BEFORE_FLIGHT_S)) this.startFlight();
-    }
-    if (this.phase === "flight") {
-      const t = (this.phaseT += rdt); // FLIGHT_S, wall clock: glide to the door (first half), push through, white-gold flash
-      if (RM) { this.flashK = clamp01(t / 0.4); if (t >= 0.45) this.finishFlight(); }
-      else {
-        const H = FLIGHT_S / 2;
-        if (t < H) { const q = ease(t / H); this.camera.position.lerpVectors(this.P0, this.P1, q); this.camLook.lerpVectors(this.L0, this.L1, q); }
-        else { const q = clamp01((t - H) / H), qq = q * q; this.camera.position.lerpVectors(this.P1, this.P2, qq); this.camLook.lerpVectors(this.L1, this.L2, qq); this.setFov(FOV + 22 * qq); }
-        this.flashK = clamp01((t - (FLIGHT_S - 0.55)) / 0.5);
-        if (t >= FLIGHT_S) this.finishFlight();
-      }
+    // Reduced motion: the door simply stands open; the gate crossfades to her board.
+    if (this.phase === "trip" && !RM) {
+      const before = this.clock.t, t = this.clock.advance(rdt, this.opts.tripReady());
+      if (before < FLY_S && t >= FLY_S) this.opts.onFly();
+      if (t >= GLIDE_START_S) this.placeCamera(glide(t));
+      // Waiting in the doorway for a late board: she sways a little, so it never looks stuck.
+      const wait = (this.phaseT += ((1 - this.clock.rate) - this.phaseT) * Math.min(1, rdt * 2));
+      this.camera.position.x += Math.sin(now * 0.9) * 0.07 * wait; this.camera.position.y += Math.sin(now * 1.3) * 0.035 * wait;
     } else if (this.phase === "back") {
-      const t = (this.phaseT += rdt); this.flashK = 1 - clamp01(t / 0.4);
-      if (RM) { this.camera.position.copy(this.camHome.pos); this.camLook.copy(this.camHome.look); this.setFov(FOV); }
-      else if (t < 0.45) { const q = ease(t / 0.45); this.camera.position.lerpVectors(this.P2, this.P1, q); this.camLook.lerpVectors(this.L2, this.L1, q); this.setFov(FOV + 22 * (1 - q)); }
-      else { const q = ease(clamp01((t - 0.45) / 0.75)); this.camera.position.lerpVectors(this.P1, this.camHome.pos, q); this.camLook.lerpVectors(this.L1, this.camHome.look, q); this.setFov(FOV); }
+      if (this.frames > 3) this.phaseT += rdt; // not before she can see it
+      const q = RM ? 1 : ease(clamp01(this.phaseT / BACK_S));
+      this.placeCamera(this.backFrom * (1 - q));
       const door = this.doors.find((candidate) => candidate.domain === this.chosen);
-      if (t > 0.55 && door?.isOpen) { door.isOpen = false; door.openT = -1; this.sfx.thud(); }
-      if (t >= (RM ? 0.4 : BACK_S)) { this.phase = "hall"; this.chosen = null; this.flashK = 0; this.play("wave", 0.3); }
-    } else if (inHall) {
+      if (this.phaseT > 0.7 && door?.isOpen) { door.isOpen = false; door.openT = -1; this.shutting = door.domain; }
+      if (this.phaseT >= (RM ? 0.4 : BACK_S)) { this.phase = "hall"; this.chosen = null; this.along = 0; this.play("wave", 0.3); this.opts.onSettled(); }
+    } else if (this.phase === "hall") {
       const goalPos = this.tmp.copy(this.camHome.pos);
       const goalLook = this.goalLook.copy(this.camHome.look);
       if (!RM) {
         // While the grand door opens the camera leans in toward the surprise room (approved mock).
         if (this.finale && this.grand?.lockT !== undefined && this.grand.lockT >= 0) { goalPos.lerp(this.tmp2.set(0, 2.1, this.camHome.pos.z * FINALE_CAM_Z), 0.6); goalLook.set(0, 1.75, -2.5); }
-        else if (this.chosen) { const x = this.doors.find((door) => door.domain === this.chosen)!.x; goalPos.add(this.tmp2.set(x * 0.1, -0.08, -this.camHome.pos.z * 0.07)); goalLook.lerp(this.tmp2.set(x, 1.5, 0), 0.14); }
         goalPos.x += Math.sin(now * 0.17) * 0.06;
       }
       const kc = RM ? 1 : 1 - Math.exp(-dt * (this.finale ? 1.4 : 2.4));
       this.camera.position.lerp(goalPos, kc); this.camLook.lerp(goalLook, kc);
     }
     this.camera.lookAt(this.camLook);
+    if (this.phase === "trip" || this.phase === "back") this.placeDoorView();
+    if (this.phase === "trip" && this.clock.reaches(this.opts.arriveAt())) this.opts.onOpened(this.chosen!);
+    if (this.phase === "trip" && this.clock.done) this.finishTrip();
   }
   private readonly goalLook = new V3();
   private readonly tmp2 = new V3();
@@ -913,10 +984,11 @@ export class SubjectHallwayScene {
 
   private updateCompanion(now: number, dt: number): void {
     const c = this.companion; if (!c) return;
-    const v = c.vrm, focus = this.hover ?? this.chosen;
+    const v = c.vrm, focus = this.pressed ?? this.hover ?? this.chosen; // her door, from the first touch
     const focusX = focus ? this.doors.find((door) => door.domain === focus)?.x ?? null : null;
     const camYaw = Math.atan2(this.camHome.pos.x - this.companionPos.x, this.camHome.pos.z - this.companionPos.z) * 0.6;
-    const bodyGoal = focusX !== null ? camYaw + THREE.MathUtils.clamp((focusX - this.companionPos.x) * 0.09, -0.45, 0.45) : camYaw;
+    const turn = this.chosen ? 0.75 : 0.45; // a door that opens turns all of her
+    const bodyGoal = focusX !== null ? camYaw + THREE.MathUtils.clamp((focusX - this.companionPos.x) * 0.2 * turn, -turn, turn) : camYaw;
     c.bodyYaw += (bodyGoal - c.bodyYaw) * Math.min(1, dt * 3);
     const v0 = String((v as unknown as { meta?: { metaVersion?: string } }).meta?.metaVersion ?? "").startsWith("0");
     v.scene.rotation.y = c.bodyYaw + (v0 ? Math.PI : 0);

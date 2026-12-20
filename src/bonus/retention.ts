@@ -1,0 +1,133 @@
+import { RETENTION_CHECKPOINTS, type BlindCheckSkill, type CheckpointId, type RetentionCheckpoint } from "./blindCheck";
+import { runCheckpoint, taken, withLessonsSetAside, type BonusState, type CheckRecord } from "./bonusPhase";
+import { masteryPassed } from "./tutorDoor";
+
+/**
+ * After she passes (TUTOR-02, "spaced repetition until it is mastered"). Pure: state in, state out. Each passed skill
+ * has its own record beside the run being taught:
+ * - Reviews: 3 questions inside a normal practice set, after 3 days, then 7, then 14. All right = the next wait; any
+ *   wrong = the wait before (never under 3). A review she is not there for waits for her next set.
+ * - Full checks 30 and 60 days after the pass. Both passed (the test's own pass rule) = mastered, and the reviews stop.
+ * - One missed = a new round: reviews start again at 3 days, with new day-30 and day-60 checks counted from that miss,
+ *   and the tutor may pick the skill again. She keeps her prize.
+ * The comparison skill is checked 30 and 60 days after the pass as well; it never decides mastery.
+ */
+export const REVIEW_WAITS = [3, 7, 14] as const;
+export const REVIEW_SIZE = 3;
+/** Where the review questions sit in a 10-question set, and their types: 2 drill and 1 word problem. */
+export const REVIEW_PLACES = [3, 6, 9] as const;
+export const REVIEW_TYPES = [0, 3, 6] as const;
+export const RETENTION_DAYS: Record<RetentionCheckpoint, number> = { retain30: 30, retain60: 60 };
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type ReviewRow = {
+  /** review-<n>@<run>: no two reviews share an identity. */
+  id: string;
+  setId: string;
+  at: string;
+  /** The wait she had before this review. */
+  waitDays: number;
+  right: number;
+  total: number;
+  answers: { prompt: string; response: string; correct: boolean }[];
+};
+
+export type SkillRetention = {
+  /** The run that passed. */
+  runId: string;
+  skill: BlindCheckSkill;
+  control: BlindCheckSkill;
+  passedAt: string;
+  /** 1, plus one for each missed day-30 or day-60 check. */
+  round: number;
+  /** When this round's clocks started: the pass, or the missed check. */
+  from: string;
+  /** The wait before her next review. */
+  waitDays: number;
+  reviewDueAt: string;
+  reviews: ReviewRow[];
+  /** retaught = the tutor picked the skill again after a miss; its new run has its own record when she passes. */
+  status: "reviewing" | "mastered" | "retaught";
+  endedAt?: string;
+};
+
+const after = (at: string, days: number) => new Date(Date.parse(at) + days * DAY_MS).toISOString();
+
+export function startRetention(input: { runId: string; skill: BlindCheckSkill; control: BlindCheckSkill; passedAt: string }): SkillRetention {
+  return { ...input, round: 1, from: input.passedAt, waitDays: REVIEW_WAITS[0], reviewDueAt: after(input.passedAt, REVIEW_WAITS[0]), reviews: [], status: "reviewing" };
+}
+
+/** Every day-30/60 check still to take, with when it is due: the passed skill's of its current round, and the comparison skill's from the pass. */
+function retentionChecks(state: BonusState): Array<{ at: number; checkpoint: CheckpointId; skill: BlindCheckSkill }> {
+  const out: Array<{ at: number; checkpoint: CheckpointId; skill: BlindCheckSkill }> = [];
+  for (const row of state.retention ?? []) {
+    const next = (skill: BlindCheckSkill, round: number, from: string) => {
+      // Day 30 before day 60: only the first one not yet taken is listed.
+      const base = RETENTION_CHECKPOINTS.find((cp) => !taken(state, runCheckpoint(cp, row.runId, round), skill));
+      if (base) out.push({ at: Date.parse(from) + RETENTION_DAYS[base] * DAY_MS, checkpoint: runCheckpoint(base, row.runId, round), skill });
+    };
+    if (row.status === "reviewing") next(row.skill, row.round, row.from);
+    if (row.control) next(row.control, 1, row.passedAt);
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/** The day-30/60 check that is due now, the most overdue first; null = none. */
+export function retentionDue(state: BonusState, now: Date): { checkpoint: CheckpointId; skill: BlindCheckSkill } | null {
+  const due = retentionChecks(state).find((row) => row.at <= now.getTime());
+  return due ? { checkpoint: due.checkpoint, skill: due.skill } : null;
+}
+
+export function nextRetentionAt(state: BonusState, now: Date): number | null {
+  return retentionChecks(state).find((row) => row.at > now.getTime())?.at ?? null;
+}
+
+/** The passed skill whose review is due, the most overdue first; null = none. One skill per set, so never more than 3 review questions. */
+export function reviewDue(state: BonusState, now: Date): SkillRetention | null {
+  const due = (state.retention ?? []).filter((row) => row.status === "reviewing" && Date.parse(row.reviewDueAt) <= now.getTime());
+  return due.sort((a, b) => Date.parse(a.reviewDueAt) - Date.parse(b.reviewDueAt))[0] ?? null;
+}
+
+/** Her 3 review answers are in: all right = the next wait, any wrong = the wait before (never under 3 days). */
+export function settleReview(state: BonusState, input: { runId: string; id: string; setId: string; answers: ReviewRow["answers"] }, now: Date): { state: BonusState; row: ReviewRow | null; waitDays: number | null } {
+  const record = (state.retention ?? []).find((row) => row.runId === input.runId && row.status === "reviewing");
+  if (!record) return { state, row: null, waitDays: null };
+  const right = input.answers.filter((a) => a.correct).length;
+  const step = Math.max(0, REVIEW_WAITS.indexOf(record.waitDays as (typeof REVIEW_WAITS)[number]));
+  const waitDays = REVIEW_WAITS[right === input.answers.length ? Math.min(step + 1, REVIEW_WAITS.length - 1) : Math.max(step - 1, 0)]!;
+  const at = now.toISOString();
+  const row: ReviewRow = { id: input.id, setId: input.setId, at, waitDays: record.waitDays, right, total: input.answers.length, answers: input.answers };
+  const next: SkillRetention = { ...record, waitDays, reviewDueAt: after(at, waitDays), reviews: [...record.reviews, row] };
+  return { state: { ...state, retention: state.retention!.map((r) => (r === record ? next : r)) }, row, waitDays };
+}
+
+/**
+ * A graded day-30 or day-60 check on a passed skill. Passed both = mastered. Missed = a new round from now. null = this
+ * check decides nothing here (the comparison skill's, or any other check).
+ */
+export function settleRetentionCheck(state: BonusState, record: CheckRecord, now: Date): { state: BonusState; row: SkillRetention; result: "held" | "mastered" | "missed" } | null {
+  const row = (state.retention ?? []).find((r) => r.status === "reviewing" && r.skill === record.skill
+    && RETENTION_CHECKPOINTS.some((base) => runCheckpoint(base, r.runId, r.round) === record.checkpoint));
+  if (!row) return null;
+  const at = now.toISOString();
+  const held = masteryPassed({ right: record.right, farRight: record.farRight ?? 0 });
+  const last = record.checkpoint === runCheckpoint("retain60", row.runId, row.round);
+  const next: SkillRetention = !held
+    ? { ...row, round: row.round + 1, from: at, waitDays: REVIEW_WAITS[0], reviewDueAt: after(at, REVIEW_WAITS[0]) }
+    : last ? { ...row, status: "mastered", endedAt: at } : row;
+  return { state: { ...state, retention: state.retention!.map((r) => (r === row ? next : r)) }, row: next, result: !held ? "missed" : last ? "mastered" : "held" };
+}
+
+/**
+ * A file from before runs (TUTOR-01): one passed skill held the whole door. It becomes that skill's retention record, and
+ * the door goes on to the next skill. Nothing is dropped; a file without `passed` is returned as it is.
+ */
+export function upgradeBonusState(state: BonusState): BonusState {
+  const { passed, ...rest } = state as BonusState & { passed?: { skill: BlindCheckSkill; control: BlindCheckSkill; passedAt: string } | null };
+  if (!passed) return passed === null ? rest : state;
+  return {
+    ...rest, cycle: null, plan: null, skills: null, run: (state.run ?? 1) + 1, bonuses: withLessonsSetAside(state.bonuses, passed.passedAt),
+    retention: [...(state.retention ?? []), startRetention({ runId: `r${state.run ?? 1}`, skill: passed.skill, control: passed.control, passedAt: passed.passedAt })],
+    ...(state.practice ? { practice: { ...state.practice, sets: [], open: null, carry: [] } } : {}),
+  };
+}

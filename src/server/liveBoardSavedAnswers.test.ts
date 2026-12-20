@@ -38,6 +38,6 @@ it("a finished stop tells her companion how many answers were saved and how many
     targetResults: [{ target: items[0].id, correct: true, attemptedValue: "night" }, { target: items[1].id, correct: false, attemptedValue: "lite" }] } }, { rootDir });
   const saved = getLearningCycle(childId, homeworkId, { rootDir })!;
   expect(saved.nodes[0].state).toBe("completed");
-  const text = describeLiveBoardForCompanion(saved as never);
+  const text = describeLiveBoardForCompanion(saved as never, { screen: "board", boardId: board.boardId });
   expect(text).toContain("Runway (completed: 2 of 4 words answered and saved, 1 right)");
 });

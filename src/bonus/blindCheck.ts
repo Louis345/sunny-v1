@@ -7,10 +7,23 @@
  * new numbers) and 4 far-transfer items (the skill used inside a word problem).
  */
 
-export const BLIND_CHECK_SKILLS = ["rounding", "three-digit-subtraction"] as const;
+/** The menu the bonus tutor picks a taught and an untaught skill from (BONUS-03). Each has a code-written check below. */
+export const BLIND_CHECK_SKILLS = [
+  "rounding", "three-digit-subtraction", "three-digit-addition", "multiplication-facts",
+  "division-facts", "multiply-by-tens", "area-of-rectangles", "elapsed-time",
+] as const;
 export type BlindCheckSkill = (typeof BLIND_CHECK_SKILLS)[number];
 export const BLIND_CHECKPOINTS = ["day0", "day7", "day14", "day30"] as const;
 export type BlindCheckpoint = (typeof BLIND_CHECKPOINTS)[number];
+/** TUTOR-01: the mastery test of each loop, and the retention checks at day 30 and day 60 after a pass. */
+export type MasteryCheckpoint = `mastery-${number}`;
+export const RETENTION_CHECKPOINTS = ["retain30", "retain60"] as const;
+export type RetentionCheckpoint = (typeof RETENTION_CHECKPOINTS)[number];
+export type BaseCheckpoint = BlindCheckpoint | MasteryCheckpoint | RetentionCheckpoint;
+/** A check of a later run, or of a repeat round after a missed day-30/60 check, carries a tag after "@" (TUTOR-02), so no two checks ever share an identity. */
+export type CheckpointId = BaseCheckpoint | `${BaseCheckpoint}@${string}`;
+export const checkpointBase = (id: string): string => id.split("@")[0]!;
+export const isBlindCheckpoint = (value: string): value is BlindCheckpoint => (BLIND_CHECKPOINTS as readonly string[]).includes(value);
 
 export type BlindCheckItem = {
   id: string;
@@ -119,16 +132,185 @@ function subtractionItems(rand: (min: number, max: number) => number, lane: numb
   return [...near, ...far];
 }
 
+type Rand = (min: number, max: number) => number;
+type Problem = { key: number; near: string; far: string; answer: number };
+
+/**
+ * Six near and four far items from one problem maker. Each problem's key (its numbers) falls in this checkpoint's lane
+ * (key % 4 === lane), so no item repeats across day 0, 7, 14 and 30; no key repeats inside a check. Bounded draws.
+ */
+function laneItems(rand: Rand, lane: number, make: (rand: Rand, farIndex: number) => Problem): Draft[] {
+  const keys = new Set<number>();
+  const out: Draft[] = [];
+  for (let i = 0; i < MAX_DRAWS && out.length < 10; i++) {
+    const problem = make(rand, Math.max(0, out.length - 6));
+    if (problem.key % 4 !== lane || keys.has(problem.key)) continue;
+    keys.add(problem.key);
+    out.push({ transfer: out.length < 6 ? "near" : "far", prompt: out.length < 6 ? problem.near : problem.far, answer: problem.answer });
+  }
+  if (out.length < 10) throw new Error(`blind_check_draw_exhausted lane=${lane} items=${out.length}`);
+  return out;
+}
+
+function additionProblem(rand: Rand, farIndex: number): Problem {
+  for (let i = 0; i < MAX_DRAWS; i++) {
+    const a = rand(101, 799);
+    const b = rand(101, 899 - (a - 101));
+    if ((a % 10) + (b % 10) < 10 || a + b > 999) continue;
+    const far = [
+      `A school has ${a} girls and ${b} boys. How many children is that in all?`,
+      `You read ${a} pages last month and ${b} pages this month. How many pages did you read?`,
+      `A farm picked ${a} apples on Monday and ${b} apples on Tuesday. How many apples were picked?`,
+      `A game gives ${a} points for the first level and ${b} points for the second. How many points in all?`,
+    ][farIndex % 4]!;
+    return { key: a * 1000 + b, near: `${a} + ${b} = ?`, far, answer: a + b };
+  }
+  throw new Error("blind_check_addition_exhausted");
+}
+
+function multiplicationProblem(rand: Rand, farIndex: number): Problem {
+  const a = rand(2, 10);
+  const b = rand(2, 10);
+  const far = [
+    `There are ${a} bags with ${b} marbles in each bag. How many marbles in all?`,
+    `A garden has ${a} rows of ${b} flowers. How many flowers are there?`,
+    `Each of ${a} friends has ${b} stickers. How many stickers do they have together?`,
+    `A box holds ${a} packs of ${b} crayons. How many crayons are in the box?`,
+  ][farIndex % 4]!;
+  return { key: a * 11 + b, near: `${a} × ${b} = ?`, far, answer: a * b };
+}
+
+function divisionProblem(rand: Rand, farIndex: number): Problem {
+  const d = rand(2, 10);
+  const q = rand(2, 10);
+  const n = d * q;
+  const far = [
+    `${n} cookies are shared equally by ${d} friends. How many cookies does each friend get?`,
+    `${n} chairs are put in ${d} equal rows. How many chairs are in each row?`,
+    `A teacher puts ${n} pencils into ${d} cups, the same number in each. How many pencils go in each cup?`,
+    `${n} stickers go on ${d} pages, the same number on each page. How many stickers are on each page?`,
+  ][farIndex % 4]!;
+  return { key: d * 11 + q, near: `${n} ÷ ${d} = ?`, far, answer: q };
+}
+
+function tensProblem(rand: Rand, farIndex: number): Problem {
+  const a = rand(2, 9);
+  const m = rand(1, 9) * 10;
+  const far = [
+    `There are ${a} boxes with ${m} crayons in each box. How many crayons in all?`,
+    `A bus has ${m} seats. How many seats are on ${a} buses?`,
+    `You save ${m} cents each day for ${a} days. How many cents did you save?`,
+    `Each shelf holds ${m} books. How many books fit on ${a} shelves?`,
+  ][farIndex % 4]!;
+  return { key: a * 10 + m / 10, near: `${a} × ${m} = ?`, far, answer: a * m };
+}
+
+function areaProblem(rand: Rand, farIndex: number): Problem {
+  const l = rand(2, 12);
+  const w = rand(2, 12);
+  const far = [
+    `A garden is ${l} feet long and ${w} feet wide. How many square feet of garden is that?`,
+    `A rug is ${l} feet long and ${w} feet wide. How many square feet does it cover?`,
+    `A wall of tiles is ${l} tiles long and ${w} tiles tall. How many tiles are on the wall?`,
+    `A poster is ${l} inches long and ${w} inches wide. What is its area in square inches?`,
+  ][farIndex % 4]!;
+  return { key: l * 13 + w, near: `A rectangle is ${l} units long and ${w} units wide. What is its area in square units?`, far, answer: l * w };
+}
+
+const clock = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+
+function elapsedProblem(rand: Rand, farIndex: number): Problem {
+  const start = rand(1, 10) * 60 + rand(0, 11) * 5;
+  const length = rand(2, 11) * 5;
+  const end = start + length;
+  const far = [
+    `A movie starts at ${clock(start)} and ends at ${clock(end)}. How many minutes long is it?`,
+    `Soccer practice goes from ${clock(start)} to ${clock(end)}. How many minutes is practice?`,
+    `You start reading at ${clock(start)} and stop at ${clock(end)}. How many minutes did you read?`,
+    `The bus leaves at ${clock(start)} and gets to school at ${clock(end)}. How many minutes is the ride?`,
+  ][farIndex % 4]!;
+  return { key: start * 100 + length, near: `From ${clock(start)} to ${clock(end)} is how many minutes?`, far, answer: length };
+}
+
+const MAKERS: Partial<Record<BlindCheckSkill, (rand: Rand, farIndex: number) => Problem>> = {
+  "three-digit-addition": additionProblem,
+  "multiplication-facts": multiplicationProblem,
+  "division-facts": divisionProblem,
+  "multiply-by-tens": tensProblem,
+  "area-of-rectangles": areaProblem,
+  "elapsed-time": elapsedProblem,
+};
+
+function draftsFor(skill: BlindCheckSkill, seed: string, lane: number): Draft[] {
+  const rand = makeRandom(hashSeed(seed));
+  return skill === "rounding" ? roundingItems(rand, lane) : skill === "three-digit-subtraction" ? subtractionItems(rand, lane) : laneItems(rand, lane, MAKERS[skill]!);
+}
+
 export function generateBlindCheck(input: { childId: string; skill: BlindCheckSkill; checkpoint: BlindCheckpoint }): BlindCheck {
   const lane = BLIND_CHECKPOINTS.indexOf(input.checkpoint);
-  const rand = makeRandom(hashSeed(`${input.childId}|${input.skill}|${input.checkpoint}`));
-  const drafts = input.skill === "rounding" ? roundingItems(rand, lane) : subtractionItems(rand, lane);
+  const drafts = draftsFor(input.skill, `${input.childId}|${input.skill}|${input.checkpoint}`, lane);
   return {
     childId: input.childId,
     skill: input.skill,
     checkpoint: input.checkpoint,
     items: drafts.map((draft, index) => ({ id: `${input.skill}:${input.checkpoint}:${index + 1}`, skill: input.skill, ...draft })),
   };
+}
+
+const FRESH_ROUNDS = 40;
+/** How far the search goes on for a question that is not one she missed (Law 2: bounded). */
+const LAST_ROUNDS = 400;
+
+/** One fact, whichever way round it is written (TUTOR-02): the numbers of a prompt, sorted, so 3 × 7 and 7 × 3 are the same. */
+export const factKey = (prompt: string): string => (prompt.match(/\d+/g) ?? []).map(Number).sort((a, b) => a - b).join(",");
+
+/**
+ * The draft for one slot (0-5 drill, 6-9 word problems) whose fact is not in `seenKeys`, over a bounded number of seeded
+ * rounds. A skill with too few facts left reuses a fact (`reused`; the caller counts and logs it), but never an exact
+ * question in `never` (the ones she missed on a test). `repeated` = even that could not be kept: every question the
+ * rounds could write was in `never`. It is counted on its own and logged as an error by the caller, never hidden.
+ */
+function freshDraft(skill: BlindCheckSkill, seed: string, slot: number, seenKeys: ReadonlySet<string>, never: ReadonlySet<string>): { draft: Draft; reused: boolean; repeated: boolean } {
+  let spare: Draft | null = null;
+  let last: Draft | null = null;
+  for (let round = 0; round < LAST_ROUNDS && !(round >= FRESH_ROUNDS && spare); round++) {
+    last = draftsFor(skill, `${seed}|${round}`, round % 4)[slot]!;
+    if (never.has(last.prompt)) continue;
+    if (!seenKeys.has(factKey(last.prompt))) return { draft: last, reused: false, repeated: false };
+    spare = last;
+  }
+  return spare ? { draft: spare, reused: true, repeated: false } : { draft: last!, reused: true, repeated: true };
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * TUTOR-01: a check that is not one of the first run's day 0/7/14/30 checks (a mastery test, a retention check, any check
+ * of a later run). Written by code, never by a tutor. Same shape as a blind check (6 drill, 4 word problems), and every
+ * item is a fact she has not met (`seen`: the prompts of her earlier checks and practice on this skill), when the skill has
+ * that many; a reused fact is counted (`reused`). No item is a question in `never` or one already in this check.
+ */
+export function generateFreshCheck(input: { childId: string; skill: BlindCheckSkill; checkpoint: CheckpointId; seen: ReadonlySet<string>; never?: ReadonlySet<string> }): { items: BlindCheckItem[]; reused: number; repeated: number } {
+  const keys = new Set([...input.seen].map(factKey));
+  const never = new Set(input.never ?? NONE);
+  let reused = 0;
+  let repeated = 0;
+  const drafts = Array.from({ length: 10 }, (_, slot) => {
+    // The same seeds as before TUTOR-02, so a test she is partway through keeps its questions.
+    const got = freshDraft(input.skill, `${input.childId}|${input.skill}|${input.checkpoint}`, slot, keys, never);
+    if (got.reused) reused += 1;
+    if (got.repeated) repeated += 1;
+    keys.add(factKey(got.draft.prompt));
+    never.add(got.draft.prompt);
+    return got.draft;
+  });
+  return { items: drafts.map((draft, index) => ({ id: `${input.skill}:${input.checkpoint}:${index + 1}`, skill: input.skill, ...draft })), reused, repeated };
+}
+
+/** TUTOR-02: one practice question of a type (slot), written by code on numbers she has not met; `tag` names its place. */
+export function practiceDraft(input: { childId: string; skill: BlindCheckSkill; tag: string; slot: number; seen: ReadonlySet<string>; never?: ReadonlySet<string> }): { prompt: string; transfer: "near" | "far"; answer: number; reused: boolean; repeated: boolean } {
+  const got = freshDraft(input.skill, `${input.childId}|${input.skill}|practice|${input.tag}`, input.slot, new Set([...input.seen].map(factKey)), input.never ?? NONE);
+  return { ...got.draft, reused: got.reused, repeated: got.repeated };
 }
 
 export function gradeBlindAnswer(item: Pick<BlindCheckItem, "answer">, response: string): boolean {

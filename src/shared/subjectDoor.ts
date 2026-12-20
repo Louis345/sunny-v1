@@ -6,8 +6,15 @@ export type SubjectDoor = { domain: HomeworkDomain; ready: boolean; building: bo
   goal?: { reps: number; why: string } | null; repsToday?: number;
   /** The Planner's latest plan to the test: her own reps on this homework against the reps that plan says she needs (REPS-01). */
   testPlan?: { testDate: string; repsToPass: number; reps: number } | null;
-  /** Present only when everything on this homework is played and nothing will be built until new homework (DONE-01). */
-  done?: "waiting_for_graded_work" | "assignment_complete" };
+  /** Present only when there is nothing worth doing behind the door until new homework: everything on it is played
+   * (DONE-01), or her school test day for it is over (DONE-02). */
+  done?: DoorDone };
+export type DoorDone = "waiting_for_graded_work" | "assignment_complete" | "test_over";
+
+/** Why a door is locked, in plain words for her companion and the parent (DONE-01, DONE-02). */
+export function lockedWhy(done: DoorDone): string {
+  return done === "test_over" ? "her school test day is over" : `all finished (${done.replace(/_/g, " ")})`;
+}
 
 /** What a door looks like, for every hallway and record (DONE-01): open, still being built, or locked (all played). */
 export function doorState(door: SubjectDoor): "ready" | "building" | "locked" {
@@ -34,3 +41,7 @@ export const barFull = (sections: BarSection[]): boolean => sections.length > 0 
 
 /** For logs (never her screen): "math:12/30,spelling:3/10" or "none". */
 export const barLog = (sections: BarSection[]): string => sections.map((s) => `${s.domain}:${s.reps}/${s.need}`).join(",") || "none";
+
+/** The tutor door beside her subject doors (TUTOR-01): it glows when a tutor visit is due and sleeps (moon) until the next
+ * one (nextAt). Absent when the bonus is off for her. Its look only; the bonus routes decide what a visit holds. */
+export type TutorDoor = { state: "glowing" | "sleeping"; nextAt?: string };

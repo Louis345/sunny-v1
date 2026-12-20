@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SubjectDoorsGate } from "../components/SubjectDoors/SubjectDoorsGate";
+import type { ChildExperiencePacket } from "../../../src/profiles/childExperiencePacket";
 import type { SubjectDoor, SurpriseRoom } from "../../../src/shared/subjectDoor";
 
 // Subject doors, step 2 (owner, 2026-12-01; approved mock with gems, grand door and surprise room). REPS-01 (owner,
@@ -28,7 +29,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 function hallway(childId: string, subjects: SubjectDoor[], surpriseRoom: SurpriseRoom | null = null) {
   return render(
     <SubjectDoorsGate childId={childId} subjects={subjects} surpriseRoom={surpriseRoom} inGame={false} completedStops={0} companion={null}
-      refreshPacket={async () => null} sendEvent={() => {}}>
+      loadPacket={async () => ({ packet: {} as ChildExperiencePacket, apply: () => {} })} sendEvent={() => {}}>
       <div>her map</div>
     </SubjectDoorsGate>,
   );

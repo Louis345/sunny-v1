@@ -92,7 +92,10 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { logs.push(args.map(String).join(" ")); });
   lab.cycles = { [spelling.homeworkId!]: published(spelling.homeworkId!), [math.homeworkId!]: building(math.homeworkId!) };
 });
-afterEach(() => { vi.restoreAllMocks(); delete process.env.SUNNY_CONTEXT_ROOT; fs.rmSync(root, { recursive: true, force: true }); });
+// The doors read today's family day (a school test date in the past locks its door, DONE-02), so the clock is fixed
+// before these lanes' test dates; a describe that needs another day sets its own.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-01T17:00:00.000Z") }); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); delete process.env.SUNNY_CONTEXT_ROOT; fs.rmSync(root, { recursive: true, force: true }); });
 
 describe("her subject doors", () => {
   it("lists her lanes with readiness, test dates and the open one", () => {
@@ -161,7 +164,7 @@ describe("a door whose assignment is all finished", () => {
     expect(doors.find((door) => door.domain === "math")).toMatchObject({ ready: false, building: false, done: "waiting_for_graded_work" });
     expect(doors.find((door) => door.domain === "spelling")).not.toHaveProperty("done");
     const facts = describeSubjectDoorsForCompanion(doors);
-    expect(facts).toContain("- math: door locked, all finished; nothing new to play until new homework comes in");
+    expect(facts).toContain("- math: door locked, all finished (waiting for graded work); nothing new to play until new homework comes in");
     expect(facts).not.toContain("- math: board ready");
   });
   it("refuses to open, leaves her where she was, logs why, and tells the parent once a family day", () => {
@@ -174,6 +177,49 @@ describe("a door whose assignment is all finished", () => {
     openSubjectDoor(childId, "math", { via: "voice" });
     expect(alerts().map((row) => row.kind)).toEqual(["no_new_homework:math"]);
     expect(alerts()[0].text).toMatch(/math/);
+  });
+});
+
+describe("a door whose school test is over", () => {
+  // DONE-02 (owner, 2026-12-18): the day after her test she would practise for a test that is already over.
+  const at = (iso: string) => vi.setSystemTime(new Date(iso));
+  it("stays open on test day for last practice", () => {
+    lab.cycles[spelling.homeworkId!] = published(spelling.homeworkId!);
+    seed({ spelling, math }, "math");
+    at("2026-12-04T22:00:00.000Z");
+    expect(subjectDoorsFromChart(getChildChart(childId)).find((door) => door.domain === "spelling")).toMatchObject({ ready: true });
+  });
+  it("is locked the day after, even with boards left to play, and her companion is told the test day is over", () => {
+    lab.cycles[spelling.homeworkId!] = published(spelling.homeworkId!);
+    lab.cycles[math.homeworkId!] = published(math.homeworkId!);
+    seed({ spelling, math }, "math");
+    at("2026-12-05T15:00:00.000Z");
+    const doors = subjectDoorsFromChart(getChildChart(childId));
+    expect(doors.find((door) => door.domain === "spelling")).toMatchObject({ ready: false, building: false, done: "test_over" });
+    expect(doors.find((door) => door.domain === "math")).toMatchObject({ ready: true });
+    expect(doors.find((door) => door.domain === "math")).not.toHaveProperty("done");
+    const facts = describeSubjectDoorsForCompanion(doors);
+    expect(facts).toContain("- spelling: door locked, her school test day is over; nothing new to play until new homework comes in");
+  });
+  it("refuses to open, logs the reason, and the parent alert says the test is over", () => {
+    lab.cycles[spelling.homeworkId!] = published(spelling.homeworkId!);
+    lab.cycles[math.homeworkId!] = published(math.homeworkId!);
+    seed({ spelling, math }, "math");
+    at("2026-12-05T15:00:00.000Z");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(openSubjectDoor(childId, "spelling", { via: "tap" })).toEqual({ ok: false, domain: "spelling", reason: "no_new_homework" });
+    expect(readLearningProfile(childId)!.selectedHomeworkDomain).toBe("math");
+    expect(logs.some((line) => line.includes("reason=no_new_homework done=test_over"))).toBe(true);
+    const file = path.join(contextRoot, childId, "sunny_health", "parent-alerts.ndjson");
+    const rows = fs.readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    expect(rows.map((row) => row.kind)).toEqual(["no_new_homework:spelling"]);
+    expect(rows[0].text).toMatch(/test day is over/);
+  });
+  it("an assignment that is all played keeps its own reason, even after the test", () => {
+    lab.cycles[spelling.homeworkId!] = { ...published(spelling.homeworkId!), lifecycle: "awaiting_calibration" };
+    seed({ spelling, math }, "math");
+    at("2026-12-05T15:00:00.000Z");
+    expect(subjectDoorsFromChart(getChildChart(childId)).find((door) => door.domain === "spelling")).toMatchObject({ done: "waiting_for_graded_work" });
   });
 });
 

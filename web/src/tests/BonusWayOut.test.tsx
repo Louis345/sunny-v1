@@ -34,15 +34,15 @@ function stubBonus(view: Record<string, unknown>, after?: { answer: Record<strin
 }
 
 async function openBonus() {
-  render(<BonusLayer childId="demo-child" ready onCompanion={() => {}} />);
-  const star = await screen.findByRole("button", { name: "Bonus" });
-  await act(async () => { fireEvent.click(star); });
+  render(<BonusLayer childId="demo-child" inHallway onCompanion={() => {}} />);
+  const door = await screen.findByRole("button", { name: "tutor door" });
+  await act(async () => { fireEvent.click(door); });
 }
 
 describe("bonus screens always have a way out", () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it("the blind check shows a way-out button that returns her to the board with the star still there", async () => {
+  it("the blind check shows a way-out button that returns her to the hallway with the tutor door still there", async () => {
     stubBonus({ phase: "check", checkpoint: "day0", skill: "rounding", items });
     await openBonus();
     await screen.findByText("Round 46 to the nearest ten.");
@@ -50,7 +50,18 @@ describe("bonus screens always have a way out", () => {
     expect(out.textContent ?? "").not.toMatch(/[a-z]/i); // a picture, not words
     fireEvent.click(out);
     await waitFor(() => expect(screen.queryByText("Round 46 to the nearest ten.")).toBeNull());
-    expect(screen.getByRole("button", { name: "Bonus" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "tutor door" })).toBeTruthy();
+  });
+
+  it("the mastery test (TUTOR-01) shows the same way-out button, and leaving keeps her answers", async () => {
+    stubBonus({ phase: "check", checkpoint: "mastery-1", skill: "rounding", kind: "mastery", items });
+    await openBonus();
+    await screen.findByText("Round 46 to the nearest ten.");
+    const out = screen.getByRole("button", { name: "Leave" });
+    expect(out.textContent ?? "").not.toMatch(/[a-z]/i);
+    fireEvent.click(out);
+    await waitFor(() => expect(screen.queryByText("Round 46 to the nearest ten.")).toBeNull());
+    expect(screen.getByRole("button", { name: "tutor door" })).toBeTruthy();
   });
 
   it("the tutor's lesson shows a way-out button above the lesson page", async () => {
@@ -59,7 +70,7 @@ describe("bonus screens always have a way out", () => {
     await screen.findByTitle("Bonus");
     fireEvent.click(screen.getByRole("button", { name: "Leave" }));
     await waitFor(() => expect(screen.queryByTitle("Bonus")).toBeNull());
-    expect(screen.getByRole("button", { name: "Bonus" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "tutor door" })).toBeTruthy();
   });
 });
 
@@ -77,7 +88,7 @@ describe("bonus check saves each answer", () => {
     expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ checkpoint: "day0", skill: "rounding", itemId: "rounding:day0:2", response: "80" });
   });
 
-  it("after she finishes one check, the bonus rests until her next session instead of starting the next check", async () => {
+  it("after she finishes one check, the door sleeps until her next session instead of starting the next check", async () => {
     stubBonus(
       { phase: "check", checkpoint: "day0", skill: "rounding", items, answered: ["rounding:day0:1"] },
       { answer: { saved: true, finished: true, right: 1, total: 2 }, view: { phase: "check", checkpoint: "day0", skill: "three-digit-subtraction", items: [{ id: "s:1", prompt: "412 - 158", transfer: "near" }], answered: [] } },
@@ -88,7 +99,7 @@ describe("bonus check saves each answer", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
     await waitFor(() => expect(screen.queryByText("Round 83 to the nearest ten.")).toBeNull());
     expect(screen.queryByText("412 - 158")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Bonus" })).toBeNull();
+    expect(screen.getByRole("button", { name: "tutor door" }).getAttribute("data-state")).toBe("sleeping");
   });
 });
 
@@ -106,6 +117,8 @@ describe("leaving the lesson silences it", () => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
     await openBonus();
     const frame = (await screen.findByTitle("Bonus")) as HTMLIFrameElement;
+    // The lesson listens once its effect has run (it also records the start then); a line sent before that is not heard.
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/start"))).toBe(true));
     await act(async () => {
       window.dispatchEvent(new MessageEvent("message", { data: { type: "bonus_say", id: 1, text: "Hop to the closest house." }, source: frame.contentWindow }));
     });

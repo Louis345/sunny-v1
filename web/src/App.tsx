@@ -30,6 +30,7 @@ import type { NodeConfig } from "../../src/shared/adventureTypes";
 import { buildNodeLaunchAction } from "../../src/shared/homeworkNodeRouting";
 import { RewardBreakPicker } from "./components/RewardBreakPicker";
 import { BonusLayer } from "./bonus/BonusLayer";
+import type { DoorClaim } from "./components/SubjectDoors/doorTrip";
 import { ArcadeClock, rewardBreakArcadeTerms } from "./components/CallClock";
 import { CompanionLayer, type CompanionLayerProps } from "./components/CompanionLayer";
 import { TamagotchiSheet } from "./components/TamagotchiSheet";
@@ -102,16 +103,16 @@ import {
   type HomeworkRegenerateSuccess,
 } from "./utils/adventureBoardGeneratedChoices";
 import { useChildExperiencePacket } from "./hooks/useChildExperiencePacket";
-import { SubjectDoorsGate, subjectDoorFlags, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
+import type { ChildExperiencePacket } from "../../src/profiles/childExperiencePacket";
+import { homeworkAllLocked, SubjectDoorsGate, subjectDoorFlags, type ArrivalKind, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
 import { analyserLevel } from "./utils/subjectDoorEvents";
-import { createDoorAnnouncer, type DoorAnnouncer } from "./components/SubjectDoors/doorAnnouncer";
 import { useAdaptiveMathGenerationRefresh } from "./hooks/useAdaptiveMathGenerationRefresh";
 import { DiscoveryCompletionChapter } from "./components/DiscoveryCompletionChapter";
 import { LearningPreparationStatus } from "./components/LearningPreparationStatus";
 import { BoardBuildingWait, waitingDoorFacts } from "./components/AdventurePreparation/BoardBuildingWait";
 import { resolvePreparationSurface, useAppAdventurePreparation, boardReadyRaiseHand, hasUnbuiltActivity } from "./components/AdventurePreparation/useAppAdventurePreparation";
 import { isPublishedStatus } from "./components/AdventurePreparation/preparationStatusAdapter";
-import { kioskScreenReport } from "./utils/kioskScreenReport";
+import { kioskScreenReport, type TutorScreen } from "./utils/kioskScreenReport";
 import {
   CompanionCareProvider,
   useCompanionCare,
@@ -309,6 +310,12 @@ function HomeworkBoardUnavailable(props: {
       </div>
     </div>
   );
+}
+
+/** What a subject door opens onto: her board, or a screen she waits on (or a first check, which is its own game). */
+function doorArrivalKind(packet: ChildExperiencePacket): ArrivalKind {
+  return isDirectDiscoveryPacket(packet) || shouldHoldTargetedBoardForPreparation(packet) || isBoardFinishedPacket(packet) || hasUnbuiltActivity(packet)
+    ? "waiting" : "board";
 }
 
 function usePreloadedImages(urls: Array<string | null | undefined>, enabled: boolean): boolean {
@@ -779,7 +786,7 @@ function App() {
     adventureChildId,
     plannerBoardRuntimeRequested,
   );
-  const refreshPlannerBoardPacket = plannerBoardPacketState.refreshPacket;
+  const { refreshPacket: refreshPlannerBoardPacket, loadPacket: loadPlannerBoardPacket } = plannerBoardPacketState;
   // Every game sound follows her chart's sensory sheet (BUGS.md 2026-11-08, I4).
   const plannerBoardSensory = plannerBoardPacketState.packet?.childChart.sensory;
   useEffect(() => setGameSfxSensory(plannerBoardSensory), [plannerBoardSensory]);
@@ -929,24 +936,19 @@ function App() {
     .filter((node) => node.state === "completed" || locallyCompletedPlannerNodeIds.includes(node.id)).length;
   // REL-03: her doors read what is drawn (an open game, a waiting screen), never leftover game state; the house button is
   // on every waiting screen, and the companion's screen report says so.
+  // TUTOR-01: she has a tutor door when the bonus is on for her (the bonus layer says so); it counts as a door in her hallway.
+  const [tutorDoorOn, setTutorDoorOn] = useState(false);
+  const [onDoorTrip, setOnDoorTrip] = useState(false);
+  const doorClaim = useRef<DoorClaim>(null);
+  const [tutorScreen, setTutorScreen] = useState<TutorScreen | null>(null);
   const subjectDoorState = subjectDoorFlags({
     subjects: plannerBoardPacket?.subjects ?? [], launch: plannerBoardLaunch, postActivity: postActivityEngagement, finished: homeworkSessionFinished,
-    directDiscovery: directDiscoveryMode, preparationScreen: preparation.screen != null, boardHeld: targetedBoardHeldForPreparation,
+    directDiscovery: directDiscoveryMode, preparationScreen: preparation.screen != null, boardHeld: targetedBoardHeldForPreparation, tutorDoor: tutorDoorOn,
   });
   const subjectHomeDoorShown = Boolean(plannerBoardPacket) && !subjectHallway.shown && subjectDoorState.houseButton;
   const sendSubjectDoorEvent = useCallback((payload: SubjectDoorEvent) => {
     sendMessage("game_event", { event: { type: "subject_door", payload } });
   }, [sendMessage]);
-  // The announcer's door line: one recorded clip per subject, through the one voice floor; it stops when she speaks.
-  const doorAnnouncerRef = useRef<DoorAnnouncer | null>(null);
-  doorAnnouncerRef.current ??= createDoorAnnouncer();
-  useEffect(() => () => doorAnnouncerRef.current?.dispose(), []);
-  useEffect(() => { if (state.interimTranscript.trim()) doorAnnouncerRef.current?.childSpoke(); }, [state.interimTranscript]);
-  const announceDoorOpening = useCallback((domain: string) => {
-    if (!adventureChildId) return;
-    doorAnnouncerRef.current?.open(adventureChildId, domain)
-      .catch((error: unknown) => console.error(` 🎮 [subject-door] [announcer] [failed] domain=${domain}`, error));
-  }, [adventureChildId]);
   const mouthBufferRef = useRef<Uint8Array<ArrayBuffer> | undefined>(undefined);
   const subjectHallwayMouthLevel = useCallback(() => {
     const node = analyserNodeRef.current;
@@ -980,10 +982,11 @@ function App() {
     companionLook,
     hallway: subjectHallway.shown,
     homeDoor: subjectHomeDoorShown,
+    tutor: tutorScreen,
+    homeworkBoard: homeworkBoardMode,
   }));
-  useEffect(() => {
-    if (homeworkBoardMode) reportScreen(JSON.parse(screenReportKey));
-  }, [homeworkBoardMode, screenReportKey, reportScreen]);
+  // One screen record in every mode (12/19 lab invariant): the tutor door's stages included.
+  useEffect(() => { reportScreen(JSON.parse(screenReportKey)); }, [screenReportKey, reportScreen]);
 
   const [vrrCelebrateEvent, setVrrCelebrateEvent] =
     useState<CompanionEventPayload | null>(null);
@@ -2343,6 +2346,7 @@ function App() {
     } else if (plannerBoardPacket) {
       // Her doors come first for every surface: a new list's first check too, never a subject that takes the whole session (2026-12-03).
       const subjectDoors = (surface: ReactNode) => (
+        <>
         <SubjectDoorsGate
           childId={adventureChildId}
           subjects={plannerBoardPacket.subjects ?? []}
@@ -2353,16 +2357,23 @@ function App() {
             ? { name: plannerBoardPacket.childChart.companion.displayName, vrmUrl: plannerBoardPacket.childChart.companion.config.vrmUrl,
               companionId: plannerBoardPacket.childChart.companion.config.companionId, childId: adventureChildId }
             : null}
-          refreshPacket={refreshPlannerBoardPacket}
+          loadPacket={loadPlannerBoardPacket}
+          arrivalKind={doorArrivalKind}
+          board={plannerBoardPacket.activeSessionPlan?.adventureBoard ?? null}
+          onTrip={setOnDoorTrip}
+          doorClaim={doorClaim}
           sendEvent={sendSubjectDoorEvent}
           onHallwayChange={handleSubjectHallwayChange}
           getMouthLevel={subjectHallwayMouthLevel}
-          onDoorOpening={announceDoorOpening}
           surpriseRoom={plannerBoardPacket.surpriseRoom ?? null}
           onSurpriseChestOpened={(chest) => { if (chest.bonus && chest.homeworkId && chest.nodeId) sendMessage("reward_drop", { homeworkId: chest.homeworkId, nodeId: chest.nodeId }); }}
+          tutorDoor={tutorDoorOn}
         >
           {surface}
         </SubjectDoorsGate>
+        {/* The bonus's one web hook (TUTOR-01): her tutor door, drawn in her hallway only; off unless the server enables it. */}
+        <BonusLayer childId={adventureChildId} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onDoorChange={setTutorDoorOn} onScreen={setTutorScreen} />
+        </>
       );
       main = subjectDoors(directDiscoveryMode ? (
         effectiveDiscoveryCompletionHandoff ? preparation.screen ?? (
@@ -2431,11 +2442,6 @@ function App() {
               }
             }}
           />
-          {/* The bonus experiment's one web hook (docs/tickets/bonus-node-ticket.md); off unless the server enables it. */}
-          {adventureChildId ? (
-            <BonusLayer childId={adventureChildId} sessionId={state.voiceSessionId} ready={locallyCompletedPlannerNodeIds.length > 0 && !plannerBoardLaunch && !postActivityEngagement && !rewardBreakPick}
-              onCompanion={onBonusCompanion} />
-          ) : null}
           {rewardBreakPick && adventureChildId ? (
             <RewardBreakPicker
               childId={adventureChildId}

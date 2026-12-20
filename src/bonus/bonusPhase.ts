@@ -1,30 +1,46 @@
-import { BLIND_CHECKPOINTS, BLIND_CHECK_SKILLS, type BlindCheckSkill, type BlindCheckpoint } from "./blindCheck";
-import { meterView, type BonusCycle } from "./bonusCycle";
+import { BLIND_CHECKPOINTS, type BaseCheckpoint, type BlindCheckSkill, type CheckpointId } from "./blindCheck";
+import type { BonusCycle } from "./bonusCycle";
 import { focusPhase, type BonusFocus, type PastFocus } from "./bonusFocus";
+import { testWait, type PracticeState } from "./practiceLoop";
+import { nextRetentionAt, retentionDue, type SkillRetention } from "./retention";
+import { currentLoop, masteryCheckpoint, tutorMenu } from "./tutorDoor";
 
 /**
  * What the bonus shows her right now (bonus-node ticket). Pure: state + clock in, one phase out.
- * Order: a due blind check comes first, then a ready bonus, then building the next one, else waiting.
+ * Order (TUTOR-02): a check she left partway, then the mastery test a full meter opened, then her new skill's first
+ * check (it opens practice), then a due day-30/60 check on a passed skill, then a due blind check, then a ready lesson,
+ * then building the next one (or picking the next skill), else waiting. Practice sets are open beside all of these.
  */
 export type CheckRecord = {
   skill: BlindCheckSkill;
-  checkpoint: BlindCheckpoint;
+  checkpoint: CheckpointId;
   right: number;
   total: number;
   takenAt: string;
-  answers: { itemId: string; response: string; correct: boolean; answeredAt?: string }[];
+  /** TUTOR-02: the run this check belongs to (absent in older files = the first run). */
+  runId?: string;
+  /** Items that had to reuse a fact because the skill ran out of new ones, and (never expected) ones that repeated a question she missed. */
+  reusedFacts?: number;
+  repeatedMissed?: number;
+  /** prompt and transfer are kept from TUTOR-01 on, so a later check can avoid every item she has met. */
+  answers: { itemId: string; response: string; correct: boolean; answeredAt?: string; prompt?: string; transfer?: "near" | "far" }[];
+  /** Drill (near) and word-problem (far) parts, reported on their own (TUTOR-01). */
+  nearRight?: number;
+  nearTotal?: number;
+  farRight?: number;
+  farTotal?: number;
 };
 
 /** A check she has started: each answer is saved the moment she gives it, so leaving loses nothing. */
 export type PartialCheck = {
   skill: BlindCheckSkill;
-  checkpoint: BlindCheckpoint;
+  checkpoint: CheckpointId;
   answers: { itemId: string; response: string; answeredAt: string }[];
 };
 
 export type TutorPlan = {
   plannedBonuses: number;
-  /** Days after the cycle start for each bonus, chosen by the tutor (its review spacing). */
+  /** The tutor's review spacing, as days from the plan; the gaps between them run from the lesson she last finished. */
   spacingDays: number[];
   why: string;
   expectedScore: number;
@@ -37,13 +53,37 @@ export type BonusRecord = {
   startedAt: string | null;
   finishedAt: string | null;
   costUsd: number;
+  /** TUTOR-02: she had not finished it when its loop's test was graded, so it is set aside: never offered again, and it lights no bar. */
+  setAsideAt?: string;
   score?: { right: number; total: number };
   /** The tutor's own bet for this bonus: its plan, why, and expected score. */
   bet?: { plan: string; why: string; expectedScore: number };
 };
 
+/** TUTOR-01: one loop on one skill, closed by its mastery test (passed, or not yet). */
+export type TutorLoop = {
+  /** TUTOR-02: the run this loop belongs to (absent in older files = the first run). */
+  runId?: string;
+  skill: BlindCheckSkill;
+  control: BlindCheckSkill;
+  loop: number;
+  why: string;
+  startedAt: string;
+  endedAt: string;
+  outcome: "passed" | "not-yet";
+  test: { checkpoint: CheckpointId; right: number; total: number; nearRight: number; nearTotal: number; farRight: number; farTotal: number };
+  /** The tutor's bet before each lesson of this loop, for its bet vs her result. */
+  bets: { bonusId: string; expectedScore: number }[];
+  /** Per item of the test, in order: drill or word problem, right or not (never the item itself). */
+  items: { position: number; transfer: "near" | "far"; correct: boolean }[];
+};
+
+/** BONUS-03: what the tutor picked from her chart before her first check; the cycle copies it when it starts. */
+export type SkillPick = { taught: BlindCheckSkill; control: BlindCheckSkill; why: string; pickedAt: string };
+
 export type BonusState = {
   childId: string;
+  skills?: SkillPick | null;
   cycle: BonusCycle | null;
   plan: TutorPlan | null;
   checks: CheckRecord[];
@@ -56,10 +96,25 @@ export type BonusState = {
   /** One row per prize ever granted, across every meter, so no prize is granted or celebrated twice (BONUS-02 review).
    * ceremonyAt null = granted late (its game was installed after the meter filled); the unlock still has to play. */
   prizes?: Record<string, { grantedAt: string; ceremonyAt: string | null }>;
+  /** TUTOR-01: every closed loop, oldest first. */
+  loops?: TutorLoop[];
+  /**
+   * TUTOR-02: which run she is on (absent = 1). A run is one skill from its pick to its pass, or to its third not-yet.
+   * Each run names its own checks (runCheckpoint), so a later run never inherits or overwrites an earlier run's scores.
+   */
+  run?: number;
+  /** TUTOR-02: every skill she passed, each with its own reviews and day-30/60 checks (retention.ts), beside the run being taught. */
+  retention?: SkillRetention[];
+  /** TUTOR-02: no lesson could be built for this loop (the attempts are used up), so practice may light its last bar. */
+  noLesson?: { runId: string; loop: number; at: string } | null;
+  /** TUTOR-02: her practice sets (their own field, never cycle.finished). Absent in older files = none yet. */
+  practice?: PracticeState;
+  /** TUTOR-02: the big curtain show she has seen, by prize: it plays once per prize. */
+  shows?: Record<string, string>;
 };
 
 export type BonusPhase =
-  | { phase: "check"; checkpoint: BlindCheckpoint; skill: BlindCheckSkill }
+  | { phase: "check"; checkpoint: CheckpointId; skill: BlindCheckSkill; kind?: "mastery" | "retention" }
   | { phase: "transfer-check"; checkId: string }
   | { phase: "needs-tutor" }
   | { phase: "ready"; bonusId: string }
@@ -67,38 +122,107 @@ export type BonusPhase =
   | { phase: "complete" };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-export const CHECKPOINT_DAYS: Record<BlindCheckpoint, number> = { day0: 0, day7: 7, day14: 14, day30: 30 };
+export const CHECKPOINT_DAYS: Record<(typeof BLIND_CHECKPOINTS)[number], number> = { day0: 0, day7: 7, day14: 14, day30: 30 };
 
 export function bonusEnabledFor(childId: string, env: Partial<Record<string, string | undefined>> = process.env): boolean {
   const list = (env.SUNNY_BONUS_NODE ?? "").split(",").map((id) => id.trim().toLowerCase()).filter(Boolean);
   return list.includes(childId.trim().toLowerCase());
 }
 
-const taken = (state: BonusState, checkpoint: BlindCheckpoint, skill: BlindCheckSkill) =>
+export const runId = (state: Pick<BonusState, "run">): string => `r${state.run ?? 1}`;
+
+/**
+ * A check's identity in a run: the first run keeps the plain names (files from before runs existed); a later run, and a
+ * repeat round of day-30/60 checks after a miss, carry a tag, so every check ever taken keeps its own record.
+ */
+export function runCheckpoint(base: BaseCheckpoint, run: string, round = 1): CheckpointId {
+  return run === "r1" && round === 1 ? base : `${base}@${run}${round > 1 ? `.${round}` : ""}`;
+}
+
+export const taken = (state: BonusState, checkpoint: CheckpointId, skill: BlindCheckSkill) =>
   state.checks.some((row) => row.checkpoint === checkpoint && row.skill === skill);
 
-function dueCheck(state: BonusState, now: Date): { checkpoint: BlindCheckpoint; skill: BlindCheckSkill } | null {
-  const start = state.cycle ? Date.parse(state.cycle.startedAt) : null;
-  for (const checkpoint of BLIND_CHECKPOINTS) {
-    if (checkpoint !== "day0") {
-      if (start === null || now.getTime() < start + CHECKPOINT_DAYS[checkpoint] * DAY_MS) continue;
-    }
-    for (const skill of BLIND_CHECK_SKILLS) if (!taken(state, checkpoint, skill)) return { checkpoint, skill };
-  }
+/** The owner's first pick (2026-12-09). Only an experiment that started before BONUS-03 keeps it; it is never a fallback. */
+export const FIRST_EXPERIMENT_SKILLS = { taught: "rounding", control: "three-digit-subtraction" } as const satisfies { taught: BlindCheckSkill; control: BlindCheckSkill };
+
+/** Her two skills: the running cycle's, else the tutor's pick, else (checks taken before BONUS-03) the first pick; null = not picked. */
+export function bonusSkills(state: BonusState): { taught: BlindCheckSkill; control: BlindCheckSkill } | null {
+  if (state.cycle) return { taught: state.cycle.taughtSkill, control: state.cycle.controlSkill };
+  if (state.skills) return { taught: state.skills.taught, control: state.skills.control };
+  // TUTOR-01: once a loop has closed or a run has ended, the skills are always the tutor's pick.
+  if ((state.checks.length || state.partial) && !state.loops?.length && !state.retention?.length && !state.run) return { ...FIRST_EXPERIMENT_SKILLS };
   return null;
+}
+
+/** Her lesson that is ready or that she left. One left over from before a test is set aside, so the lesson after a not-yet is one made from that test. */
+export const openLesson = (state: BonusState): BonusRecord | undefined => state.bonuses.find((row) => !row.finishedAt && !row.setAsideAt);
+
+export const withLessonsSetAside = (bonuses: BonusRecord[], at: string): BonusRecord[] =>
+  bonuses.map((row) => (row.finishedAt || row.setAsideAt ? row : { ...row, setAsideAt: at }));
+
+/** When teaching began: her first finished lesson or practice set, whichever is first (TUTOR-02). The plan alone starts no clock. */
+const teachingStart = (state: BonusState): number | null => {
+  const firsts = [state.cycle?.finished[0]?.finishedAt, state.practice?.sets[0]?.finishedAt].filter((at): at is string => Boolean(at)).map((at) => Date.parse(at));
+  return firsts.length ? Math.min(...firsts) : null;
+};
+
+/** The blind checks of the run being taught, in order: the taught skill under this run's names, the comparison skill under the plain ones (it is the same skill in every run). */
+function blindChecks(state: BonusState): Array<{ base: (typeof BLIND_CHECKPOINTS)[number]; checkpoint: CheckpointId; skill: BlindCheckSkill }> {
+  const skills = bonusSkills(state);
+  if (!skills) return [];
+  return BLIND_CHECKPOINTS.flatMap((base) => [
+    { base, checkpoint: runCheckpoint(base, runId(state)), skill: skills.taught },
+    { base, checkpoint: base, skill: skills.control },
+  ]).filter((row) => !taken(state, row.checkpoint, row.skill));
+}
+
+function dueCheck(state: BonusState, now: Date): { checkpoint: CheckpointId; skill: BlindCheckSkill } | null {
+  const start = teachingStart(state);
+  const due = blindChecks(state).find((row) => row.base === "day0" || (start !== null && now.getTime() >= start + CHECKPOINT_DAYS[row.base] * DAY_MS));
+  return due ? { checkpoint: due.checkpoint, skill: due.skill } : null;
+}
+
+/** When the next experiment checkpoint (day 7/14/30 from her first finished lesson or set) comes due, if one is still to take. */
+function nextCheckAt(state: BonusState): number | null {
+  const start = teachingStart(state);
+  const left = blindChecks(state).find((row) => row.base !== "day0");
+  return left && start !== null ? start + CHECKPOINT_DAYS[left.base] * DAY_MS : null;
 }
 
 export function bonusPhase(state: BonusState, now: Date): BonusPhase {
   if (state.focus) return focusPhase(state.focus, now);
-  const check = dueCheck(state, now);
-  if (check) return { phase: "check", ...check };
+  const skills = bonusSkills(state);
+  // TUTOR-02: only a full meter opens the test, on a later local day.
+  const test = skills && testWait(state, now) === "open"
+    ? { phase: "check" as const, checkpoint: masteryCheckpoint(currentLoop(state), runId(state)), skill: skills.taught, kind: "mastery" as const } : null;
+  const blindDue = dueCheck(state, now);
+  const blind = blindDue ? { phase: "check" as const, ...blindDue } : null;
+  const retentionCheck = retentionDue(state, now);
+  const retention = retentionCheck ? { phase: "check" as const, ...retentionCheck, kind: "retention" as const } : null;
+  // Her new skill's first check opens practice, so it comes before a day-30/60 check on a skill she passed.
+  const firstCheck = blind && skills && blind.skill === skills.taught && blind.checkpoint === runCheckpoint("day0", runId(state));
+  const due = (firstCheck ? [test, blind, retention] : [test, retention, blind]).filter((row): row is NonNullable<typeof row> => row !== null);
+  const leftPartway = due.find((row) => row.checkpoint === state.partial?.checkpoint && row.skill === state.partial.skill);
+  if (leftPartway ?? due[0]) return (leftPartway ?? due[0])!;
+  const rest = (): BonusPhase => {
+    const times = [nextRetentionAt(state, now), nextCheckAt(state)].filter((t): t is number => typeof t === "number");
+    return times.length ? { phase: "waiting", nextAt: new Date(Math.min(...times)).toISOString() } : { phase: "complete" };
+  };
+  // No skill is being taught (her first visit, after a pass, after 3 not-yets): the tutor picks one, unless none is left.
+  if (!skills) return tutorMenu(state).length ? { phase: "needs-tutor" } : rest();
   if (!state.cycle || !state.plan) return { phase: "needs-tutor" };
-  if (meterView(state.cycle).unlocked) return { phase: "complete" };
-  const open = state.bonuses.find((row) => !row.finishedAt);
+  const open = openLesson(state);
   if (open) return { phase: "ready", bonusId: open.bonusId };
-  const next = state.cycle.finished.length;
-  const offset = state.plan.spacingDays[next] ?? state.plan.spacingDays[state.plan.spacingDays.length - 1] ?? 0;
-  const dueAt = Date.parse(state.cycle.startedAt) + offset * DAY_MS;
+  // Every lesson of the tutor's plan is done: practice sets fill the rest of her meter.
+  if (state.cycle.finished.length >= state.cycle.plannedBonuses) return { phase: "complete" };
+  // The tutor's gap runs from the lesson she really finished, so a late lesson never bunches up with the next one.
+  const { finished, startedAt } = state.cycle;
+  const days = state.plan.spacingDays;
+  const day = (index: number) => days[index] ?? days[days.length - 1] ?? 0;
+  const last = finished[finished.length - 1];
+  const dueAt = last
+    ? Date.parse(last.finishedAt) + Math.max(0, day(finished.length) - day(finished.length - 1)) * DAY_MS
+    : Date.parse(startedAt) + day(0) * DAY_MS;
   if (now.getTime() >= dueAt) return { phase: "needs-tutor" };
   return { phase: "waiting", nextAt: new Date(dueAt).toISOString() };
 }

@@ -5,6 +5,7 @@ import { type PreparationEvent, type PreparationState } from "../components/Adve
 import { useAdventurePreparation } from "../components/AdventurePreparation/useAdventurePreparation";
 import { BoardBuildingWait } from "../components/AdventurePreparation/BoardBuildingWait";
 import { SubjectDoorsGate } from "../components/SubjectDoors/SubjectDoorsGate";
+import type { ChildExperiencePacket } from "../../../src/profiles/childExperiencePacket";
 import type { SubjectDoor } from "../../../src/shared/subjectDoor";
 import type { GenerationStatus } from "../hooks/useAdaptiveMathGenerationRefresh";
 
@@ -161,7 +162,7 @@ const waitingDoor = (status: GenerationStatus, blocked = false): Story => ({
     <Frame size="kiosk">
       <div style={{ position: "relative", width: "100%", height: "100%", transform: "translateZ(0)" }}>
         <SubjectDoorsGate childId="story-kid" subjects={waitDoors} inGame={false} waiting completedStops={4} companion={null}
-          refreshPacket={async () => null} sendEvent={noop}>
+          loadPacket={async () => ({ packet: {} as ChildExperiencePacket, apply: () => {} })} sendEvent={noop}>
           <BoardBuildingWait childId="story-kid" status={status} blocked={blocked} onReady={async () => ({})} onRest={noop}
             flower={{ progress: 0.55, before: 0.55, drops: 0, thirst: 0, bloom: false }} rightWords={["lantern", "harbor", "pebble", "meadow", "candle"]} />
         </SubjectDoorsGate>
@@ -179,7 +180,7 @@ export const S24PreparationWithHouseButton: Story = {
     <Frame size="kiosk">
       <div style={{ position: "relative", width: "100%", height: "100%", transform: "translateZ(0)" }}>
         <SubjectDoorsGate childId="story-kid" subjects={waitDoors} inGame={false} waiting completedStops={4} companion={null}
-          refreshPacket={async () => null} sendEvent={noop}>
+          loadPacket={async () => ({ packet: {} as ChildExperiencePacket, apply: () => {} })} sendEvent={noop}>
           <AdventurePreparationScreen {...screenFor("build", { elliSlot: undefined })} />
         </SubjectDoorsGate>
       </div>
