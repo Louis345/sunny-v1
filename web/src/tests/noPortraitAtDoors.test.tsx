@@ -23,7 +23,8 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 describe("DOOR-01: no companion portrait at the subject doors", { timeout: 10_000 }, () => {
   it("(a) renders no companion layer while her doors are shown", () => {
     // The layer is not mounted at all at the doors (not hidden, not transparent).
-    expect(layerJsx).toMatch(/subjectHallway\.shown \? null : \(\s*<CompanionLayerWithCare\b/);
+    // TUTOR-04: the tutor's road screen covers the doors and has its proctor in the corner; the doors themselves have none.
+    expect(layerJsx).toMatch(/subjectHallway\.shown && !tutorRoad \? null : \(\s*<CompanionLayerWithCare\b/);
     // One rule: the old 3D-only hiding flag is gone from the portrait.
     expect(app).not.toContain("subjectHallway.companionInScene");
   });

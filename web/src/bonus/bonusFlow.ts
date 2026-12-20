@@ -1,3 +1,7 @@
+import { REWARD_CATALOG } from "../../../src/shared/itemLedger";
+import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
+import type { RoadPlace } from "../utils/kioskScreenReport";
+
 /** Pure rules for the bonus layer (bonus-node ticket), so the screen logic has tests. */
 export type BonusView = {
   enabled: boolean;
@@ -16,7 +20,7 @@ export type BonusView = {
   lessonUrl?: string;
   /** unlocked: she already owns this prize (it is won only by passing its test). wrapped (TUTOR-02): the meter is full and her test opens on a later day; the stage shows the prize wrapped. */
   meter?: { filled: number; total: number; unlocked: boolean; wrapped?: boolean };
-  prize?: { id: string; name: string; previewVideo: string; poster: string };
+  prize?: { id: string; name: string; previewVideo: string; poster: string; icon?: string };
   /** TUTOR-01: the tutor door's look, from the server: glowing (a visit is due) or sleeping until nextAt. */
   door?: { state: "glowing" | "sleeping"; nextAt?: string };
   /** TUTOR-01: this check is the mastery test that ends a loop, or a retention check after a pass. */
@@ -48,7 +52,8 @@ export function doorAction(view: BonusView | null, done: SessionDone): "check" |
   if (!view?.enabled) return "none";
   if (view.urgent) return done.check || done.lesson ? "none" : starAction(view);
   const leftPartway = view.phase === "check" && (view.answered?.length ?? 0) > 0;
-  if (view.phase === "check" && (leftPartway || !done.check)) return "check";
+  // Her challenge is the one thing left on a full road, so it never waits for another session (TUTOR-04).
+  if (view.phase === "check" && (leftPartway || !done.check || view.kind === "mastery")) return "check";
   if (lessonOf(view) && !done.lesson) return "lesson";
   if (view.practice) return "practice";
   return view.phase === "building" ? "wait" : "none";
@@ -61,6 +66,23 @@ export function doorAction(view: BonusView | null, done: SessionDone): "check" |
 export function tutorDoorLook(view: BonusView | null, done: SessionDone): "glowing" | "sleeping" | null {
   if (!view?.enabled) return null;
   return doorAction(view, done) === "none" ? "sleeping" : "glowing";
+}
+
+/** Where her marker stands on the road to the prize (TUTOR-04): her next star, the moon (done for today), the challenge, the prize. */
+export function roadAt(view: Pick<BonusView, "meter">): RoadPlace {
+  const meter = view.meter;
+  if (meter?.unlocked) return "prize";
+  if (meter?.wrapped) return "moon";
+  return meter && meter.total > 0 && meter.filled >= meter.total ? "challenge" : "stars";
+}
+
+/** Five stars and the challenge is tomorrow: her door sleeps, and a tap on it only shows her the road. */
+export const doneForToday = (view: BonusView | null): boolean => Boolean(view?.enabled && !view.urgent && view.meter?.wrapped && !view.meter.unlocked);
+
+/** The prize as a game she can play right after she wins it; null when the prize is not a game. */
+export function prizeGame(prizeId: string | undefined): RewardBreakGame | null {
+  const item = REWARD_CATALOG.find((row) => row.id === prizeId && row.kind === "game" && row.gameId);
+  return item ? { gameId: item.gameId!, name: item.name, icon: item.icon, file: `${item.gameId}.html`, fullScreen: true } : null;
 }
 
 /**
@@ -76,13 +98,17 @@ export function masteryCurtain(outcome: unknown, granted: unknown): "unlock" | "
  * "unlock" is the win; "cheer" is a pass that wins no new prize. quick (TUTOR-02): the stage appears at once, with no big
  * show. wrapped: the prize is wrapped with a sleeping moon (full meter, test on a later day); the win is never quick or
  * wrapped. owned: she already has this prize, so it is drawn as hers (never wrapped) and nothing new is promised.
+ * road (TUTOR-04): her stars, the moon, the challenge and the prize, with her marker; from = where it glides from. None for
+ * an urgent focus, whose bars win no prize.
  */
-export function curtainData(view: BonusView, mode: "reveal" | "progress" | "unlock" | "cheer", quick = false) {
+export function curtainData(view: BonusView, mode: "reveal" | "progress" | "unlock" | "cheer", quick = false, from?: RoadPlace) {
   const owned = Boolean(view.meter?.unlocked) && mode !== "unlock";
   const total = view.meter?.total || 3;
   const filled = Math.min(view.meter?.filled ?? 0, total);
   return {
     prizeName: view.prize?.name ?? "prize",
+    prizeIcon: view.prize?.icon ?? "",
+    road: view.urgent ? null : { at: mode === "unlock" ? "prize" as const : roadAt(view), ...(from ? { from } : {}) },
     previewVideo: [
       { src: view.prize?.previewVideo ?? "", type: "video/webm" },
       { src: (view.prize?.previewVideo ?? "").replace(/\.webm$/, ".mp4"), type: "video/mp4" },

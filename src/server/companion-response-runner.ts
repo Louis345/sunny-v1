@@ -231,6 +231,10 @@ export async function runCompanionResponseForSession(
       console.log(` 🎮 [companion] [reply] [held] reason=check_open source=${source}`);
       return;
     }
+    if (source === "system" && session.tutorVisit) { // tutor mode: a proctor answers, she never speaks first (12/20)
+      console.log(" 🎮 [companion] [reply] [held] reason=tutor_quiet source=system");
+      return;
+    }
     if (source === "system" && (session.activeGameNarrationRequestId || session.pendingGameNarrationPlayback)) {
       console.log(" 🎮 [companion] [system-event] [skipped] reason=game_narration_owns_audio");
       return;

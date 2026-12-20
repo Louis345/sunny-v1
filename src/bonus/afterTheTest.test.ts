@@ -123,13 +123,12 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
 
   it("END TO END: pass -> next skill -> practice the same session -> reviews at 3, 7 and 14 days -> day 30 -> day 60 -> mastered", async () => {
     const log = vi.spyOn(console, "log");
-    const ctx = start();
+    const ctx = start({ prizeReady: () => false }); // a prize is still to come; with it won the door locks (TUTOR-04, below)
     ctx.seed(fresh("child-a"));
     for (let n = 0; n < 5; n++) await ctx.playSet("child-a");
     ctx.clock.now = day(0);
     const passed = await ctx.take("child-a", await ctx.view("child-a"));
-    expect(passed).toMatchObject({ outcome: "passed", unlocked: true });
-    expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1);
+    expect(passed).toMatchObject({ outcome: "passed", unlocked: false });
 
     // The passed skill has its own retention record, tied to run 1; run 2 starts with nothing carried over.
     let s = ctx.state("child-a");
@@ -146,7 +145,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(asked.control).toBe("three-digit-subtraction");
     expect(asked.menu).not.toContain("rounding"); // passed, being reviewed
     expect(asked.menu).not.toContain("three-digit-subtraction"); // the comparison stays untaught
-    expect(next).toMatchObject({ phase: "check", checkpoint: "day0@r2", skill: "elapsed-time", practice: false, meter: { filled: 0, total: 5, unlocked: true, wrapped: false }, door: { state: "glowing" } });
+    expect(next).toMatchObject({ phase: "check", checkpoint: "day0@r2", skill: "elapsed-time", practice: false, meter: { filled: 0, total: 5, unlocked: false, wrapped: false }, door: { state: "glowing" } });
     expect((await ctx.post("/api/bonus/child-a/set")).status).toBe(409); // practice opens after its day-0 check
     await ctx.take("child-a", next, false);
     const open = await ctx.view("child-a");
@@ -202,7 +201,6 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     await ctx.playSet("child-a");
     expect(ctx.reviewAnswers("child-a", "s10")).toHaveLength(0);
     expect(tutorMenu(ctx.state("child-a"))).not.toContain("rounding"); // mastered: never picked again
-    expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1);
   });
 
   it("a missed review goes back to the wait before, never under 3 days, and never enters the taught skill's carried misses", async () => {
@@ -364,23 +362,29 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(ctx.alertParent).toHaveBeenCalledTimes(1);
   });
 
-  it("a pass when the prize is already owned: no second grant, an honest pass moment, the stage shows the won prize, and the owner hears once", async () => {
+  it("TUTOR-04: she wins, and the door sleeps: no practice, no new skill picked, the owner hears once, and day 30 opens it", async () => {
     const ctx = start();
-    ctx.seed({ ...fresh("child-a"), prizes: { "game:chess": { grantedAt: "2026-12-12T00:00:00.000Z", ceremonyAt: "2026-12-12T00:00:00.000Z" } } });
-    const stage = await ctx.view("child-a");
-    expect(stage).toMatchObject({ practice: true, meter: { filled: 0, total: 5, unlocked: true } }); // the one she won; nothing new promised
+    ctx.seed(fresh("child-a"));
     for (let n = 0; n < 5; n++) await ctx.playSet("child-a");
+    expect((await ctx.post("/api/bonus/child-a/set")).status).toBe(409); // five stars: done for today
     ctx.clock.now = day(0);
     const passed = await ctx.take("child-a", await ctx.view("child-a"));
-    expect(passed).toMatchObject({ outcome: "passed", unlocked: false, owned: true });
-    expect(ctx.deps.grantPrize).not.toHaveBeenCalled();
-    const next = await ctx.view("child-a");
-    expect(next).toMatchObject({ phase: "check", checkpoint: "day0@r2", meter: { filled: 0, unlocked: true } }); // practice goes on
-    await ctx.view("child-a");
+    expect(passed).toMatchObject({ outcome: "passed", unlocked: true, owned: true });
+    expect(await ctx.view("child-a")).toMatchObject({ phase: "waiting", practice: false, readyLesson: null, meter: { unlocked: true }, door: { state: "sleeping" } });
+    expect((await ctx.post("/api/bonus/child-a/set")).status).toBe(409);
+    ctx.clock.now = day(14);
+    expect((await ctx.view("child-a")).door.state).toBe("sleeping");
+    expect(ctx.pickSkills).not.toHaveBeenCalled();
+    expect(ctx.deliver).not.toHaveBeenCalled();
+    expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1);
     const alerts = ctx.alertParent.mock.calls.filter(([input]) => input.kind === "tutor_door_no_next_prize");
     expect(alerts).toHaveLength(1);
     expect(alerts[0]![1]).toBe("tutor_door_no_next_prize:game:chess");
-    expect(ctx.alertParent).toHaveBeenCalledTimes(1);
+    ctx.clock.now = day(30);
+    const check = await ctx.view("child-a");
+    expect(check).toMatchObject({ phase: "check", kind: "retention", checkpoint: "retain30", skill: "rounding", practice: false, door: { state: "glowing" } });
+    expect(await ctx.take("child-a", check, false)).toMatchObject({ finished: true }); // missed: the prize stays hers, and no new round starts
+    expect(ctx.state("child-a").prizes!["game:chess"]).toBeTruthy();
   });
 
   it("a pass whose prize game is not installed yet: nothing is granted now, and the late unlock is owed once", async () => {
@@ -400,7 +404,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
   it("if the pick fails after a pass: no crash, a clear log, her due checks still open, and the pick is tried again later", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const pickSkills = vi.fn(async () => { throw new Error("pick down"); });
-    const ctx = start({ pickSkills });
+    const ctx = start({ pickSkills, prizeReady: () => false }); // a prize is still to come
     ctx.seed(fresh("child-a"));
     for (let n = 0; n < 5; n++) await ctx.playSet("child-a");
     ctx.clock.now = day(0);

@@ -3,7 +3,7 @@
  * [board_event] form as the Quest/Boss unlock ceremony; she reacts in her own words from live context.
  */
 /** The one hook in the game-event handler: returns the moment for her screen record, once per moment (it never speaks for her). */
-export function handleBonusGameEvent(s: { bonusMomentsNoticed?: Set<string>; chartChildId?: string; childName?: string; bonusCheckOpen?: boolean; bargeIn?: () => void; setCompanionPresence?: (state: "collapsed" | "summoned", reason: "client") => void }, event: Record<string, unknown>): string | null {
+export function handleBonusGameEvent(s: { bonusMomentsNoticed?: Set<string>; chartChildId?: string; childName?: string; bonusCheckOpen?: boolean; tutorVisit?: boolean; bargeIn?: () => void; setCompanionPresence?: (state: "collapsed" | "summoned", reason: "client") => void }, event: Record<string, unknown>): string | null {
   const child = s.chartChildId || s.childName || "unknown";
   // A check measures what she does on her own (human catch 12/19): her companion sleeps and hears no room talk until it closes.
   if (event.moment === "check-open" || event.moment === "check-closed") {
@@ -11,6 +11,18 @@ export function handleBonusGameEvent(s: { bonusMomentsNoticed?: Set<string>; cha
     // Sleeping stops new replies only. A line already playing (her greeting, 12/19) has to be cut off as well.
     if (s.bonusCheckOpen) { s.bargeIn?.(); s.setCompanionPresence?.("collapsed", "client"); }
     console.log(` 🎮 [bonus] [companion] [${s.bonusCheckOpen ? "quiet" : "check-closed"}] child=${child}${s.bonusCheckOpen ? " voice=cut" : ""}`);
+    return null;
+  }
+  // Tutor mode is quiet mode (owner, 12/20): from the door's stage to the way out she is a proctor, who never speaks first.
+  if (event.moment === "tutor-open" || event.moment === "tutor-closed") {
+    s.tutorVisit = event.moment === "tutor-open";
+    if (s.tutorVisit) s.bargeIn?.();
+    s.setCompanionPresence?.("collapsed", "client");
+    console.log(` 🎮 [bonus] [companion] [${s.tutorVisit ? "proctor" : "tutor-closed"}] child=${child}`);
+    return null;
+  }
+  if (event.moment === "prize-play") {
+    console.log(` 🎮 [bonus] [prize] [playing] child=${child} prize=${String(event.prize ?? "").slice(0, 40)} from=unlock`);
     return null;
   }
   const text = bonusBoardEventText(event);
@@ -36,7 +48,7 @@ export function bonusBoardEventText(event: Record<string, unknown>): string | nu
   const shown = owned ? `${prize}, which she already won` : `the prize she is practising for (${prize})`;
   switch (event.moment) {
     case "door":
-      return `[board_event] Her tutor door in the hallway, beside her subject doors, is glowing: a tutor visit is ready. It has a star on it. Behind it is ${shown} and a meter with ${filled} of ${total} bars lit.`;
+      return `[board_event] Her tutor door in the hallway, beside her subject doors, is glowing: ${total > 0 && filled >= total && !owned ? "her challenge is ready, the test that wins the prize. It has a checklist on it" : "a tutor visit is ready. It has a star on it"}. Behind it is ${shown} and a meter with ${filled} of ${total} bars lit.`;
     case "reveal":
       return `[board_event] She opened her tutor door. Curtains opened on a stage and showed ${shown}. Under it is a meter with ${total} bars, ${filled} of ${total} lit. Each practice set or tutor lesson she finishes lights one bar. A full meter opens a short test on the skill on a later day${owned ? `.${noNew}` : `, and when she passes it, ${prize} is hers.`}`;
     case "progress":
@@ -44,11 +56,11 @@ export function bonusBoardEventText(event: Record<string, unknown>): string | nu
     case "bar":
       return `[board_event] She just finished a practice set or a tutor lesson and one more bar lit up: ${filled} of ${total}${owned ? "" : ` toward ${prize}`}. Her tutor door stays open for more practice.${owned ? noNew : ""}`;
     case "wrapped":
-      return `[board_event] All ${total} bars of her meter are lit. On the stage ${prize} is wrapped up with a sleeping moon on it: it is not hers yet. Her test on the skill opens on a later day, and passing it is what wins ${prize}. Her tutor door stays open for more practice.`;
+      return `[board_event] All ${total} bars of her meter are lit. On the stage ${prize} is wrapped up with a sleeping moon on it: it is not hers yet. She is done for today: more practice cannot bring it closer, and her tutor door sleeps. Tomorrow the door opens her challenge, a test on the skill, and passing it is what wins ${prize}.`;
     case "unlock":
-      return `[board_event] She passed her test on the skill her tutor taught. The curtains opened for real: ${prize} is hers now.`;
+      return `[board_event] She passed her test on the skill her tutor taught. The curtains opened for real: ${prize} is hers now. The big Play button opens it at once; after that it is in Games on her FaceTime calls. Her tutor door sleeps until there is a new prize.`;
     case "passed":
-      return `[board_event] She passed her test on the skill her tutor taught. The stage lit all ${total} bars for her. No new prize was won: ${owned ? `she already has ${prize}` : `${prize} is not ready to play yet`}. Her tutor is choosing her next skill, and a new meter starts.`;
+      return `[board_event] She passed her test on the skill her tutor taught. The stage lit all ${total} bars for her. No new prize was won: ${owned ? `she already has ${prize}` : `${prize} is not ready to play yet`}. ${owned ? "Her tutor door sleeps until there is a new prize." : "Her tutor is choosing her next skill, and a new meter starts."}`;
     case "not-yet":
       return `[board_event] She finished a test on the skill her tutor is teaching. It is not a pass yet, so her meter starts again from empty${owned ? "" : ` and ${prize} is still there for her`}; her tutor is planning new visits. Her screen showed her no numbers from the test.${owned ? noNew : ""}`;
     default:

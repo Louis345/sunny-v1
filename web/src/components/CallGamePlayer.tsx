@@ -10,8 +10,10 @@ const FINISHED_RETURN_MS = 7000;
  * A full-screen game (owner, 2026-12-09: chess, with the companion in 3D at the table) covers the whole call, and when
  * it reports its game finished, the call comes back by itself after her end screen.
  */
-export function CallGamePlayer({ game, childId, childName, companionName, onBack, onFinished }: {
+export function CallGamePlayer({ game, childId, childName, companionName, onBack, onFinished, backLabel = "Back to games" }: {
   game: RewardBreakGame; childId: string; childName: string; companionName: string; onBack: () => void; onFinished?: () => void;
+  /** Where its way out goes: her games in a call, her doors when she plays a prize she just won (TUTOR-04). */
+  backLabel?: string;
 }) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const start = (frame: HTMLIFrameElement) => {
@@ -36,9 +38,9 @@ export function CallGamePlayer({ game, childId, childName, companionName, onBack
       ? { position: "fixed", inset: 0, zIndex: 1000, display: "flex", flexDirection: "column", background: "#ffe3ef" }
       : { display: "flex", flexDirection: "column", gap: 6, width: "100%", height: "100%", alignSelf: "stretch", justifySelf: "stretch" }}>
       <div style={{ display: "flex", justifyContent: "flex-end", ...(game.fullScreen ? { padding: "6px 10px", background: "rgba(5,5,10,0.55)" } : {}) }}>
-        <button type="button" aria-label="Back to games" onClick={onBack}
+        <button type="button" aria-label={backLabel} onClick={onBack}
           style={{ borderRadius: 8, padding: "6px 12px", fontWeight: 900, background: "rgba(255,255,255,0.92)", color: "#27214a" }}>
-          Back to games
+          {backLabel}
         </button>
       </div>
       <iframe ref={frameRef} title={game.name} src={`/games/${game.file}?child=${encodeURIComponent(childId)}`}
