@@ -19,7 +19,8 @@ import type { ChildProfileEntry, ChildrenConfigFile } from "./childrenConfig";
 import { companionConfigFromPreset } from "./childrenConfig";
 import type { CompanionConfig } from "../shared/companionTypes";
 import { resolveSensoryProfile, type SensoryProfile } from "../shared/sensoryProfile";
-import { COMPANION_DEFAULTS, mergeCompanionPresetWithLearningProfile } from "../shared/companionTypes";
+import { COMPANION_DEFAULTS, cloneCompanionDefaults, mergeCompanionPresetWithLearningProfile } from "../shared/companionTypes";
+import { CompanionRegistry } from "../prompts/companions/registry";
 import { resolveAttentionModel, type ResolvedAttentionModel } from "../engine/attentionModel";
 import { companionCareToView } from "../engine/companionCareEngine";
 import {
@@ -456,22 +457,24 @@ export function getChildChart(childIdRaw: string, opts: ChildChartOptions | Spel
     Math.floor(Number(manifest.economy?.coinBalance ?? learningProfile.companionCurrency ?? 0)),
   );
   const requestedCompanion = process.env.SUNNY_COMPANION_ID?.trim().toLowerCase();
-  const presetId =
+  const namedCompanion =
     (requestedCompanion === "elli" ? "elli" : undefined) ??
     manifest.companion?.companionId ??
     learningProfile.companion?.companionId ??
     cfg?.childCompanionIds?.[childId] ??
     cfg?.defaultCompanionId ??
     "elli";
+  // Any companion in the registry can be hers. An id nobody knows degrades to the default, so her chart still opens.
+  const registered = CompanionRegistry.getAll().find((definition) => definition.id === namedCompanion);
+  const known = !cfg || Boolean(cfg.companions?.[namedCompanion]) || Boolean(registered);
+  if (!known) console.warn(` 🎮 [companion] [chart] [unknown-id] child=${childId} companion=${namedCompanion} using=${cfg?.defaultCompanionId ?? "elli"}`);
+  const presetId = known ? namedCompanion : cfg?.defaultCompanionId ?? "elli";
   const presetBlock = cfg?.companions?.[presetId];
-  if (cfg && !presetBlock) {
-    throw new Error(
-      `children.config.json: unknown companion preset "${presetId}" for child "${childId}"`,
-    );
-  }
   const presetConfig = presetBlock
     ? companionConfigFromPreset(presetId, presetBlock)
-    : fallbackCompanionConfig(presetId);
+    : registered && known
+      ? { ...cloneCompanionDefaults(), companionId: presetId, vrmUrl: registered.vrmPath }
+      : fallbackCompanionConfig(presetId);
   const companionConfig = mergeCompanionPresetWithLearningProfile(
     presetConfig,
     learningProfile.companion,
@@ -479,7 +482,7 @@ export function getChildChart(childIdRaw: string, opts: ChildChartOptions | Spel
   const companion = {
     presetId,
     config: companionConfig,
-    displayName: capitalize(presetId),
+    displayName: (known ? registered?.name : undefined) ?? capitalize(presetId),
   };
   const today = new Date().toISOString().slice(0, 10);
   const homeworkWaterfall = readWaterfallHomework(childId, learningProfile, { rootDir });

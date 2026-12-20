@@ -12,7 +12,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import type { WebSocket } from "ws";
 import {
-  COMPANION_WAKE_NAMES,
+  wakeNamesFor,
   companionForSession,
   type ChildName,
   type CompanionConfig,
@@ -1813,7 +1813,7 @@ export class SessionManager {
     const checkOpen = this.bonusCheckOpen === true, proctor = this.tutorVisit === true && !checkOpen; // a tutor-door check: she works on her own (12/19); else a proctor (12/20)
     const presenceRoute = routeCompanionPresenceTranscript({
       transcript, presence: this.companionPresence,
-      companionWakeNames: COMPANION_WAKE_NAMES, speechCaptureArmed, checkOpen, proctor,
+      companionWakeNames: wakeNamesFor(this.companion), speechCaptureArmed, checkOpen, proctor,
     });
     if (this.companionPresence === "collapsed" && presenceRoute.action === "summon_and_respond") {
       this.setCompanionPresence("summoned", "voice");
@@ -1825,7 +1825,7 @@ export class SessionManager {
         (checkOpen || proctor || presenceRoute.action === "dismiss" || this.companionPresence === "collapsed" || generatedMathActivity || this.companionWakeGateEnabled || Boolean(this.spellingAssessment)),
       transcript,
       presence: this.companionPresence,
-      companionWakeNames: COMPANION_WAKE_NAMES,
+      companionWakeNames: wakeNamesFor(this.companion),
       speechCaptureArmed, checkOpen, proctor,
       nodeId: this.currentBoardSnapshot?.nodeId,
       sendFinal: (text) => this.send(/^[a-z]$/i.test(text.trim()) ? "interim" : "final", { text }),
@@ -1891,7 +1891,7 @@ export class SessionManager {
         return;
       }
       if (state !== "SPEAKING") {
-        const action = preAudioSpeechAction({ transcript, inFlightRequest: this.inFlightReply, restarts: this.preAudioRestarts, wakeNames: COMPANION_WAKE_NAMES });
+        const action = preAudioSpeechAction({ transcript, inFlightRequest: this.inFlightReply, restarts: this.preAudioRestarts, wakeNames: wakeNamesFor(this.companion) });
         console.log(` 🎮 [turn-taking] [pre-audio] [${action}] state=${state} restarts=${this.preAudioRestarts}`);
         this.debugRecorder.recordEvent("transcript", `pre_audio_${action}`, { turnState: state, round: auditRound, transcriptLength: transcript.length });
         if (action === "repeat") return;

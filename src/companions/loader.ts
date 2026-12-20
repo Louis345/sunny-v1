@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { getTimeBasedGreeting } from "../utils/timeBasedGreeting";
+import { CompanionRegistry } from "../prompts/companions/registry";
 
 const DIR = path.resolve(__dirname, "..");
 
@@ -129,20 +130,39 @@ export const CHARLOTTE_CREATOR: CompanionConfig = {
 /** Every companion the live session can run, by the id her chart uses. */
 const SESSION_COMPANIONS: Record<string, CompanionConfig> = { elli: ELLI, matilda: MATILDA, creator: CHARLOTTE_CREATOR };
 
+/** Any other companion in the registry, as the live session needs her: her own name, voice and personality file. */
+function registryCompanion(id: string, childName: string): CompanionConfig | null {
+  const definition = CompanionRegistry.getAll().find((companion) => companion.id === id);
+  if (!definition) return null;
+  return {
+    name: definition.name, childName, voiceId: definition.voiceId, emoji: "✨", systemPrompt: "",
+    openingLine: getTimeBasedGreeting(childName), goodbye: "",
+    markdownPath: path.resolve(DIR, `prompts/companions/${id}/personality.md`), wakeNames: [definition.name],
+  };
+}
+
 /** The children call companions by each other's names (Reina has said "Ellie" to Matilda), so any companion name wakes the active one. */
 export const COMPANION_WAKE_NAMES: readonly string[] = [
   ...new Set(Object.values(SESSION_COMPANIONS).flatMap((companion) => companion.wakeNames)),
 ];
 
 /**
- * The live session's companion is the one her chart names (Law 12), never one fixed to the child's name. An id the
- * session cannot run yet degrades to Elli, so her session still starts.
+ * The names that wake her companion in this session: the shared names above plus the active companion's own. Other
+ * registry companions' names are left out on purpose: some are everyday words a child says in the room.
+ */
+export function wakeNamesFor(companion: Pick<CompanionConfig, "wakeNames">): readonly string[] {
+  return [...new Set([...COMPANION_WAKE_NAMES, ...companion.wakeNames])];
+}
+
+/**
+ * The live session's companion is the one her chart names (Law 12), never one fixed to the child's name: any companion
+ * in the registry. An id nobody knows degrades to Elli, so her session still starts.
  */
 export function companionForSession(childName: ChildName, chartCompanionId: string | (() => string)): CompanionConfig {
   let id = "";
   try { id = (typeof chartCompanionId === "function" ? chartCompanionId() : chartCompanionId).trim().toLowerCase(); }
   catch (error) { console.warn(`  🎮 [companion] [session] [chart-unreadable] child=${childName} using=elli`, error); } // her session still starts
-  const known = SESSION_COMPANIONS[id];
+  const known = SESSION_COMPANIONS[id] ?? registryCompanion(id, childName);
   if (!known) console.warn(`  🎮 [companion] [session] [unknown-id] child=${childName} chartCompanion=${id || "none"} using=elli`);
   return { ...(known ?? ELLI), childName };
 }
