@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { COMPANIONS_BY_CHILD } from "../companions/loader";
 import fs from "fs";
 import path from "path";
 import type { Express, Request, Response } from "express";
@@ -44,9 +45,10 @@ export type BonusRouteDeps = {
 
 const MAX_SAY_CHARS = 600;
 
-/** ElevenLabs text-to-speech in the voice Sunny already uses for her companion (ELEVENLABS_VOICE_ID_<CHILD>). */
+/** ElevenLabs text-to-speech in her companion's own voice: ELEVENLABS_VOICE_ID_<CHILD> when set, else the companion file's default. */
 export async function speakWithElevenLabs(childId: string, text: string, env: Partial<Record<string, string | undefined>> = process.env): Promise<Buffer> {
-  const voiceId = env[`ELEVENLABS_VOICE_ID_${childId.toUpperCase()}`] ?? env.SUNNY_BONUS_VOICE_ID;
+  const companion = Object.entries(COMPANIONS_BY_CHILD).find(([name]) => name.toLowerCase() === childId.toLowerCase())?.[1];
+  const voiceId = env[`ELEVENLABS_VOICE_ID_${childId.toUpperCase()}`] || companion?.voiceId || env.SUNNY_BONUS_VOICE_ID;
   const key = env.ELEVENLABS_API_KEY;
   if (!voiceId || !key) throw new Error(`bonus_voice_unconfigured child=${childId}`);
   const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
