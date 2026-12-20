@@ -25,6 +25,7 @@ import path from "path";
 import { spawn } from "child_process";
 import { companionForSession, type ChildName as SessionChildName } from "../companions/loader";
 import { readChildrenConfig } from "../profiles/childrenConfig";
+import { faceOffOffer, recordFaceOff } from "./faceOff";
 import { generateStoryImage } from "../utils/generateStoryImage";
 import { generateStoryVideo } from "../utils/generateStoryVideo";
 import { buildProfile } from "../profiles/buildProfile";
@@ -1567,6 +1568,37 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       const message = err instanceof Error ? err.message : String(err);
       console.error(` 🎮 [subject-door] [surprise] [failed] child=${childId}`, message);
       return res.status(500).json({ ok: false, error: message });
+    }
+  });
+
+  // The face-off behind the big door (companion swap): the server alone decides whether one is offered and what her
+  // verdict changes. One per bar she fills.
+  app.get("/api/child-experience/:childId/face-off", (req: Request, res: Response) => {
+    const childId = typeof req.params.childId === "string" ? req.params.childId.trim().toLowerCase() : "";
+    if (!isValidRegistryChildId(childId)) return res.status(404).json({ ok: false, error: "unknown_child" });
+    try {
+      const offer = faceOffOffer(childId);
+      console.log(` 🎮 [face-off] [offer] child=${childId} available=${offer.available} reason=${offer.reason ?? "none"} offer=${offer.offerId ?? "none"}`);
+      return res.json({ ok: true, ...offer });
+    } catch (err: unknown) {
+      console.error(` 🎮 [face-off] [offer] [failed] child=${childId}`, err instanceof Error ? err.message : String(err));
+      return res.status(500).json({ ok: false, error: "face_off_unavailable" });
+    }
+  });
+
+  app.post("/api/child-experience/:childId/face-off", (req: Request, res: Response) => {
+    const childId = typeof req.params.childId === "string" ? req.params.childId.trim().toLowerCase() : "";
+    if (!isValidRegistryChildId(childId)) return res.status(404).json({ ok: false, error: "unknown_child" });
+    const body = req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {};
+    const stars = body.stars && typeof body.stars === "object" ? body.stars as Record<string, unknown> : {};
+    try {
+      const result = recordFaceOff(childId, { offerId: String(body.offerId ?? ""), challengerId: String(body.challengerId ?? ""), winnerId: String(body.winnerId ?? ""),
+        stars: { current: Number(stars.current) || 0, challenger: Number(stars.challenger) || 0 } });
+      console.log(` 🎮 [face-off] [result] child=${childId} ok=${result.ok} ${result.ok ? `changed=${result.changed} companion=${result.companionId}` : `reason=${result.reason}`}`);
+      return res.status(result.ok ? 200 : 409).json(result);
+    } catch (err: unknown) {
+      console.error(` 🎮 [face-off] [result] [failed] child=${childId}`, err instanceof Error ? err.message : String(err));
+      return res.status(500).json({ ok: false, error: "face_off_unavailable" });
     }
   });
 

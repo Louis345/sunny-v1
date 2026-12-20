@@ -99,7 +99,7 @@ export function buildReportCard(events: readonly ChartEvent[], through = Infinit
 /** Conversation rows (companion memory, facts about her), Quest/Boss ratings (encounter.rated) and kiosk timing rows
  * (board.seen) are not learning evidence and no packet reads them, so they never make a Planner packet stale (review M2,
  * 12/16: a companion turn during a forecast lost the forecast). */
-export const NOT_LEARNING_EVIDENCE: ReadonlySet<string> = new Set(['companion.turn', 'companion.memory_summarized', 'companion.name_given', 'companion.game_result', 'companion.assigned', 'child.fact_learned', 'child.fact_retracted', 'encounter.rated', 'board.seen']);
+export const NOT_LEARNING_EVIDENCE: ReadonlySet<string> = new Set(['companion.turn', 'companion.memory_summarized', 'companion.name_given', 'companion.game_result', 'companion.assigned', 'companion.face_off', 'child.fact_learned', 'child.fact_retracted', 'encounter.rated', 'board.seen']);
 /** The chart position a Planner packet is "as of": the newest learning-evidence row (checked again before a save). */
 export const learningAsOfSequence = (events: readonly ChartEvent[], through = Infinity) =>
     Math.max(0, ...events.filter(e => e.sequence <= through && !NOT_LEARNING_EVIDENCE.has(e.type)).map(e => e.sequence));

@@ -151,6 +151,8 @@ export const schemas = {
     'companion.game_result': z.strictObject({ companionId: text, activityId: z.string().trim().min(1).max(60), result: z.enum(['child_win', 'companion_win', 'draw']), at: instant }),
     // Who her companion is from this moment (companion swap). The newest row is current; older rows are dated history.
     'companion.assigned': z.strictObject({ companionId: text, fromCompanionId: text.optional(), via: z.enum(['door_swap', 'operator']), at: instant }),
+    // A face-off she judged behind the big door: one per bar she fills (offerId). A dated fact for her companions.
+    'companion.face_off': z.strictObject({ offerId: text, currentId: text, challengerId: text, winnerId: text, starsCurrent: z.number().int().min(0).max(9), starsChallenger: z.number().int().min(0).max(9), at: instant }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -176,7 +178,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
     'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner'],
     'board.seen': ['system'],
-    'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'], 'companion.assigned': ['system'],
+    'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'], 'companion.assigned': ['system'], 'companion.face_off': ['system'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -280,6 +282,7 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'companion.name_given': key = [p.companionId, p.name, p.givenAt]; break;
         case 'companion.game_result': key = [p.companionId, p.activityId, p.at]; break;
         case 'companion.assigned': key = [p.companionId, p.at]; break;
+        case 'companion.face_off': key = p.offerId; break;
     }
     return eventId(type, key);
 }

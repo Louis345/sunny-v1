@@ -46,6 +46,7 @@ const samples: Record<FactType, Record<string, unknown>> = {
     'companion.name_given': { companionId: 'elli', name: 'Captain Sprout', kind: 'nickname', givenAt: '2026-12-03T15:00:00.000Z' },
     'companion.game_result': { companionId: 'elli', activityId: 'tic-tac-toe', result: 'child_win', at: '2026-12-03T15:00:00.000Z' },
     'companion.assigned': { companionId: 'hikari', via: 'door_swap', at: '2026-01-05T10:00:00.000Z' },
+    'companion.face_off': { offerId: 'bar:math@2027-01-15', currentId: 'elli', challengerId: 'hikari', winnerId: 'hikari', starsCurrent: 1, starsChallenger: 3, at: '2026-01-05T10:00:00.000Z' },
     'session.ended': { sessionId: 's', startedAt: '2026-12-03T15:00:00.000Z', endedAt: '2026-12-03T15:30:00.000Z', durationMs: 1800000, how: 'ended_normally', result: 'completed', minutes: null, stops: { played: 2, completed: 1 }, companionLatency: { count: 0, p50Ms: null, p90Ms: null } },
 };
 describe.each(Object.entries(samples) as [
