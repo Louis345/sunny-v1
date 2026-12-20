@@ -142,19 +142,25 @@ export const CHARLOTTE_CREATOR: CompanionConfig = {
   tracksActiveWord: false,
 };
 
-export const COMPANIONS_BY_CHILD: Record<ChildName, CompanionConfig> = {
-  Ila: ELLI,
-  Reina: MATILDA,
-  creator: CHARLOTTE_CREATOR,
-};
+/** Every companion the live session can run, by the id her chart uses. */
+const SESSION_COMPANIONS: Record<string, CompanionConfig> = { elli: ELLI, matilda: MATILDA, creator: CHARLOTTE_CREATOR };
 
 /** The children call companions by each other's names (Reina has said "Ellie" to Matilda), so any companion name wakes the active one. */
 export const COMPANION_WAKE_NAMES: readonly string[] = [
-  ...new Set(Object.values(COMPANIONS_BY_CHILD).flatMap((companion) => companion.wakeNames)),
+  ...new Set(Object.values(SESSION_COMPANIONS).flatMap((companion) => companion.wakeNames)),
 ];
 
-export function getCompanionConfig(childName: ChildName): CompanionConfig {
-  return COMPANIONS_BY_CHILD[childName];
+/**
+ * The live session's companion is the one her chart names (Law 12), never one fixed to the child's name. An id the
+ * session cannot run yet degrades to Elli, so her session still starts.
+ */
+export function companionForSession(childName: ChildName, chartCompanionId: string | (() => string)): CompanionConfig {
+  let id = "";
+  try { id = (typeof chartCompanionId === "function" ? chartCompanionId() : chartCompanionId).trim().toLowerCase(); }
+  catch (error) { console.warn(`  🎮 [companion] [session] [chart-unreadable] child=${childName} using=elli`, error); } // her session still starts
+  const known = SESSION_COMPANIONS[id];
+  if (!known) console.warn(`  🎮 [companion] [session] [unknown-id] child=${childName} chartCompanion=${id || "none"} using=elli`);
+  return { ...(known ?? ELLI), childName };
 }
 
 function readUnderSrcIfPresent(relativePath: string): string {

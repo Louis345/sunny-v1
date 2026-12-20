@@ -13,8 +13,7 @@ import { randomUUID } from "crypto";
 import type { WebSocket } from "ws";
 import {
   COMPANION_WAKE_NAMES,
-  ELLI,
-  getCompanionConfig,
+  companionForSession,
   type ChildName,
   type CompanionConfig,
 } from "../companions/loader";
@@ -595,13 +594,9 @@ export class SessionManager {
     this.sessionTtsLabel = getTtsNameForSessionChild(childName);
     this.options = options;
     this.chartChildId = normalizeSessionChartChildId(options?.chartChildId, childIdFromName(childName));
-    const requestedCompanion = process.env.SUNNY_COMPANION_ID?.trim().toLowerCase();
-    this.companion = requestedCompanion === "elli"
-      ? { ...ELLI, childName }
-      : getCompanionConfig(childName);
-    if (requestedCompanion === "elli") {
-      console.log(`  🎮 [companion] acceptance override child=${childName} companion=Elli`);
-    }
+    // Her chart names her companion (it also applies the SUNNY_COMPANION_ID acceptance override), so screen and voice agree.
+    this.companion = companionForSession(childName, () => getChildChart(this.chartChildId).companion.presetId);
+    console.log(`  🎮 [companion] [session] [resolved] child=${childName} companion=${this.companion.name} source=chart`);
     this.debugRecorder = createProcessSessionDebugRecorder({
       sessionId: this.sessionId,
       childName, chartChildId: this.chartChildId, homeworkId: options?.homeworkId, companion: this.companion.name,
