@@ -1,0 +1,91 @@
+import { describe, expect, it, vi } from "vitest";
+import { faceOffFacts, faceOffLine, faceOffTeachItem, type FaceOffMoment } from "./faceOffLines";
+
+/**
+ * Companion swap: what a companion is handed for one moment of the face-off. Code hands her facts; the words are hers
+ * (Organic first). So these facts must be true and complete, and must never contain a line to say or how to feel.
+ */
+const base = { role: "current" as const, opponentName: "Hikari", stars: { mine: 1, theirs: 3 } };
+const facts = (moment: FaceOffMoment, extra: Record<string, unknown> = {}) => faceOffFacts(moment, { ...base, ...extra }) ?? "";
+
+describe("the facts a companion is handed in a face-off", () => {
+  it("opening: the companion is told her place is at stake, the challenger that she was picked", () => {
+    expect(facts("opening")).toMatch(/your place with her is at stake/i);
+    expect(facts("opening")).toContain("Hikari");
+    expect(facts("opening", { role: "challenger", opponentName: "Elli" })).toMatch(/she picked you as the challenger/i);
+  });
+
+  it("teach: the item comes from her own homework, with the answer the companion must get right", () => {
+    const text = facts("teach", { teach: { subject: "spelling", title: "Week 12 words", target: "because" } });
+    expect(text).toContain("because");
+    expect(text).toMatch(/from her own homework/i);
+    expect(text).toMatch(/must be correct/i);
+    expect(faceOffFacts("teach", base)).toBeNull(); // nothing to teach: the round is skipped, never invented
+  });
+
+  it("language: says which language, and that she hears it at home when her chart says so", () => {
+    expect(facts("language", { language: "ja" })).toMatch(/in Japanese/);
+    expect(facts("language", { language: "ja", speaksAtHome: true })).toMatch(/hears it at home/i);
+    expect(faceOffFacts("language", base)).toBeNull();
+  });
+
+  it("answer: carries her own question, quoted as data", () => {
+    expect(facts("answer", { question: "What is your favourite animal?" })).toContain('"What is your favourite animal?"');
+    expect(faceOffFacts("answer", base)).toBeNull();
+  });
+
+  it("the result: the stars, who is her companion now, and that it is not forever", () => {
+    const lost = facts("lost");
+    expect(lost).toMatch(/1 star/); expect(lost).toMatch(/Hikari 3/);
+    expect(lost).toMatch(/Hikari is her companion from today/i);
+    expect(lost).toMatch(/pick you again at a later door/i);
+    expect(facts("won", { role: "challenger", opponentName: "Elli", stars: { mine: 3, theirs: 1 } })).toMatch(/you are her companion from today/i);
+    expect(facts("won", { stars: { mine: 3, theirs: 1 } })).toMatch(/you stay her companion/i);
+  });
+
+  it("never hands her a line to say or a feeling to have", () => {
+    for (const moment of ["opening", "why", "won", "lost"] as const) expect(facts(moment)).not.toMatch(/say ["“]|you feel|be sad|sorry|plead|beg\b|demot|fired/i);
+  });
+});
+
+describe("what is taught comes from her chart", () => {
+  it("picks a target from her current homework, the same one all day", () => {
+    const chart = { learningCycle: { domain: "spelling", assignment: { title: "Week 12 words", targets: ["garden", "planet", "because"] } } };
+    const first = faceOffTeachItem(chart, "2027-01-10");
+    expect(first).toMatchObject({ subject: "spelling", title: "Week 12 words" });
+    expect(["garden", "planet", "because"]).toContain(first?.target);
+    expect(faceOffTeachItem(chart, "2027-01-10")).toEqual(first);
+  });
+
+  it("has nothing to teach when she has no homework", () => {
+    expect(faceOffTeachItem({ learningCycle: null }, "2027-01-10")).toBeNull();
+  });
+});
+
+describe("one companion's line", () => {
+  const input = { childId: "tester", companionId: "hikari", moment: "why" as const, context: { role: "challenger" as const, opponentName: "Elli" } };
+
+  it("gives her own model her persona and the facts, and her own voice the words", async () => {
+    const write = vi.fn(async () => "I listen first."), voice = vi.fn(async () => Buffer.from([1, 2, 3]));
+    const line = await faceOffLine(input, { write, voice, about: () => "Who you are talking to: a child." });
+    expect(line).toEqual({ text: "I listen first.", audio: Buffer.from([1, 2, 3]) });
+    const [system, prompt] = write.mock.calls[0] as unknown as [string, string];
+    expect(system).toContain("Hikari");
+    expect(system).toContain("Who you are talking to: a child.");
+    expect(prompt).toContain("Why pick me?");
+    expect(voice).toHaveBeenCalledWith("hikari", "I listen first.", undefined);
+  });
+
+  it("speaks a language round in that language", async () => {
+    const voice = vi.fn(async () => Buffer.from([1]));
+    await faceOffLine({ ...input, moment: "language", context: { ...input.context, language: "ja" } }, { write: async () => "こんにちは", voice, about: () => "" });
+    expect(voice).toHaveBeenCalledWith("hikari", "こんにちは", "ja");
+  });
+
+  it("refuses when the moment has no facts or she says nothing, and never invents a line", async () => {
+    const voice = vi.fn(async () => Buffer.from([1]));
+    await expect(faceOffLine({ ...input, moment: "teach" }, { write: async () => "x", voice, about: () => "" })).rejects.toThrow(/no facts/);
+    await expect(faceOffLine(input, { write: async () => "  ", voice, about: () => "" })).rejects.toThrow(/said nothing/);
+    expect(voice).not.toHaveBeenCalled();
+  });
+});

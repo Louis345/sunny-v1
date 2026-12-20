@@ -26,6 +26,7 @@ import { spawn } from "child_process";
 import { companionForSession, type ChildName as SessionChildName } from "../companions/loader";
 import { readChildrenConfig } from "../profiles/childrenConfig";
 import { faceOffOffer, recordFaceOff } from "./faceOff";
+import { faceOffChartContext, faceOffLine, type FaceOffMoment } from "./faceOffLines";
 import { generateStoryImage } from "../utils/generateStoryImage";
 import { generateStoryVideo } from "../utils/generateStoryVideo";
 import { buildProfile } from "../profiles/buildProfile";
@@ -1583,6 +1584,31 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
     } catch (err: unknown) {
       console.error(` 🎮 [face-off] [offer] [failed] child=${childId}`, err instanceof Error ? err.message : String(err));
       return res.status(500).json({ ok: false, error: "face_off_unavailable" });
+    }
+  });
+
+  // One companion's own words for one moment of the face-off: code hands her the facts, she speaks for herself.
+  app.post("/api/child-experience/:childId/face-off/line", async (req: Request, res: Response) => {
+    const childId = typeof req.params.childId === "string" ? req.params.childId.trim().toLowerCase() : "";
+    if (!isValidRegistryChildId(childId)) return res.status(404).json({ ok: false, error: "unknown_child" });
+    const body = req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {};
+    const companionId = String(body.companionId ?? "").trim().toLowerCase(), moment = String(body.moment ?? "") as FaceOffMoment;
+    try {
+      const offer = faceOffOffer(childId), inIt = [offer.current, ...offer.challengers];
+      const me = inIt.find((companion) => companion.id === companionId), opponent = inIt.find((companion) => companion.id === String(body.opponentId ?? "").trim().toLowerCase());
+      if (!me || !opponent || me.id === opponent.id || (me.id !== offer.current.id && opponent.id !== offer.current.id)) return res.status(400).json({ ok: false, error: "not_in_this_face_off" });
+      const fromChart = faceOffChartContext(childId), language = typeof body.language === "string" ? body.language.trim().toLowerCase().slice(0, 8) : undefined;
+      const stars = body.stars && typeof body.stars === "object" ? body.stars as Record<string, unknown> : null;
+      const line = await faceOffLine({ childId, companionId, moment, context: {
+        role: me.id === offer.current.id ? "current" : "challenger", opponentName: opponent.name,
+        ...(fromChart.teach && { teach: fromChart.teach }), ...(language && { language, speaksAtHome: fromChart.languages.includes(language) }),
+        ...(typeof body.question === "string" && { question: body.question }),
+        ...(stars && { stars: { mine: Number(stars.mine) || 0, theirs: Number(stars.theirs) || 0 } }) } });
+      return res.json({ ok: true, text: line.text, audio: line.audio.toString("base64") });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(` 🎮 [face-off] [line] [failed] child=${childId} companion=${companionId} moment=${moment} reason=${message}`);
+      return res.status(/no facts/.test(message) ? 409 : 502).json({ ok: false, error: /no facts/.test(message) ? "moment_unavailable" : "line_unavailable" });
     }
   });
 

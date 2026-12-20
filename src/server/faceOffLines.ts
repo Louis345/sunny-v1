@@ -1,0 +1,122 @@
+import { anthropic } from "@ai-sdk/anthropic";
+import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
+import { generateText } from "ai";
+import { companionPersonaMarkdown } from "../companions/loader";
+import { getChildChart } from "../profiles/childChart";
+import { CompanionRegistry } from "../prompts/companions/registry";
+import { formatCompanionChildFacts, readCompanionChildFacts } from "./companionChildFacts";
+import { companionWorldLines } from "./companionWorldFacts";
+import { pronounceForTts } from "./ttsPronunciation";
+import { noteVoiceUsage } from "./usageLedger";
+
+/**
+ * What a companion is handed for one moment of a face-off, and her own line for it (companion swap). Code hands her
+ * true facts; the words are hers (Organic first). Nothing here is a line to say or a feeling to have.
+ */
+export type FaceOffMoment = "opening" | "why" | "teach" | "language" | "answer" | "won" | "lost";
+export type TeachItem = { subject: string; title: string; target: string };
+export type FaceOffLineContext = {
+  role: "current" | "challenger"; opponentName: string;
+  teach?: TeachItem; language?: string; speaksAtHome?: boolean; question?: string; stars?: { mine: number; theirs: number };
+};
+const LANGUAGE_NAMES: Record<string, string> = { ja: "Japanese", es: "Spanish", fr: "French", ko: "Korean", zh: "Chinese" };
+const starWord = (count: number) => `${count} star${count === 1 ? "" : "s"}`;
+const quoted = (text: string) => JSON.stringify(text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 300));
+
+/** The facts of one moment, or null when the moment cannot be held (nothing to teach, no language, no question). */
+export function faceOffFacts(moment: FaceOffMoment, context: FaceOffLineContext): string | null {
+  const { role, opponentName } = context;
+  const setting = `Her own work filled her bar and the big door opened. She is holding a face-off and she is the judge: ${role === "current"
+    ? `you, her companion today, against ${opponentName}, the challenger she picked`
+    : `her companion today, ${opponentName}, against you`}. Each round she gives one star to the one she liked better.`;
+  switch (moment) {
+    case "opening":
+      return `${setting} ${role === "current" ? "Your place with her is at stake." : "She picked you as the challenger."} This is your moment to speak to her before it starts.`;
+    case "why":
+      return `${setting} This round is: Why pick me? She has just asked you why she should pick you.`;
+    case "teach":
+      return context.teach ? `${setting} This round is: Teach me. Teach her this, from her own homework (${context.teach.subject}, ${quoted(context.teach.title)}), in your own way and in a few short sentences: ${quoted(context.teach.target)}. What you teach must be correct. She will judge whose teaching she liked better.` : null;
+    case "language": {
+      const name = context.language ? LANGUAGE_NAMES[context.language] ?? context.language : null;
+      return name ? `${setting} This round is in ${name}: speak to her in ${name}, in natural spoken ${name} a nine-year-old would enjoy.${context.speaksAtHome ? ` She speaks ${name} and hears it at home, so she notices mistakes.` : ""}` : null;
+    }
+    case "answer":
+      return context.question?.trim() ? `${setting} This round is her own question. She asked you: ${quoted(context.question)}` : null;
+    case "won":
+    case "lost": {
+      const stars = context.stars ?? { mine: 0, theirs: 0 }, score = `She gave you ${starWord(stars.mine)} and ${opponentName} ${stars.theirs}.`;
+      if (moment === "won") return `The face-off is over. ${score} ${role === "current" ? `You stay her companion. ${opponentName} goes back with the other companions.` : `You are her companion from today, and you get to teach her. ${opponentName} goes to be with the other companions for now.`}`;
+      return `The face-off is over. ${score} ${role === "current" ? `${opponentName} is her companion from today. You go to be with the other companions for now.` : `${opponentName} stays her companion. You go back with the other companions for now.`} It is not forever: she can pick you again at a later door.`;
+    }
+  }
+}
+
+/** What "Teach me" teaches: a target from her current homework, the same one all day. Null when she has none. */
+export function faceOffTeachItem(chart: { learningCycle: { domain: string; assignment: { title: string; targets: string[] } } | null }, day: string): TeachItem | null {
+  const cycle = chart.learningCycle, targets = cycle?.assignment.targets.filter((target) => target.trim()) ?? [];
+  if (!cycle || !targets.length) return null;
+  const pick = [...day].reduce((sum, char) => sum + char.charCodeAt(0), 0) % targets.length;
+  return { subject: cycle.domain, title: cycle.assignment.title, target: targets[pick] };
+}
+
+/** Where she is and how her words reach the child. The facts of the moment come with the request, never from here. */
+const SURFACE = `
+## Right now
+You are behind the big door with her, in a face-off she is judging. Whatever you write is spoken aloud in your own voice,
+so write only the words you say: no stage directions, no asterisks, no emoji, no quotation marks. One to three short
+sentences unless the facts allow more. The facts below are true and are all you know about this moment; how you feel
+about them and what you say is yours.`;
+
+export type FaceOffLineDeps = {
+  write(system: string, prompt: string): Promise<string>;
+  voice(companionId: string, text: string, language?: string): Promise<Buffer>;
+  about(childId: string, companionId: string): string;
+};
+
+const MODEL = process.env.SUNNY_COMPANION_TALK_MODEL ?? "claude-sonnet-5";
+const LANGUAGE_VOICE_MODEL = process.env.SUNNY_FACE_OFF_LANGUAGE_VOICE_MODEL ?? "eleven_v4";
+
+async function bufferOf(audio: unknown): Promise<Buffer> {
+  if (Buffer.isBuffer(audio)) return audio;
+  const chunks: Buffer[] = [];
+  for await (const chunk of audio as AsyncIterable<Uint8Array>) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks);
+}
+
+const liveDeps: FaceOffLineDeps = {
+  write: async (system, prompt) => (await generateText({ model: anthropic(MODEL), system, prompt, maxOutputTokens: 260 })).text,
+  voice: async (companionId, text, language) => {
+    const apiKey = process.env.ELEVENLABS_API_KEY;
+    if (!apiKey) throw new Error("elevenlabs_api_key_missing");
+    const companion = CompanionRegistry.getById(companionId), client = new ElevenLabsClient({ apiKey }), spoken = pronounceForTts(text);
+    noteVoiceUsage({ kind: "tts", provider: "elevenlabs", characters: spoken.length });
+    // Another language: her own voice (so she still sounds like herself) on the newest multilingual model, told the language.
+    if (language) {
+      try { return await bufferOf(await client.textToSpeech.convert(companion.voiceId, { text: spoken, modelId: LANGUAGE_VOICE_MODEL, languageCode: language })); }
+      catch (error) { console.warn(` 🎮 [face-off] [voice] [language-model-refused] companion=${companionId} language=${language} using=default reason=${error instanceof Error ? error.message : String(error)}`); }
+    }
+    return bufferOf(await client.textToSpeech.convert(companion.voiceId, { text: spoken, modelId: companion.voiceModelId ?? "eleven_multilingual_v2" }));
+  },
+  about: (childId, companionId) => [formatCompanionChildFacts(readCompanionChildFacts(childId)), companionWorldLines(childId, companionId)].filter(Boolean).join("\n\n"),
+};
+
+/** One companion's own line for one moment: her persona and the facts in, her words and her voice out. */
+export async function faceOffLine(input: { childId: string; companionId: string; moment: FaceOffMoment; context: FaceOffLineContext }, deps: FaceOffLineDeps = liveDeps): Promise<{ text: string; audio: Buffer }> {
+  const facts = faceOffFacts(input.moment, input.context);
+  if (!facts) throw new Error(`no facts for moment ${input.moment}`);
+  const started = Date.now();
+  const system = [companionPersonaMarkdown(input.companionId), deps.about(input.childId, input.companionId), SURFACE].filter(Boolean).join("\n\n");
+  const text = (await deps.write(system, `Facts:\n${facts}`)).trim();
+  if (!text) throw new Error("the companion said nothing");
+  const wrote = Date.now();
+  const audio = await deps.voice(input.companionId, text, input.moment === "language" ? input.context.language : undefined);
+  console.log(` 🎮 [face-off] [line] child=${input.childId} companion=${input.companionId} moment=${input.moment} chars=${text.length} modelMs=${wrote - started} voiceMs=${Date.now() - wrote}`);
+  return { text, audio };
+}
+
+/** The teaching item and languages her chart gives a face-off: read once by the route for both companions. */
+export function faceOffChartContext(childId: string): { teach: TeachItem | null; languages: string[] } {
+  const chart = getChildChart(childId);
+  const languages = ((chart.demographics as { languages?: unknown } | undefined)?.languages as string[] | undefined)?.filter((code) => typeof code === "string") ?? [];
+  return { teach: faceOffTeachItem(chart, new Date().toISOString().slice(0, 10)), languages };
+}
