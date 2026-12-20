@@ -445,8 +445,8 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     writeBonusState(closed.state, root);
     const loop = closed.state.loops![closed.state.loops!.length - 1]!;
     const run = loop.runId!;
-    appendBonusEvent(childId, { type: "mastery_test_graded", runId: run, skill: record.skill, loop: loop.loop, outcome: closed.outcome, ...loop.test, bets: loop.bets }, root);
-    console.log(` 🎮 [bonus] [mastery] [${closed.outcome}] child=${childId} run=${run} skill=${record.skill} loop=${loop.loop} right=${record.right}/${record.total} word=${loop.test.farRight}/${loop.test.farTotal}`);
+    appendBonusEvent(childId, { type: "mastery_test_graded", runId: run, skill: record.skill, loop: loop.loop, outcome: closed.outcome, ...(loop.sameDay ? { sameDay: true } : {}), ...loop.test, bets: loop.bets }, root);
+    console.log(` 🎮 [bonus] [mastery] [${closed.outcome}] child=${childId} run=${run} skill=${record.skill} loop=${loop.loop} right=${record.right}/${record.total} word=${loop.test.farRight}/${loop.test.farTotal}${loop.sameDay ? " same-day=owner-opened" : ""}`);
     if (closed.outcome === "passed") {
       const prizeId = state.cycle?.prizeId ?? BONUS_PRIZE.id;
       const unlocked = settlePrize(childId, prizeId, { via: "mastery_test", runId: run, skill: record.skill, loop: loop.loop });
