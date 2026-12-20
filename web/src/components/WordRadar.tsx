@@ -102,8 +102,6 @@ export interface WordRadarProps {
   companion?: CompanionConfig | null;
   /** Required when companion is provided. */
   childId?: string;
-  /** Storybook/local QA fallback when no Sunny narration bridge is present. */
-  enableLocalNarrationFallback?: boolean;
   /** Flight-recorder metadata from the planner/map launch. */
   nodeId?: string;
   planId?: string;
@@ -330,7 +328,6 @@ export function WordRadar({
   autoStart = false,
   companion,
   childId,
-  enableLocalNarrationFallback = false,
   nodeId,
   planId,
   targetLane,
@@ -834,19 +831,6 @@ export function WordRadar({
         version: "1.0",
       },
     });
-    if (!enableLocalNarrationFallback) return;
-    const synth = window.speechSynthesis;
-    if (!synth || typeof window.SpeechSynthesisUtterance !== "function") return;
-    const utterance = new SpeechSynthesisUtterance(word);
-    utterance.rate = 0.9;
-    utterance.pitch = 1.02;
-    try {
-      synth.cancel();
-      synth.speak(utterance);
-      console.info(" 🎮 [word-radar] hear-it-again played", { word });
-    } catch (error) {
-      console.warn(" 🎮 [word-radar] hear-it-again failed", error);
-    }
   }, [
     assessmentMode,
     childId,
@@ -854,7 +838,6 @@ export function WordRadar({
     effectiveHideWordDuringResponse,
     effectiveRecallMode,
     effectiveSpeakStyle,
-    enableLocalNarrationFallback,
     hook.itemIndex,
     hook.phase,
     requiresCapturedResponse,

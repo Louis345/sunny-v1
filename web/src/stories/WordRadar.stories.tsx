@@ -67,7 +67,6 @@ function WordRadarFixture({ state }: { state: BaselineFixtureState }): React.Rea
         onComplete={(result) => console.info("[storybook:word-radar:complete]", result)}
         autoStart
         childId="qa"
-        enableLocalNarrationFallback
       />
     </BaselineQaHarness>
   );

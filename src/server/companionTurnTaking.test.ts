@@ -3,10 +3,13 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   COMPANION_SPOKEN_TURN_PROMPT,
+  companionSpokenTurnPrompt,
   PRE_AUDIO_RESTART_LIMIT,
   preAudioSpeechAction,
   isBackchannel,
   isEchoOfCompanion,
+  estimateHeardText,
+  interruptedExchange,
   shouldBargeIn,
 } from "./companionTurnTaking";
 
@@ -59,10 +62,6 @@ describe("Elli's spoken-turn rule", () => {
     expect(COMPANION_SPOKEN_TURN_PROMPT).toMatch(/every word you write is spoken aloud/i);
   });
 
-  it("tells Elli the child can talk over her and her words come next", () => {
-    expect(COMPANION_SPOKEN_TURN_PROMPT).toContain("She can talk over you: your reply stops there, and her words come to you next.");
-  });
-
   it("names no child or companion, since it serves every session", () => {
     for (const name of ["Ila", "Reina", "Elli", "Matilda"]) {
       expect(COMPANION_SPOKEN_TURN_PROMPT).not.toContain(name);
@@ -96,5 +95,58 @@ describe("speech before the companion's reply is heard", () => {
     const source = fs.readFileSync(path.join(process.cwd(), "src/server/session-manager.ts"), "utf8");
     expect(source).toContain("preAudioSpeechAction({");
     expect(source).toContain("[turn-taking] [pre-audio]");
+  });
+});
+
+describe("prompt truth (12/18 duplex review)", () => {
+  // The prompt promised "She can talk over you" while the browser stopped sending the mic during her audio,
+  // so the promise almost never held (12 mid-speech interruptions vs 26 before audio in a week).
+  it("never promises she can talk over Elli while the mic is paused during Elli's audio", () => {
+    expect(COMPANION_SPOKEN_TURN_PROMPT).not.toMatch(/can talk over you/i);
+    expect(COMPANION_SPOKEN_TURN_PROMPT).toMatch(/microphone is paused while your voice plays/i);
+  });
+});
+
+describe("what the child heard before she cut in (12/18 duplex review)", () => {
+  // spokenText() is text SENT to the voice, not text played: after a barge-in her memory claimed words the child never
+  // heard. The heard part is now estimated from playback time, capped by the audio actually delivered.
+  const reply = "Okay so first we look at the ones place, then we carry the ten over to the tens place and add.";
+
+  it("no playback yet: she heard nothing", () => {
+    expect(estimateHeardText(reply, { playedMs: 0, deliveredMs: 4000 })).toBe("");
+  });
+
+  it("about a second of audio: only the first few words", () => {
+    const heard = estimateHeardText(reply, { playedMs: 1000, deliveredMs: 4000 });
+    expect(heard.split(" ").length).toBeGreaterThanOrEqual(2);
+    expect(heard.split(" ").length).toBeLessThanOrEqual(4);
+    expect(reply.startsWith(heard)).toBe(true);
+  });
+
+  it("never more than the audio actually delivered, never more than the text", () => {
+    expect(estimateHeardText(reply, { playedMs: 60_000, deliveredMs: 1000 }).split(" ").length).toBeLessThanOrEqual(4);
+    expect(estimateHeardText(reply, { playedMs: 60_000, deliveredMs: 60_000 })).toBe(reply);
+  });
+
+  it("a slower voice covers fewer words in the same time", () => {
+    const normal = estimateHeardText(reply, { playedMs: 3000, deliveredMs: 9000 }).split(" ").length;
+    const slow = estimateHeardText(reply, { playedMs: 3000, deliveredMs: 9000, speechRate: 0.7 }).split(" ").length;
+    expect(slow).toBeLessThan(normal);
+  });
+
+  it("the interrupted note says the heard part is an estimate", () => {
+    const [, , note] = interruptedExchange("wait", "Okay so first", "SPEAKING");
+    expect(String(note.content)).toMatch(/about/i);
+  });
+});
+
+describe("the live-talk prompt follows the duplex mode", () => {
+  it("live: she can talk over you; off and shadow: the mic is paused", () => {
+    expect(companionSpokenTurnPrompt("live")).toMatch(/she can talk over you/i);
+    expect(companionSpokenTurnPrompt("live")).not.toMatch(/paused/i);
+    for (const mode of ["off", "shadow"] as const) {
+      expect(companionSpokenTurnPrompt(mode)).toMatch(/microphone is paused while your voice plays/i);
+      expect(companionSpokenTurnPrompt(mode)).not.toMatch(/can talk over you/i);
+    }
   });
 });
