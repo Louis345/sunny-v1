@@ -46,28 +46,39 @@ export const PICK_PROMPT = [
   "Write down why you chose them.",
 ].join("\n");
 
-/** What the pick returns. Strings, not yet trusted: the routes check both are on the menu and differ. */
+/**
+ * TUTOR-02: the same pick for her next skill, after a pass or after 3 not-yets. The comparison skill is already chosen and
+ * stays, so only the skill to teach is asked for. Pinned by a test.
+ */
+export const NEXT_PICK_PROMPT = [
+  "You are a tutor. This is your student.",
+  "Choose the one skill from the menu that she most needs to learn next, from her record. You will teach it in bonus lessons, and she also practices it in sets written by code.",
+  "The untaught comparison skill is already chosen and stays the same: {control}. It is not on the menu.",
+  "Write down why you chose it.",
+].join("\n");
+
+/** What the pick returns. Strings, not yet trusted: the routes check both against their menus. */
 export type SkillPickDelivery = { taught: string; control: string; why: string; usage: { inputTokens: number; outputTokens: number } };
 
-export async function runSkillPick(input: { client: Anthropic; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[] }): Promise<SkillPickDelivery> {
+export async function runSkillPick(input: { client: Anthropic; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[]; control?: BlindCheckSkill }): Promise<SkillPickDelivery> {
   const enumOf = { type: "string", enum: [...input.menu] };
   const tool: Anthropic.Messages.Tool = {
     name: "pick_skills",
-    description: "Pick the skill you will teach and the untaught comparison skill, from the menu.",
+    description: input.control ? "Pick the skill you will teach next, from the menu." : "Pick the skill you will teach and the untaught comparison skill, from the menu.",
     input_schema: {
       type: "object",
       properties: {
         taughtSkill: { ...enumOf, description: "The skill you will teach." },
-        controlSkill: { ...enumOf, description: "The comparison skill you will not teach." },
+        ...(input.control ? {} : { controlSkill: { ...enumOf, description: "The comparison skill you will not teach." } }),
         why: { type: "string", description: "Why, from her record." },
       },
-      required: ["taughtSkill", "controlSkill", "why"],
+      required: ["taughtSkill", ...(input.control ? [] : ["controlSkill"]), "why"],
       additionalProperties: false,
     } as Anthropic.Messages.Tool.InputSchema,
   };
   const { student } = tutorFolder({ chart: input.chart, skill: input.menu[0]!, day0: null, ownHistory: [] });
   const user = [
-    PICK_PROMPT, "",
+    input.control ? NEXT_PICK_PROMPT.replace("{control}", `${input.control} (${SKILL_LABELS[input.control]})`) : PICK_PROMPT, "",
     "Menu:", ...input.menu.map((skill) => `- ${skill}: ${SKILL_LABELS[skill]}`), "",
     "Her record (JSON):", JSON.stringify(student), "",
     "Answer with the pick_skills tool.",
@@ -84,7 +95,7 @@ export async function runSkillPick(input: { client: Anthropic; chart: Record<str
   const raw = block.input as { taughtSkill?: unknown; controlSkill?: unknown; why?: unknown };
   return {
     taught: String(raw.taughtSkill ?? ""),
-    control: String(raw.controlSkill ?? ""),
+    control: input.control ?? String(raw.controlSkill ?? ""),
     why: String(raw.why ?? "").slice(0, 2000),
     usage: { inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0 },
   };
@@ -95,16 +106,18 @@ export function tutorPrompt(skillLabel: string): string {
 }
 
 /**
- * TUTOR-01: how a loop ends, as facts (owner, 2026-12-19). Code writes and grades the test; when to call it is the
- * tutor's own judgment. Pinned by a test so no order creeps in.
+ * How a loop ends, as facts (owner, 2026-12-19; TUTOR-02). Code runs the meter and writes and grades the test: the full
+ * meter opens the test, and the test wins the prize. Pinned by a test so no order creeps in.
  */
 export const MASTERY_FACTS = [
   "Facts about how this ends (code runs this part, not you):",
-  "- Her prize is hers when she passes a mastery test. The test comes at her next visit after you set readyForTest, or after the last lesson you planned.",
-  "- The test is 10 new items on this skill written by code, 6 drill and 4 word problems. You never see them.",
+  "- Her prize meter has 5 bars. Each lesson of yours that she finishes lights one bar. So does each practice set: 10 questions on this skill written and graded by code, which she can do as often as she likes, on any day.",
+  "- Once she has answered practice sets on this skill, her first-try answers are in her record below (herPracticeSetsThisRun), with the questions she missed and what she answered.",
+  "- A full meter opens a mastery test, on a later day than the day the meter filled. Her prize is hers only when she passes that test; finishing your lessons does not win it.",
+  "- The test is 10 new items on this skill written by code, 6 drill and 4 word problems. You do not see them before she takes it.",
   "- She passes with at least 8 of 10, including at least 3 of the 4 word problems.",
-  "- If it is not yet a pass, her bars reset, the prize stays in sight, you get which items she missed (drill or word problem), and you plan again. After 3 plans on one skill you pick a different skill.",
-  "- After a pass, code checks this skill and the untaught one again 30 and 60 days later, with no teaching on it in between.",
+  "- If it is not yet a pass, her bars reset, the prize stays in sight, and you plan again. You get each question she missed with the answer she gave (yourMasteryTests); code does not show her those questions again. In that new meter, practice sets light 4 of the 5 bars and one bar waits for a finished lesson of yours. After 3 plans on one skill you pick a different skill.",
+  "- After a pass, you pick her next skill and a new meter starts. The passed skill comes back as 3 review questions inside her practice sets after about 3, 7 and 14 days, and code checks it in full 30 and 60 days after the pass. Passing both marks it mastered; a miss starts its reviews again, and it is back on your menu.",
 ].join("\n");
 
 /** How the page talks to Sunny. Plumbing facts only; nothing about how to teach. */
@@ -162,17 +175,37 @@ export type OwnBonusHistory = { bonusId: string; bet: { plan: string; why: strin
 const CHART_KEYS = ["identity", "demographics", "childVoice", "teachingNotes", "learningProfile", "learningHistory", "factBank", "attention", "latestAttentionVitals", "learningCycle"] as const;
 const FOLDER_BUDGET = 70000;
 
-/** TUTOR-01: one earlier mastery test on this skill, as the tutor gets it: which items she missed, never the items. */
+/** One earlier mastery test on this skill in this run, as the tutor gets it: the score, and each question she missed with her answer (TUTOR-02). */
 export type MasteryMiss = {
   loop: number; skill: BlindCheckSkill; passed: boolean; right: number; total: number;
   nearRight: number; nearTotal: number; farRight: number; farTotal: number;
   items: { position: number; transfer: "near" | "far"; correct: boolean }[];
+  missed: { question: string; herAnswer: string; kind: "drill" | "word problem" }[];
 };
 
-export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[]; masteryTests?: MasteryMiss[] }) {
+const MAX_PRACTICE_ROWS = 30;
+type PracticeRow = { question: string; herAnswer: string; correct: boolean };
+/** TUTOR-02: her practice-set answers on this skill in this run, as facts. Every answer is a first try. Bounded: the counts cover all of them, the lists the latest. */
+export type PracticeFacts = { skill: BlindCheckSkill; answered: number; right: number; missed: Omit<PracticeRow, "correct">[]; latest: PracticeRow[] };
+
+export function practiceFacts(skill: BlindCheckSkill, rows: PracticeRow[]): PracticeFacts | null {
+  if (!rows.length) return null;
+  const short = (row: PracticeRow) => ({ question: row.question.slice(0, 200), herAnswer: row.herAnswer.slice(0, 20) });
+  return {
+    skill, answered: rows.length, right: rows.filter((row) => row.correct).length,
+    missed: rows.filter((row) => !row.correct).slice(-MAX_PRACTICE_ROWS).map(short),
+    latest: rows.slice(-MAX_PRACTICE_ROWS).map((row) => ({ ...short(row), correct: row.correct })),
+  };
+}
+
+export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[]; masteryTests?: MasteryMiss[]; practice?: PracticeFacts | null }) {
   const student: Record<string, unknown> = {};
   for (const key of CHART_KEYS) if (input.chart[key] !== undefined) student[key] = trimmed(withoutPlannerThinking(input.chart[key]));
-  let folder = { student, skill: input.skill, day0: input.day0, yourOwnPastBonuses: input.ownHistory, ...(input.masteryTests?.length ? { yourMasteryTests: input.masteryTests } : {}) };
+  let folder = {
+    student, skill: input.skill, day0: input.day0, yourOwnPastBonuses: input.ownHistory,
+    ...(input.masteryTests?.length ? { yourMasteryTests: input.masteryTests } : {}),
+    ...(input.practice ? { herPracticeSetsThisRun: input.practice } : {}),
+  };
   // Biggest record parts go first if the folder is still over budget; her identity, voice and notes stay.
   for (const key of ["learningCycle", "learningHistory", "learningProfile", "factBank", "attention"] as const) {
     if (JSON.stringify(folder).length <= FOLDER_BUDGET) break;
@@ -203,13 +236,11 @@ export function lessonContractProblems(html: string): string[] {
 export type TutorDelivery = {
   plan?: { plannedBonuses: number; spacingDays: number[] };
   bet: { plan: string; why: string; expectedScore: number };
-  /** TUTOR-01: the tutor judges she has it; after this lesson her next visit is the mastery test. */
-  readyForTest?: boolean;
   lessonHtml: string;
   usage: { inputTokens: number; outputTokens: number };
 };
 
-function deliverTool(firstBonus: boolean, mastery: boolean): Anthropic.Messages.Tool {
+function deliverTool(firstBonus: boolean, urgent: boolean): Anthropic.Messages.Tool {
   const bet = {
     type: "object",
     properties: {
@@ -223,7 +254,9 @@ function deliverTool(firstBonus: boolean, mastery: boolean): Anthropic.Messages.
   const plan = {
     type: "object",
     properties: {
-      plannedBonuses: { type: "integer", minimum: 1, maximum: 6, description: "How many bonuses this cycle has. Fixed once chosen; she wins her prize when she finishes this many." },
+      plannedBonuses: { type: "integer", minimum: 1, maximum: 6, description: urgent
+        ? "How many bonuses this cycle has. Fixed once chosen; she wins her prize when she finishes this many."
+        : "How many lessons you plan for this loop. Fixed once chosen. Each one she finishes lights one of her 5 bars; practice sets written by code light the rest. The full meter opens the mastery test, and passing the test wins her prize." },
       spacingDays: { type: "array", items: { type: "integer", minimum: 0, maximum: 30 }, description: "For each bonus, how many days after today it opens. First is usually 0." },
     },
     required: ["plannedBonuses", "spacingDays"],
@@ -236,10 +269,9 @@ function deliverTool(firstBonus: boolean, mastery: boolean): Anthropic.Messages.
       type: "object",
       properties: {
         ...(firstBonus ? { cyclePlan: plan } : {}), bet,
-        ...(mastery ? { readyForTest: { type: "boolean", description: "true if you judge she has it: once she finishes this lesson, her next visit is the mastery test instead of another lesson." } } : {}),
         lessonHtml: { type: "string", description: "The complete HTML page." },
       },
-      required: [...(firstBonus ? ["cyclePlan"] : []), "bet", ...(mastery ? ["readyForTest"] : []), "lessonHtml"],
+      required: [...(firstBonus ? ["cyclePlan"] : []), "bet", "lessonHtml"],
       additionalProperties: false,
     } as Anthropic.Messages.Tool.InputSchema,
   };
@@ -252,7 +284,7 @@ export type TutorAsk = { firstBonus: boolean; repairNotes?: string[] } & (
 );
 
 export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise<TutorDelivery> {
-  const tool = deliverTool(input.firstBonus, !input.urgent);
+  const tool = deliverTool(input.firstBonus, Boolean(input.urgent));
   const ask = input.urgent
     ? [URGENT_PROMPT, "", URGENT_CONTRACT, "", "Her current homework record (JSON):", JSON.stringify(input.urgent)]
     : [tutorPrompt(SKILL_LABELS[input.skill]), "", MASTERY_FACTS, "", LESSON_CONTRACT, "", "Her record (JSON):", JSON.stringify(input.folder)];
@@ -271,7 +303,7 @@ export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise
   }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized" });
   const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
   if (!block || block.type !== "tool_use") throw new Error(`bonus_tutor_no_delivery stop=${message.stop_reason}`);
-  const raw = block.input as { cyclePlan?: { plannedBonuses: number; spacingDays: number[] }; bet: TutorDelivery["bet"]; readyForTest?: unknown; lessonHtml: string };
+  const raw = block.input as { cyclePlan?: { plannedBonuses: number; spacingDays: number[] }; bet: TutorDelivery["bet"]; lessonHtml: string };
   if (typeof raw.lessonHtml !== "string" || !raw.bet) throw new Error("bonus_tutor_delivery_incomplete");
   if (input.firstBonus) {
     const plan = raw.cyclePlan;
@@ -280,7 +312,6 @@ export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise
   return {
     ...(raw.cyclePlan ? { plan: raw.cyclePlan } : {}),
     bet: raw.bet,
-    ...(raw.readyForTest === true ? { readyForTest: true } : {}),
     lessonHtml: raw.lessonHtml,
     usage: { inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0 },
   };

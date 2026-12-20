@@ -4,9 +4,12 @@
  * updating, never guessed.
  */
 export type ScreenKind = "loading" | "unavailable" | "evaluation" | "waiting" | "board" | "activity" | "resting" | "hallway" | "tutor" | "session";
-/** The tutor door's visible stage (12/19 lab invariant): a check carries only its progress, never questions or answers. */
-export type TutorStage = "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson";
-export type TutorScreen = { stage: TutorStage; door?: "glowing" | "sleeping"; answered?: number; total?: number };
+/**
+ * The tutor door's visible stage (12/19 lab invariant): a check carries only its progress, never questions or answers.
+ * A practice set (TUTOR-02) is not a check: it carries the question on her screen, never its answer.
+ */
+export type TutorStage = "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice";
+export type TutorScreen = { stage: TutorStage; door?: "glowing" | "sleeping"; answered?: number; total?: number; question?: string };
 
 export type ScreenReport = {
   screen: ScreenKind;
@@ -26,7 +29,7 @@ export type ScreenReport = {
 };
 
 const KINDS = new Set<ScreenKind>(["loading", "unavailable", "evaluation", "waiting", "board", "activity", "resting", "hallway", "tutor", "session"]);
-const TUTOR_STAGES = new Set<TutorStage>(["door", "curtain", "check", "score_sheet", "waiting", "lesson"]);
+const TUTOR_STAGES = new Set<TutorStage>(["door", "curtain", "check", "score_sheet", "waiting", "lesson", "practice"]);
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 160) : undefined);
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined);
 
@@ -51,7 +54,8 @@ export function normalizeScreenReport(raw: unknown): ScreenReport | null {
     // Allowlisted fields only: whatever else a check sends (its questions, her answers, the sheet) is dropped here.
     ...(stage ? { tutor: { stage,
       ...(stage === "door" && (tutor!.door === "glowing" || tutor!.door === "sleeping") ? { door: tutor!.door } : {}),
-      ...(stage === "check" && count(tutor!.answered) !== undefined && count(tutor!.total) ? { answered: count(tutor!.answered), total: count(tutor!.total) } : {}) } } : {}),
+      ...(stage === "practice" && typeof tutor!.question === "string" && name(tutor!.question) ? { question: tutor!.question.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) } : {}),
+      ...((stage === "check" || stage === "practice") && count(tutor!.answered) !== undefined && count(tutor!.total) ? { answered: count(tutor!.answered), total: count(tutor!.total) } : {}) } } : {}),
   };
 }
 
@@ -132,11 +136,12 @@ export function noteScreenMoment(s: MomentSession, fact: string): void {
 /** What each tutor-door stage shows, as facts (no lines to say). A check's questions and answers are never here. */
 const TUTOR_FACTS: Record<TutorStage, (tutor?: TutorScreen) => string> = {
   door: () => "Her tutor door is showing.",
-  curtain: () => "The tutor door's curtain is playing over her hallway: her prize and how many of its bars she has lit.",
+  curtain: () => "The tutor door's stage is showing over her hallway: her prize and how many of its 5 bars she has lit.",
   check: tutor => `The tutor door's check is open over her hallway${tutor?.total ? ` (${tutor.answered ?? 0} of ${tutor.total} answered)` : ""}. She answers it on her own; its questions and her answers are not shown to you.`,
   score_sheet: () => "Her tutor check has ended and her score sheet is showing each question with her answer marked right or wrong. Its contents are not shown to you.",
   waiting: () => "The tutor is still making her lesson; a waiting star is showing over her hallway.",
   lesson: () => "Her tutor's lesson is open over her hallway; it speaks its own lines.",
+  practice: tutor => `Her practice set is open over her hallway${tutor?.total ? ` (${tutor.answered ?? 0} of ${tutor.total} answered)` : ""}. It is practice, not a check or a test.${tutor?.question ? ` The question on her screen: ${JSON.stringify(tutor.question)}.` : ""} Its answer is not on her screen and is not shown to you; her screen marks each answer right or wrong after she gives it.`,
 };
 
 function describeScreen(input: {

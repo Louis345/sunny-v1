@@ -136,3 +136,26 @@ describe("the server log says what the companion wears on her screen", () => {
     expect(screenReportLogLine(normalizeScreenReport({ screen: "board" })!)).toMatch(/look=unknown$/);
   });
 });
+
+/**
+ * TUTOR-02 part 1: during a practice set the question on her screen is in her screen record, so her companion can read
+ * it aloud or help; the answer never is. Checks and tests still report only progress.
+ */
+describe("the practice set on her screen record (TUTOR-02)", () => {
+  it("keeps the question and progress, and drops anything else the page sends", async () => {
+    const { normalizeScreenReport, describeScreenForCompanion } = await import("./screenReport");
+    const report = normalizeScreenReport({ screen: "tutor", tutor: { stage: "practice", question: "Round 67 to the\nnearest ten.", answered: 3, total: 10, answer: 70, response: "60" } });
+    expect(report).toEqual({ screen: "tutor", tutor: { stage: "practice", question: "Round 67 to the nearest ten.", answered: 3, total: 10 } });
+    const block = describeScreenForCompanion({ report, boards: { published: [], newest: undefined }, activityContext: "", activityNodeId: undefined });
+    expect(block).toContain("Round 67 to the nearest ten.");
+    expect(block).toContain("3 of 10");
+    expect(block).toMatch(/practice, not a check or a test/);
+    expect(block).not.toMatch(/\b70\b/);
+  });
+
+  it("a check never carries a question, even if the page sent one", async () => {
+    const { normalizeScreenReport } = await import("./screenReport");
+    expect(normalizeScreenReport({ screen: "tutor", tutor: { stage: "check", question: "Round 67 to the nearest ten.", answered: 1, total: 10 } }))
+      .toEqual({ screen: "tutor", tutor: { stage: "check", answered: 1, total: 10 } });
+  });
+});
