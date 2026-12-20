@@ -4,7 +4,7 @@ import { tryLoadIntroOnlyShowroomCompanion } from "../server/introOnlyShowroomCo
 
 describe("CompanionRegistry", () => {
   it("discovers all prompt companions (elli, matilda, hikari, showroom chars)", () => {
-    expect(CompanionRegistry.getAll().length).toBe(8);
+    expect(CompanionRegistry.getAll().length).toBe(9);
   });
 
   it("getById returns elli", () => {

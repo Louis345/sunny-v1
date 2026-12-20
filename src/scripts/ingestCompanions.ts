@@ -23,6 +23,8 @@ type PromptCompanionConfig = {
   defaultFor?: unknown;
   /** When true, excluded from CompanionRegistry; still listed in intro showroom manifest. */
   introOnly?: unknown;
+  /** When true, the model's license keeps it out of this public repo: it is copied to each machine by hand. */
+  privateModel?: unknown;
 };
 
 type ShowroomConfig = {
@@ -74,6 +76,8 @@ type CompanionManifestEntry = {
   defaultFor?: string | string[];
   /** Intro showroom only — not in CompanionRegistry or children.config presets. */
   introOnly?: boolean;
+  /** The model file is not in the repo and may be absent on this machine. */
+  privateModel?: boolean;
   showroom?: {
     modelName?: string;
     sourceUrl?: string;
@@ -260,6 +264,16 @@ function normalizeVrmPath(value: unknown): string | null {
   return fs.existsSync(publicPath) ? `/companions/${file}` : null;
 }
 
+/** The model's address, or null when it should be in the repo and is not. A private model is listed even where its file is absent. */
+export function resolveManifestVrmUrl(config: { vrmPath?: unknown; privateModel?: unknown }): string | null {
+  const onDisk = normalizeVrmPath(config.vrmPath);
+  if (onDisk || config.privateModel !== true) return onDisk;
+  const file = path.basename(asString(config.vrmPath) ?? "");
+  if (!file.toLowerCase().endsWith(".vrm")) return null;
+  console.warn(` 🎮 [companions] [private-model] [not-on-this-machine] file=${file}`);
+  return `/companions/${file}`;
+}
+
 function buildShowroom(
   companionName: string,
   showroom: ShowroomConfig | null,
@@ -317,6 +331,8 @@ export type CompanionManifestEntry = {
   defaultFor?: string | string[];
   /** Intro showroom only — not in CompanionRegistry. */
   introOnly?: boolean;
+  /** The model file is not in the repo and may be absent on this machine. */
+  privateModel?: boolean;
   showroom?: {
     modelName?: string;
     sourceUrl?: string;
@@ -390,7 +406,7 @@ export function main(): void {
       return;
     }
 
-    const vrmUrl = normalizeVrmPath(config.vrmPath);
+    const vrmUrl = resolveManifestVrmUrl(config);
     if (!vrmUrl) {
       skipped.push(`${dir.name} (missing VRM: ${String(config.vrmPath ?? "")})`);
       renderProgress(index + 1, companionFolders.length);
@@ -417,6 +433,7 @@ export function main(): void {
       companionConfig: buildManifestCompanionConfig(dir.name, vrmUrl, config),
       defaultFor: asDefaultFor(config.defaultFor),
       ...(config.introOnly === true ? { introOnly: true as const } : {}),
+      ...(config.privateModel === true ? { privateModel: true as const } : {}),
       showroom: buildShowroom(name, showroom),
     });
     renderProgress(index + 1, companionFolders.length);

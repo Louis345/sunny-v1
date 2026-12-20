@@ -22,6 +22,8 @@ export type CompanionManifestEntry = {
   defaultFor?: string | string[];
   /** Intro showroom only — not in CompanionRegistry. */
   introOnly?: boolean;
+  /** The model file is not in the repo and may be absent on this machine. */
+  privateModel?: boolean;
   showroom?: {
     modelName?: string;
     sourceUrl?: string;
@@ -55,6 +57,116 @@ export type CompanionManifestEntry = {
 };
 
 export const COMPANION_MANIFEST: CompanionManifestEntry[] = [
+  {
+    "id": "doozy",
+    "name": "Doozy",
+    "vrmUrl": "/companions/doozy.vrm",
+    "personality": [
+      "mischievous",
+      "curious",
+      "silly"
+    ],
+    "unlockCost": 750,
+    "voiceAvailable": true,
+    "voices": [
+      {
+        "id": "vHJNWJV1N8bIl6t3X90c",
+        "label": "Doozy",
+        "language": "en",
+        "default": true
+      }
+    ],
+    "companionConfig": {
+      "companionId": "doozy",
+      "vrmUrl": "/companions/doozy.vrm",
+      "expressions": {
+        "idle": "neutral",
+        "happy": "happy",
+        "thinking": "lookDown",
+        "celebrating": "happy",
+        "concerned": "sad",
+        "winking": "blinkLeft",
+        "surprised": "surprised",
+        "angry": "angry",
+        "blink": "blink"
+      },
+      "faceCamera": {
+        "position": [
+          0,
+          1.4,
+          0.8
+        ],
+        "target": [
+          0,
+          1.4,
+          0
+        ]
+      },
+      "displayScale": 1,
+      "dopamineGames": [
+        "space-invaders",
+        "asteroid",
+        "space-frogger"
+      ],
+      "sensitivity": {
+        "session_start": 0.8,
+        "correct_answer": 0.9,
+        "wrong_answer": 0.6,
+        "mastery_unlock": 1,
+        "session_complete": 0.85,
+        "session_end": 0.7,
+        "idle_too_long": 0.5
+      },
+      "idleFrequency_ms": 8000,
+      "randomMomentProbability": 0.3,
+      "toggledOff": false
+    },
+    "privateModel": true,
+    "showroom": {
+      "modelName": "Doozy",
+      "sourceUrl": "https://www.mixamo.com/#/?page=1&query=doozy&type=Character",
+      "recommendedNames": [
+        "Doozy"
+      ],
+      "ageImage": "Nobody knows, and she gives a different answer every time",
+      "personality": "Mischievous little goblin who thinks everything is treasure",
+      "likes": [
+        "buttons",
+        "bent spoons",
+        "good words",
+        "funny yokai stories",
+        "a fair trade"
+      ],
+      "dislikes": [
+        "throwing things away",
+        "boring pockets",
+        "baths"
+      ],
+      "catchphrases": [
+        "Ooh. Treasure!",
+        "What else does it do?",
+        "That one goes in the museum."
+      ],
+      "specialSkills": [
+        "finding treasure anywhere",
+        "pretend bargaining",
+        "silly yokai tales"
+      ],
+      "role": "Treasure-hunting partner in mischief",
+      "gestureProfile": {
+        "meet": "wave",
+        "intro": [
+          "wave",
+          "think"
+        ],
+        "plead": [
+          "shrug",
+          "wave"
+        ],
+        "specialDance": "silly_dancing"
+      }
+    }
+  },
   {
     "id": "elli",
     "name": "Elli",
