@@ -8,8 +8,11 @@ export type ScreenKind = "loading" | "unavailable" | "evaluation" | "waiting" | 
  * The tutor door's visible stage (12/19 lab invariant): a check carries only its progress, never questions or answers.
  * A practice set (TUTOR-02) is not a check: it carries the question on her screen, never its answer.
  */
-export type TutorStage = "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice";
-export type TutorScreen = { stage: TutorStage; door?: "glowing" | "sleeping"; answered?: number; total?: number; question?: string };
+export type TutorStage = "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice" | "prize";
+export type TutorScreen = { stage: TutorStage; door?: "glowing" | "sleeping"; answered?: number; total?: number; question?: string;
+  /** The road to her prize on the stage (TUTOR-04): her stars, and where her marker stands. */
+  road?: TutorRoad };
+export type TutorRoad = { stars: number; total: number; at: "stars" | "moon" | "challenge" | "prize"; prize: string };
 
 export type ScreenReport = {
   screen: ScreenKind;
@@ -29,7 +32,8 @@ export type ScreenReport = {
 };
 
 const KINDS = new Set<ScreenKind>(["loading", "unavailable", "evaluation", "waiting", "board", "activity", "resting", "hallway", "tutor", "session"]);
-const TUTOR_STAGES = new Set<TutorStage>(["door", "curtain", "check", "score_sheet", "waiting", "lesson", "practice"]);
+const TUTOR_STAGES = new Set<TutorStage>(["door", "curtain", "check", "score_sheet", "waiting", "lesson", "practice", "prize"]);
+const ROAD_PLACES = new Set(["stars", "moon", "challenge", "prize"]);
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 160) : undefined);
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined);
 
@@ -42,6 +46,9 @@ export function normalizeScreenReport(raw: unknown): ScreenReport | null {
   const tutor = row.tutor && typeof row.tutor === "object" ? row.tutor as Record<string, unknown> : undefined;
   const stage = TUTOR_STAGES.has(tutor?.stage as TutorStage) ? tutor!.stage as TutorStage : undefined;
   const name = (value: unknown) => (typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) : "");
+  const rawRoad = tutor?.road && typeof tutor.road === "object" ? tutor.road as Record<string, unknown> : undefined;
+  const road = stage === "curtain" && rawRoad && ROAD_PLACES.has(String(rawRoad.at)) && count(rawRoad.total) && count(rawRoad.stars) !== undefined
+    ? { stars: count(rawRoad.stars)!, total: count(rawRoad.total)!, at: rawRoad.at as TutorRoad["at"], prize: name(rawRoad.prize) || "her prize" } : undefined;
   return {
     screen: row.screen as ScreenKind,
     ...(text(row.boardId) ? { boardId: text(row.boardId) } : {}),
@@ -52,7 +59,7 @@ export function normalizeScreenReport(raw: unknown): ScreenReport | null {
     ...(look ? { companionLook: { outfit: name(look.outfit), accessory: name(look.accessory) } } : {}),
     ...(row.homeDoor === true ? { homeDoor: true as const } : {}),
     // Allowlisted fields only: whatever else a check sends (its questions, her answers, the sheet) is dropped here.
-    ...(stage ? { tutor: { stage,
+    ...(stage ? { tutor: { stage, ...(road ? { road } : {}),
       ...(stage === "door" && (tutor!.door === "glowing" || tutor!.door === "sleeping") ? { door: tutor!.door } : {}),
       ...(stage === "practice" && typeof tutor!.question === "string" && name(tutor!.question) ? { question: tutor!.question.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) } : {}),
       ...((stage === "check" || stage === "practice") && count(tutor!.answered) !== undefined && count(tutor!.total) ? { answered: count(tutor!.answered), total: count(tutor!.total) } : {}) } } : {}),
@@ -114,33 +121,52 @@ export function carryScreenMoment(previous: ScreenReport | null, next: ScreenRep
   return previous?.moment && surface(previous) === surface(next) ? { ...next, moment: previous.moment } : next;
 }
 
-type MomentSession = { screenReport?: ScreenReport | null; companionPresence?: string; bonusCheckOpen?: boolean; chartChildId?: string; childName?: string;
+type MomentSession = { screenReport?: ScreenReport | null; companionPresence?: string; bonusCheckOpen?: boolean; tutorVisit?: boolean; chartChildId?: string; childName?: string;
   turnSM?: { getState(): string }; runCompanionResponse?: (text: string, source: "system") => Promise<void> };
 
 /**
  * The one path for a system moment (tutor door, curtain, unlock, a shut door tapped; 12/19 lab invariant): it rides on
  * the screen record, never through her speech pipeline. Her companion speaks to it only when awake, idle and no check is open.
+ * A moment inside tutor mode is never spoken to: she is a quiet proctor there (owner, 2026-12-20).
  */
-export function noteScreenMoment(s: MomentSession, fact: string): void {
+export function noteScreenMoment(s: MomentSession, fact: string, tutorMode = false): void {
   const text = fact.replace(/^\[board_event\]\s*/, "").trim().slice(0, 600);
   const child = s.chartChildId || s.childName || "unknown";
   if (!text) return void console.warn(` 🎮 [screen] [moment] [skipped] child=${child} reason=empty`);
   if (s.screenReport) s.screenReport = { ...s.screenReport, moment: { text, at: new Date().toISOString() } };
   const state = s.turnSM?.getState() ?? "IDLE";
-  const held = s.bonusCheckOpen ? "check_open" : s.companionPresence !== "summoned" ? "asleep" : state !== "IDLE" ? `busy_${state.toLowerCase()}`
+  const held = s.bonusCheckOpen ? "check_open" : tutorMode || s.tutorVisit ? "tutor_quiet" : s.companionPresence !== "summoned" ? "asleep" : state !== "IDLE" ? `busy_${state.toLowerCase()}`
     : typeof s.runCompanionResponse !== "function" ? "no_companion" : null;
   console.log(` 🎮 [screen] [moment] [${held ? "held" : "spoken"}] child=${child} on_screen_record=${Boolean(s.screenReport)}${held ? ` reason=${held}` : ""}`);
   if (!held) void s.runCompanionResponse!(`[board_event] ${text}`, "system").catch((err: unknown) => console.error("  🔴 [screen] [moment] [speak-failed]", err));
 }
 
+/** The whole road to her prize, as her screen draws it, and what is next from where she stands (TUTOR-04). */
+function roadFacts({ stars, total, at, prize }: TutorRoad): string {
+  const next = {
+    stars: `Next: ${total - stars} more ${total - stars === 1 ? "star" : "stars"}; each finished practice set or tutor lesson lights one.`,
+    moon: "She is done for today. More practice cannot bring the prize closer, and the tutor door sleeps until tomorrow, when it opens the challenge.",
+    challenge: "Next: the challenge. It is ready for her.",
+    prize: `She passed the challenge and ${prize} is hers. She plays it from the big Play button now, and later from Games on a FaceTime call. The tutor door sleeps until there is a new prize.`,
+  }[at];
+  return `It shows the road to her prize, ${prize}, in pictures: ${total} stars, then a moon (a night's sleep), then the challenge, then ${prize}. She has ${stars} of ${total} stars.
+The challenge is 10 questions on the skill she practised, on her own. Passing is 8 of 10 with at least 3 of the 4 word problems right. If it is not a pass she gets a lesson on it, and fills new stars before another try.
+${next}`;
+}
+
+/** Her companion's part in tutor mode (owner, 2026-12-20): it finds out what she knows on her own. */
+const PROCTOR = `[Tutor mode: you are the proctor]
+Tutor mode is quiet: it finds out what she really knows on her own. Answer only what she asked about how this works, truthfully and in one or two short sentences, then be quiet. Give no hints, no answers and no teaching on the skill, and do not say how she is doing. Other talk can wait until after tutor time; tell her so kindly.`;
+
 /** What each tutor-door stage shows, as facts (no lines to say). A check's questions and answers are never here. */
 const TUTOR_FACTS: Record<TutorStage, (tutor?: TutorScreen) => string> = {
   door: () => "Her tutor door is showing.",
-  curtain: () => "The tutor door's stage is showing over her hallway: her prize and how many of its 5 bars she has lit.",
+  curtain: tutor => ["The tutor door's stage is showing over her hallway.", tutor?.road && roadFacts(tutor.road), PROCTOR].filter(Boolean).join("\n"),
   check: tutor => `The tutor door's check is open over her hallway${tutor?.total ? ` (${tutor.answered ?? 0} of ${tutor.total} answered)` : ""}. She answers it on her own; its questions and her answers are not shown to you.`,
   score_sheet: () => "Her tutor check has ended and her score sheet is showing each question with her answer marked right or wrong. Its contents are not shown to you.",
   waiting: () => "The tutor is still making her lesson; a waiting star is showing over her hallway.",
   lesson: () => "Her tutor's lesson is open over her hallway; it speaks its own lines.",
+  prize: () => "She has left the tutor room and is playing the prize she won, full screen over her hallway. This first game uses no call time.",
   practice: tutor => `Her practice set is open over her hallway${tutor?.total ? ` (${tutor.answered ?? 0} of ${tutor.total} answered)` : ""}. It is practice, not a check or a test.${tutor?.question ? ` The question on her screen: ${JSON.stringify(tutor.question)}.` : ""} Its answer is not on her screen and is not shown to you; her screen marks each answer right or wrong after she gives it.`,
 };
 

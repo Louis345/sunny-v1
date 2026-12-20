@@ -16,6 +16,7 @@ const ALLOWED = new Set([
   "web/src/tests/TutorDoor.test.tsx",
   "web/src/tests/PracticeLoop.test.tsx",
   "web/src/tests/tutorScreenReport.test.tsx",
+  "web/src/tests/RoadToPrize.test.tsx",
   // TUTOR-01: `valueReport --tutor-door` reads the bonus record (read-only); removing the bonus removes that one branch.
   "src/scripts/valueReport.ts",
 ]);

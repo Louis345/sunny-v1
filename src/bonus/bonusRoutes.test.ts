@@ -185,7 +185,7 @@ describe("bonus routes", () => {
   }
 
   describe("the tutor door (TUTOR-01)", () => {
-    it("a pass grants the prize once and plays the unlock; she is never sent a score; the tutor then picks her next skill", async () => {
+    it("a pass grants the prize once and plays the unlock; she is never sent a score; then the door sleeps and no next skill is picked", async () => {
       const pickSkills = vi.fn()
         .mockResolvedValueOnce({ taught: "rounding", control: "three-digit-subtraction", why: "w", usage: { inputTokens: 1, outputTokens: 1 } })
         .mockResolvedValue({ taught: "elapsed-time", control: "three-digit-subtraction", why: "next", usage: { inputTokens: 1, outputTokens: 1 } });
@@ -201,7 +201,8 @@ describe("bonus routes", () => {
       expect(deps.grantPrize).toHaveBeenCalledTimes(1);
       expect(deps.grantPrize).toHaveBeenCalledWith("demo-child", "game:chess");
       const after = await settle(get);
-      expect(after.body).toMatchObject({ phase: "check", checkpoint: "day0@r2", skill: "elapsed-time", meter: { filled: 0, total: 5, unlocked: true }, door: { state: "glowing" } });
+      expect(after.body).toMatchObject({ phase: "waiting", practice: false, meter: { filled: 0, total: 5, unlocked: true }, door: { state: "sleeping" } });
+      expect(pickSkills).toHaveBeenCalledTimes(1); // TUTOR-04: only the first pick, none after the win
       expect(deps.grantPrize).toHaveBeenCalledTimes(1);
     });
 

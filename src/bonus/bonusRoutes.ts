@@ -10,7 +10,7 @@ import { closeLoop, comparisonMenu, currentLoop, isMasteryCheckpoint, keptContro
 import { answerSet, openSet, practiceOpen, prizeMeter, setView, testWait } from "./practiceLoop";
 import { settleRetentionCheck } from "./retention";
 import { raiseParentAlert } from "../engine/sunnyHealth";
-import { bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
+import { PRIZE_ID, prizeLocked, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, lessonPath, readBonusEvents, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
 import { lessonContractProblems, practiceFacts, runSkillPick, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type SkillPickDelivery, type TutorAsk, type TutorDelivery } from "./bonusTutor";
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
@@ -63,8 +63,10 @@ export async function speakWithElevenLabs(childId: string, text: string, env: Pa
 export const speechFileName = (text: string, voiceId = NARRATOR_VOICE_ID): string => `${crypto.createHash("sha1").update(`${voiceId}\n${text}`).digest("hex")}.mp3`;
 
 export const BONUS_PRIZE = {
-  id: "game:chess",
+  id: PRIZE_ID,
   name: "Chess",
+  /** Its picture at the end of the road (TUTOR-04); the text form, so the stage paints it gold. */
+  icon: "\u265E\uFE0E",
   previewVideo: "/bonus/curtain/prize/chess-demo.webm",
   poster: "/bonus/curtain/prize/chess-poster.jpg",
 };
@@ -325,7 +327,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     said.add(`prize:${childId}`);
     console.log(` 🎮 [bonus] [prize] [no-next-prize] child=${childId} owned=${BONUS_PRIZE.id}`);
     if (!deps.alertParent) { console.warn(` 🎮 [bonus] [parent-alert] [unavailable] child=${childId} kind=tutor_door_no_next_prize`); return; }
-    const alert = { childId, kind: "tutor_door_no_next_prize", text: `${childId} already won ${BONUS_PRIZE.name} and no next prize is ready. Her tutor door stays open for practice and her stage shows ${BONUS_PRIZE.name} as won, with nothing new promised. Add the next prize game when you can.` };
+    const alert = { childId, kind: "tutor_door_no_next_prize", text: `${childId} already won ${BONUS_PRIZE.name} and no next prize is ready. Her tutor door sleeps until there is a new prize (it opens only for her day-30 and day-60 checks and urgent homework help). Add the next prize game when you can.` };
     void deps.alertParent(alert, `tutor_door_no_next_prize:${BONUS_PRIZE.id}`)
       .catch((error: unknown) => console.error(` 🎮 [bonus] [parent-alert] [failed] child=${childId}`, error));
   }
@@ -338,8 +340,10 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     const meter = state.focus
       ? { ...(state.focus.meter ? meterView(state.focus.meter) : { filled: 0, total: 0 }), unlocked: owns(state, state.focus.meter?.prizeId ?? BONUS_PRIZE.id) }
       : meterOf(state);
-    const practice = practiceOpen(state);
-    const waiting = state.focus ? undefined : openLesson(state);
+    const practice = practiceOpen(state, deps.now());
+    // TUTOR-04: five stars or a won prize: the door rests, so a lesson that is ready waits too.
+    const resting = prizeLocked(state) || testWait(state, deps.now()) === "tomorrow";
+    const waiting = state.focus || resting ? undefined : openLesson(state);
     const base = {
       enabled: true, meter, prize: BONUS_PRIZE, practice, urgent: Boolean(state.focus), showSeen: showSeen(state, BONUS_PRIZE.id),
       // A lesson that is ready (or that she left) is offered whatever else is due; it never blocks practice.
@@ -348,9 +352,9 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     };
     // The door glows whenever there is something for her to do, and practice is something to do.
     const withDoor = <T extends { phase: string }>(out: T) => ({ ...out, door: practice ? { state: "glowing" as const } : tutorDoorView(out as Parameters<typeof tutorDoorView>[0]) });
-    if (building.has(childId)) return withDoor({ ...base, phase: "building" as const });
+    if (building.has(childId) && !resting) return withDoor({ ...base, phase: "building" as const });
     const phase = bonusPhase(state, deps.now());
-    if (!state.focus && !bonusSkills(state) && phase.phase !== "needs-tutor" && phase.phase !== "check" && !said.has(`none-left:${childId}`)) {
+    if (!state.focus && !prizeLocked(state) && !bonusSkills(state) && phase.phase !== "needs-tutor" && phase.phase !== "check" && !said.has(`none-left:${childId}`)) {
       said.add(`none-left:${childId}`);
       console.log(` 🎮 [bonus] [skills] [none-left] child=${childId} run=${runId(state)} no skill is left to pick; her door rests until a check on a passed skill is due`);
     }
@@ -526,7 +530,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (!childId || !enabled(childId)) return res.status(404).json({ error: "bonus_off" });
     try {
       const state = readBonusState(childId, root);
-      if (!practiceOpen(state)) return res.status(409).json({ error: "bonus_practice_closed" });
+      if (!practiceOpen(state, deps.now())) return res.status(409).json({ error: "bonus_practice_closed" });
       const opened = openSet(state, deps.now());
       const open = opened.state.practice!.open!;
       if (opened.started) {
@@ -551,7 +555,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       const out = answerSet(state, { setId: String(body.setId ?? ""), itemId: String(body.itemId ?? ""), response: typeof body.response === "string" ? body.response : "" }, deps.now());
       if (!out.ok) return res.status(out.status).json({ error: out.error });
       // A repeat of an answer already saved is answered from the record; a new one needs practice to be open.
-      if (out.changed && !practiceOpen(state)) return res.status(409).json({ error: "bonus_practice_closed" });
+      if (out.changed && !practiceOpen(state, deps.now())) return res.status(409).json({ error: "bonus_practice_closed" });
       if (out.changed) {
         writeBonusState(out.state, root);
         // Each practice answer is kept as practice (never a check): the question, what she wrote, right or wrong.

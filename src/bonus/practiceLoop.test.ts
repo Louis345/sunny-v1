@@ -131,7 +131,8 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
       }
       const full = await ctx.view(childId);
       expect(full.meter).toEqual({ filled: 5, total: 5, unlocked: false, wrapped: true }); // the wrapped prize, never the win
-      expect(full.practice).toBe(true); // she can still practice
+      expect(full).toMatchObject({ practice: false, door: { state: "sleeping" } }); // TUTOR-04: done for today
+      expect((await ctx.post(`/api/bonus/${childId}/set`)).status).toBe(409);
       expect(full.kind).toBeUndefined();
     }
     expect(ctx.state("child-a").cycle!.finished).toHaveLength(1); // sets never enter the lessons' own list
@@ -154,19 +155,12 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
       expect(due.items).toHaveLength(10);
       const result = await ctx.takeTest(childId, due);
       expect(result.body).toMatchObject({ finished: true, outcome: "passed", unlocked: true });
-      // After the pass (part 2): the tutor picks her next skill, a new meter starts, and practice opens after its day-0 check.
+      // After the pass (TUTOR-04): the prize is won, so the door sleeps and practice is closed until there is a new one.
       const after = await ctx.view(childId);
-      expect(after).toMatchObject({ phase: "check", checkpoint: "day0@r2", skill: "elapsed-time", practice: false });
-      expect(after.meter).toMatchObject({ filled: 0, total: 5, unlocked: true, wrapped: false });
+      expect(after).toMatchObject({ practice: false, meter: { filled: 0, total: 5, unlocked: true, wrapped: false }, door: { state: "sleeping" } });
       expect((await ctx.post(`/api/bonus/${childId}/set`)).status).toBe(409);
-      await ctx.takeTest(childId, after);
-      expect((await ctx.post(`/api/bonus/${childId}/set`)).status).toBe(200);
     }
     expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1 + 1);
-    b = await ctx.view("child-b");
-    expect(b).toMatchObject({ phase: "check", checkpoint: "day0", skill: "three-digit-subtraction", practice: true }); // her owed comparison check is still there
-    a = await ctx.view("child-a");
-    expect(a.enabled).toBe(true);
   });
 
   it("shows right or wrong after each answer, grades on the server, and never sends the right answer", async () => {
@@ -333,7 +327,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     const ctx = start();
     ctx.seed(childB("child-b", "multiplication-facts"));
     const log = vi.spyOn(console, "warn").mockImplementation(() => {});
-    for (let n = 0; n < 6; n++) expect((await ctx.playSet("child-b")).finished).toBe(true);
+    for (let n = 0; n < 5; n++) expect((await ctx.playSet("child-b")).finished).toBe(true);
     const state = ctx.state("child-b");
     expect(state.practice!.reused).toBeGreaterThan(0);
     expect(log.mock.calls.some(([line]) => String(line).includes("[practice] [item] [reused-fact]"))).toBe(true);

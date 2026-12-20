@@ -970,6 +970,8 @@ function App() {
     if (subjectHallway.shown) console.log(` 🎮 [companion-portrait] [hidden] [subject-doors] child=${activeProfileChildId ?? "none"}`);
     else console.log(` 🎮 [companion-portrait] [mounted] [doors-gone] child=${activeProfileChildId ?? "none"}`);
   }, [subjectHallway.shown, activeProfileChildId]);
+  // TUTOR-04: on the road to her prize her companion sits in the corner as a quiet proctor; at her doors, and while she works, there is no portrait.
+  const tutorRoad = tutorScreen?.stage === "curtain";
   const screenReportKey = JSON.stringify(kioskScreenReport({
     packet: plannerBoardPacket,
     packetLoading: plannerBoardPacketState.loading,
@@ -2372,7 +2374,7 @@ function App() {
           {surface}
         </SubjectDoorsGate>
         {/* The bonus's one web hook (TUTOR-01): her tutor door, drawn in her hallway only; off unless the server enables it. */}
-        <BonusLayer childId={adventureChildId} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onDoorChange={setTutorDoorOn} onScreen={setTutorScreen} />
+        <BonusLayer childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onDoorChange={setTutorDoorOn} onScreen={setTutorScreen} />
         </>
       );
       main = subjectDoors(directDiscoveryMode ? (
@@ -2683,7 +2685,7 @@ function App() {
         </div>
       ) : null}
       {/* DOOR-01: at her doors there is no portrait at all; she talks to her companion directly there. */}
-      {subjectHallway.shown ? null : (
+      {subjectHallway.shown && !tutorRoad ? null : (
       <CompanionLayerWithCare
         childId={activeProfileChildId}
         companion={effectiveCompanion}

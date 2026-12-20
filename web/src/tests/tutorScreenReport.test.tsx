@@ -77,7 +77,7 @@ describe("every tutor-door surface that renders reports itself", () => {
     expect(unreportedSurfaces(report())).toEqual([]);
 
     await act(async () => { fireEvent.click(tap); });
-    await waitFor(() => expect(report()).toEqual({ screen: "tutor", tutor: { stage: "curtain" } }));
+    await waitFor(() => expect(report()).toEqual({ screen: "tutor", tutor: { stage: "curtain", road: expect.objectContaining({ at: expect.any(String), total: expect.any(Number) }) } }));
     await waitFor(() => expect(fullScreenSurfaces().length).toBeGreaterThan(0));
     expect(unreportedSurfaces(report())).toEqual([]);
 
@@ -121,7 +121,7 @@ describe("every tutor-door surface that renders reports itself", () => {
   it("a late prize curtain, which plays without opening the door, reports itself too", async () => {
     stubBonus({ phase: "waiting", prizeCeremony: true, prizeCeremonyId: "prize-1", door: { state: "sleeping" } });
     const { report } = mountLayer("demo-child-c");
-    await waitFor(() => expect(report()).toEqual({ screen: "tutor", tutor: { stage: "curtain" } }));
+    await waitFor(() => expect(report()).toEqual({ screen: "tutor", tutor: { stage: "curtain", road: expect.objectContaining({ at: expect.any(String), total: expect.any(Number) }) } }));
     expect(unreportedSurfaces(report())).toEqual([]);
   });
 

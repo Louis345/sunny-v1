@@ -1,5 +1,5 @@
 import { RETENTION_CHECKPOINTS, type BlindCheckSkill, type CheckpointId, type RetentionCheckpoint } from "./blindCheck";
-import { runCheckpoint, taken, withLessonsSetAside, type BonusState, type CheckRecord } from "./bonusPhase";
+import { runCheckpoint, prizeLocked, taken, withLessonsSetAside, type BonusState, type CheckRecord } from "./bonusPhase";
 import { masteryPassed } from "./tutorDoor";
 
 /**
@@ -66,7 +66,8 @@ function retentionChecks(state: BonusState): Array<{ at: number; checkpoint: Che
       const base = RETENTION_CHECKPOINTS.find((cp) => !taken(state, runCheckpoint(cp, row.runId, round), skill));
       if (base) out.push({ at: Date.parse(from) + RETENTION_DAYS[base] * DAY_MS, checkpoint: runCheckpoint(base, row.runId, round), skill });
     };
-    if (row.status === "reviewing") next(row.skill, row.round, row.from);
+    // TUTOR-04: with her prize won and no new one, a missed check starts no second round.
+    if (row.status === "reviewing" && !(row.round > 1 && prizeLocked(state))) next(row.skill, row.round, row.from);
     if (row.control) next(row.control, 1, row.passedAt);
   }
   return out.sort((a, b) => a.at - b.at);

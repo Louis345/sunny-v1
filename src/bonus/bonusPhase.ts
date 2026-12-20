@@ -160,6 +160,12 @@ export const openLesson = (state: BonusState): BonusRecord | undefined => state.
 export const withLessonsSetAside = (bonuses: BonusRecord[], at: string): BonusRecord[] =>
   bonuses.map((row) => (row.finishedAt || row.setAsideAt ? row : { ...row, setAsideAt: at }));
 
+/** The one prize the tutor door plays for now; a new prize here opens the door again for every child (TUTOR-04). */
+export const PRIZE_ID = "game:chess";
+
+/** She has won the prize and there is no next one: no practice, no new skill, until there is (owner, 2026-12-20). An urgent focus still opens. */
+export const prizeLocked = (state: BonusState): boolean => !state.focus && Boolean(state.prizes?.[PRIZE_ID]);
+
 /** When teaching began: her first finished lesson or practice set, whichever is first (TUTOR-02). The plan alone starts no clock. */
 const teachingStart = (state: BonusState): number | null => {
   const firsts = [state.cycle?.finished[0]?.finishedAt, state.practice?.sets[0]?.finishedAt].filter((at): at is string => Boolean(at)).map((at) => Date.parse(at));
@@ -203,7 +209,15 @@ export function bonusPhase(state: BonusState, now: Date): BonusPhase {
   const firstCheck = blind && skills && blind.skill === skills.taught && blind.checkpoint === runCheckpoint("day0", runId(state));
   const due = (firstCheck ? [test, blind, retention] : [test, retention, blind]).filter((row): row is NonNullable<typeof row> => row !== null);
   const leftPartway = due.find((row) => row.checkpoint === state.partial?.checkpoint && row.skill === state.partial.skill);
-  if (leftPartway ?? due[0]) return (leftPartway ?? due[0])!;
+  // TUTOR-04: she has won and there is no new prize. Only the day-30/60 checks open the door, and no tutor call is made.
+  if (prizeLocked(state)) {
+    const next = nextRetentionAt(state, now);
+    return retention ?? (next ? { phase: "waiting", nextAt: new Date(next).toISOString() } : { phase: "complete" });
+  }
+  if (leftPartway) return leftPartway;
+  // TUTOR-04: five stars, so she is done for today; the challenge opens at her next local midnight.
+  if (skills && testWait(state, now) === "tomorrow") return { phase: "waiting", nextAt: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString() };
+  if (due[0]) return due[0];
   const rest = (): BonusPhase => {
     const times = [nextRetentionAt(state, now), nextCheckAt(state)].filter((t): t is number => typeof t === "number");
     return times.length ? { phase: "waiting", nextAt: new Date(Math.min(...times)).toISOString() } : { phase: "complete" };
