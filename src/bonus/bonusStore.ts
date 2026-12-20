@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { resolveContextRoot } from "../utils/contextRoot";
 import type { BonusState } from "./bonusPhase";
+import { upgradeBonusState } from "./retention";
 
 /**
  * The bonus keeps its own small record per child, beside her other files: state.json (current cycle),
@@ -15,7 +16,8 @@ export function bonusDir(childId: string, contextRoot = resolveContextRoot()): s
 export function readBonusState(childId: string, contextRoot?: string): BonusState {
   const file = path.join(bonusDir(childId, contextRoot), "state.json");
   if (!fs.existsSync(file)) return { childId, cycle: null, plan: null, checks: [], bonuses: [] };
-  return JSON.parse(fs.readFileSync(file, "utf8")) as BonusState;
+  // A file from before TUTOR-02 runs is read as today's shape (retention.ts); the first save keeps it that way.
+  return upgradeBonusState(JSON.parse(fs.readFileSync(file, "utf8")) as BonusState);
 }
 
 export function writeBonusState(state: BonusState, contextRoot?: string): void {

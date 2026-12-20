@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { STREAM_CEILING_MS } from "../engine/plannerTransport";
 import { BLIND_CHECK_SKILLS } from "./blindCheck";
-import { LESSON_CONTRACT, MASTERY_FACTS, PICK_PROMPT, SKILL_LABELS, runSkillPick, TUTOR_PROMPT, TUTOR_STALL_MS, URGENT_CONTRACT, URGENT_PROMPT, lessonContractProblems, runTutor, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
+import { LESSON_CONTRACT, MASTERY_FACTS, NEXT_PICK_PROMPT, PICK_PROMPT, practiceFacts, SKILL_LABELS, runSkillPick, TUTOR_PROMPT, TUTOR_STALL_MS, URGENT_CONTRACT, URGENT_PROMPT, lessonContractProblems, runTutor, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
 
 describe("tutor prompt", () => {
   it("is pinned: any added steering shows up as a failing test in review", () => {
@@ -186,17 +186,17 @@ describe("the tutor picks the skill (BONUS-03)", () => {
 describe("the tutor door's facts (TUTOR-01)", () => {
   const folder = tutorFolder({ chart: {}, skill: "division-facts", day0: null, ownHistory: [] });
 
-  it("lets the tutor say she is ready for the mastery test, and returns its call", async () => {
+  it("gives the tutor no way to call the test (TUTOR-02): the meter opens it", async () => {
     const sent: Array<{ messages: Array<{ content: string }>; tools: Array<{ input_schema: { properties: Record<string, unknown>; required: string[] } }> }> = [];
     const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "tool_use", name: "deliver_bonus", input: { bet: { plan: "p", why: "w", expectedScore: 9 }, readyForTest: true, lessonHtml: "<html>bonus_complete postMessage(</html>" } }] };
     const stream = vi.fn((request: (typeof sent)[number]) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       const out = await runTutor({ client: { messages: { stream } } as never, skill: "division-facts", folder, firstBonus: false });
-      expect(out.readyForTest).toBe(true);
+      expect(out).not.toHaveProperty("readyForTest");
       const schema = sent[0]!.tools[0]!.input_schema;
-      expect(schema.properties.readyForTest).toMatchObject({ type: "boolean" });
-      expect(schema.required).toContain("readyForTest");
+      expect(schema.properties).not.toHaveProperty("readyForTest");
+      expect(schema.required).not.toContain("readyForTest");
       expect(sent[0]!.messages[0]!.content).toContain(MASTERY_FACTS);
     } finally { log.mockRestore(); }
   });
@@ -204,8 +204,78 @@ describe("the tutor door's facts (TUTOR-01)", () => {
   it("states the test and the pass rule as facts, with no order about when to call it", () => {
     expect(MASTERY_FACTS).toContain("8 of 10");
     expect(MASTERY_FACTS).toContain("3 of the 4 word problems");
-    expect(MASTERY_FACTS).toMatch(/never see/);
+    expect(MASTERY_FACTS).toMatch(/You do not see them before she takes it/);
     expect(MASTERY_FACTS).not.toMatch(/\b(must|always|should)\b/i);
+  });
+
+  // TUTOR-02: the tutor was told that finishing its lessons wins the prize. The meter opens the test; the test wins it.
+  it("says the meter opens the test and only the test wins the prize", async () => {
+    expect(MASTERY_FACTS).toContain("5 bars");
+    expect(MASTERY_FACTS).toMatch(/practice set/);
+    expect(MASTERY_FACTS).toMatch(/later day/);
+    expect(MASTERY_FACTS).toMatch(/finishing your lessons does not win it/);
+    expect(MASTERY_FACTS).not.toContain("readyForTest");
+    const sent: Array<{ tools: Array<{ input_schema: { properties: { cyclePlan: { properties: { plannedBonuses: { description: string } } } } } }> }> = [];
+    const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "tool_use", name: "deliver_bonus", input: { cyclePlan: { plannedBonuses: 2, spacingDays: [0, 1] }, bet: { plan: "p", why: "w", expectedScore: 9 }, lessonHtml: "<html>bonus_complete postMessage(</html>" } }] };
+    const stream = vi.fn((request: (typeof sent)[number]) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await runTutor({ client: { messages: { stream } } as never, skill: "division-facts", folder, firstBonus: true });
+      const told = sent[0]!.tools[0]!.input_schema.properties.cyclePlan.properties.plannedBonuses.description;
+      expect(told).toMatch(/passing the test wins her prize/);
+      expect(told).not.toMatch(/wins her prize when she finishes/);
+    } finally { log.mockRestore(); }
   });
 });
 
+
+describe("what the tutor is told about what follows a test (TUTOR-02 parts 2 and 3)", () => {
+  it("no longer says it never sees the items or that nothing is taught after a pass", () => {
+    expect(MASTERY_FACTS).not.toMatch(/You never see them/);
+    expect(MASTERY_FACTS).not.toMatch(/no teaching on it in between/);
+    expect(MASTERY_FACTS).toMatch(/each question she missed with the answer she gave/);
+    expect(MASTERY_FACTS).toMatch(/does not show her those questions again/);
+    expect(MASTERY_FACTS).toMatch(/practice sets light 4 of the 5 bars/);
+    expect(MASTERY_FACTS).toMatch(/3 review questions inside her practice sets after about 3, 7 and 14 days/);
+    expect(MASTERY_FACTS).toMatch(/30 and 60 days after the pass/);
+    expect(MASTERY_FACTS).toMatch(/herPracticeSetsThisRun/);
+    expect(MASTERY_FACTS).not.toMatch(/\b(must|always|should)\b/i);
+  });
+
+  it("her practice answers reach the folder as bounded facts: counts for all of them, lists for the latest", () => {
+    const rows = Array.from({ length: 400 }, (_, i) => ({ question: `Round ${100 + i} to the nearest ten.`, herAnswer: String(i), correct: i % 4 !== 0 }));
+    const facts = practiceFacts("rounding", rows)!;
+    expect(facts).toMatchObject({ skill: "rounding", answered: 400, right: 300 });
+    expect(facts.missed).toHaveLength(30);
+    expect(facts.latest).toHaveLength(30);
+    expect(facts.latest[29]).toEqual({ question: "Round 499 to the nearest ten.", herAnswer: "399", correct: true });
+    expect(facts.missed[29]).toEqual({ question: "Round 496 to the nearest ten.", herAnswer: "396" });
+    expect(practiceFacts("rounding", [])).toBeNull();
+    const folder = tutorFolder({ chart: {}, skill: "rounding", day0: null, ownHistory: [], practice: facts });
+    expect(folder.herPracticeSetsThisRun).toEqual(facts);
+    expect(JSON.stringify(facts).length).toBeLessThan(8000);
+    expect(tutorFolder({ chart: {}, skill: "rounding", day0: null, ownHistory: [] })).not.toHaveProperty("herPracticeSetsThisRun");
+  });
+
+  it("pins the next-skill pick: only the skill to teach is asked for, and the comparison skill stays", async () => {
+    expect(NEXT_PICK_PROMPT).toBe([
+      "You are a tutor. This is your student.",
+      "Choose the one skill from the menu that she most needs to learn next, from her record. You will teach it in bonus lessons, and she also practices it in sets written by code.",
+      "The untaught comparison skill is already chosen and stays the same: {control}. It is not on the menu.",
+      "Write down why you chose it.",
+    ].join("\n"));
+    const sent: Array<{ messages: Array<{ content: string }>; tools: Array<{ input_schema: { properties: Record<string, unknown>; required: string[] } }> }> = [];
+    const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "tool_use", name: "pick_skills", input: { taughtSkill: "elapsed-time", why: "next" } }] };
+    const stream = vi.fn((request: (typeof sent)[number]) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const out = await runSkillPick({ client: { messages: { stream } } as never, chart: {}, menu: ["elapsed-time", "division-facts"], control: "rounding" });
+      expect(out).toMatchObject({ taught: "elapsed-time", control: "rounding", why: "next" });
+      const schema = sent[0]!.tools[0]!.input_schema;
+      expect(schema.properties).not.toHaveProperty("controlSkill");
+      expect(schema.required).toEqual(["taughtSkill", "why"]);
+      expect(sent[0]!.messages[0]!.content).toContain("stays the same: rounding (");
+      expect(sent[0]!.messages[0]!.content).not.toContain("Also choose a second skill");
+    } finally { log.mockRestore(); }
+  });
+});
