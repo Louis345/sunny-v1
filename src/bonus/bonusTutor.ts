@@ -127,7 +127,7 @@ export const LESSON_CONTRACT = [
   "- When she is done, the page must call parent.postMessage({ type: \"bonus_complete\", right: <number>, total: <number> }, \"*\") exactly once. right/total are your own count of what she got right; they are recorded as your own view and never decide anything.",
   "- Optionally, after each answer call parent.postMessage({ type: \"bonus_answer\", correct: <boolean>, prompt: <short string> }, \"*\").",
   "- Scripts may load only from cdn.jsdelivr.net, cdnjs.cloudflare.com or unpkg.com. No other network calls.",
-  "- Speaking: never use speechSynthesis or any built-in browser voice (the page is rejected if it does). To say something aloud, call parent.postMessage({ type: \"bonus_say\", id: <unique string>, text: <what to say> }, \"*\"). Sunny speaks it in her companion's real voice and, when it has finished, posts back to your window { type: \"bonus_said\", id } (with failed: true if it could not play). Lines are spoken one at a time in the order sent.",
+  "- Speaking: never use speechSynthesis or any built-in browser voice (the page is rejected if it does). To say something aloud, call parent.postMessage({ type: \"bonus_say\", id: <unique string>, text: <what to say> }, \"*\"). Sunny reads it aloud in a narrator's voice, not her companion's, and, when it has finished, posts back to your window { type: \"bonus_said\", id } (with failed: true if it could not play). Lines are spoken one at a time in the order sent.",
   "- Her companion is outside the page and hears about your bonus separately; the page cannot talk to her.",
 ].join("\n");
 
