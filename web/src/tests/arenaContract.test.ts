@@ -1,0 +1,115 @@
+import { describe, expect, it, vi } from "vitest";
+import { resolveShowSlot, runEvent, type ArenaApi, type ArenaEvent, type ArenaShow } from "../components/arena/contract";
+import { asContestant, boardUrlFromFaceOff, enteredKey, faceOffUrl, shouldEnterFaceOff } from "../components/arena/faceOffEntry";
+
+/**
+ * The Arena's contract (companion swap). A round can only act through ArenaApi, and rounds, shows and looks are data
+ * files, so adding a round is adding a file. These tests fail if a round reaches around the contract or a data file
+ * names something that does not exist.
+ */
+const events = new Map(Object.values(import.meta.glob<ArenaEvent>("../components/arena/events/*.json", { eager: true, import: "default" })).map((event) => [event.id, event]));
+const shows = Object.values(import.meta.glob<ArenaShow>("../components/arena/shows/*.json", { eager: true, import: "default" }));
+const api = (over: Partial<ArenaApi> = {}): ArenaApi => ({ sayBoth: vi.fn(async () => true), act: vi.fn(), show: vi.fn(async () => null), ask: vi.fn(async () => "a question"), wait: vi.fn(async () => {}), ...over });
+const talk: ArenaEvent = { id: "t", kind: "talk", icon: "x", name: "Talk", serves: "relationship", moment: "why" };
+
+describe("a round acts only through the Arena", () => {
+  it("a talk round has both speak and leaves the star to her", async () => {
+    const arena = api();
+    expect(await runEvent(talk, arena, 0)).toBeNull();
+    expect(arena.sayBoth).toHaveBeenCalledWith("L", "why", {});
+    expect(await runEvent(talk, api(), 1)).toBeNull();
+  });
+
+  it("alternates who speaks first", async () => {
+    const arena = api(); await runEvent(talk, arena, 1);
+    expect(arena.sayBoth).toHaveBeenCalledWith("R", "why", {});
+  });
+
+  it("is skipped, with no star, when nobody had anything to say", async () => {
+    expect(await runEvent(talk, api({ sayBoth: vi.fn(async () => false) }), 0)).toBe("skip");
+  });
+
+  it("her question round carries her own words, and is skipped when she asked nothing", async () => {
+    const question: ArenaEvent = { ...talk, moment: "answer", asksHer: true }, arena = api();
+    await runEvent(question, arena, 0);
+    expect(arena.sayBoth).toHaveBeenCalledWith("L", "answer", { question: "a question" });
+    const silent = api({ ask: vi.fn(async () => "") });
+    expect(await runEvent(question, silent, 0)).toBe("skip");
+    expect(silent.sayBoth).not.toHaveBeenCalled();
+  });
+
+  it("a language round names its language", async () => {
+    const arena = api(); await runEvent({ ...talk, moment: "language", language: "ja" }, arena, 0);
+    expect(arena.sayBoth).toHaveBeenCalledWith("L", "language", { language: "ja" });
+  });
+
+  it("a performance has both act, then stand again", async () => {
+    const arena = api();
+    expect(await runEvent({ id: "d", kind: "perform", icon: "x", name: "Dance", serves: "reward", clip: "dance", seconds: 3 }, arena, 0)).toBeNull();
+    expect(vi.mocked(arena.act).mock.calls).toEqual([["L", "dance"], ["R", "dance"], ["L", "idle_stand"], ["R", "idle_stand"]]);
+  });
+
+  it("a page round takes the page's own result", async () => {
+    expect(await runEvent({ id: "p", kind: "page", icon: "x", name: "Race", serves: "reward", url: "/arena/x.html", seconds: 5 }, api({ show: vi.fn(async () => "R" as const) }), 0)).toBe("R");
+  });
+});
+
+describe("who chooses each round", () => {
+  const pick = { her: vi.fn(async (pool: ArenaEvent[]) => pool[1] ?? pool[0]), chance: vi.fn(async (pool: ArenaEvent[]) => pool[0]) };
+  const pool = ["japanese", "dance-off", "swim-race"];
+
+  it("a fixed round and the Planner's round are the show's", async () => {
+    expect(await resolveShowSlot("why-pick-me", events, new Set(), pick)).toMatchObject({ event: { id: "why-pick-me" }, chosenBy: "the show" });
+    expect(await resolveShowSlot({ slot: "planner", event: "teach-me" }, events, new Set(), pick)).toMatchObject({ event: { id: "teach-me" }, chosenBy: "the Planner" });
+  });
+
+  it("she picks from the cards, chance draws the mystery, and a round is never played twice", async () => {
+    expect(await resolveShowSlot({ slot: "her", from: pool }, events, new Set(), pick)).toMatchObject({ event: { id: "dance-off" }, chosenBy: "her" });
+    expect(await resolveShowSlot({ slot: "mystery", from: pool }, events, new Set(["japanese"]), pick)).toMatchObject({ event: { id: "dance-off" }, chosenBy: "chance" });
+    expect(await resolveShowSlot({ slot: "her", from: pool }, events, new Set(pool), pick)).toBeNull();
+    expect(await resolveShowSlot("why-pick-me", events, new Set(["why-pick-me"]), pick)).toBeNull();
+  });
+});
+
+describe("the data files", () => {
+  it("every round says what it is for, and a page round stays inside the Arena's own pages", () => {
+    expect(events.size).toBeGreaterThan(0);
+    for (const event of events.values()) {
+      expect(event.serves.trim().length, event.id).toBeGreaterThan(8);
+      expect(event.icon, event.id).toBeTruthy();
+      if (event.kind === "page") expect(event.url, event.id).toMatch(/^\/arena\/[a-z0-9-]+\.html$/);
+    }
+  });
+
+  it("every show names only rounds that exist, and has a learning round", () => {
+    for (const show of shows) {
+      const named = show.events.flatMap((slot) => (typeof slot === "string" ? [slot] : slot.slot === "planner" ? [slot.event] : slot.from));
+      for (const id of named) expect(events.has(id), `${show.id}: ${id}`).toBe(true);
+      expect(named.some((id) => events.get(id)?.serves.startsWith("learning")), show.id).toBe(true);
+      expect(show.starsToWin).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("getting to the face-off and back", () => {
+  it("keeps the child and the kiosk token both ways", () => {
+    expect(faceOffUrl("Tester", "?child=tester&sunnyKioskToken=abc&x=1")).toBe("/face-off?child=tester&sunnyKioskToken=abc");
+    expect(boardUrlFromFaceOff("?child=tester&sunnyKioskToken=abc")).toBe("/?child=tester&sunnyKioskToken=abc");
+    expect(boardUrlFromFaceOff("")).toBeNull();
+  });
+
+  it("takes her in once per offer, and never when none is offered", () => {
+    const entered = new Set<string>(), has = (key: string) => entered.has(key);
+    expect(shouldEnterFaceOff({ available: true, offerId: "bar:a" }, has)).toBe(true);
+    entered.add(enteredKey("bar:a"));
+    expect(shouldEnterFaceOff({ available: true, offerId: "bar:a" }, has)).toBe(false);
+    expect(shouldEnterFaceOff({ available: true, offerId: "bar:b" }, has)).toBe(true);
+    expect(shouldEnterFaceOff({ available: false, offerId: "bar:c" }, has)).toBe(false);
+    expect(shouldEnterFaceOff(null, has)).toBe(false);
+  });
+
+  it("gives every companion a stage colour and a dance", () => {
+    expect(asContestant({ id: "elli", name: "Elli", body: "/companions/sample.vrm" }, 0)).toMatchObject({ dance: "silly_dancing" });
+    expect(asContestant({ id: "someone-new", name: "New", body: "/x.vrm" }, 9).dance).toBe("dance_victory");
+  });
+});

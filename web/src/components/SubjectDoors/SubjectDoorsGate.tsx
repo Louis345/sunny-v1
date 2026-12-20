@@ -8,6 +8,7 @@ import { barLog, barSections, barFull, doorState, type SubjectDoor, type Surpris
 import { REWARD_CATALOG } from "../../../../src/shared/itemLedger";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../NodeTreasureChest";
 import { prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
+import { enteredKey, faceOffUrl, shouldEnterFaceOff, type FaceOffOffer } from "../arena/faceOffEntry";
 import { DoorPortal, placePortal, type PortalView } from "./DoorPortal";
 import { CALM_LAND_S, CROSSFADE_MS, LAND_S, TRIP_LIMIT_MS, type DoorClaim } from "./doorTrip";
 import { SubjectHallway, TestBar, type HallwayCompanion } from "./SubjectHallway";
@@ -467,6 +468,28 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     const timer = setTimeout(askSurprise, prefersReducedMotion() ? 0 : BAR_BEAT_MS);
     return () => clearTimeout(timer);
   }, [showHallway, onWay, surpriseRoom?.ready, askSurprise]);
+
+  // The face-off behind the open big door (companion swap): once her chest and her goal card are put away, the hallway
+  // takes her there, once per offer. The server alone decides whether one is offered.
+  const faceOffChecked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!showHallway || onWay || !room.open || room.finale || room.chest || unlocked || faceOffChecked.current === roomKey) return;
+    const timer = setTimeout(() => {
+      faceOffChecked.current = roomKey;
+      Promise.resolve().then(() => fetch(`/api/child-experience/${encodeURIComponent(childId)}/face-off`))
+        .then((response) => response.json() as Promise<FaceOffOffer>)
+        .then((offer) => {
+          const entered = (key: string) => { try { return window.sessionStorage.getItem(key) === "1"; } catch { return false; } };
+          const enter = shouldEnterFaceOff(offer, entered);
+          console.log(` 🎮 [subject-door] [face-off] [${enter ? "entering" : "not-entering"}] child=${childId} available=${Boolean(offer?.available)} reason=${offer?.reason ?? "none"}`);
+          if (!enter || !offer.offerId) return;
+          try { window.sessionStorage.setItem(enteredKey(offer.offerId), "1"); } catch (error) { console.warn(" 🎮 [subject-door] [face-off] [not-remembered]", error); }
+          window.location.assign(faceOffUrl(childId, window.location.search));
+        })
+        .catch((error: unknown) => console.warn(` 🎮 [subject-door] [face-off] [check-failed] child=${childId}`, error));
+    }, 1400);
+    return () => clearTimeout(timer);
+  }, [showHallway, onWay, room.open, room.finale, room.chest, unlocked, roomKey, childId]);
 
   // One tree for hallway, trip and board, so the doorway's view is the same element from the open door to her board.
   return (

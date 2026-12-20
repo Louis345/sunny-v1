@@ -15,6 +15,7 @@ import { LearningReportPage } from "./components/LearningReportPage";
 import { announceKioskReady } from "./kioskReady";
 import { CompanionShowroomPage } from "./CompanionShowroomPage";
 import { isCompanionCallPath } from "./utils/rewardCallOffer";
+import { FaceOffPage } from "./FaceOffPage";
 
 const runtimeConfig = resolveSunnyRuntimeConfig(import.meta.env);
 const diagReadingEnabled = import.meta.env.VITE_DIAG_READING === "true";
@@ -39,7 +40,9 @@ const visualExplainerMapDemoEnabled =
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <TransitionProvider>
-      {window.location.pathname === "/parent/spelling" ? (<SpellingParentPage childId={returnedWorkChildId} />) : learningReportEnabled ? (
+      {window.location.pathname === "/parent/spelling" ? (<SpellingParentPage childId={returnedWorkChildId} />) : window.location.pathname === "/face-off" ? (
+        <FaceOffPage />
+      ) : learningReportEnabled ? (
         <LearningReportPage childId={returnedWorkChildId} initialHomeworkId={learningReportHomeworkId} />
       ) : companionShowroomEnabled ? (
         <CompanionShowroomPage />
