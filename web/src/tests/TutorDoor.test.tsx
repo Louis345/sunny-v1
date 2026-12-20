@@ -1,9 +1,13 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BonusLayer, forgetBonusSessions } from "../bonus/BonusLayer";
 import { tutorDoorLook } from "../bonus/bonusFlow";
+import type { DoorClaim } from "../components/SubjectDoors/doorTrip";
+
+let play = vi.fn(async () => {});
+vi.mock("/bonus/curtain/prize-reveal.js", () => ({ createPrizeReveal: () => ({ play: () => play(), destroy: () => {} }) }));
 
 afterEach(forgetBonusSessions); // each case is a fresh session (the once-per-session state lives outside the layer)
 
@@ -181,6 +185,21 @@ describe("her companion goes quiet for a check (human catch 12/19)", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
     await waitFor(() => expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "check-closed" })));
   });
+
+  // 2026-12-19, third catch: the quiet covered checks only, so her companion chatted over her tutor's lesson until she said
+  // "stop". Logs showed ordinary replies; the lab missed it because only a check was ever tested for quiet.
+  it("is mute for a tutor lesson as well, until she leaves it", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ enabled: true, phase: "ready", bonusId: "b1", lessonUrl: "about:blank",
+      door: { state: "glowing" }, prize: { id: "game:chess", name: "Chess" }, meter: { filled: 1, total: 5, unlocked: false } }), { status: 200 })));
+    const onCompanion = vi.fn();
+    render(<BonusLayer childId="door-child-lesson" inHallway onCompanion={onCompanion} />);
+    { const tap = await door(); await act(async () => { fireEvent.click(tap); }); }
+    await screen.findByTitle("Bonus");
+    await waitFor(() => expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "check-open" })));
+    expect(onCompanion).not.toHaveBeenCalledWith(expect.objectContaining({ moment: "check-closed" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Leave" })); });
+    await waitFor(() => expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "check-closed" })));
+  });
 });
 
 /** 2026-12-19 human catch: she finished a check and nothing told her how she did; she wanted a score sheet. */
@@ -202,5 +221,72 @@ describe("her score sheet after a check (human catch 12/19)", () => {
     expect(onCompanion).not.toHaveBeenCalledWith(expect.objectContaining({ moment: "check-closed" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Next" })); });
     await waitFor(() => expect(screen.queryByRole("list", { name: "score sheet" })).toBeNull());
+  });
+});
+
+describe("one door at a time", () => {
+  // Lab recording, 2026-12-19: tutor door, then a subject door while the tutor's answer was slow: the curtain covered the
+  // trip and both soundtracks played. The first door accepted wins; the other answers, and stays shut.
+  const view = { enabled: true, phase: "check", checkpoint: "day0", skill: "rounding", items: [{ id: "lab:1", prompt: "Round 46.", transfer: "near" }], meter: { filled: 0, total: 3, unlocked: false },
+    prize: { id: "game:lab", name: "Lab Prize", previewVideo: "/v.webm", poster: "/p.jpg" }, door: { state: "glowing" } };
+  let extra: Record<string, unknown> = {}, answer: () => void = () => {}, slow = false;
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/ceremony-shown")) return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("timed out"))));
+    if (slow) await new Promise<void>((resolve) => { answer = resolve; }); return new Response(JSON.stringify({ ...view, ...extra }));
+  });
+  const mount = async (doorClaim: { current: DoorClaim }) => { render(<BonusLayer childId="kid-a" inHallway onCompanion={() => {}} doorClaim={doorClaim} />); return screen.findByRole("button", { name: "tutor door" }); };
+  beforeEach(() => { extra = {}; slow = false; play = vi.fn(async () => {}); fetchMock.mockClear(); vi.stubGlobal("fetch", fetchMock); vi.spyOn(console, "log").mockImplementation(() => {}); });
+  afterEach(() => { forgetBonusSessions(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("holds the claim from the tap, while the tutor's answer is slow, and shows it is opening", async () => {
+    const claim: { current: DoorClaim } = { current: null }, door = await mount(claim);
+    slow = true; fireEvent.click(door);
+    expect(claim.current).toBe("tutor");
+    expect(door.getAttribute("data-opening")).toBe("true");
+    slow = false; await act(async () => { answer(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(claim.current).toBe("tutor"); // her check is open over the hallway
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    expect(claim.current).toBeNull();
+  });
+
+  it("a subject door was first: the tutor door shakes, records nothing and plays no curtain", async () => {
+    const claim: { current: DoorClaim } = { current: "subject" }, door = await mount(claim);
+    fetchMock.mockClear(); fireEvent.click(door); await act(async () => {});
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(play).not.toHaveBeenCalled();
+    expect(claim.current).toBe("subject");
+    expect(screen.getByRole("button", { name: "tutor door" }).getAttribute("data-shake")).toBe("true");
+  });
+
+  it("a late prize never drops its curtain over a trip", async () => {
+    extra = { prizeCeremony: true, prizeCeremonyId: "game:lab" };
+    await mount({ current: "subject" }); await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it("a late prize whose record never answers gives the doors back", async () => {
+    const limit = new AbortController(), claim: { current: DoorClaim } = { current: null };
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal); vi.spyOn(console, "error").mockImplementation(() => {});
+    extra = { prizeCeremony: true, prizeCeremonyId: "game:lab" };
+    await mount(claim); await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(claim.current).toBe("tutor");
+    await act(async () => { limit.abort(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(claim.current).toBeNull();
+  });
+
+  it("the bonus turns off while she waits for her visit: her subject doors open again", async () => {
+    const claim: { current: DoorClaim } = { current: null };
+    extra = { phase: "building" };
+    const door = await mount(claim);
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(door); await vi.advanceTimersByTimeAsync(50); });
+      expect(screen.getByRole("button", { name: "Leave" })).toBeTruthy();
+      expect(claim.current).toBe("tutor");
+      extra = { enabled: false };
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(claim.current).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 });

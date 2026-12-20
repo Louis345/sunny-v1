@@ -1,6 +1,7 @@
 import { render, screen, cleanup, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SubjectDoorsGate } from "../components/SubjectDoors/SubjectDoorsGate";
+import type { ChildExperiencePacket } from "../../../src/profiles/childExperiencePacket";
 import type { SubjectDoor } from "../../../src/shared/subjectDoor";
 
 // REPS-01 (owner, 2026-12-12): ONE bar on the hallway, split into one coloured section per subject with a test plan.
@@ -21,7 +22,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 function hallway(childId: string, subjects: SubjectDoor[]) {
   return render(
     <SubjectDoorsGate childId={childId} subjects={subjects} surpriseRoom={null}
-      inGame={false} completedStops={0} companion={null} refreshPacket={async () => null} sendEvent={() => {}}>
+      inGame={false} completedStops={0} companion={null} loadPacket={async () => ({ packet: {} as ChildExperiencePacket, apply: () => {} })} sendEvent={() => {}}>
       <div>her map</div>
     </SubjectDoorsGate>,
   );

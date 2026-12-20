@@ -14,6 +14,8 @@ vi.mock("../components/SubjectDoors/subjectHallwayScene", () => ({
     measureFps() { const fps = lab.fps.shift() ?? 0; lab.events.push(`measure:${fps}`); return Promise.resolve(fps); }
     setQualityLevel(level: number) { this.state.levels.push(level); lab.events.push(`level:${level}`); }
     open() {}
+    press() {}
+    retreat() {}
     refuse() {}
     startFinale() {}
     dispose() { this.state.disposed = true; lab.events.push("dispose"); }
