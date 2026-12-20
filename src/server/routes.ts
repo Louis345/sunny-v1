@@ -23,7 +23,10 @@ import express, { type Express, type Request, type Response } from "express";
 import fs from "fs";
 import path from "path";
 import { spawn } from "child_process";
-import { ELLI, MATILDA } from "../companions/loader";
+import { companionForSession, type ChildName as SessionChildName } from "../companions/loader";
+import { readChildrenConfig } from "../profiles/childrenConfig";
+import { faceOffOffer, recordFaceOff } from "./faceOff";
+import { faceOffChartContext, faceOffLine, type FaceOffMoment } from "./faceOffLines";
 import { generateStoryImage } from "../utils/generateStoryImage";
 import { generateStoryVideo } from "../utils/generateStoryVideo";
 import { buildProfile } from "../profiles/buildProfile";
@@ -364,12 +367,10 @@ import type { ConfirmedReturnedWorkItem } from "../engine/longitudinalLearning";
 import { currentBoardInstance } from "../engine/learningBoardInstances";
 import { pronounceForTts } from "./ttsPronunciation";
 
-const companions = {
-  Ila: ELLI,
-  Reina: MATILDA,
-} as const;
-
-type ChildName = keyof typeof companions;
+type ChildName = Exclude<SessionChildName, "creator">;
+/** The children on the picker: every child in the config but the creator kiosk. */
+const pickerChildren = (): ChildName[] => Object.keys(readChildrenConfig().childCompanionIds)
+  .map((id) => id.charAt(0).toUpperCase() + id.slice(1)).filter(isValidChild);
 
 export function learningRouteShouldPersist(
   runtime = resolveSunnyRuntimeConfig(process.env),
@@ -1571,6 +1572,62 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
     }
   });
 
+  // The face-off behind the big door (companion swap): the server alone decides whether one is offered and what her
+  // verdict changes. One per bar she fills.
+  app.get("/api/child-experience/:childId/face-off", (req: Request, res: Response) => {
+    const childId = typeof req.params.childId === "string" ? req.params.childId.trim().toLowerCase() : "";
+    if (!isValidRegistryChildId(childId)) return res.status(404).json({ ok: false, error: "unknown_child" });
+    try {
+      const offer = faceOffOffer(childId);
+      console.log(` 🎮 [face-off] [offer] child=${childId} available=${offer.available} reason=${offer.reason ?? "none"} offer=${offer.offerId ?? "none"}`);
+      return res.json({ ok: true, ...offer });
+    } catch (err: unknown) {
+      console.error(` 🎮 [face-off] [offer] [failed] child=${childId}`, err instanceof Error ? err.message : String(err));
+      return res.status(500).json({ ok: false, error: "face_off_unavailable" });
+    }
+  });
+
+  // One companion's own words for one moment of the face-off: code hands her the facts, she speaks for herself.
+  app.post("/api/child-experience/:childId/face-off/line", async (req: Request, res: Response) => {
+    const childId = typeof req.params.childId === "string" ? req.params.childId.trim().toLowerCase() : "";
+    if (!isValidRegistryChildId(childId)) return res.status(404).json({ ok: false, error: "unknown_child" });
+    const body = req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {};
+    const companionId = String(body.companionId ?? "").trim().toLowerCase(), moment = String(body.moment ?? "") as FaceOffMoment;
+    try {
+      const offer = faceOffOffer(childId), inIt = [offer.current, ...offer.challengers];
+      const me = inIt.find((companion) => companion.id === companionId), opponent = inIt.find((companion) => companion.id === String(body.opponentId ?? "").trim().toLowerCase());
+      if (!me || !opponent || me.id === opponent.id || (me.id !== offer.current.id && opponent.id !== offer.current.id)) return res.status(400).json({ ok: false, error: "not_in_this_face_off" });
+      const fromChart = faceOffChartContext(childId), language = typeof body.language === "string" ? body.language.trim().toLowerCase().slice(0, 8) : undefined;
+      const stars = body.stars && typeof body.stars === "object" ? body.stars as Record<string, unknown> : null;
+      const line = await faceOffLine({ childId, companionId, moment, context: {
+        role: me.id === offer.current.id ? "current" : "challenger", opponentName: opponent.name,
+        ...(fromChart.teach && { teach: fromChart.teach }), ...(language && { language, speaksAtHome: fromChart.languages.includes(language) }),
+        ...(typeof body.question === "string" && { question: body.question }),
+        ...(stars && { stars: { mine: Number(stars.mine) || 0, theirs: Number(stars.theirs) || 0 } }) } });
+      return res.json({ ok: true, text: line.text, audio: line.audio.toString("base64") });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(` 🎮 [face-off] [line] [failed] child=${childId} companion=${companionId} moment=${moment} reason=${message}`);
+      return res.status(/no facts/.test(message) ? 409 : 502).json({ ok: false, error: /no facts/.test(message) ? "moment_unavailable" : "line_unavailable" });
+    }
+  });
+
+  app.post("/api/child-experience/:childId/face-off", (req: Request, res: Response) => {
+    const childId = typeof req.params.childId === "string" ? req.params.childId.trim().toLowerCase() : "";
+    if (!isValidRegistryChildId(childId)) return res.status(404).json({ ok: false, error: "unknown_child" });
+    const body = req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {};
+    const stars = body.stars && typeof body.stars === "object" ? body.stars as Record<string, unknown> : {};
+    try {
+      const result = recordFaceOff(childId, { offerId: String(body.offerId ?? ""), challengerId: String(body.challengerId ?? ""), winnerId: String(body.winnerId ?? ""),
+        stars: { current: Number(stars.current) || 0, challenger: Number(stars.challenger) || 0 } });
+      console.log(` 🎮 [face-off] [result] child=${childId} ok=${result.ok} ${result.ok ? `changed=${result.changed} companion=${result.companionId}` : `reason=${result.reason}`}`);
+      return res.status(result.ok ? 200 : 409).json(result);
+    } catch (err: unknown) {
+      console.error(` 🎮 [face-off] [result] [failed] child=${childId}`, err instanceof Error ? err.message : String(err));
+      return res.status(500).json({ ok: false, error: "face_off_unavailable" });
+    }
+  });
+
   app.post("/api/homework/generated-candidates/prepare", async (req: Request, res: Response) => {
     const body = req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {};
     try {
@@ -1988,7 +2045,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
 
   app.get("/api/companions", async (_req: Request, res: Response) => {
     const rows = await Promise.all(
-      Object.entries(companions).map(async ([childName, config]) => {
+      pickerChildren().map(async (childName) => {
         const profile = await buildProfile(childName.toLowerCase());
         const ui = profile?.ui as { accentColor?: string; accentBg?: string } | undefined;
         let chartCompanionId: string | undefined;
@@ -2002,16 +2059,13 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
             ` 🎮 [companion-picker] [chart_identity] [fallback] child=${childName.toLowerCase()} reason=${error instanceof Error ? error.message : String(error)}`,
           );
         }
+        // The same lookup her session uses: the row can never show one companion while another one talks.
+        const companionMetadata = companionForSession(childName, chartCompanionId ?? "");
         const identity = companionPickerIdentity({
-          legacyName: config.name,
+          legacyName: companionMetadata.name,
           chartCompanionId,
           chartDisplayName,
         });
-        const companionMetadata = identity.companionId === "elli"
-          ? ELLI
-          : identity.companionId === "matilda"
-            ? MATILDA
-            : config;
         return {
           childName,
           companionName: identity.companionName,

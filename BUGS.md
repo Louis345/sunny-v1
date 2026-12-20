@@ -1,3 +1,22 @@
+## 2026-12-20 — Found while building the companion swap (open; none fixed in that branch)
+
+Logged per Law 3; each is its own change.
+- **Growth flower "kept on a later day" compares UTC dates.** `src/engine/growthFlower.ts` uses the first ten characters of
+  the timestamp, so two right answers minutes apart across midnight UTC count as "a later day". It also counts an answer
+  that was shown on screen (the door's own-rep rule does not). Use the family day and the same shown-answer rule.
+- **One companion has two voices.** A companion's homework-session voice comes from an env var named after a child, with a
+  hardcoded fallback (`src/companions/loader.ts`); her showroom and call voice comes from the registry. Where the env var
+  is unset the two differ, so the same companion sounds different in sessions and in calls. Needs the owner's ear before
+  either is changed.
+- **The learning contract is behind the door.** `LEARNING_FEEDBACK_LOOP.md` still says the grand door opens when every
+  daily goal is full; the code opens it when her one bar to the tests is full (REPS-01).
+- **A comment in `src/engine/testPlan.ts` is backwards.** It says the bar moves backwards when a later plan asks for fewer
+  reps; it moves backwards when a later plan asks for more.
+- **A full bar pays the door's chest every day with no new work**, and a right retry counts as a rep. Both are as built;
+  whether they should change now that the door also holds the face-off is the owner's call.
+- **Companion care vitals and speaking pace are one set per child.** After a swap the new companion shares them. Her coins,
+  things and looks are unaffected.
+
 ## 2026-12-19 — Surfaces that do not report to the screen record yet (open)
 
 The tutor door now reports every stage (fix/companion-one-screen-truth). These still render without a screen report of

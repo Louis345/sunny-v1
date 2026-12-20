@@ -2,6 +2,7 @@
   "name": "Elli",
   "voiceId": "PeNaJO83cBW3Cf3YGzjZ",
   "voiceModelId": "eleven_multilingual_v2",
+  "languageVoices": { "ja": "MXKtCrra8fvlDUbfKUT1" },
   "ttsName": "ELL-ee",
   "unlockCost": 0,
   "vrmPath": "/companions/sample.vrm",

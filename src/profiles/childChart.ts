@@ -19,7 +19,9 @@ import type { ChildProfileEntry, ChildrenConfigFile } from "./childrenConfig";
 import { companionConfigFromPreset } from "./childrenConfig";
 import type { CompanionConfig } from "../shared/companionTypes";
 import { resolveSensoryProfile, type SensoryProfile } from "../shared/sensoryProfile";
-import { COMPANION_DEFAULTS, mergeCompanionPresetWithLearningProfile } from "../shared/companionTypes";
+import { COMPANION_DEFAULTS, cloneCompanionDefaults, mergeCompanionPresetWithLearningProfile } from "../shared/companionTypes";
+import { CompanionRegistry } from "../prompts/companions/registry";
+import { assignedCompanionId } from "../chart/companionAssignment";
 import { resolveAttentionModel, type ResolvedAttentionModel } from "../engine/attentionModel";
 import { companionCareToView } from "../engine/companionCareEngine";
 import {
@@ -196,6 +198,8 @@ export type ChildChart = {
   childMeta?: ChildProfileEntry;
   companion: {
     presetId: string;
+    /** Present after a swap: the file her wallet has always been in (the companion her files name). */
+    walletId?: string;
     config: CompanionConfig;
     displayName: string;
   };
@@ -456,30 +460,35 @@ export function getChildChart(childIdRaw: string, opts: ChildChartOptions | Spel
     Math.floor(Number(manifest.economy?.coinBalance ?? learningProfile.companionCurrency ?? 0)),
   );
   const requestedCompanion = process.env.SUNNY_COMPANION_ID?.trim().toLowerCase();
-  const presetId =
-    (requestedCompanion === "elli" ? "elli" : undefined) ??
+  // The companion her files name: who she had before any swap, and the name of the file her wallet lives in.
+  const configuredCompanion =
     manifest.companion?.companionId ??
     learningProfile.companion?.companionId ??
     cfg?.childCompanionIds?.[childId] ??
     cfg?.defaultCompanionId ??
     "elli";
+  const assigned = requestedCompanion === "elli" ? null : assignedCompanionId(childId); // the newest dated row in her own chart: the one reference a swap changes
+  const namedCompanion = (requestedCompanion === "elli" ? "elli" : undefined) ?? assigned ?? configuredCompanion;
+  // Any companion in the registry can be hers. An id nobody knows degrades to the default, so her chart still opens.
+  const registered = CompanionRegistry.getAll().find((definition) => definition.id === namedCompanion);
+  const known = !cfg || Boolean(cfg.companions?.[namedCompanion]) || Boolean(registered);
+  if (!known) console.warn(` 🎮 [companion] [chart] [unknown-id] child=${childId} companion=${namedCompanion} using=${cfg?.defaultCompanionId ?? "elli"}`);
+  const presetId = known ? namedCompanion : cfg?.defaultCompanionId ?? "elli";
   const presetBlock = cfg?.companions?.[presetId];
-  if (cfg && !presetBlock) {
-    throw new Error(
-      `children.config.json: unknown companion preset "${presetId}" for child "${childId}"`,
-    );
-  }
   const presetConfig = presetBlock
     ? companionConfigFromPreset(presetId, presetBlock)
-    : fallbackCompanionConfig(presetId);
+    : registered && known
+      ? { ...cloneCompanionDefaults(), companionId: presetId, vrmUrl: registered.vrmPath }
+      : fallbackCompanionConfig(presetId);
   const companionConfig = mergeCompanionPresetWithLearningProfile(
     presetConfig,
     learningProfile.companion,
   );
   const companion = {
     presetId,
+    ...(assigned && { walletId: configuredCompanion }),
     config: companionConfig,
-    displayName: capitalize(presetId),
+    displayName: (known ? registered?.name : undefined) ?? capitalize(presetId),
   };
   const today = new Date().toISOString().slice(0, 10);
   const homeworkWaterfall = readWaterfallHomework(childId, learningProfile, { rootDir });
@@ -523,7 +532,7 @@ export function getChildChart(childIdRaw: string, opts: ChildChartOptions | Spel
   const boardDesignHistory = readBoardDesignHistory(childId, { rootDir });
   let cycleProjection: ReturnType<typeof projectLearningCycle> | null = null;
   if (learningCycle) {
-    try { cycleProjection = projectLearningCycle(learningCycle,{presentationPlan:directActiveSessionPlan ?? legacySelectedActiveSessionPlan}); }
+    try { cycleProjection = projectLearningCycle(learningCycle,{presentationPlan:directActiveSessionPlan ?? legacySelectedActiveSessionPlan,companion:{id:companion.presetId,name:companion.displayName}}); }
     catch(error) {
       if (!(error instanceof Error) || !error.message.startsWith('board_definition_missing:')) throw error;
       console.warn(` 🎮 [child-chart] [historical-board] [definition-missing] homework=${learningCycle.homeworkId}`);

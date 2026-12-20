@@ -53,6 +53,9 @@ describe("her doors and the grand door follow the one bar", () => {
   });
 });
 
+/** Requests for the surprise room itself. The open door may also ask whether a face-off is offered (companion swap). */
+const surpriseRequests = () => fetchMock.mock.calls.filter((call) => String(call[0]).includes("/surprise-room"));
+
 describe("the surprise room", () => {
   it("opens the grand door once when every goal is full, and shows the chest the server gave", async () => {
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, granted: true, chest, balance: 130 }) });
@@ -65,7 +68,7 @@ describe("the surprise room", () => {
     first.unmount();
     hallway("room-a", [door("spelling", 2, 2, true, full), door("math", 1, 1, false, full)], today(true, false));
     await new Promise(resolve => setTimeout(resolve, 1500));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(surpriseRequests()).toHaveLength(1);
     expect(screen.queryByTestId("surprise-chest")).toBeNull();
     expect(screen.getByTestId("grand-door").getAttribute("data-open")).toBe("true");
   }, 15_000);
@@ -73,7 +76,7 @@ describe("the surprise room", () => {
   it("a room already opened today stays open and asks for nothing", async () => {
     hallway("room-b", [door("spelling", 2, 2, true, full), door("math", 1, 1, false, full)], today(true, true));
     await new Promise(resolve => setTimeout(resolve, 1500));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(surpriseRequests()).toEqual([]);
     expect(screen.getByTestId("grand-door").getAttribute("data-open")).toBe("true");
     expect(screen.queryByTestId("surprise-chest")).toBeNull();
   });

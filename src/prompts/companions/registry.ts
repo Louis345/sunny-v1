@@ -9,6 +9,8 @@ export interface CompanionDefinition {
   name: string;
   voiceId: string;
   voiceModelId?: string;
+  /** A native voice for another language (language code to voice id), for a child who speaks it. */
+  languageVoices?: Record<string, string>;
   ttsName: string;
   unlockCost: number;
   vrmPath: string;
