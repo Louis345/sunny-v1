@@ -6,7 +6,8 @@ import { sideTalkKey as companionSideTalkKey } from "./companionChildFacts";
 import { noteCompanionReply } from "./urgentLearningSupport";
 import { randomUUID } from "node:crypto";
 import { rewriteChildNameForTts } from "./sessionTextHelpers";
-import { runAgent } from "../agents/elli/run";
+import { runAgent, type RunAgentOptions } from "../agents/elli/run";
+import { startCompanionSpeculation, type CompanionSpeculation } from "./companionSpeculation";
 import type { ModelMessage } from "ai";
 import { buildCanvasContext } from "../agents/prompts";
 import { buildCanvasContextMessage } from "./session-context";
@@ -25,7 +26,7 @@ import { createThinkingEmoteOnFirstToolInStep } from "./companionThinkingEmote";
 import { COMPANION_EXPRESSION_PROMPT, createExpressionTagFilter } from "./companionExpressionTags";
 import { companionAbilitiesLine } from "./companionTurnTaking";
 import { answerGateForSession, filterAnswerReveal } from "./answerRevealGate";
-import { COMPANION_SPOKEN_TURN_PROMPT } from "./companionTurnTaking";
+import { companionSpokenTurnPrompt } from "./companionTurnTaking";
 
 export function claimCompanionResponseTurn(session: any): {
   turnId: number;
@@ -80,6 +81,145 @@ export async function finalizePendingSessionEnd(session: any): Promise<boolean> 
   );
   await session.end();
   return true;
+}
+
+/** The turn's Claude call: attach to its speculation (already running since the early signal), else call now. */
+async function runCompanionAgent(speculation: CompanionSpeculation | null, opts: RunAgentOptions): Promise<string> {
+  if (!speculation) return runAgent(opts);
+  console.log(` 🎮 [speculation] [adopted] head_start_ms=${Date.now() - speculation.startedAt}`);
+  let delivered = false;
+  const onToken = (chunk: string) => { delivered = true; opts.onToken(chunk); };
+  try {
+    return await speculation.attach({ onToken, onStepFinish: opts.onStepFinish, experimentalOnStepStart: opts.experimentalOnStepStart, experimentalOnToolCallStart: opts.experimentalOnToolCallStart }, opts.signal ?? new AbortController().signal);
+  } catch (error) {
+    // Failed before she said a word and the turn was not cut off: run the turn's own call instead of going silent.
+    if (delivered || opts.signal?.aborted) throw error;
+    console.log(` 🎮 [speculation] [fallback] reason=${error instanceof Error ? error.message : String(error)}`);
+    return runAgent(opts);
+  }
+}
+
+/**
+ * The companion conversation's early end-of-turn: start her Claude call now and hold everything it produces until the
+ * turn is confirmed (companionSpeculation.ts). Only when nothing else owns the turn: summoned, idle, no game voice.
+ */
+export function speculateCompanionResponse(session: any, transcript: string): CompanionSpeculation | null {
+  if (session.isEnding || session.options?.sttOnly || session.suppressTranscripts) return null;
+  if (session.companionPresence !== "summoned" || session.companionInteractionMode !== "conversation") return null;
+  if (session.turnSM.getState() !== "IDLE") return null;
+  if (session.activeGameNarrationRequestId || session.pendingGameNarrationPlayback) return null;
+  const request = buildCompanionRequest(session, transcript, "user");
+  const spec = startCompanionSpeculation({
+    key: companionSpeculationKey(session, transcript),
+    tools: request.tools,
+    run: ({ events, tools, signal }) => runAgent({ source: "user", history: request.history, injectedContextMessages: request.injectedContextMessages,
+      userMessage: request.userMessage, profile: request.profile, tools, signal, allowTransitionToWork: !session.transitionedToWork, ...events } as RunAgentOptions),
+  });
+  speculations.set(spec, request);
+  console.log(` 🎮 [speculation] [started] chars=${transcript.length}`);
+  return spec;
+}
+
+const speculations = new WeakMap<CompanionSpeculation, ReturnType<typeof buildCompanionRequest>>();
+
+/** What must be the same at the confirmed turn for the early call to be its call: words, history, screen, presence. */
+export function companionSpeculationKey(session: any, transcript: string): string {
+  const snapshot = session.currentBoardSnapshot ?? {};
+  const last = session.conversationHistory?.at?.(-1);
+  return JSON.stringify([transcript.trim().toLowerCase(), session.conversationHistory?.length ?? 0, typeof last?.content === "string" ? last.content : "",
+    snapshot.launchToken, snapshot.nodeId, snapshot.itemId, snapshot.itemIndex, snapshot.phase, session.screenReport ?? null,
+    session.companionPresence, session.companionInteractionMode, session.companion?.name]);
+}
+
+/** The turn takes its speculation if it is for this very request; any other turn discards it. */
+function takeCompanionSpeculation(session: any, source: "user" | "system", userMessage: string) {
+  const spec: CompanionSpeculation | null = session.companionSpeculation ?? null;
+  if (!spec) return null;
+  session.companionSpeculation = null;
+  const request = speculations.get(spec);
+  if (source === "user" && request && spec.matches(companionSpeculationKey(session, userMessage))) return { run: spec, request };
+  spec.discard(source === "user" ? "request_changed" : "system_turn");
+  return null;
+}
+
+/** What the companion's Claude call is given for this message: the turn and its speculation share one builder. */
+export function buildCompanionRequest(session: any, userMessage: string, source: "user" | "system" = "user") {
+  // Window the history to reduce Claude's input size and improve TTFT.
+  // Keep the last 10 messages (5 turns) — wide enough to retain active-word
+  // context across barge-ins while keeping latency acceptable.
+  const recentHistory =
+    session.conversationHistory.length > 10
+      ? session.conversationHistory.slice(-10)
+      : session.conversationHistory;
+
+  // Pin context messages at the front so they survive history truncation.
+  const pins: ModelMessage[] = [];
+  if (session.currentBoardSnapshot?.spellingSupportMode !== "stimulus_only" && session.worksheetPageFile && (session.worksheetMode || isHomeworkMode())) {
+    const imageCaption =
+      "This is the worksheet. Grade from what you see in this image.";
+    pins.push({
+      role: "user",
+      content: [
+        {
+          type: "image" as const,
+          image: session.worksheetPageFile.data,
+        },
+        {
+          type: "text" as const,
+          text: imageCaption,
+        },
+      ],
+    } as ModelMessage);
+  }
+  if (session.activeWordContext && !session.spellingLaunch && session.ctx?.sessionType !== "diag") {
+    pins.push({ role: "user", content: session.activeWordContext });
+  }
+  const historyWithPin: typeof recentHistory =
+    pins.length > 0 ? [...pins, ...recentHistory] : recentHistory;
+
+  // Prepend display state context so the AI always knows what is currently
+  // shown — prevents duplicate showCanvas calls and enables intelligent
+  // decisions about whether to update or hold the current display.
+  // On a board, the kiosk's screen report is the only description of the screen (no canvas tracker).
+  const skipLiveDisplayContext =
+    isDiagMapMode() || session.ctx?.sessionType === "diag"
+    || Boolean(session.ctx && shouldUseAdventureMapVoiceSlimToolkit({ worksheetMode: session.ctx.sessionType === "worksheet", sessionType: session.ctx.sessionType }));
+  const canvasCtx = skipLiveDisplayContext
+    ? ""
+    : session.ctx
+      ? buildCanvasContextMessage(session.ctx, {
+          turnState: session.turnSM.getState(),
+          lastChildUtterance: session.lastTranscript || null,
+          wordBuilderRound:
+            session.wbActive && session.wbRound > 0 ? session.wbRound : null,
+          activeWord: session.activeWord,
+          wordScaffoldState: session.wordScaffoldState,
+        })
+      : session.currentCanvasState
+        ? buildCanvasContext(session.currentCanvasState)
+        : "";
+  const boardCtx =
+    typeof session.buildCurrentBoardContextForTurn === "function"
+      ? session.buildCurrentBoardContextForTurn(source === "user" ? userMessage : undefined)
+      : "";
+  // Her own side-conversation clock, shared with her FaceTime calls (owner 2026-11-15).
+  const sideTalkKey = companionSideTalkKey(session.chartChildId ?? "", session.companion?.name ?? "");
+  const messageWithContext = [userMessage, boardCtx, canvasCtx, sideTalkLine(sideTalkKey)]
+    .filter(Boolean)
+    .join("\n\n");
+
+  // The final list the model gets, counted by companionToolBudget.test.ts (owner: at most 5 on the kiosk).
+  const finalTools = companionTurnTools(session);
+  const gameContextMessages: ModelMessage[] =
+    typeof session.takePendingGameContextMessages === "function" ? session.takePendingGameContextMessages() : [];
+  if (gameContextMessages.length > 0) console.log("  🎮 [companion] injecting game context into Claude call");
+  return {
+    history: historyWithPin,
+    injectedContextMessages: gameContextMessages,
+    userMessage: messageWithContext,
+    profile: { ...session.companion, systemPrompt: `${session.companion.systemPrompt}\n\n${companionSpokenTurnPrompt(session.duplexMode ?? "off")}\n\n${COMPANION_EXPRESSION_PROMPT}\n\n${companionAbilitiesLine(Object.keys(finalTools))}` },
+    tools: finalTools as Record<string, unknown>,
+  };
 }
 
 export async function runCompanionResponseForSession(
@@ -149,72 +289,10 @@ export async function runCompanionResponseForSession(
     };
 
     try {
-      // Window the history to reduce Claude's input size and improve TTFT.
-      // Keep the last 10 messages (5 turns) — wide enough to retain active-word
-      // context across barge-ins while keeping latency acceptable.
-      const recentHistory =
-        session.conversationHistory.length > 10
-          ? session.conversationHistory.slice(-10)
-          : session.conversationHistory;
-
-      // Pin context messages at the front so they survive history truncation.
-      const pins: ModelMessage[] = [];
-      if (session.currentBoardSnapshot?.spellingSupportMode !== "stimulus_only" && session.worksheetPageFile && (session.worksheetMode || isHomeworkMode())) {
-        const imageCaption =
-          "This is the worksheet. Grade from what you see in this image.";
-        pins.push({
-          role: "user",
-          content: [
-            {
-              type: "image" as const,
-              image: session.worksheetPageFile.data,
-            },
-            {
-              type: "text" as const,
-              text: imageCaption,
-            },
-          ],
-        } as ModelMessage);
-      }
-      if (session.activeWordContext && !session.spellingLaunch && session.ctx?.sessionType !== "diag") {
-        pins.push({ role: "user", content: session.activeWordContext });
-      }
-      const historyWithPin: typeof recentHistory =
-        pins.length > 0 ? [...pins, ...recentHistory] : recentHistory;
-
-      // Prepend display state context so the AI always knows what is currently
-      // shown — prevents duplicate showCanvas calls and enables intelligent
-      // decisions about whether to update or hold the current display.
-      // On a board, the kiosk's screen report is the only description of the screen (no canvas tracker).
-      const skipLiveDisplayContext =
-        isDiagMapMode() || session.ctx?.sessionType === "diag"
-        || Boolean(session.ctx && shouldUseAdventureMapVoiceSlimToolkit({ worksheetMode: session.ctx.sessionType === "worksheet", sessionType: session.ctx.sessionType }));
-      const canvasCtx = skipLiveDisplayContext
-        ? ""
-        : session.ctx
-          ? buildCanvasContextMessage(session.ctx, {
-              turnState: session.turnSM.getState(),
-              lastChildUtterance: session.lastTranscript || null,
-              wordBuilderRound:
-                session.wbActive && session.wbRound > 0 ? session.wbRound : null,
-              activeWord: session.activeWord,
-              wordScaffoldState: session.wordScaffoldState,
-            })
-          : session.currentCanvasState
-            ? buildCanvasContext(session.currentCanvasState)
-            : "";
-      const boardCtx =
-        typeof session.buildCurrentBoardContextForTurn === "function"
-          ? session.buildCurrentBoardContextForTurn(source === "user" ? userMessage : undefined)
-          : "";
-      // Her own side-conversation clock, shared with her FaceTime calls (owner 2026-11-15).
-      const sideTalkKey = companionSideTalkKey(session.chartChildId ?? "", session.companion?.name ?? "");
-      const messageWithContext = [userMessage, boardCtx, canvasCtx, sideTalkLine(sideTalkKey)]
-        .filter(Boolean)
-        .join("\n\n");
-
-      // The final list the model gets, counted by companionToolBudget.test.ts (owner: at most 5 on the kiosk).
-      const finalTools = companionTurnTools(session);
+      // One request, built once: the turn's own, or the one its speculation already sent on the early signal.
+      const speculation = takeCompanionSpeculation(session, source, userMessage);
+      const request = speculation ? speculation.request : buildCompanionRequest(session, userMessage, source);
+      const finalTools = request.tools;
 
       debugPrintClaudePreRun(session, userMessage);
       console.log(`  🎮 [companion] model_request_started model=${process.env.SUNNY_VOICE_MODEL ?? "claude-sonnet-5"}`);
@@ -222,15 +300,6 @@ export async function runCompanionResponseForSession(
       if (session.options?.sttOnly) {
         session.turnSM.onInterrupt();
         return;
-      }
-
-      const gameContextMessages =
-        typeof session.takePendingGameContextMessages === "function"
-          ? session.takePendingGameContextMessages()
-          : [];
-
-      if (gameContextMessages.length > 0) {
-        console.log("  🎮 [companion] injecting game context into Claude call");
       }
 
       const thinkingHooks =
@@ -258,12 +327,12 @@ export async function runCompanionResponseForSession(
         session.turnSM.onToken(chunk);
       };
       session.voiceLatency?.mark("model_request");
-      await runAgent({
+      await runCompanionAgent(speculation?.run ?? null, {
         source,
-        history: historyWithPin,
-        injectedContextMessages: gameContextMessages,
-        userMessage: messageWithContext,
-        profile: { ...session.companion, systemPrompt: `${session.companion.systemPrompt}\n\n${COMPANION_SPOKEN_TURN_PROMPT}\n\n${COMPANION_EXPRESSION_PROMPT}\n\n${companionAbilitiesLine(Object.keys(finalTools))}` },
+        history: request.history,
+        injectedContextMessages: request.injectedContextMessages,
+        userMessage: request.userMessage,
+        profile: request.profile,
         tools: finalTools,
         experimentalOnStepStart: thinkingHooks?.onStepStart,
         experimentalOnToolCallStart: thinkingHooks?.onToolCallStart,

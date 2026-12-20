@@ -662,28 +662,20 @@ describe("WordRadar", () => {
     expect(narrationCalls()).toHaveLength(1);
   });
 
-  it("microphone click plays current word audio in Storybook local preview", async () => {
+  it("microphone click asks the ElevenLabs narrator for the word and never the device voice", async () => {
     const speak = vi.fn();
-    const cancel = vi.fn();
-    vi.stubGlobal("speechSynthesis", { speak, cancel });
-    vi.stubGlobal(
-      "SpeechSynthesisUtterance",
-      vi.fn().mockImplementation((text: string) => ({ text })),
-    );
-    renderRadar({
-      timerSeconds: 10,
-      childId: "qa",
-      enableLocalNarrationFallback: true,
-      sendMessage: (type, payload) => console.info("[storybook:word-radar]", type, payload),
-    });
+    vi.stubGlobal("speechSynthesis", { speak, cancel: vi.fn() });
+    const sendMessage = vi.fn();
+    renderRadar({ timerSeconds: 10, childId: "qa", sendMessage });
     await startRadar();
-    speak.mockClear();
-    cancel.mockClear();
+    sendMessage.mockClear();
 
     fireEvent.click(screen.getByTestId("word-radar-mic"));
 
-    expect(cancel).toHaveBeenCalledTimes(1);
-    expect(speak).toHaveBeenCalledWith(expect.objectContaining({ text: "sun" }));
+    expect(speak).not.toHaveBeenCalled();
+    expect(sendMessage).toHaveBeenCalledWith("game_event", expect.objectContaining({
+      event: expect.objectContaining({ type: "narration_request", payload: expect.objectContaining({ word: "sun" }) }),
+    }));
   });
 
   it("Try Again button visible when canTryAgain", async () => {

@@ -2,9 +2,10 @@
  * The orb catcher's sound mix, built the way the Fable game does it (owner, 2026-11-11): three buses
  * (music quiet, effects, voice loud), music that ducks under a spoken line, decoded buffers with a little
  * pitch variation so repeats never sound copy-pasted. Sounds come from the shared /a3d/sfx library and the
- * theme pack's own files. Speech is the browser's voice in this prototype; production uses the companion's.
+ * theme pack's own files. Speech is always an ElevenLabs voice: recorded clips, or the companion's voice for a word with no clip.
  */
 
+import { playVoicedTestWord } from "../utils/voicedTestWord";
 import { getGameSfxSensory, getSharedAudioContext } from "../utils/gameSfx";
 
 export type OrbSoundMap = Record<string, string>;
@@ -261,25 +262,24 @@ export class OrbAudio {
     return beat ? (1 - beat.phase) * beat.seconds * 1000 : 0;
   }
 
+  /** Whose ElevenLabs voice says a test word that has no recorded clip. */
+  private companionId: string | undefined;
+  setCompanionVoice(companionId: string | undefined): void {
+    this.companionId = companionId;
+  }
+
   /**
-   * The device voice speaks only a test word when no recording has it (audit 2026-11-22: never a game line or cue;
-   * those are recorded announcer clips or silence).
+   * A test word with no recording, in the companion's ElevenLabs voice (never the device voice: owner rule 12/9).
+   * Never a game line or cue; those are recorded announcer clips or silence.
    */
   sayTestWord(word: string, rate?: number): void {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    try {
-      const line = new SpeechSynthesisUtterance(word);
-      line.lang = "en-US";
-      line.rate = rate ?? 1.05;
-      line.pitch = 1.15;
-      const voice = window.speechSynthesis.getVoices().find((candidate) => candidate.lang.startsWith(line.lang.slice(0, 2)));
-      if (voice) line.voice = voice;
-      line.onstart = () => this.duck(true);
-      line.onend = () => this.duck(false);
-      window.speechSynthesis.speak(line);
-    } catch (error) {
-      console.warn(" 🎮 [orb-audio] [say] [failed]", error);
-    }
+    void playVoicedTestWord({
+      companionId: this.companionId,
+      word,
+      rate,
+      onStart: () => this.duck(true),
+      onEnd: () => this.duck(false),
+    });
   }
 
   dispose(): void {

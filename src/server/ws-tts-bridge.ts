@@ -55,6 +55,8 @@ export class WsTtsBridge {
   private connectingPromise: Promise<void> | null = null;
   private hasFlushedThisTurn = false;
   private audioChunksThisTurn = 0;
+  /** Milliseconds of audio sent for the current reply (pcm_24000, 16-bit mono = 48 bytes a ms): caps what she could have heard. */
+  private audioMsThisTurn = 0;
   private requiresCompleteAudio = false;
   private speechRate = 1;
   private companionPace = 1;
@@ -83,6 +85,7 @@ export class WsTtsBridge {
       if (rateChanged || (this.playbackOwner && !warmedForThisReply)) this.stop();
       else if (this.playbackOwner) console.log(` 🎮 [session-audio] [owner] [kept-warm-socket] request=${requestId}`);
       this.audioChunksThisTurn = 0;
+      this.audioMsThisTurn = 0;
       this.audioRatesThisTurn = new Set();
     }
     this.requiresCompleteAudio = requiresAudio;
@@ -93,6 +96,11 @@ export class WsTtsBridge {
       this.browserWs.send(JSON.stringify({ type: "audio_start", ...this.playbackOwner, requiresAudio, testWord, source: activity ? "activity" : "companion" }));
     }
     console.log(` 🎮 [session-audio] [owner] [started] request=${requestId}`);
+  }
+
+  /** Audio delivered for the current reply, and which reply owns it. */
+  deliveredAudio(): { requestId?: string; ms: number } {
+    return { requestId: this.playbackOwner?.requestId, ms: Math.round(this.audioMsThisTurn) };
   }
 
   /** Elli's replies own "companion:" playback ids; game narration uses its own ids. */
@@ -429,6 +437,7 @@ export class WsTtsBridge {
     if (this.isCompanionPlayback()) this.onLatencyMark?.("tts_first_audio");
     this.browserWs.send(JSON.stringify({ type: "audio", ...this.playbackOwner, timestamp: new Date().toISOString(), speechRate: this.activeSpeechRate ?? 1, data }));
     this.audioChunksThisTurn += 1;
+    this.audioMsThisTurn += Math.floor((data.length * 3) / 4) / 48;
     (this.audioRatesThisTurn ??= new Set()).add(this.activeSpeechRate ?? 1);
   }
 

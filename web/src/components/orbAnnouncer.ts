@@ -112,7 +112,7 @@ export class OrbAnnouncer {
     return Math.max(0, (this.lastEnds.get(this.audio.has(key) ? key : `say:${spoken}`) ?? this.now()) - this.now());
   }
 
-  /** A word in the device voice, behind whatever the announcer is saying; a repeat is dropped like a clip. */
+  /** A word with no clip, in the companion's ElevenLabs voice, behind whatever the announcer is saying; a repeat is dropped like a clip. */
   private enqueueSpoken(word: string): void {
     const now = this.now();
     const id = `say:${word}`;
@@ -130,7 +130,7 @@ export class OrbAnnouncer {
     this.lastEnds.set(id, this.busyUntil);
     this.inFlightNeeds.push({ endsAt: this.busyUntil, keys: [id], replay: () => this.sayWord(word) });
     this.scheduleFloorRelease(at + SPOKEN_WORD_MS - now);
-    console.log(` 🎮 [announcer] [say] [device-voice] word=${word} inMs=${Math.round(at - now)}`);
+    console.log(` 🎮 [announcer] [say] [companion-voice] word=${word} inMs=${Math.round(at - now)}`);
   }
 
   /** One of the game's own cues in the announcer's voice ("ready" = Ready? Go!). False when the bank lacks it. */

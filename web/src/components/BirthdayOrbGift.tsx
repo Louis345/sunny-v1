@@ -78,6 +78,7 @@ export function BirthdayOrbGift({
           timeOfDay={skyMoodNow()}
           season={seasonOf(new Date())}
           companionVrmUrl={companion.vrmUrl}
+          companionId={companion.companionId}
           announcerChildId={childId}
           roll={() => 0}
           onResult={finish}

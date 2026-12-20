@@ -35,7 +35,7 @@ import { WsTtsBridge } from "./ws-tts-bridge";
 import { ServerVoiceFloor, type HeldLine } from "./voiceFloor";
 import { GameNarrationRouter, requestGameNarrationForSession } from "./gameNarrationRoute";
 import { createLoggedVoiceTurnLatency } from "./voiceTurnLatency";
-import { interruptedExchange, isBackchannel, isListeningNoise, selfEchoSource, isVerbatimEchoOfCompanion, normalizeUtterance, preAudioSpeechAction, shouldBargeIn } from "./companionTurnTaking";
+import { interruptedExchange, isBackchannel, isListeningNoise, selfEchoSource, isVerbatimEchoOfCompanion, normalizeUtterance, preAudioSpeechAction } from "./companionTurnTaking";
 
 /** Sunny's own speech (narration or a reply) can come back through the room mic this long after it played. */
 const SELF_ECHO_WINDOW_MS = 15_000;
@@ -137,6 +137,8 @@ import * as gev from "./game-event-handler";
 import { runHandleToolCall } from "./tool-call-router";
 import { runSessionStart } from "./session-bootstrap";
 import { runDirectCompanionTurnForSession, runCompanionResponseForSession } from "./companion-response-runner";
+import { dropCompanionSpeculation, duplexInterim, heardCompanionText, shadowStopsTurnHeardWhileSpeaking, speculateCompanionTurn } from "./companionDuplex";
+import type { CompanionSpeculation } from "./companionSpeculation"; import { readDuplexMode, type DuplexMode } from "../shared/duplexMode";
 import {
   hostCanvasClear,
   hostCanvasShow,
@@ -254,7 +256,10 @@ export class SessionManager {
   private lastEagerTranscriptTime = 0;
   private heldCompanionEagerTranscript: string | null = null;
   private heldCompanionEagerTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Duplex (companionDuplex.ts): her early-signal call, the duplex mode (SUNNY_DUPLEX), and her reply's playback start. */
+  public companionSpeculation: CompanionSpeculation | null = null;
   private speakingStartedAt = 0;
+  public readonly duplexMode: DuplexMode = readDuplexMode(process.env.SUNNY_DUPLEX); public companionPlayback: { requestId: string; startedAt: number } | null = null;
   private lastCanvasWasMath = false;
   /** Latest karaoke story body from canvasShow — used for optional story illustration after reading complete. */
   private lastKaraokeStoryText = "";
@@ -792,7 +797,6 @@ export class SessionManager {
     }
     if (state.assessmentMode === true || state.practiceCapture === true) {
       this.spellingAssessmentHistory ??= new Map();
-      const itemId = String(state.itemId ?? "");
       this.spellingAssessment = gev.bindSpellingAssessment({ state, cycle: getChildChart(this.chartChildId).learningCycle,
         current: this.spellingAssessment, history: this.spellingAssessmentHistory, launch:this.spellingLaunch });
       const assessment=this.spellingAssessment;
@@ -1338,7 +1342,7 @@ export class SessionManager {
     const stateBefore = this.turnSM.getState();
     const interrupted = this.inFlightReply;
     this.inFlightReply = null;
-    if (cause === "child_speech") this.conversationHistory.push(...interruptedExchange(interrupted, this.turnSM.spokenText(), stateBefore));
+    if (cause === "child_speech") this.conversationHistory.push(...interruptedExchange(interrupted, heardCompanionText(this), stateBefore));
     this.turnSM.onInterrupt();
     auditLog("turn", {
       action: "barge_in",
@@ -1617,13 +1621,8 @@ export class SessionManager {
       // A bare start-of-speech sound no longer stops Elli; real words in the live transcript do (onInterim).
       onStartOfTurn: () => {},
       onEagerEndOfTurn: (transcript: string) => this.handleFluxEndOfTurn(transcript, "eager"),
-      onTurnResumed: () => this.clearHeldCompanionEagerTranscript("turn_resumed"),
-      onInterim: (text) => {
-        this.send("interim", { text });
-        // Same gate as a final transcript: only speech the open companion conversation would answer may stop Elli.
-        const companionWouldAnswer = this.companionPresence === "summoned" && this.companionInteractionMode === "conversation" && !this.options?.sttOnly && !this.suppressTranscripts;
-        if (companionWouldAnswer && this.turnSM.getState() === "SPEAKING" && shouldBargeIn({ interim: text, companionSpoken: this.turnSM.spokenText(), speakingForMs: Date.now() - this.speakingStartedAt })) this.bargeIn("child_speech");
-      },
+      onTurnResumed: () => { this.clearHeldCompanionEagerTranscript("turn_resumed"); dropCompanionSpeculation(this, "turn_resumed"); },
+      onInterim: (text) => { this.send("interim", { text }); duplexInterim(this, text); },
       onEndOfTurn: (transcript) => this.handleFluxEndOfTurn(transcript, "final"),
       onError: (err) => {
         this.debugRecorder.recordError("Deepgram error", err);
@@ -1642,6 +1641,7 @@ export class SessionManager {
   ): void {
     const normalized = transcript.toLowerCase().trim();
     if (!normalized) return;
+    if (shadowStopsTurnHeardWhileSpeaking(this, transcript, source)) return;
 
     if (source === "eager") {
       // A call or game only listens: a pause mid-turn is not her finished turn, so it waits for the real end (12/2 call).
@@ -1679,7 +1679,7 @@ export class SessionManager {
     }
 
     this.voiceLatency?.startTurn("final");
-    this.handleEndOfTurn(transcript).catch(console.error);
+    this.handleEndOfTurn(transcript).catch(console.error).finally(() => dropCompanionSpeculation(this, "not_adopted"));
   }
 
   private clearHeldCompanionEagerTranscript(reason: string): void {
@@ -1701,6 +1701,7 @@ export class SessionManager {
     this.heldCompanionEagerTranscript = transcript;
     this.voiceLatency?.noteEagerHeld();
     console.log("  🎮 [transcript] [eager-buffered] reason=companion_conversation");
+    speculateCompanionTurn(this, transcript);
     this.heldCompanionEagerTimer = setTimeout(() => {
       const held = this.heldCompanionEagerTranscript;
       this.heldCompanionEagerTimer = null;
@@ -1715,7 +1716,7 @@ export class SessionManager {
       this.voiceLatency?.startTurn("eager_promoted");
       this.handleEndOfTurn(held).catch((error: unknown) => {
         console.error("  🔴 [transcript] eager promotion failed:", error);
-      });
+      }).finally(() => dropCompanionSpeculation(this, "not_adopted"));
     }, 750);
   }
 
