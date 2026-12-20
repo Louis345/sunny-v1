@@ -23,7 +23,8 @@ import express, { type Express, type Request, type Response } from "express";
 import fs from "fs";
 import path from "path";
 import { spawn } from "child_process";
-import { ELLI, MATILDA } from "../companions/loader";
+import { companionForSession, type ChildName as SessionChildName } from "../companions/loader";
+import { readChildrenConfig } from "../profiles/childrenConfig";
 import { generateStoryImage } from "../utils/generateStoryImage";
 import { generateStoryVideo } from "../utils/generateStoryVideo";
 import { buildProfile } from "../profiles/buildProfile";
@@ -364,12 +365,10 @@ import type { ConfirmedReturnedWorkItem } from "../engine/longitudinalLearning";
 import { currentBoardInstance } from "../engine/learningBoardInstances";
 import { pronounceForTts } from "./ttsPronunciation";
 
-const companions = {
-  Ila: ELLI,
-  Reina: MATILDA,
-} as const;
-
-type ChildName = keyof typeof companions;
+type ChildName = Exclude<SessionChildName, "creator">;
+/** The children on the picker: every child in the config but the creator kiosk. */
+const pickerChildren = (): ChildName[] => Object.keys(readChildrenConfig().childCompanionIds)
+  .map((id) => id.charAt(0).toUpperCase() + id.slice(1)).filter(isValidChild);
 
 export function learningRouteShouldPersist(
   runtime = resolveSunnyRuntimeConfig(process.env),
@@ -1988,7 +1987,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
 
   app.get("/api/companions", async (_req: Request, res: Response) => {
     const rows = await Promise.all(
-      Object.entries(companions).map(async ([childName, config]) => {
+      pickerChildren().map(async (childName) => {
         const profile = await buildProfile(childName.toLowerCase());
         const ui = profile?.ui as { accentColor?: string; accentBg?: string } | undefined;
         let chartCompanionId: string | undefined;
@@ -2002,16 +2001,13 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
             ` 🎮 [companion-picker] [chart_identity] [fallback] child=${childName.toLowerCase()} reason=${error instanceof Error ? error.message : String(error)}`,
           );
         }
+        // The same lookup her session uses: the row can never show one companion while another one talks.
+        const companionMetadata = companionForSession(childName, chartCompanionId ?? "");
         const identity = companionPickerIdentity({
-          legacyName: config.name,
+          legacyName: companionMetadata.name,
           chartCompanionId,
           chartDisplayName,
         });
-        const companionMetadata = identity.companionId === "elli"
-          ? ELLI
-          : identity.companionId === "matilda"
-            ? MATILDA
-            : config;
         return {
           childName,
           companionName: identity.companionName,

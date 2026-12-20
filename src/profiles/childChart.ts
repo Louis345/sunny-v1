@@ -523,7 +523,7 @@ export function getChildChart(childIdRaw: string, opts: ChildChartOptions | Spel
   const boardDesignHistory = readBoardDesignHistory(childId, { rootDir });
   let cycleProjection: ReturnType<typeof projectLearningCycle> | null = null;
   if (learningCycle) {
-    try { cycleProjection = projectLearningCycle(learningCycle,{presentationPlan:directActiveSessionPlan ?? legacySelectedActiveSessionPlan}); }
+    try { cycleProjection = projectLearningCycle(learningCycle,{presentationPlan:directActiveSessionPlan ?? legacySelectedActiveSessionPlan,companion:{id:companion.presetId,name:companion.displayName}}); }
     catch(error) {
       if (!(error instanceof Error) || !error.message.startsWith('board_definition_missing:')) throw error;
       console.warn(` 🎮 [child-chart] [historical-board] [definition-missing] homework=${learningCycle.homeworkId}`);
