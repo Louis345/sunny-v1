@@ -149,6 +149,14 @@ export const schemas = {
         coversThroughTurnId: text.nullable(), coversThroughAt: instant.nullable(), importedFrom: text.optional(), memory: z.record(z.string(), z.unknown()) }),
     'companion.name_given': z.strictObject({ companionId: text, name: z.string().trim().min(1).max(60), kind: z.enum(['nickname', 'role']), childWords: text.optional(), givenAt: instant }),
     'companion.game_result': z.strictObject({ companionId: text, activityId: z.string().trim().min(1).max(60), result: z.enum(['child_win', 'companion_win', 'draw']), at: instant }),
+    // The tutor's own record (INSPECT-01, owner 2026-12-21): the skill it picked to teach and the untaught comparison, each
+    // code-written check it gave (blind, mastery or retention) and each practice answer. Checks are the neutral test of
+    // whether she learned; practice answers are practice and never a check.
+    'tutor.skills_picked': z.strictObject({ runId: text, taught: text, control: text, why: text.nullable() }),
+    'tutor.check_taken': z.strictObject({ skill: text, checkpoint: text, runId: text, kind: z.enum(['blind', 'mastery', 'retention']),
+        right: z.number().int().min(0), total: z.number().int().min(0), nearRight: z.number().int().min(0).nullable(), farRight: z.number().int().min(0).nullable(), outcome: text.nullable() }),
+    'tutor.practice_answer': z.strictObject({ runId: text, setId: text, itemId: text, skill: text, reviewId: text.nullable(), transfer: text.nullable(),
+        prompt: z.string().max(4096).nullable(), response: z.string().max(4096).nullable(), correct: z.boolean() }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -175,6 +183,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner'],
     'board.seen': ['system'],
     'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'],
+    'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -277,6 +286,9 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'companion.memory_summarized': key = p.summaryId; break;
         case 'companion.name_given': key = [p.companionId, p.name, p.givenAt]; break;
         case 'companion.game_result': key = [p.companionId, p.activityId, p.at]; break;
+        case 'tutor.skills_picked': key = [p.runId, p.taught, p.control]; break;
+        case 'tutor.check_taken': key = [p.skill, p.checkpoint]; break;
+        case 'tutor.practice_answer': key = [p.setId, p.itemId]; break;
     }
     return eventId(type, key);
 }

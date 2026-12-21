@@ -3,6 +3,7 @@ import path from "path";
 import { resolveContextRoot } from "../utils/contextRoot";
 import type { BonusState } from "./bonusPhase";
 import { upgradeBonusState } from "./retention";
+import { backfillTutorChart, mirrorTutorEvent } from "./tutorChart";
 
 /**
  * The bonus keeps its own small record per child, beside her other files: state.json (current cycle),
@@ -32,8 +33,10 @@ export function writeBonusState(state: BonusState, contextRoot?: string): void {
 export function appendBonusEvent(childId: string, event: Record<string, unknown>, contextRoot?: string): void {
   const dir = bonusDir(childId, contextRoot);
   fs.mkdirSync(dir, { recursive: true });
-  fs.appendFileSync(path.join(dir, "events.ndjson"), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
+  const row = { at: new Date().toISOString(), ...event };
+  fs.appendFileSync(path.join(dir, "events.ndjson"), `${JSON.stringify(row)}\n`);
   console.log(` 🎮 [bonus] [event] [recorded] child=${childId} type=${String(event.type)}`);
+  mirrorTutorEvent(childId, row); // her chart gets the learning facts (INSPECT-01); never throws
 }
 
 /** The bonus event log, oldest first; an unreadable line is skipped and logged, never fatal. */
@@ -58,4 +61,10 @@ export function writeLesson(childId: string, bonusId: string, html: string, cont
   const file = lessonPath(childId, bonusId, contextRoot);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, html);
+}
+
+// Her earlier tutor history into her chart, once (INSPECT-01 step 2):  npx tsx src/bonus/bonusStore.ts --backfill-chart <childId>
+if (require.main === module && process.argv[2] === "--backfill-chart" && process.argv[3]) {
+  const childId = process.argv[3].toLowerCase();
+  backfillTutorChart(childId, readBonusEvents(childId));
 }

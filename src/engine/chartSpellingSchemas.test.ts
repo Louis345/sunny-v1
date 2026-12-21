@@ -45,6 +45,9 @@ const samples: Record<FactType, Record<string, unknown>> = {
     'companion.memory_summarized': { summaryId: 'elli:compaction:1', companionId: 'elli', source: 'compaction', revision: 1, coversThroughTurnId: 't1', coversThroughAt: '2026-12-03T15:00:00.000Z', memory: { lastSessionSummary: 'Kites.' } },
     'companion.name_given': { companionId: 'elli', name: 'Captain Sprout', kind: 'nickname', givenAt: '2026-12-03T15:00:00.000Z' },
     'companion.game_result': { companionId: 'elli', activityId: 'tic-tac-toe', result: 'child_win', at: '2026-12-03T15:00:00.000Z' },
+    'tutor.skills_picked': { runId: 'r1', taught: 'division-facts', control: 'rounding', why: 'her record' },
+    'tutor.check_taken': { skill: 'rounding', checkpoint: 'day7', runId: 'r1', kind: 'blind', right: 7, total: 10, nearRight: 5, farRight: 2, outcome: null },
+    'tutor.practice_answer': { runId: 'r1', setId: 's1', itemId: 's1-1', skill: 'rounding', reviewId: null, transfer: 'near', prompt: 'Round 47 to the nearest ten', response: '50', correct: true },
     'session.ended': { sessionId: 's', startedAt: '2026-12-03T15:00:00.000Z', endedAt: '2026-12-03T15:30:00.000Z', durationMs: 1800000, how: 'ended_normally', result: 'completed', minutes: null, stops: { played: 2, completed: 1 }, companionLatency: { count: 0, p50Ms: null, p90Ms: null } },
 };
 describe.each(Object.entries(samples) as [
