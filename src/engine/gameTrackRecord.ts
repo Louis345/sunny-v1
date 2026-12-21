@@ -66,16 +66,18 @@ export function gameTrackRecord(cycle: LearningCycleRecordV2, opts: Pick<Learnin
 export type ShelfGame = { ref: string; title: string; homeworkId: string; playedOn: string; answerForm: string; answers: number; right: number; firstTries: FirstTries; latestVerdict?: string };
 
 /** Her shelf (contract 64): the games Sunny built for her that she played on her earlier homework in this subject,
- * as a view over her own cycles, never her twin's. Her finished Quest and Boss games join it (owner, 2026-12-07) and may
+ * as a view over her own cycles, never her twin's. A game the Planner's latest verdict retired, or a parent retired, is left off; code never retires one. Her finished Quest and Boss games join it (owner, 2026-12-07) and may
  * come back on any stop (FREE-01, owner 2026-12-15). Code lists; the Planner chooses. A game is named
  * `<homeworkId>/<nodeId>`. */
-export function shelfFrom(cycles: LearningCycleRecordV2[], current: { childId: string; homeworkId: string; domain?: string }): ShelfGame[] {
+export function shelfFrom(cycles: LearningCycleRecordV2[], current: { childId: string; homeworkId: string; domain?: string }, parentRetired: ReadonlySet<string> = new Set()): ShelfGame[] {
   return cycles.filter(cycle => cycle.childId === current.childId && cycle.homeworkId !== current.homeworkId && (cycle.domain ?? "") === (current.domain ?? ""))
     .flatMap(cycle => {
       const notes = new Map<string, GameNote>();
       for (const decision of cycle.decisionHistory ?? []) for (const note of decision.gameNotes ?? []) notes.set(note.nodeId, note);
       return cycle.nodes.filter(node => node.state === "completed" && node.implementationType === "generated-game" && node.artifactBinding?.localArtifactPath
-        && node.role !== "mystery")
+        && node.role !== "mystery"
+        // A retired game has no standing (INSPECT-01): the Planner's latest verdict on it, or a parent's retirement in her chart.
+        && normalizeGameVerdict(notes.get(node.nodeId)?.verdict) !== "retire" && !parentRetired.has(`${cycle.homeworkId}/${node.nodeId}`))
         .map(node => {
           const answers = cycle.observations.filter(row => observationNode(cycle, row)?.nodeId === node.nodeId && typeof row.result?.correct === "boolean");
           const note = notes.get(node.nodeId);

@@ -155,6 +155,14 @@ export const schemas = {
     // The owner opened one face-off for her before her bar was full. His grant; it never changes her reps or her bar.
     'companion.face_off_granted': z.strictObject({ offerId: text, by: z.enum(['owner']), at: instant }),
     'companion.face_off': z.strictObject({ offerId: text, currentId: text, challengerId: text, winnerId: text, starsCurrent: z.number().int().min(0).max(9), starsChallenger: z.number().int().min(0).max(9), at: instant }),
+    // The tutor's own record (INSPECT-01, owner 2026-12-21): the skill it picked to teach and the untaught comparison, each
+    // code-written check it gave (blind, mastery or retention) and each practice answer. Checks are the neutral test of
+    // whether she learned; practice answers are practice and never a check.
+    'tutor.skills_picked': z.strictObject({ runId: text, taught: text, control: text, why: text.nullable() }),
+    'tutor.check_taken': z.strictObject({ skill: text, checkpoint: text, runId: text, kind: z.enum(['blind', 'mastery', 'retention']),
+        right: z.number().int().min(0), total: z.number().int().min(0), nearRight: z.number().int().min(0).nullable(), farRight: z.number().int().min(0).nullable(), outcome: text.nullable() }),
+    'tutor.practice_answer': z.strictObject({ runId: text, setId: text, itemId: text, skill: text, reviewId: text.nullable(), transfer: text.nullable(),
+        prompt: z.string().max(4096).nullable(), response: z.string().max(4096).nullable(), correct: z.boolean() }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -178,9 +186,10 @@ export const actors: Record<FactType, readonly string[]> = {
     'document.page_read': ['system'], 'paper.question': ['system'], 'school.date_noted': ['system'],
     'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
     'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
-    'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner'],
+    'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner', 'parent'],
     'board.seen': ['system'],
     'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'], 'companion.assigned': ['system'], 'companion.face_off': ['system'], 'companion.face_off_granted': ['system'],
+    'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -286,6 +295,9 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'companion.assigned': key = [p.companionId, p.at]; break;
         case 'companion.face_off': key = p.offerId; break;
         case 'companion.face_off_granted': key = p.offerId; break;
+        case 'tutor.skills_picked': key = [p.runId, p.taught, p.control]; break;
+        case 'tutor.check_taken': key = [p.skill, p.checkpoint]; break;
+        case 'tutor.practice_answer': key = [p.setId, p.itemId]; break;
     }
     return eventId(type, key);
 }

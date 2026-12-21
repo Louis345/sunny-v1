@@ -82,3 +82,31 @@ export function mirrorGameLibrary(before: Cycle, after: Cycle): void {
     console.error(` 🎮 [session-ledger] [write] [failed] child=${after.childId} what=game-library reason=${error instanceof Error ? error.message : String(error)}`);
   }
 }
+
+/** A parent retires one of her games (INSPECT-01: an approved order from the monthly inspection). `ref` is `<homeworkId>/<nodeId>`.
+ * One row as the parent's, written once; false when it was already there or she has no chart. */
+export function retireGame(childId: string, ref: string, why: string): boolean {
+  const cut = ref.indexOf("/"), homeworkId = ref.slice(0, cut).trim(), nodeId = ref.slice(cut + 1).trim();
+  if (cut < 1 || !homeworkId || !nodeId || !why.trim()) throw new Error("retire_game_ref");
+  const payload = { homeworkId, nodeId, why: why.trim() };
+  const written = withLedgerChart(childId, "game-retired", db => {
+    if (db.sql.prepare("SELECT 1 FROM events WHERE event_id=?").get(factId("game.retired", payload))) return false;
+    recordFact(db, "game.retired", payload, { actor: "parent" });
+    return true;
+  }) ?? false;
+  console.log(` 🎮 [game-library] [retired] [${written ? "ok" : "unchanged"}] child=${childId} game=${ref} by=parent`);
+  return written;
+}
+
+/** The games a parent retired, as `<homeworkId>/<nodeId>`, for her shelf. The Planner's own retirements stay on its
+ * verdicts, where a later verdict can bring a game back. Empty when she has no chart. */
+export function retiredGames(childId: string): Set<string> {
+  return withLedgerChart(childId, "game-retired-read", db => new Set((db.sql.prepare("SELECT payload FROM events WHERE type='game.retired' AND actor='parent'").all() as Array<{ payload: string }>)
+    .map(row => { const p = JSON.parse(row.payload) as Payloads["game.retired"]; return `${p.homeworkId}/${p.nodeId}`; }))) ?? new Set();
+}
+
+// A parent's retirement, by hand:  npx tsx src/chart/gameLibrary.ts --retire <childId> <homeworkId>/<nodeId> "<why>"
+if (require.main === module && process.argv[2] === "--retire") {
+  try { retireGame(String(process.argv[3] ?? "").toLowerCase(), String(process.argv[4] ?? ""), String(process.argv[5] ?? "")); }
+  catch (error) { console.error(` 🎮 [game-library] [retired] [failed] reason=${error instanceof Error ? error.message : String(error)}`); process.exitCode = 1; }
+}

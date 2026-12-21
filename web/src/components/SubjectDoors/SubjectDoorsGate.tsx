@@ -13,7 +13,7 @@ import { DoorPortal, placePortal, type PortalView } from "./DoorPortal";
 import { CALM_LAND_S, CROSSFADE_MS, LAND_S, TRIP_LIMIT_MS, type DoorClaim } from "./doorTrip";
 import { SubjectHallway, TestBar, hallwayDraws3D, type HallwayCompanion } from "./SubjectHallway";
 import { chainsGone, doorChains, rememberDoorChains } from "./doorChains";
-import { playCurtain } from "../../bonus/curtain";
+import { playCurtain } from "../../utils/prizeCurtain";
 
 import { SUBJECT_DOOR_OPENED_EVENT } from "../../utils/subjectDoorEvents";
 

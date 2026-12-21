@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CallGamePlayer } from "../components/CallGamePlayer";
 import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
 import type { TutorScreen } from "../utils/kioskScreenReport";
-import { loadCurtain, playCurtain as playSharedCurtain } from "./curtain";
+import { loadCurtain, playCurtain as playSharedCurtain } from "../utils/prizeCurtain";
 import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForToday, doorAction, lessonOf, masteryCurtain, practiceAnswer, prizeGame, shouldPlayPrizeCeremony, tutorDoorLook, type BonusView, type SessionDone } from "./bonusFlow";
 
 /**
