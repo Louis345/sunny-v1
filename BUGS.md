@@ -1,3 +1,15 @@
+## 2026-12-21 — A closed lid killed builds, and the one rebuild was spent asleep (fixed: `fix/recover-after-sleep`)
+
+A closed lid sleeps the kiosk Mac whatever `caffeinate` asks for (REL-05). Two games on a board died that way, and their one
+automatic rebuild ran in the few seconds the Mac wakes with the lid closed, so it died too and the games stayed dead.
+Unfinished work was picked up only at a server start, never at a wake.
+- **Why a human caught it:** he saw a board skip two games. **Why the logs did not:** they said a socket timed out, never
+  that the computer had slept. **Why the lab missed it:** no test ever let the wall clock jump.
+- **Invariant:** `src/engine/machineSleep.test.ts`, "slept through" in `src/engine/canonicalProgressionGenerator.test.ts`, and
+  "after the machine wakes" in `src/server/blockedBoardRetryAtSessionStart.test.ts`.
+- **Open, not fixed here:** the first-board math worker runs in its own process and has no sleep watch; parent alerts reach a
+  phone only when `SUNNY_PARENT_ALERT_URL` is set.
+
 ## 2026-12-21 — Found while building the big door's chains and the Planner's count (open; none fixed in that branch)
 
 Logged per Law 3; each is its own change.

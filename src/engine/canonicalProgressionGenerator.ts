@@ -24,6 +24,7 @@ import {
   CUT_OFF_STOP_REASON,
   MAX_STOP_REBUILD_TRIES,
   NOT_SENT_FAILURE,
+  SLEPT_FAILURE,
   paidStopRebuilds,
   LOST_BIND_STOP_REASON, REFUSED_STOP_REASON, OWNER_REBUILD_STOP_REASON,
   getLearningCycle,
@@ -34,8 +35,9 @@ import {
   type LearningCycleRepositoryOptions,
 } from "./learningCycleRepository";
 import { waitForProviderNetwork } from "./providerNetwork";
+import { machineSleep } from "./machineSleep";
 import { raiseParentAlert } from "./sunnyHealth";
-import { currentBoardInstance, preparingBoardInstance } from "./learningBoardInstances";
+import { currentBoardInstance, plainStopFailure, preparingBoardInstance } from "./learningBoardInstances";
 import { bindSavedSpellingGame, gameProblems, prepareGeneratedSpellingGame, replaySourceFor, type SpellingGameClient } from "./spellingGameBuilder";
 import { LIBRARY_GAMES, libraryGameHtml } from "./libraryGames";
 
@@ -662,6 +664,7 @@ export async function retryCutOffStop(
     }
     const pending = current.nodes.find(candidate => candidate.nodeId === input.nodeId)!;
     let failure = "";
+    const startedAt = Date.now();
     try {
       log(action, "building", builtIn ? "attempts=1 paid=false binds=built-in" : lostBind ? "attempts=1 paid=false binds=saved-build" : "attempts=1 paid=true");
       const next = pending.libraryGame ? bindLibraryGame(current, pending, opts)
@@ -673,6 +676,7 @@ export async function retryCutOffStop(
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);
       current = getLearningCycle(input.childId, input.homeworkId, opts)!;
+      if (failure.startsWith("provider_outcome_uncertain:") && !NOT_SENT_FAILURE.test(failure) && machineSleep.sleptSince(startedAt)) failure += SLEPT_FAILURE;
     }
     if (failure) {
       current = transitionLearningCycle(input.childId, input.homeworkId, current.revision, { type: "not_ready_paid_retry_failed", nodeId: input.nodeId, reason: failure }, opts);
@@ -744,13 +748,28 @@ export async function rebuildBoundGameStop(
 /**
  * Owner, 2026-11-25: "it's just a game that fails and it needs to be repaired". Each stop on her current board whose
  * build was refused, cut off, or lost its bind is rebuilt once, by itself, through the same routine a person ran before.
- * A stop already rebuilt once waits for a person. A repair that fails leaves one Not ready portal; the board still plays.
+ * A stop already rebuilt once waits for a person, unless the computer slept through that rebuild (2026-12-21): then once
+ * more, awake. A repair that fails leaves one Not ready portal; the board still plays.
  */
+const repairsRunning = new Set<string>();
 export async function autoRepairNotReadyStops(
   input: { childId: string; homeworkId: string; client?: SpellingGameClient },
   opts: LearningCycleRepositoryOptions = {},
   retry: typeof retryCutOffStop = retryCutOffStop,
-  network: () => Promise<boolean> = waitForProviderNetwork,
+  network: () => Promise<boolean> = () => machineSleep.untilAwake().then(() => waitForProviderNetwork()),
+): Promise<void> {
+  // A wake and a finished board can both ask for the same repair; the one already running does it.
+  const running = `${opts.rootDir ?? ""}:${input.childId}:${input.homeworkId}`;
+  if (repairsRunning.has(running)) return console.log(` 🎮 [board] [auto-repair] [already-running] child=${input.childId} homework=${input.homeworkId}`);
+  repairsRunning.add(running);
+  try { await repairNotReadyStops(input, opts, retry, network); } finally { repairsRunning.delete(running); }
+}
+
+async function repairNotReadyStops(
+  input: { childId: string; homeworkId: string; client?: SpellingGameClient },
+  opts: LearningCycleRepositoryOptions,
+  retry: typeof retryCutOffStop,
+  network: () => Promise<boolean>,
 ): Promise<void> {
   const repairable = (cycle: LearningCycleRecordV2 | null, nodeId?: string) => {
     if (!cycle?.boards?.length) return [];
@@ -758,7 +777,7 @@ export async function autoRepairNotReadyStops(
     return cycle.nodes.filter(node => (!nodeId || node.nodeId === nodeId) && onBoard.includes(node.nodeId) && !node.artifactBinding
       && [CUT_OFF_STOP_REASON, LOST_BIND_STOP_REASON, REFUSED_STOP_REASON].some(prefix => node.notReadyReason?.startsWith(prefix))
       // One paid rebuild by itself; one that was never sent (no network) was free and does not count (2026-12-02).
-      && (({ paid, tries }) => paid < 1 && tries < MAX_STOP_REBUILD_TRIES)(paidStopRebuilds(cycle, node.nodeId)));
+      && (({ paid, tries }) => paid < (node.notReadyReason?.endsWith(SLEPT_FAILURE) ? 2 : 1) && tries < MAX_STOP_REBUILD_TRIES)(paidStopRebuilds(cycle, node.nodeId)));
   };
   for (const first of repairable(getLearningCycle(input.childId, input.homeworkId, opts))) {
     // Bounded: each pass is one rebuild; a never-sent one goes again only after the network is back.
@@ -775,10 +794,11 @@ export async function autoRepairNotReadyStops(
         .catch((error: unknown) => ({ rebuilt: false, failure: error instanceof Error ? error.message : String(error) }));
       console.log(` 🎮 [board] [auto-repair] [${result.rebuilt ? "rebuilt" : "still-not-ready"}] child=${input.childId} homework=${input.homeworkId} node=${node.nodeId}${result.failure ? ` reason=${result.failure.slice(0, 160)}` : ""}`);
       if (result.rebuilt) break;
-      if (!NOT_SENT_FAILURE.test(result.failure ?? "")) {
+      const sleptThrough = result.failure?.endsWith(SLEPT_FAILURE) && repairable(getLearningCycle(input.childId, input.homeworkId, opts), node.nodeId).length > 0;
+      if (!sleptThrough && !NOT_SENT_FAILURE.test(result.failure ?? "")) {
         // Owner 2026-12-02: a lost stop shortens her session; he hears about it, not just the log.
         await raiseParentAlert({ childId: input.childId, kind: "stop_lost",
-          text: `"${node.title}" on her ${input.homeworkId} board could not be built after its repair, so her path skips it. Reason: ${(result.failure ?? "unknown").slice(0, 160)}` }, { rootDir: opts.rootDir })
+          text: `"${node.title}" on her ${input.homeworkId} board could not be built after its repair, so her path skips it. Reason: ${plainStopFailure(result.failure ?? "unknown").plain}.` }, { rootDir: opts.rootDir })
           .catch((error: unknown) => console.error(` 🎮 [board] [auto-repair] [alert-failed] node=${node.nodeId} reason=${error instanceof Error ? error.message : String(error)}`));
         break;
       }

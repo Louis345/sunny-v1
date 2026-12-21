@@ -333,6 +333,7 @@ export type SystemBlockedStop = { nodeId: string; title: string; game: string; c
 export type BoardDelivery = { boardId: string; number: number; kind: LearningBoardKind; publishedAt: string; planned: number; delivered: number; systemBlocked: number; stops: SystemBlockedStop[] };
 
 const PLAIN_STOP_FAILURES: Array<[RegExp, string]> = [
+  [/: the computer was asleep$/, "the computer was asleep (the lid was closed) while it was being built"],
   [/provider_outcome_uncertain/, "its build was cut off before it finished (the kiosk restarted or the connection dropped)"],
   [/learning_cycle_revision_conflict/, "its finished game was not saved because another save landed at the same moment"],
   [/generated_game_problems/, "the built game still failed Sunny's checks after the repair round"],

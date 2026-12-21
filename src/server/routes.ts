@@ -169,7 +169,7 @@ export function runStartupRecovery(): void {
 }
 
 /** Resume each outstanding successor decision or preparation once after restart; checkpoints prevent repeat paid calls. */
-export function resumeSuccessorBoards(options: { force?: boolean } = {}): void {
+export function resumeSuccessorBoards(options: { force?: boolean; afterSleep?: boolean } = {}): void {
   if (process.env.VITEST && !options.force) return;
   for (const childId of startupRecoveryChildIds()) {
     const cyclesDir = childCyclesDir(childId, "cycles");
@@ -179,6 +179,12 @@ export function resumeSuccessorBoards(options: { force?: boolean } = {}): void {
     for (const file of fs.readdirSync(cyclesDir).filter((name) => name.endsWith(".json"))) {
       const homeworkId = file.replace(/\.json$/, "");
       try {
+        // After sleep this server still holds its own running decisions and builds: only what already stopped is picked up.
+        const slept = options.afterSleep ? getLearningCycle(childId, homeworkId) : undefined;
+        if (options.afterSleep && slept?.lifecycle !== "blocked") {
+          if (slept?.boards?.length && !preparingBoardInstance(slept) && !mathGenerationWorkerRunning({ childId, homeworkId })) repairUnfinishedStopsAtStartup(childId, homeworkId, current);
+          continue;
+        }
         const closed = closeStuckFinishedBoard(childId, homeworkId);
         const cycle = isStartupResumableHomework(homeworkId, current) ? retryCutOffDecisionAtStart(closed, "startup") : closed;
         const action = cycle ? successorResumeAction(cycle) : null;
@@ -195,6 +201,24 @@ export function resumeSuccessorBoards(options: { force?: boolean } = {}): void {
       }
     }
   }
+}
+
+/** The lid was closed and is open again: tell the parent in plain words if her work was cut off, and pick it up (2026-12-21). */
+export async function recoverAfterSleep(report: SleepReport, resume: typeof resumeSuccessorBoards = resumeSuccessorBoards): Promise<void> {
+  console.log(` 🎮 [kiosk] [wake-recovery] [start] slept_minutes=${report.minutes}`);
+  for (const childId of startupRecoveryChildIds()) {
+    const homeworkIds = Object.entries(chartCurrentHomeworkByDomain(childId) ?? {});
+    for (const [subject, homeworkId] of homeworkIds) {
+      const cycle = getLearningCycle(childId, homeworkId);
+      const board = cycle?.boards?.length ? currentBoardInstance(cycle).nodeIds : [];
+      const cutOff = cycle && (cycle.lifecycle === "blocked" || preparingBoardInstance(cycle)
+        || cycle.nodes.some(node => board.includes(node.nodeId) && !node.artifactBinding && node.notReadyReason?.startsWith(CUT_OFF_STOP_REASON)));
+      if (cutOff) await raiseParentAlert({ childId, kind: "kiosk_slept",
+        text: `The computer was asleep for about ${report.minutes} minutes while ${childId}'s ${subject} board was unfinished. It is awake and Sunny is checking the board now. Keep the lid open until it is ready.` },
+        { once: `slept:${homeworkId}:${report.to.toISOString()}` });
+    }
+  }
+  resume({ afterSleep: true });
 }
 
 /** Her current homework's board picks up any stop whose build was cut off; an old homework is never rebuilt. */
@@ -343,7 +367,7 @@ import type { SunnyRuntimeOverrides } from "../shared/runtimeConfig";
 import { resolveSunnyRuntimeConfig } from "../shared/runtimeConfig";
 import { arcadeClockForChild, callClockForChild, reconcileCompanionCareCurrencyAward, lookChosenAt, purchaseForChild, setWearingForChild, showroomCallClockFacts, spendArcadeMinuteForChild, spendCallMinuteForChild, walletForChild } from "./currencyAward";
 import { companionPickerIdentity } from "./companionPickerRows";
-import { closeStuckFinishedBoard, isSpellingPracticeContinuation } from "../engine/learningCycleRepository";
+import { CUT_OFF_STOP_REASON, closeStuckFinishedBoard, isSpellingPracticeContinuation } from "../engine/learningCycleRepository";
 import { advanceCanonicalCycleFromEvidence, retryCutOffDecisionAtStart, pageTimeFromKiosk, recordCanonicalLateTries, recordCanonicalNodeCompletion, recordSpellingDiscoveryAttempt } from "../engine/learningCycleRuntime";
 import { getActiveVoiceSessionManagerForChild, getVoiceSessionManagerForChildSession } from "./voice-session-registry";
 import { autoRepairNotReadyStops, prepareSuccessorBoard } from "../engine/canonicalProgressionGenerator";
@@ -364,7 +388,9 @@ import {
   listReturnedWorkAssignments,
 } from "../engine/returnedWorkPipeline";
 import type { ConfirmedReturnedWorkItem } from "../engine/longitudinalLearning";
-import { currentBoardInstance } from "../engine/learningBoardInstances";
+import { currentBoardInstance, preparingBoardInstance } from "../engine/learningBoardInstances";
+import { mathGenerationWorkerRunning } from "../engine/adaptiveMathDiscovery";
+import type { SleepReport } from "../engine/machineSleep";
 import { pronounceForTts } from "./ttsPronunciation";
 
 type ChildName = Exclude<SessionChildName, "creator">;

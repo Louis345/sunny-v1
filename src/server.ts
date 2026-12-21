@@ -11,7 +11,7 @@ import cors from "cors";
 import path from "path";
 import { createServer } from "http";
 import { WebSocketServer } from "ws";
-import { runStartupRecovery, setupRoutes } from "./server/routes";
+import { recoverAfterSleep, runStartupRecovery, setupRoutes } from "./server/routes";
 import { registerBonusRoutes } from "./bonus/bonusRoutes";
 import { handleWsConnection } from "./server/ws-handler";
 import { openKioskCharts } from "./chart/kioskLifecycle";
@@ -23,6 +23,7 @@ import { recoverUnendedSessions } from "./server/sessionLedger";
 import { usageContextMiddleware } from "./server/usageContext";
 import { defaultSessionLogRoot } from "./server/session-debug-recorder";
 import { startKeepAwake } from "./server/keepAwake";
+import { machineSleep } from "./engine/machineSleep";
 
 const PORT = parseInt(process.env.PORT || "3001", 10);
 const isKiosk = process.argv.includes("--kiosk");
@@ -34,6 +35,9 @@ installServerLogFile({ dir: path.join(process.cwd(), "logs", "server") });
 console.log(requiredSettingsReport().line);
 // REL-05: the Mac must not sleep while Sunny serves (a slept kiosk cut off a board build).
 startKeepAwake();
+// A closed lid sleeps the Mac anyway: notice it, and once it is properly awake pick up what it cut off.
+machineSleep.onWake(recoverAfterSleep);
+machineSleep.start();
 // Validate/open the declared charts before accepting any HTTP or kiosk traffic.
 const charts = openKioskCharts(process.env, undefined, isKiosk);
 // Contract 70: a session that started but never finalized (crash, kill, power) is closed at its last event.
