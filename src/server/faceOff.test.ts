@@ -6,7 +6,7 @@ import { readCompanionAssignments, readFaceOffs } from "../chart/companionAssign
 import { getChildChart } from "../profiles/childChart";
 import { CompanionRegistry } from "../prompts/companions/registry";
 import type { SubjectDoor } from "../shared/subjectDoor";
-import { faceOffOffer, recordFaceOff } from "./faceOff";
+import { faceOffOffer, grantFaceOff, recordFaceOff } from "./faceOff";
 
 /**
  * Companion swap: the face-off behind the big door. One face-off is offered per bar she fills (her own work toward
@@ -99,5 +99,36 @@ describe("the face-off behind the big door", () => {
     expect(recordFaceOff("tester", { offerId: offerId!, challengerId: "hikari", winnerId: "matilda", stars }, { rootDir, doors: fullBar })).toEqual({ ok: false, reason: "winner_not_in_face_off" });
     expect(recordFaceOff("tester", { offerId: offerId!, challengerId: "hikari", winnerId: "hikari", stars }, { rootDir, doors: [door("spelling", 2)] })).toEqual({ ok: false, reason: "bar_not_full" });
     expect(readFaceOffs("tester")).toEqual([]);
+  });
+
+  // Owner, 2026-12-20: he can open one face-off for her before her bar is full (the same idea as opening a waiting
+  // tutor challenge early). It is his grant, recorded with its date; it never changes her reps or her bar.
+  describe("the owner opens one early", () => {
+    it("offers a face-off although her bar is not full, or she has no bar at all", () => {
+      const rootDir = rootWithChild(), notFull = [door("spelling", 2)];
+      expect(grantFaceOff("tester", { nowIso: "2027-01-08T23:00:00.000Z" })).toMatchObject({ ok: true, offerId: expect.stringMatching(/^owner:2027-01-08/) });
+      expect(faceOffOffer("tester", { rootDir, doors: notFull })).toMatchObject({ available: true, offerId: expect.stringMatching(/^owner:/) });
+      expect(faceOffOffer("tester", { rootDir, doors: [] })).toMatchObject({ available: true });
+    });
+
+    it("is used up by the face-off it opened, and her earned one is still hers afterwards", () => {
+      const rootDir = rootWithChild(), notFull = [door("spelling", 2)];
+      const { offerId } = grantFaceOff("tester", { nowIso: "2027-01-08T23:00:00.000Z" }) as { offerId: string };
+      expect(recordFaceOff("tester", { offerId, challengerId: "hikari", winnerId: "hikari", stars: { current: 1, challenger: 3 } }, { rootDir, doors: notFull })).toEqual({ ok: true, changed: true, companionId: "hikari" });
+      expect(faceOffOffer("tester", { rootDir, doors: notFull })).toMatchObject({ available: false, reason: "bar_not_full" });
+      expect(faceOffOffer("tester", { rootDir, doors: fullBar })).toMatchObject({ available: true, offerId: "bar:math@2027-01-15|spelling@2027-01-15" });
+    });
+
+    it("granting twice the same day is one grant", () => {
+      rootWithChild();
+      const first = grantFaceOff("tester", { nowIso: "2027-01-08T23:00:00.000Z" }), second = grantFaceOff("tester", { nowIso: "2027-01-08T23:30:00.000Z" });
+      expect(second).toMatchObject({ ok: true, offerId: (first as { offerId: string }).offerId });
+    });
+
+    it("her earned face-off comes first when both are there", () => {
+      const rootDir = rootWithChild();
+      grantFaceOff("tester", { nowIso: "2027-01-08T23:00:00.000Z" });
+      expect(faceOffOffer("tester", { rootDir, doors: fullBar }).offerId).toBe("bar:math@2027-01-15|spelling@2027-01-15");
+    });
   });
 });

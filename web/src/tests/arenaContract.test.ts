@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolveShowSlot, runEvent, type ArenaApi, type ArenaEvent, type ArenaShow } from "../components/arena/contract";
-import { asContestant, boardUrlFromFaceOff, enteredKey, faceOffUrl, shouldEnterFaceOff } from "../components/arena/faceOffEntry";
+import { asContestant, boardUrlFromFaceOff, enteredKey, faceOffUrl, hallwayMayAskForFaceOff, shouldEnterFaceOff } from "../components/arena/faceOffEntry";
 
 /**
  * The Arena's contract (companion swap). A round can only act through ArenaApi, and rounds, shows and looks are data
@@ -106,6 +106,12 @@ describe("getting to the face-off and back", () => {
     expect(shouldEnterFaceOff({ available: true, offerId: "bar:b" }, has)).toBe(true);
     expect(shouldEnterFaceOff({ available: false, offerId: "bar:c" }, has)).toBe(false);
     expect(shouldEnterFaceOff(null, has)).toBe(false);
+  });
+
+  it("the hallway asks only when the door's own ceremony is not on screen, whether or not the door is open", () => {
+    const calm = { inHallway: true, onWay: false, finale: false, chestShown: false, goalCardShown: false };
+    expect(hallwayMayAskForFaceOff(calm)).toBe(true);
+    for (const busy of [{ inHallway: false }, { onWay: true }, { finale: true }, { chestShown: true }, { goalCardShown: true }]) expect(hallwayMayAskForFaceOff({ ...calm, ...busy })).toBe(false);
   });
 
   it("gives every companion a stage colour and a dance", () => {

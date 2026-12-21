@@ -27,6 +27,13 @@ export function boardUrlFromFaceOff(search: string): string | null {
 export function shouldEnterFaceOff(offer: Pick<FaceOffOffer, "available" | "offerId"> | null, entered: (key: string) => boolean): boolean {
   return Boolean(offer?.available && offer.offerId && !entered(`sunny-face-off-entered:${offer.offerId}`));
 }
+/**
+ * When the hallway may ask whether a face-off is offered: she is in the hallway, not on her way through a door, and
+ * the big door's own ceremony (its finale, her chest, her goal card) is not on screen. The door does not have to be
+ * open: the server alone decides, and the owner may have opened one for her early.
+ */
+export const hallwayMayAskForFaceOff = (state: { inHallway: boolean; onWay: boolean; finale: boolean; chestShown: boolean; goalCardShown: boolean }): boolean =>
+  state.inHallway && !state.onWay && !state.finale && !state.chestShown && !state.goalCardShown;
 export const enteredKey = (offerId: string) => `sunny-face-off-entered:${offerId}`;
 
 const COLORS = [0xffb347, 0xb08cff, 0xff8fb8, 0x6fe0ff, 0x9be564, 0xffd23f, 0xff7a59, 0x8a63e6, 0x3fb2a4];

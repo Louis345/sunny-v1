@@ -8,7 +8,7 @@ import { barLog, barSections, barFull, doorState, type SubjectDoor, type Surpris
 import { REWARD_CATALOG } from "../../../../src/shared/itemLedger";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../NodeTreasureChest";
 import { prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
-import { enteredKey, faceOffUrl, shouldEnterFaceOff, type FaceOffOffer } from "../arena/faceOffEntry";
+import { enteredKey, faceOffUrl, hallwayMayAskForFaceOff, shouldEnterFaceOff, type FaceOffOffer } from "../arena/faceOffEntry";
 import { DoorPortal, placePortal, type PortalView } from "./DoorPortal";
 import { CALM_LAND_S, CROSSFADE_MS, LAND_S, TRIP_LIMIT_MS, type DoorClaim } from "./doorTrip";
 import { SubjectHallway, TestBar, type HallwayCompanion } from "./SubjectHallway";
@@ -469,11 +469,11 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     return () => clearTimeout(timer);
   }, [showHallway, onWay, surpriseRoom?.ready, askSurprise]);
 
-  // The face-off behind the open big door (companion swap): once her chest and her goal card are put away, the hallway
-  // takes her there, once per offer. The server alone decides whether one is offered.
+  // The face-off behind the big door (companion swap): when the door's own ceremony is not on screen, the hallway takes
+  // her there, once per offer. The server alone decides whether one is offered (her full bar, or the owner opened one).
   const faceOffChecked = useRef<string | null>(null);
   useEffect(() => {
-    if (!showHallway || onWay || !room.open || room.finale || room.chest || unlocked || faceOffChecked.current === roomKey) return;
+    if (!hallwayMayAskForFaceOff({ inHallway: showHallway, onWay, finale: room.finale, chestShown: Boolean(room.chest), goalCardShown: Boolean(unlocked) }) || faceOffChecked.current === roomKey) return;
     const timer = setTimeout(() => {
       faceOffChecked.current = roomKey;
       Promise.resolve().then(() => fetch(`/api/child-experience/${encodeURIComponent(childId)}/face-off`))
@@ -489,7 +489,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
         .catch((error: unknown) => console.warn(` 🎮 [subject-door] [face-off] [check-failed] child=${childId}`, error));
     }, 1400);
     return () => clearTimeout(timer);
-  }, [showHallway, onWay, room.open, room.finale, room.chest, unlocked, roomKey, childId]);
+  }, [showHallway, onWay, room.finale, room.chest, unlocked, roomKey, childId]);
 
   // One tree for hallway, trip and board, so the doorway's view is the same element from the open door to her board.
   return (
