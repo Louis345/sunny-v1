@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallGamePlayer } from "../components/CallGamePlayer";
 
 // Owner 2026-11-12: "FaceTime is still extremely buggy." In a call, Space Invaders sat on "Waiting for Sunny to start
@@ -74,4 +74,53 @@ it("ignores a finished message from any other frame", () => {
   vi.advanceTimersByTime(8000);
   expect(onFinished).not.toHaveBeenCalled();
   vi.useRealTimers();
+});
+
+// PLAY-01 (owner 2026-12-21: "everything should be recorded"). Chess measures each game and posts it to this player;
+// the player only used that message to close itself, so an hour of prize chess left one log line. Each game she plays
+// here is now sent to her chart: a finished game with the game's own numbers, a game she leaves early as left.
+describe("every game she plays here is recorded", () => {
+  const sent = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls
+    .filter(([url]) => url === "/api/game-play/demo-child")
+    .map(([, init]) => JSON.parse((init as RequestInit).body as string));
+  beforeEach(() => { vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}")))); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+  it("a finished game is sent once, with the game's own result and where she played it", () => {
+    vi.useFakeTimers();
+    render(<CallGamePlayer game={CHESS} childId="demo-child" childName="Kid" companionName="Elli" from="prize" onBack={vi.fn()} onFinished={vi.fn()} />);
+    const frame = screen.getByTitle("Chess") as HTMLIFrameElement;
+    fireEvent.load(frame);
+    const result = { completed: true, result: "win", moves: 31, level: 2 };
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "node_complete", payload: result }, source: frame.contentWindow }));
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "game_complete", payload: result }, source: frame.contentWindow }));
+    vi.advanceTimersByTime(8000);
+    expect(sent()).toEqual([expect.objectContaining({ gameId: "chess", from: "prize", endedBy: "finished", result })]);
+    expect(Date.parse(sent()[0].startedAt)).toBeLessThanOrEqual(Date.parse(sent()[0].endedAt));
+  });
+
+  it("leaving before the game ends is sent as left, and only once", () => {
+    const { unmount } = render(<CallGamePlayer game={CHESS} childId="demo-child" childName="Kid" companionName="Elli" onBack={vi.fn()} />);
+    fireEvent.load(screen.getByTitle("Chess"));
+    fireEvent.click(screen.getByRole("button", { name: "Back to games" }));
+    unmount();
+    expect(sent()).toEqual([expect.objectContaining({ gameId: "chess", from: "call", endedBy: "left" })]);
+  });
+
+  it("a game she finished and then left is not sent twice", () => {
+    const { unmount } = render(<CallGamePlayer game={GAME} childId="demo-child" childName="Kid" companionName="Elli" onBack={vi.fn()} />);
+    const frame = screen.getByTitle("Space Invaders") as HTMLIFrameElement;
+    fireEvent.load(frame);
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "game_complete", payload: { completed: true } }, source: frame.contentWindow }));
+    unmount();
+    expect(sent().map(row => row.endedBy)).toEqual(["finished"]);
+  });
+
+  it("a message from any other frame is not recorded", () => {
+    const { unmount } = render(<CallGamePlayer game={CHESS} childId="demo-child" childName="Kid" companionName="Elli" onBack={vi.fn()} />);
+    fireEvent.load(screen.getByTitle("Chess"));
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "game_complete", payload: { result: "win" } }, source: window }));
+    unmount();
+    expect(sent().map(row => row.endedBy)).toEqual(["left"]);
+  });
 });

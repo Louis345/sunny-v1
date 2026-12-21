@@ -39,6 +39,7 @@ const samples: Record<FactType, Record<string, unknown>> = {
     'game.placed': { homeworkId: 'synthetic-hw', nodeId: 'p2', title: 'Counter Camp', role: 'baseline', action: 'reuse', from: 'hw-0/p1' },
     'game.judged': { homeworkId: 'synthetic-hw', nodeId: 'p1', verdict: 'enhance', why: 'she is coasting', change: 'a harder level' },
     'game.retired': { homeworkId: 'synthetic-hw', nodeId: 'p1', why: 'no gain in two plays' },
+    'game.played': { gameId: 'chess', from: 'prize', outcome: 'win', startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:09:30.000Z', ms: 570000, moves: 31, level: 2, captures: 9, undos: 3, hints: 1, idleEvents: 2 },
     'board.seen': { homeworkId: 'synthetic-hw', boardId: 'synthetic-hw:board:2', subject: 'math', publishedAt: '2026-12-16T15:00:00.000Z' },
     'math.answer_observed': { homeworkId: 'hw', observationId: 'o1', itemId: 'p1', nodeId: 'b1', sourceId: 'activity:s:b1', prompt: '2 + 2 = ?', childResponse: '4', correct: true, score: 1, assistance: { status: 'unassisted', scaffolds: [] }, exposure: 'unseen', provenance: 'independent_probe', measurementRole: 'fresh_checkpoint', observedAt: '2026-12-03T15:00:00.000Z', confounds: ['first_response'] },
     'companion.turn': { turnId: 't1', companionId: 'elli', surface: 'call', callSource: 'showroom', relationshipState: 'selected', eventType: 'companion_talk_completed', childWords: 'I like kites', companionWords: 'Me too!', heardBy: 'call', commandCount: 0, visionUsed: true },

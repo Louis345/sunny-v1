@@ -348,7 +348,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
   if (!view?.enabled) return null;
   return (
     <>
-      {prizeOn ? <CallGamePlayer game={prizeOn} childId={childId} childName={childName} companionName={companionName} backLabel="Back to my doors" onBack={closePrize} onFinished={closePrize} /> : null}
+      {prizeOn ? <CallGamePlayer game={prizeOn} from="prize" childId={childId} childName={childName} companionName={companionName} backLabel="Back to my doors" onBack={closePrize} onFinished={closePrize} /> : null}
       {inHallway && stage === "door" && look ? <TutorDoorButton state={look} challenge={view.phase === "check" && (view.kind === "mastery" || view.kind === "retention")} roadOnly={doneForToday(view)} away={doorAway} tapped={tapped} onStill={() => setTapped((now) => (now === "shake" ? null : now))} onTap={() => void tapDoor()} /> : null}
       {stage === "check" && view.phase === "check" && view.items ? (
         <><BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onProgress={setCheckProgress} onDone={(result) => void afterCheck(result)} /><WayOut onLeave={leave} /></>
