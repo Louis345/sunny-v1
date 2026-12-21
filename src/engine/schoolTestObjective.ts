@@ -27,6 +27,21 @@ export function schoolTestFacts(homework: HomeworkSources | undefined, homeworkI
     weekday: new Date(utcDay(testDate)).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }) };
 }
 
+/** The school test date assumed when none was given: the Friday after today. The caller logs that it was assumed. */
+export function nextFriday(): string {
+  const d = new Date();
+  const day = d.getDay();
+  const daysToAdd = day < 5 ? 5 - day : day === 5 ? 7 : 6;
+  d.setDate(d.getDate() + daysToAdd);
+  return d.toISOString().slice(0, 10);
+}
+
+/** An intake's one line about the test and her count, so her first board can carry a plan (set_test_plan). */
+export function intakeTestLine(context: { testDate: string | null; testDateConfirmed: boolean } | undefined): string {
+  if (!context?.testDate) return "";
+  return `\nSchool test: ${context.testDate}${context.testDateConfirmed ? "." : " (assumed: none was given, so the Friday after intake stands until a parent or she corrects it)."} Before she sees this board, give her count for this homework: set_daily_goal, then set_test_plan.`;
+}
+
 /** One line for the Planner: the date and days left, or that none is recorded. */
 export function schoolTestLine(facts: SchoolTestFacts | null): string {
   if (!facts) return "School test date: not recorded.";

@@ -3,6 +3,7 @@ import type { AssignmentPlanningPacket } from "./assignmentPlanner";
 import type { LearningCycleMathItem } from "./learningCycleRepository";
 import { plannerMenu, rewardBreakTool } from "./plannerMenu";
 import { dailyGoalTool, testPlanTool, type DailyGoalOrder } from "./dailyGoals";
+import { intakeTestLine } from "./schoolTestObjective";
 import { toolFor, type PlannerTool } from "./plannerToolLoop";
 
 /**
@@ -52,7 +53,7 @@ export function buildItemIntakePrompt(packet: AssignmentPlanningPacket): string 
 2. add_stop: each stop on her first board: its story and picture, the problems it uses, whether it checks what she knows before any teaching (check_first), and your prediction for it. Sunny builds a game for each stop from her chart and your story.${plannerMenu(packet.activityCatalog ?? []).rewardBreak ? `
    add_reward: a Mystery reward break wherever you want one on her board; it has no problems and no prediction, and is recorded as play, apart from her learning evidence. Stops and reward breaks keep the order you add them.` : ""}
 3. finish_intake: the assignment title and your theory of where she is.
-Problems not in any stop stay unknown until a later board.
+Problems not in any stop stay unknown until a later board.${intakeTestLine(packet.masteryContext)}
 SOURCE:
 ${JSON.stringify(packet.sourceDocument)}
 CHILD CHART:

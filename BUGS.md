@@ -1,3 +1,26 @@
+## 2026-12-21 — Found while building the big door's chains and the Planner's count (open; none fixed in that branch)
+
+Logged per Law 3; each is its own change.
+- **The assumed test date ignores school holidays, and can be a day off.** `nextFriday` (`src/engine/schoolTestObjective.ts`)
+  picks the Friday after today whatever the calendar says, and mixes local-time arithmetic with a UTC date string, so
+  late in the evening it can land a day out. Use the family day and skip days school is closed.
+- **A parent setting the date the child already gave leaves the chart fact as the child's.** The homework file becomes
+  parent-confirmed but the chart write returns "already", so the chart still says the child set it.
+- **For math weeks not in the chart, a child's date correction is only in the homework file** and the profile-changes log;
+  the chart fact is skipped (existing behaviour for any date change).
+- **`adaptiveMathDiscovery` keeps any existing test date on a re-ingest**, whatever its source, though its comment says a
+  parent's date only.
+- **Only the intake line says a date is assumed.** The next-board test line and the companion's objective lines show the
+  date without saying it is a guess.
+- **`set_daily_goal` still calls itself optional** while the count that is now expected requires it first.
+- **A plan's test date is never checked against the homework's recorded date.**
+- **The flat picture doors draw no chains.** A kiosk that falls back from the 3D hallway shows the bar at the top of the
+  wall, with no link fall and no companion fact about links.
+- **The door's last-seen links are kept in memory only.** A page reload forgets them, so the door is drawn as it stands
+  and links earned before the reload do not fall.
+- **The prize curtain cannot be loaded by the dev server.** `import()` of a file under `web/public` fails in Vite's dev
+  mode (it works in the built app), for the tutor's curtain and the big door's alike.
+
 ## 2026-12-20 — Found while building the companion swap (open; none fixed in that branch)
 
 Logged per Law 3; each is its own change.

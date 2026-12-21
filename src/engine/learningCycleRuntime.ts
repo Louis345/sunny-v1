@@ -1,4 +1,5 @@
 import { childCycles, normalizeGameVerdict, shelfFrom, verdictTrackRecord, type SavedGameVerdict } from "./gameTrackRecord";
+import { retiredGames } from "../chart/gameLibrary";
 import { compressRequestCopies, plannerDecisionProvenance, recordPlannerDecisionProvenance } from "./plannerProvenance";
 import { ANSWER_SHOWN, answerShown, logAnswerShown } from "./answerInWording";
 import type { DailyGoalOrder } from "./dailyGoals";
@@ -1249,6 +1250,8 @@ export async function askPlanner(
     // The self-check never holds back a board: once one is drafted, a failed provider turn publishes the draft.
     const label=math?"math-next-board":"spelling-next-board";
     const stop=await runPlannerToolLoop({label,prompt:question.prompt,model:question.model,maxTokens:16000,tools:kit.tools,state,finished:kit.finished,
+      // Her door has no count for this homework and its test is still ahead: a decision with no plan is asked once more.
+      countExpected:!cycle.testPlans?.length&&(schoolTest?.daysLeft??0)>0,
       send:providerTurnSender({label,stagePrefix:`${decisionStage}-tools`,draftDir,client:anthropic})}).then(loop=>loop.stats.stop as string,(error:unknown)=>{
         if(!kit.drafted(state))throw error;
         return `failed:${error instanceof Error?error.message:String(error)}`;
@@ -1586,7 +1589,7 @@ function dropCommittedRequestCopies(cycle: LearningCycleRecordV2, opts: Learning
 /** Contract 64: her shelf, as a view over her own saved cycles in this subject. */
 function shelfFacts(cycle:LearningCycleRecordV2,opts:LearningCycleRepositoryOptions):Pick<SuccessorFacts,"shelf"|"verdictRecord">{
   const mine=childCycles(cycle.childId,opts).filter(row=>(row.domain??"")===(cycle.domain??""));
-  const shelf=shelfFrom(mine,{childId:cycle.childId,homeworkId:cycle.homeworkId,domain:cycle.domain});
+  const shelf=shelfFrom(mine,{childId:cycle.childId,homeworkId:cycle.homeworkId,domain:cycle.domain},retiredGames(cycle.childId));
   const verdictRecord=verdictTrackRecord(mine.map(row=>row.homeworkId===cycle.homeworkId?cycle:row));
   return {...(shelf.length?{shelf}:{}),...(verdictRecord.length?{verdictRecord}:{})};
 }

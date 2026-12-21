@@ -580,6 +580,7 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
     finished: (state: SuccessorState) => Boolean(state.result),
     /** A board reached the self-check, so it stands even if the Planner never finishes again. */
     drafted: (state: SuccessorState) => Boolean(state.draft),
-    result: (state: SuccessorState) => { const finished = state.result ?? state.draft; if (!finished) throw new Error("successor_board_unfinished"); return finished; },
+    // A count given after the board was accepted (asked once more, plannerToolLoop) still rides with the decision.
+    result: (state: SuccessorState) => { const finished = state.result ?? state.draft; if (!finished) throw new Error("successor_board_unfinished"); return state.dailyGoal ? { ...finished, decision: { ...finished.decision, dailyGoal: state.dailyGoal } } : finished; },
   };
 }

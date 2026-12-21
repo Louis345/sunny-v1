@@ -1620,8 +1620,8 @@ function publishPreparedBoardIfComplete(next: LearningCycleRecordV2, at: string)
   return board;
 }
 
-/** Today's goal the Planner set with a Teaching board or a math intake, recorded once per board (subject doors, 2026-12-01). */
-export function lockDailyGoal(childId: string, homeworkId: string, order: DailyGoalOrder, stage: "teaching" | "math-intake", opts: LearningCycleRepositoryOptions = {}): LearningCycleRecordV2 | null {
+/** Today's goal the Planner set with a Teaching board or an intake, recorded once per board (subject doors, 2026-12-01). */
+export function lockDailyGoal(childId: string, homeworkId: string, order: DailyGoalOrder, stage: "teaching" | "math-intake" | "spelling-intake", opts: LearningCycleRepositoryOptions = {}): LearningCycleRecordV2 | null {
   // A goal never holds back her board: a failure is logged and the board goes on without an arch.
   try {
     const cycle = getLearningCycle(childId, homeworkId, opts);

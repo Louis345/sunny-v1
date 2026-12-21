@@ -1671,6 +1671,8 @@ export async function publishDiscoveryExperience(input: {
   spellingItems?: LearningCycleSpellingItem[];
   activeSessionPlan: ActiveSessionPlan;
   assignment: LearningCycleRecordV2["assignment"];
+  /** The date assumed at intake when none was given; a date already on this homework wins. */
+  assumedTestDate?: string;
 }): Promise<void> {
   const rootDir = input.rootDir ?? process.cwd();
   const definition=requireBoardDefinition(input.activeSessionPlan.boardDefinition,input.activeSessionPlan.nodePlan.map(node=>node.id));
@@ -1747,7 +1749,8 @@ export async function publishDiscoveryExperience(input: {
   const pending = {
     homeworkId: input.homeworkId,
     weekOf: now.slice(0, 10),
-    testDate: kept?.testDate ?? null, ...(kept ? { testDateSource: kept.testDateSource, testDateConfirmed: kept.testDateConfirmed } : {}),
+    testDate: kept?.testDate ?? input.assumedTestDate ?? null,
+    ...(kept ? { testDateSource: kept.testDateSource, testDateConfirmed: kept.testDateConfirmed } : input.assumedTestDate ? { testDateSource: "inferred_next_friday", testDateConfirmed: false } : {}),
     returnTag: `#sunny_${input.childId}_${input.homeworkId}`,
     wordList: native?.map(item => item.word) ?? [],
     contentProfile: { practiceDomain: domain, topic: input.assignment.title },

@@ -90,10 +90,10 @@ import { enrichMathNodeArtwork, localizeMathNodeArtwork } from "../engine/mathNo
 import { persistIngestedLearningCycle, buildSpellingRecallItems, createSpellingDiscoveryCycle, buildSpellingDiscoveryPlan } from "../engine/learningCycleIngest";
 import { planSpellingIntakeWithTools } from "../engine/spellingIntakeWithTools";
 import { pastWeeksForDraft, readPastWeeks } from "../engine/pastWeeks";
-import { schoolTestFacts, type HomeworkSources } from "../engine/schoolTestObjective";
-import { setHomeworkTestDate } from "../profiles/homeworkTestDate";
+import { nextFriday, schoolTestFacts, type HomeworkSources } from "../engine/schoolTestObjective";
+import { assumedTestDateOf, setHomeworkTestDate } from "../profiles/homeworkTestDate";
 import { acquireMathGenerationLease, releaseMathGenerationLease, resolveAdaptiveMathDraftDir, publishDiscoveryExperience, hashDiscoveryContract, runMathProviderStage, recordGenerationFailure, completeDiscoveryEvaluation, queueTargetedMathGeneration } from "../engine/adaptiveMathDiscovery";
-import { getLearningCycle, repairLatestHistoricalLearningCycleBeforePlanning } from "../engine/learningCycleRepository";
+import { getLearningCycle, lockDailyGoal, repairLatestHistoricalLearningCycleBeforePlanning } from "../engine/learningCycleRepository";
 import { createIngestProgress, type IngestProgress } from "../utils/ingestOutput";
 import { generateStoryImage } from "../utils/generateStoryImage";
 import { buildAdventureBoardFromActiveSessionPlan } from "../shared/adventureBoardFromPlan";
@@ -385,13 +385,7 @@ export function buildHomeworkNodes(args: {
   return buildContentAwareHomeworkNodes(args);
 }
 
-export function nextFriday(): string {
-  const d = new Date();
-  const day = d.getDay();
-  const daysToAdd = day < 5 ? 5 - day : day === 5 ? 7 : 6;
-  d.setDate(d.getDate() + daysToAdd);
-  return d.toISOString().slice(0, 10);
-}
+export { nextFriday };
 
 function normalizeIdSegment(value: string): string {
   return value
@@ -2172,8 +2166,13 @@ export async function runSpellingDiscoveryIntake(args: {
     const { extraction } = await loadOrExtractAssignmentSource(args.sourceFile, path.join(draft, "assignment-extraction.json"));
     const packetFile = path.join(draft, "spelling-intake-request.json");
     // The parent's test date (this run's --testDate, else the one already on this week) sets the Planner's clock (E5).
-    const testDate = validIsoDate(args.testDate) ? args.testDate : schoolTestFacts(chart.homework as HomeworkSources, homeworkId)?.testDate ?? null;
-    const masteryContext = buildAssignmentMasteryContext(testDate ? { testDate, testDateSource: "human_confirmed", testDateConfirmed: true } : {});
+    // With none given, the Friday after today is assumed (the same inference as math), so her first board can carry a plan.
+    // A date already on it that Sunny itself assumed is still a guess, kept as it is; it is never read back as given.
+    const guessed = assumedTestDateOf(chart.homework as never, homeworkId);
+    const testDate = validIsoDate(args.testDate) ? args.testDate : guessed ? null : schoolTestFacts(chart.homework as HomeworkSources, homeworkId)?.testDate ?? null;
+    const assumedTestDate = testDate ? undefined : guessed ?? nextFriday();
+    if (assumedTestDate) console.log(` 🎮 [spelling-discovery] [test-date] [assumed] homework=${homeworkId} testDate=${assumedTestDate}`);
+    const masteryContext = buildAssignmentMasteryContext(testDate ? { testDate, testDateSource: "human_confirmed", testDateConfirmed: true } : { testDate: assumedTestDate, testDateSource: "inferred_next_friday" });
     const packet = fs.existsSync(packetFile) ? JSON.parse(fs.readFileSync(packetFile, "utf8")) as AssignmentPlanningPacket
       : args.confirmedCapture ? buildAssignmentPlanningPacket({ childId: args.childId, extraction, childChart: chart, masteryContext })
         : prepareSpellingDiagnosticPacket(buildAssignmentPlanningPacket({ childId: args.childId, extraction, childChart: chart, masteryContext }), chart);
@@ -2183,7 +2182,7 @@ export async function runSpellingDiscoveryIntake(args: {
     type CaptureResult = Awaited<ReturnType<typeof planSpellingIntakeWithTools>>;
     const saved = fs.existsSync(responseFile) ? JSON.parse(fs.readFileSync(responseFile, "utf8")) as CaptureResult & { requestHash: string; outputHash: string } : null;
     const requestHash = hashDiscoveryContract(packet);
-    if (saved && (saved.requestHash !== requestHash || saved.outputHash !== hashDiscoveryContract({ output: saved.output, telemetry: saved.telemetry }))) throw new Error("spelling_intake_checkpoint_hash_mismatch");
+    if (saved && (saved.requestHash !== requestHash || saved.outputHash !== hashDiscoveryContract({ output: saved.output, telemetry: saved.telemetry, ...(saved.dailyGoal ? { dailyGoal: saved.dailyGoal } : {}) }))) throw new Error("spelling_intake_checkpoint_hash_mismatch");
     const confirmationFile = path.join(draft, "spelling-intake-confirmation.json");
     let confirmation = args.confirmedCapture ?? (fs.existsSync(confirmationFile) ? JSON.parse(fs.readFileSync(confirmationFile, "utf8")) as NonNullable<typeof args.confirmedCapture> : null);
     // The adult confirms words, not the opening: compare the Planner's choice without its word list (contract 54).
@@ -2238,7 +2237,10 @@ export async function runSpellingDiscoveryIntake(args: {
     const checkItemIds = chosenWords ? items.filter(item => chosenWords.some(word => sameWord(word, item.word))).map(item => item.id) : undefined;
     const cycle = createSpellingDiscoveryCycle({ childId: args.childId, homeworkId, title: capture.title, contentFingerprint: fingerprint, items, diagnosticSelection, ...(checkItemIds ? { checkItemIds } : {}), boardDefinition: capture.boardDefinition ? {...capture.boardDefinition, portals:capture.boardDefinition.portals.map(portal => portal.activityNodeId === "diagnostic" ? {...portal,activityNodeId:`${homeworkId}:discovery`} : portal)} : undefined }, { rootDir });
     const activeSessionPlan = buildSpellingDiscoveryPlan({ cycle, companion: { id: chart.companion.presetId, name: chart.companion.displayName } });
-    await publishDiscoveryExperience({ ...scope, spellingItems: items, activeSessionPlan, assignment: cycle.assignment });
+    await publishDiscoveryExperience({ ...scope, spellingItems: items, activeSessionPlan, assignment: cycle.assignment, ...(assumedTestDate ? { assumedTestDate } : {}) });
+    // Today's goal and her count, when the Planner set them with her first board; recorded once.
+    const dailyGoal = saved?.dailyGoal ?? result.dailyGoal;
+    if (dailyGoal) lockDailyGoal(args.childId, homeworkId, dailyGoal, "spelling-intake", { rootDir });
     if (validIsoDate(args.testDate)) setHomeworkTestDate(args.childId, homeworkId, args.testDate, "spelling intake --testDate", { rootDir, chart: options.chart?.db });
     if (checkItemIds?.length === 0) {
       // The Planner opened with teaching: Discovery closes with no answers and the teaching board starts building now.
