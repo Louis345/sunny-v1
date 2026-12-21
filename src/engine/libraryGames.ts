@@ -12,7 +12,8 @@ import { resolveChildContextDir } from "../utils/contextRoot";
 export type LibraryGameId = "opus-reina" | "fable-reina" | "opus-ila" | "fable-ila" | "elli-classroom";
 export type LibraryGameRole = "quest" | "boss" | "teach";
 
-/** title is the game's own opening <h1> (normalized it is what openingIdentityFailures compares to the node title). */
+/** childId is the child it was first built for (her saved scores stay under the old key); every child in the subject may be offered it.
+ * title is the game's own opening <h1> (normalized it is what openingIdentityFailures compares to the node title). */
 export const LIBRARY_GAMES: Record<LibraryGameId, { id: LibraryGameId; title: string; childId: string; subject: "spelling" | "math"; role: LibraryGameRole; entryPath: string }> = {
   "opus-reina": { id: "opus-reina", title: "Squad Gym", childId: "reina", subject: "math", role: "quest", entryPath: "/games/cookoff/opus-reina/index.html" },
   "fable-reina": { id: "fable-reina", title: "Split Second", childId: "reina", subject: "math", role: "boss", entryPath: "/games/cookoff/fable-reina/index.html" },
@@ -23,14 +24,9 @@ export const LIBRARY_GAMES: Record<LibraryGameId, { id: LibraryGameId; title: st
 
 /** One product rule for where a library game may stand: on any practice step, Quest or Boss (FREE-01, owner 2026-12-15:
  * new or familiar is the AI's call). A teach game teaches, so it never stands on a Quest or Boss (contract 64). */
-export function libraryGameForStep(id: string | undefined, role: string, childId?: string): LibraryGameId | undefined {
+export function libraryGameForStep(id: string | undefined, role: string): LibraryGameId | undefined {
   const game = id ? LIBRARY_GAMES[id as LibraryGameId] : undefined;
   if (!game) return undefined;
-  // Her own games only, never her twin's, even from an older saved decision (owner, 2026-12-07).
-  if (childId && game.childId !== "any" && game.childId !== childId) {
-    console.log(` 🎮 [library] [step] [refused-twin] game=${game.id} child=${childId}`);
-    return undefined;
-  }
   return role === "baseline" || ((role === "quest" || role === "boss") && game.role !== "teach") ? game.id : undefined;
 }
 
@@ -122,7 +118,7 @@ export function libraryGameHtml(input: { id: LibraryGameId; childId: string; nod
     : BUILT_IN_TARGETS[input.id];
   for (const target of unmatchedTargets) console.warn(` 🎮 [library-game] [evidence] [unmatched] target=${target} game=${input.id} node=${input.nodeId}`);
 
-  const config = { childId: input.childId, nodeId: input.nodeId, gameId: input.id, subject: game.subject, items: shown };
+  const config = { childId: input.childId, nodeId: input.nodeId, gameId: input.id, subject: game.subject, builtFor: game.childId, items: shown };
   // JSON in an inert script tag: "<" escaped so no item text can close the tag.
   const configTag = `<script type="application/json" id="sunny-game-config">${JSON.stringify(config).replace(/</g, "\\u003c")}</script>`;
   // A teach game plays the newest lesson saved for her; its voice and clips are copied beside the stop's page.
@@ -159,14 +155,14 @@ export function libraryGameHtml(input: { id: LibraryGameId; childId: string; nod
  * A Quest or Boss game is placeable only where this stage offers an encounter. Elli's Classroom (owner, 2026-11-27) is
  * offered only to a child who has a lesson saved, and goes on an ordinary practice step: a lesson teaches, never measures.
  */
-export function libraryGameOffer(input: { subject: string; encounterOffered: boolean; childId?: string; rootDir?: string }): { games: Array<{ id: LibraryGameId; title: string; role: LibraryGameRole; builtFor: string }>; line: string } {
+export function libraryGameOffer(input: { subject: string; encounterOffered: boolean; childId?: string; retired?: ReadonlySet<string>; rootDir?: string }): { games: Array<{ id: LibraryGameId; title: string; role: LibraryGameRole; builtFor: string }>; line: string } {
   const lessons = input.childId ? classroomLessons(input.childId, input.subject, { rootDir: input.rootDir }) : [];
-  // Her own games only, never her twin's (owner, 2026-12-07); a teach game plays her own saved lesson.
-  const games = Object.values(LIBRARY_GAMES).filter(game => game.subject === input.subject && (game.role === "teach" ? lessons.length > 0 : !input.childId || game.childId === input.childId))
+  // Shared by every child in the subject (owner, 2026-12-21); one her own tutor or parent retired is off her menu. A teach game plays her own saved lesson.
+  const games = Object.values(LIBRARY_GAMES).filter(game => game.subject === input.subject && (game.role === "teach" ? lessons.length > 0 : !input.retired?.has(game.id)))
     .map(game => ({ id: game.id, title: game.title, role: game.role, builtFor: game.childId }));
   const practiceGames = games.filter(game => game.role !== "teach"), teach = games.find(game => game.role === "teach");
   const practiceLine = practiceGames.length
-    ? `These hand-built 3D games of hers are ready for any step: ${practiceGames.map(game => `${game.id} = ${game.title}`).join("; ")}. Each takes any step's ${input.subject === "math" ? "problems" : "words"}. Whether and when is your call from her evidence; to use one, put library_game on any step, a Quest or Boss included.\n`
+    ? `These hand-built 3D games are ready for any step (one may be new to her: try it, and retire it with note_game if it does not work for her): ${practiceGames.map(game => `${game.id} = ${game.title}`).join("; ")}. Each takes any step's ${input.subject === "math" ? "problems" : "words"}. Whether and when is your call from her evidence; to use one, put library_game on any step, a Quest or Boss included.\n`
     : "";
   const teachLine = teach && lessons[0]
     ? `${teach.id} = ${teach.title}: a 3D lesson where her companion teaches at a chalkboard, made for her outside Sunny from her record: "${lessons[0].title}" (${lessons[0].concept}, made ${lessons[0].madeOn}). It teaches, then gives her this step's ${input.subject === "math" ? "problems" : "words"} as her turn, recorded as practice. Whether and when is your call from her evidence; to use it, put library_game ${teach.id} on an ordinary step without check_first.\n`

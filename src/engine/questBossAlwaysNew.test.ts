@@ -11,24 +11,19 @@ import type { LearningCycleRecordV2 } from "./learningCycleRepository";
 // Owner, 2026-12-07, after a five-model Boss bench both children loved: Opus 5.5 builds Quest and Boss; Sonnet 5.5
 // builds everything else. FREE-01 (owner 2026-12-15): whether a Quest or Boss is a new game or a familiar mechanic is
 // the AI's call. What stays in code is the honest check: her own items, unseen problems with check_first in math, her
-// list words hidden in spelling, never a teach game, never another child's game (contract 64).
+// list words hidden in spelling, never a teach game (contract 64). Sharing between children: sharedLibraryGames.test.ts.
 
 describe("a Quest or Boss may be a new game or a familiar one; the check stays honest", () => {
-  it("places her own library game on a Quest or Boss, never a teach game there, never her twin's", () => {
+  it("places a library game on a Quest or Boss, never a teach game there", () => {
     expect(libraryGameForStep("opus-reina", "quest")).toBe("opus-reina");
     expect(libraryGameForStep("fable-reina", "boss")).toBe("fable-reina");
     expect(libraryGameForStep("opus-reina", "baseline")).toBe("opus-reina");
     expect(libraryGameForStep("elli-classroom", "baseline")).toBe("elli-classroom");
     expect(libraryGameForStep("elli-classroom", "quest")).toBeUndefined();
-    expect(libraryGameForStep("opus-reina", "quest", "ila")).toBeUndefined();
-    expect(libraryGameForStep("opus-reina", "baseline", "ila")).toBeUndefined();
-    expect(libraryGameForStep("opus-reina", "baseline", "reina")).toBe("opus-reina");
-    expect(libraryGameForStep("elli-classroom", "baseline", "ila")).toBe("elli-classroom");
   });
 
-  it("offers a child only her own library games, never her twin's, for any step", () => {
+  it("offers the library games for any step, never saying it must be new", () => {
     expect(libraryGameOffer({ subject: "math", encounterOffered: true, childId: "reina" }).games.map(game => game.id).sort()).toEqual(["fable-reina", "opus-reina"]);
-    expect(libraryGameOffer({ subject: "math", encounterOffered: true, childId: "ila" }).games).toEqual([]);
     expect(libraryGameOffer({ subject: "math", encounterOffered: true, childId: "reina" }).line).not.toMatch(/always a new game/i);
   });
 

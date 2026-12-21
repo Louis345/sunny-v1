@@ -41,7 +41,12 @@ const analyser = AC.createAnalyser(); analyser.fftSize = 1024; const voiceGain =
 const BUF = {}; const lipBuf = new Float32Array(1024);
 const LIB = { coin: 'coin.mp3', correct: 'correct.mp3', fanfare: 'fanfare.mp3', legendary: 'legendary.mp3', riser: 'riser.mp3', boom: 'boom.mp3', combo: 'combo.wav', soft: 'miss_thunk.wav', pop: 'hit_pop.wav', epic: 'epic.mp3', finale: 'complete_fanfare.wav' };
 const MINE = ['giggle', 'awake', 'beam', 'music', 'whoosh', 'mumble', 'tap'];
-const VOICES = JSON.parse($('sunny-assets').textContent).voice.map(v => v.id);
+const LINES = JSON.parse($('sunny-assets').textContent).voice, VOICES = LINES.map(v => v.id);
+// Three recorded lines greet the first player by name. For any other child her companion says them without the name.
+const withoutName = (text, name) => text.replace(new RegExp(`^${name}!\\s*`, 'i'), '').replace(new RegExp(`,?\\s*\\b${name}\\b`, 'gi'), '');
+const shared = Boolean(SL.config?.builtFor && SL.childId && SL.childId !== SL.config.builtFor);
+const unnamed = id => { const line = shared ? LINES.find(v => v.id === id)?.text ?? '' : ''; const plain = line && withoutName(line, SL.config.builtFor); return plain !== line ? plain : ''; };
+if ($('who')) $('who').textContent = (SL.childId || '').toUpperCase();   // a page bound before this has no #who
 async function loadBuf(key, url) { try { const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status); BUF[key] = await AC.decodeAudioData(await r.arrayBuffer()); } catch (e) { console.warn(' 🎮 [spirit-night] [audio] [missing]', key, e.message); } }
 const audioReady = Promise.all([...Object.entries(LIB).map(([k, f]) => loadBuf(k, '/a3d/sfx/' + f)), ...MINE.map(k => loadBuf(k, `assets/sfx/${k}.mp3`)), ...VOICES.map(k => loadBuf('v:' + k, `assets/voice/${k}.mp3`))]);
 function sfx(key, vol = .7, rate = 1) { const b = BUF[key]; if (!b) return; const s = AC.createBufferSource(); s.buffer = b; s.playbackRate.value = rate; const g = AC.createGain(); g.gain.value = vol; s.connect(g).connect(master); s.start(); }
@@ -51,7 +56,7 @@ async function say(id) {
   await talkIdle;
   return new Promise(res => {
     try { voiceSrc?.stop(); } catch { /* already stopped */ }
-    const b = BUF['v:' + id];
+    const b = unnamed(id) ? null : BUF['v:' + id]; if (unnamed(id)) TEXT[id] = unnamed(id);
     if (!b && TEXT[id] && SL.speak) { speaking = true; SL.speak(TEXT[id], { reason: 'library_game_word', word: G.current?.word }).then(() => { speaking = false; res(); }); return; }
     if (!b) { console.warn(' 🎮 [spirit-night] [voice] [missing]', id); setTimeout(res, 500); return; }
     playVoice(b).then(res);
@@ -210,7 +215,7 @@ function expr(name, v) { try { vrm?.expressionManager?.setValue(name, v); } catc
 
 // ---------------- game state ----------------
 const G = { state: 'loading', calm: false, coins: 0, onOwn: 0, streak: 0, presented: 0, friends: [], current: null, bossHp: 4, typed: '', given: '', hint: 0, attempt: 0, t0: 0, ready: false, talk: '', talkHelped: false };
-const BEST_KEY = 'spirit-night-best'; let best = 0; try { best = +localStorage.getItem(BEST_KEY) || 0; } catch { /* storage blocked */ }
+const BEST_KEY = SL.saveKey?.('spirit-night-best') ?? 'spirit-night-best'; let best = 0; try { best = +localStorage.getItem(BEST_KEY) || 0; } catch { /* storage blocked */ }
 const queue = []; const state = {};   // per word: { solved:bool, needsReturn:bool, seen:n }
 Object.keys(WORDS).forEach(w => state[w] = { solved: false, seen: 0 });
 (SL.hasItems ? Object.keys(WORDS) : ['dormant', 'pardon', 'carnivore', 'charge']).forEach(w => queue.push({ word: w, phase: 'free' }));

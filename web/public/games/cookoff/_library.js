@@ -298,9 +298,15 @@
     },
   });
 
+  /** Saved scores are hers alone on a shared kiosk; the child a game was first built for keeps her old key. */
+  function saveKey(key) {
+    var first = config && config.builtFor;
+    return childId && first && first !== childId ? key + ":" + childId : key;
+  }
+
   window.SunnyLibrary = {
     config: config, items: items, subject: subject, childId: childId, activityId: activityId,
     hasItems: items.length > 0, itemFor: itemFor, companion: companion, loadCompanion: loadCompanion,
-    speak: speak, pictures: pictures, spellingWords: spellingWords,
+    speak: speak, pictures: pictures, spellingWords: spellingWords, saveKey: saveKey,
   };
 })();
