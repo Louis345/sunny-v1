@@ -6,17 +6,49 @@ import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
 const FINISHED_RETURN_MS = 7000;
 
 /**
+ * PLAY-01 (owner 2026-12-21: "everything should be recorded"): each game she plays here goes to her chart once, as the
+ * game measured it. A finished game sends the game's own result; a game she leaves before it ends is sent as left.
+ */
+function sendGamePlay(childId: string, body: Record<string, unknown>): void {
+  fetch(`/api/game-play/${encodeURIComponent(childId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: true })
+    .then((res) => console.log(` 🎮 [call-game] [recorded] game=${String(body.gameId)} ended=${String(body.endedBy)} ok=${res.ok}`))
+    .catch((error: unknown) => console.error(` 🎮 [call-game] [record] [failed] game=${String(body.gameId)}`, error));
+}
+
+/**
  * A reward game inside the call. Every arcade game waits for {type:"start"}; the call sends it once the frame loads.
  * A full-screen game (owner, 2026-12-09: chess, with the companion in 3D at the table) covers the whole call, and when
  * it reports its game finished, the call comes back by itself after her end screen.
  */
-export function CallGamePlayer({ game, childId, childName, companionName, onBack, onFinished, backLabel = "Back to games" }: {
+export function CallGamePlayer({ game, childId, childName, companionName, onBack, onFinished, backLabel = "Back to games", from = "call" }: {
   game: RewardBreakGame; childId: string; childName: string; companionName: string; onBack: () => void; onFinished?: () => void;
+  /** Where she is playing it, for her record: a game in a call, or the prize she won (TUTOR-04). */
+  from?: "call" | "prize";
   /** Where its way out goes: her games in a call, her doors when she plays a prize she just won (TUTOR-04). */
   backLabel?: string;
 }) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  /** The game in progress: when it started, and whether its record is already sent. */
+  const play = useRef<{ startedAt: string; sent: boolean } | null>(null);
+  // Rewritten each render so it always sends this game's current props; the listener below calls it.
+  const record = useRef<(endedBy: "finished" | "left", result?: unknown) => void>(() => {});
+  record.current = (endedBy, result) => {
+    const now = play.current;
+    if (!now || now.sent) return;
+    now.sent = true;
+    sendGamePlay(childId, { gameId: game.gameId, from, endedBy, startedAt: now.startedAt, endedAt: new Date().toISOString(), ...(result === undefined ? {} : { result }) });
+  };
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
+      const data = event.data as { type?: string; payload?: unknown } | null;
+      if (data?.type === "game_complete" || data?.type === "node_complete") record.current("finished", data.payload ?? {});
+    };
+    window.addEventListener("message", onMessage);
+    return () => { window.removeEventListener("message", onMessage); record.current("left"); };
+  }, []);
   const start = (frame: HTMLIFrameElement) => {
+    play.current = { startedAt: new Date().toISOString(), sent: false };
     frame.contentWindow?.postMessage({ type: "start", childName, companionName, config: {} }, "*");
     console.log(` 🎮 [call-game] [start] [sent] game=${game.gameId} child=${childId}`);
   };
@@ -38,7 +70,7 @@ export function CallGamePlayer({ game, childId, childName, companionName, onBack
       ? { position: "fixed", inset: 0, zIndex: 1000, display: "flex", flexDirection: "column", background: "#ffe3ef" }
       : { display: "flex", flexDirection: "column", gap: 6, width: "100%", height: "100%", alignSelf: "stretch", justifySelf: "stretch" }}>
       <div style={{ display: "flex", justifyContent: "flex-end", ...(game.fullScreen ? { padding: "6px 10px", background: "rgba(5,5,10,0.55)" } : {}) }}>
-        <button type="button" aria-label={backLabel} onClick={onBack}
+        <button type="button" aria-label={backLabel} onClick={() => { record.current("left"); onBack(); }}
           style={{ borderRadius: 8, padding: "6px 12px", fontWeight: 900, background: "rgba(255,255,255,0.92)", color: "#27214a" }}>
           {backLabel}
         </button>

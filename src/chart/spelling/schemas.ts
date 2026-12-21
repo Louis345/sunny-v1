@@ -136,6 +136,10 @@ export const schemas = {
     'game.placed': z.strictObject({ homeworkId: text, nodeId: text, title: text, role: text, action: z.enum(['new', 'reuse', 'repair', 'enhance']), from: text.nullable() }),
     'game.judged': z.strictObject({ homeworkId: text, nodeId: text, verdict: z.enum(['new', 'reuse', 'repair', 'enhance', 'retire', 'watch']), why: text, change: text.nullable() }),
     'game.retired': z.strictObject({ homeworkId: text, nodeId: text, why: text }),
+    // PLAY-01 (owner 2026-12-21): each game she played, as the game itself measured it. Play, never a learning claim.
+    'game.played': z.strictObject({ gameId: text, from: z.enum(['prize', 'call']), outcome: z.enum(['win', 'lose', 'draw', 'finished', 'left']), startedAt: instant, endedAt: instant,
+        ms: z.number().int().min(0), moves: z.number().int().min(0).nullable(), level: z.number().int().min(0).nullable(), captures: z.number().int().min(0).nullable(),
+        undos: z.number().int().min(0).nullable(), hints: z.number().int().min(0).nullable(), idleEvents: z.number().int().min(0).nullable() }),
     // SPEED-01 (owner, 2026-12-16): the first time her kiosk read her new board as ready to play (occurred_at).
     'board.seen': z.strictObject({ homeworkId: text, boardId: text, subject: text, publishedAt: instant }),
     // One memory for every companion (Part 5b, 12/16): each turn with her on any surface, each summary a companion kept,
@@ -180,7 +184,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'document.page_read': ['system'], 'paper.question': ['system'], 'school.date_noted': ['system'],
     'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
     'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
-    'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner', 'parent'],
+    'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner', 'parent'], 'game.played': ['system'],
     'board.seen': ['system'],
     'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'],
     'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'],
@@ -281,6 +285,7 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'game.placed': key = [p.homeworkId, p.nodeId]; break;
         case 'game.judged': key = [p.homeworkId, p.nodeId, p.verdict, p.why, p.change]; break;
         case 'game.retired': key = [p.homeworkId, p.nodeId, p.why]; break;
+        case 'game.played': key = [p.gameId, p.from, p.startedAt, p.endedAt]; break;
         case 'board.seen': key = [p.homeworkId, p.boardId]; break;
         case 'companion.turn': key = p.turnId; break;
         case 'companion.memory_summarized': key = p.summaryId; break;
