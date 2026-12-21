@@ -1250,6 +1250,8 @@ export async function askPlanner(
     // The self-check never holds back a board: once one is drafted, a failed provider turn publishes the draft.
     const label=math?"math-next-board":"spelling-next-board";
     const stop=await runPlannerToolLoop({label,prompt:question.prompt,model:question.model,maxTokens:16000,tools:kit.tools,state,finished:kit.finished,
+      // Her door has no count for this homework and its test is still ahead: a decision with no plan is asked once more.
+      countExpected:!cycle.testPlans?.length&&(schoolTest?.daysLeft??0)>0,
       send:providerTurnSender({label,stagePrefix:`${decisionStage}-tools`,draftDir,client:anthropic})}).then(loop=>loop.stats.stop as string,(error:unknown)=>{
         if(!kit.drafted(state))throw error;
         return `failed:${error instanceof Error?error.message:String(error)}`;

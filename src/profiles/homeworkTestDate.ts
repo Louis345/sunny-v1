@@ -16,6 +16,12 @@ type Row = TestDateRow | null | undefined;
  * the sheet, not corrected by the child. Any subject's intake marks its guess the same way (an `inferred...` source,
  * unconfirmed).
  */
+/** The date Sunny assumed for this homework, if the one on it is still only a guess; null when a date was given or there is none. */
+export function assumedTestDateOf(homework: { waterfall?: { current?: Row } | null; activeByDomain?: Partial<Record<string, Row>> | null; pending?: Row } | null | undefined, homeworkId: string): string | null {
+  const rows = [homework?.waterfall?.current, ...Object.values(homework?.activeByDomain ?? {}), homework?.pending];
+  return rows.find(row => row?.homeworkId === homeworkId && isAssumedTestDate(row))?.testDate ?? null;
+}
+
 export function isAssumedTestDate(row: Row): boolean {
   return Boolean(row?.testDate) && row?.testDateConfirmed !== true && typeof row?.testDateSource === "string" && row.testDateSource.startsWith("inferred");
 }

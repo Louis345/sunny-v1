@@ -1,5 +1,6 @@
 import { getLearningCycle } from "../../engine/learningCycleRepository";
 import { readDoorRequest } from "./plannerDoorRequest";
+import { recordedCount } from "./recordedIntake";
 
 /** What the robot knows about its run, and what it saw at the provider boundary. */
 export type RecordedToolLab = {
@@ -51,6 +52,7 @@ export function recordedToolReply(lab: RecordedToolLab, request: any): any {
     { name: "choose_discovery", input: { action: "select", instrument: pick(offered("choose_discovery", "instrument"), "independent_spelling_discovery"), check_words: [...lab.words], reason: "Independent recall shows where she starts.",
       evidence_ids: offered("choose_discovery", "evidence_ids").slice(0, 1), uncertainty: ["One occasion."], next_evidence_needed: ["Independent recall of each word."] } },
     { name: "finish_intake", input: { title: "School spelling", portal_label: "Word Check", endpoint_label: "Finish" } },
+    ...recordedCount(/School test: (\d{4}-\d{2}-\d{2})/.exec(JSON.stringify(request.messages?.[0] ?? ""))?.[1]),
   ]);
 
   // The map artist submits without placing stops, so each board is drawn on the plain layout.
