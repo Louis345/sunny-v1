@@ -4,8 +4,8 @@ import type { HomeworkDomain } from "../context/schemas/learningProfile";
  * goal is the Planner's goal for that subject today (none: no arch); repsToday her own right answers today. */
 export type SubjectDoor = { domain: HomeworkDomain; ready: boolean; building: boolean; testDate: string | null; current: boolean;
   goal?: { reps: number; why: string } | null; repsToday?: number;
-  /** The Planner's latest plan to the test: her own reps on this homework against the reps that plan says she needs (REPS-01). */
-  testPlan?: { testDate: string; repsToPass: number; reps: number } | null;
+  /** Her plan to the test: her own reps on this homework against the fewest reps any plan for it has asked (REPS-01; the count never grows). asked: the latest plan wants more. */
+  testPlan?: { testDate: string; repsToPass: number; reps: number; asked?: number } | null;
   /** Present only when there is nothing worth doing behind the door until new homework: everything on it is played
    * (DONE-01), or her school test day for it is over (DONE-02). */
   done?: DoorDone };
