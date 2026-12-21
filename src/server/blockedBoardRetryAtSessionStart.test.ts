@@ -162,31 +162,38 @@ describe("a board blocked by a restart or dropped connection retries once at the
     expect(automaticRetries()).toHaveLength(1);
   });
 
-  // 2026-12-21: after the lid opens, a decision the sleep cut off is asked again, but one still being asked is left alone.
-  it("after the machine wakes, retries a blocked decision and never a decision or build that may still be running", async () => {
-    blocked(DROPPED);
-    resumeSuccessorBoards({ force: true, afterSleep: true });
-    await vi.waitFor(() => expect(prepare).toHaveBeenCalledWith({ childId, homeworkId }));
-    expect(advance).toHaveBeenCalledTimes(1);
-    resumeSuccessorBoards({ force: true, afterSleep: true });
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(advance).toHaveBeenCalledTimes(1);
-  });
+  // 2026-12-21: the lid was closed. The parent hears about it only when the sleep really cut her work off.
+  describe("after the computer slept", () => {
+    const alertsFile = () => path.join(root, "src/context", childId, "sunny_health", "parent-alerts.ndjson");
+    const alerts = () => fs.existsSync(alertsFile()) ? fs.readFileSync(alertsFile(), "utf8").trim().split("\n").map(line => JSON.parse(line) as { kind: string; text: string }) : [];
+    const slept = (endedMsAgo: number) => ({ from: new Date(Date.now() - endedMsAgo - 40 * 60_000), to: new Date(Date.now() - endedMsAgo), minutes: 40 });
 
-  it("tells the parent in plain words when the sleep cut her work off, once, and says nothing when it did not", async () => {
-    const report = { from: new Date("2026-12-21T13:00:00Z"), to: new Date("2026-12-21T13:40:00Z"), minutes: 40 }, resume = vi.fn();
-    const file = path.join(root, "src/context", childId, "sunny_health", "parent-alerts.ndjson");
-    const before = blocked(DROPPED);
-    await recoverAfterSleep(report, resume); await recoverAfterSleep(report, resume);
-    const alerts = fs.readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line) as { kind: string; text: string });
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toMatchObject({ kind: "kiosk_slept", text: expect.stringMatching(/asleep for about 40 minutes.*Keep the lid open/) });
-    expect(resume).toHaveBeenCalledWith({ afterSleep: true });
-    fs.rmSync(file);
-    expect(before.lifecycle).toBe("blocked");
-    await resumeSuccessorAtSessionStart(latest());
-    await recoverAfterSleep(report, resume);
-    expect(fs.existsSync(file)).toBe(false);
+    it("tells the parent once in plain words, however many times the lid closes, then resumes her work", async () => {
+      blocked(DROPPED);
+      const resume = vi.fn();
+      await recoverAfterSleep(slept(0), resume); await recoverAfterSleep(slept(0), resume);
+      expect(alerts()).toHaveLength(1);
+      expect(alerts()[0]).toMatchObject({ kind: "kiosk_slept", text: expect.stringMatching(/asleep for about 40 minutes.*Keep the lid open/) });
+      expect(resume).toHaveBeenCalledTimes(2);
+    });
+
+    it("says nothing about a board that was already blocked before the lid closed", async () => {
+      blocked(DROPPED);
+      const later = { from: new Date(Date.now() + 60_000), to: new Date(Date.now() + 120_000), minutes: 1 }, resume = vi.fn();
+      await recoverAfterSleep(later, resume);
+      expect(alerts()).toEqual([]);
+      expect(resume).toHaveBeenCalledTimes(1);
+    });
+
+    it("still resumes everything when one homework cannot be read", async () => {
+      blocked(DROPPED);
+      const cycles = path.join(root, "src/context", childId, "homework/cycles");
+      for (const file of fs.readdirSync(cycles)) fs.writeFileSync(path.join(cycles, file), "{broken");
+      const resume = vi.fn();
+      await recoverAfterSleep(slept(0), resume);
+      expect(resume).toHaveBeenCalledTimes(1);
+      expect((console.error as unknown as ReturnType<typeof vi.fn>).mock.calls.some(call => String(call[0]).includes("[wake-recovery] [skipped]"))).toBe(true);
+    });
   });
 
   it("refuses (Law 2 counter guard) a history that already holds two automatic retries since the last decision", () => {

@@ -6,7 +6,7 @@ Unfinished work was picked up only at a server start, never at a wake.
 - **Why a human caught it:** he saw a board skip two games. **Why the logs did not:** they said a socket timed out, never
   that the computer had slept. **Why the lab missed it:** no test ever let the wall clock jump.
 - **Invariant:** `src/engine/machineSleep.test.ts`, "slept through" in `src/engine/canonicalProgressionGenerator.test.ts`, and
-  "after the machine wakes" in `src/server/blockedBoardRetryAtSessionStart.test.ts`.
+  "after the computer slept" in `src/server/blockedBoardRetryAtSessionStart.test.ts`.
 - **Open, not fixed here:** the first-board math worker runs in its own process and has no sleep watch; parent alerts reach a
   phone only when `SUNNY_PARENT_ALERT_URL` is set.
 

@@ -759,7 +759,8 @@ export async function autoRepairNotReadyStops(
   network: () => Promise<boolean> = () => machineSleep.untilAwake().then(() => waitForProviderNetwork()),
 ): Promise<void> {
   // A wake and a finished board can both ask for the same repair; the one already running does it.
-  const running = `${opts.rootDir ?? ""}:${input.childId}:${input.homeworkId}`;
+  const board = getLearningCycle(input.childId, input.homeworkId, opts)?.boards?.at(-1)?.boardId ?? "none";
+  const running = `${opts.rootDir ?? ""}:${input.childId}:${input.homeworkId}:${board}`;
   if (repairsRunning.has(running)) return console.log(` 🎮 [board] [auto-repair] [already-running] child=${input.childId} homework=${input.homeworkId}`);
   repairsRunning.add(running);
   try { await repairNotReadyStops(input, opts, retry, network); } finally { repairsRunning.delete(running); }
