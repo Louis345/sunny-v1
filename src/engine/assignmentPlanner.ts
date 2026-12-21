@@ -163,7 +163,7 @@ export type AssignmentMasteryContext = {
   localDate: string;
   timeZone: string;
   testDate: string | null;
-  testDateSource: "cli" | "extracted" | "human_confirmed" | "inferred_next_friday" | "unknown";
+  testDateSource: "cli" | "extracted" | "human_confirmed" | "inferred_next_friday" | "child_corrected" | "unknown";
   testDateConfirmed: boolean;
   daysUntilTest: number | null;
   goal: string;

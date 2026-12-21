@@ -12,9 +12,8 @@ import path from "path";
 import { randomUUID } from "crypto";
 import type { WebSocket } from "ws";
 import {
-  COMPANION_WAKE_NAMES,
-  ELLI,
-  getCompanionConfig,
+  wakeNamesFor,
+  companionForSession,
   type ChildName,
   type CompanionConfig,
 } from "../companions/loader";
@@ -477,17 +476,17 @@ export class SessionManager {
     return null;
   }
 
-  /** Canonical math TTS, active word, reward takeover — shared by canvasShow surface types. */
+  /** Canonical math TTS, active word, reward takeover: decided by what is on the canvas, the same for every companion. */
   public applyCompanionCanvasSurfaceSync(legacyArgs: Record<string, unknown>): void {
     this.lastCanvasWasMath = this.isTeachingMathCanvas(legacyArgs);
-    if (this.companion.usesCanonicalMathProblem && this.lastCanvasWasMath) {
+    if (this.lastCanvasWasMath) {
       const spoken = this.mathContentToSpoken(legacyArgs.content as string);
       this.turnSM.setCanonicalProblem(spoken);
       console.log(`  📐 Canonical problem set: "${spoken}"`);
     } else {
       this.turnSM.setCanonicalProblem(null);
     }
-    if (this.companion.tracksActiveWord && this.isWordTeachingCanvas(legacyArgs)) {
+    if (this.isWordTeachingCanvas(legacyArgs)) {
       const word = (legacyArgs.content as string | undefined)?.trim() ?? null;
       this.activeWord = word;
       if (word) console.log(`  📝 Active word set: "${word}"`);
@@ -505,7 +504,7 @@ export class SessionManager {
           );
         }
       }
-    } else if (this.companion.tracksActiveWord) {
+    } else {
       if (legacyArgs.mode === "spelling") {
         const w = String(
           legacyArgs.spellingWord ?? legacyArgs.content ?? "",
@@ -595,13 +594,9 @@ export class SessionManager {
     this.sessionTtsLabel = getTtsNameForSessionChild(childName);
     this.options = options;
     this.chartChildId = normalizeSessionChartChildId(options?.chartChildId, childIdFromName(childName));
-    const requestedCompanion = process.env.SUNNY_COMPANION_ID?.trim().toLowerCase();
-    this.companion = requestedCompanion === "elli"
-      ? { ...ELLI, childName }
-      : getCompanionConfig(childName);
-    if (requestedCompanion === "elli") {
-      console.log(`  🎮 [companion] acceptance override child=${childName} companion=Elli`);
-    }
+    // Her chart names her companion (it also applies the SUNNY_COMPANION_ID acceptance override), so screen and voice agree.
+    this.companion = companionForSession(childName, () => getChildChart(this.chartChildId).companion.presetId);
+    console.log(`  🎮 [companion] [session] [resolved] child=${childName} companion=${this.companion.name} source=chart`);
     this.debugRecorder = createProcessSessionDebugRecorder({
       sessionId: this.sessionId,
       childName, chartChildId: this.chartChildId, homeworkId: options?.homeworkId, companion: this.companion.name,
@@ -1818,7 +1813,7 @@ export class SessionManager {
     const checkOpen = this.bonusCheckOpen === true, proctor = this.tutorVisit === true && !checkOpen; // a tutor-door check: she works on her own (12/19); else a proctor (12/20)
     const presenceRoute = routeCompanionPresenceTranscript({
       transcript, presence: this.companionPresence,
-      companionWakeNames: COMPANION_WAKE_NAMES, speechCaptureArmed, checkOpen, proctor,
+      companionWakeNames: wakeNamesFor(this.companion), speechCaptureArmed, checkOpen, proctor,
     });
     if (this.companionPresence === "collapsed" && presenceRoute.action === "summon_and_respond") {
       this.setCompanionPresence("summoned", "voice");
@@ -1830,7 +1825,7 @@ export class SessionManager {
         (checkOpen || proctor || presenceRoute.action === "dismiss" || this.companionPresence === "collapsed" || generatedMathActivity || this.companionWakeGateEnabled || Boolean(this.spellingAssessment)),
       transcript,
       presence: this.companionPresence,
-      companionWakeNames: COMPANION_WAKE_NAMES,
+      companionWakeNames: wakeNamesFor(this.companion),
       speechCaptureArmed, checkOpen, proctor,
       nodeId: this.currentBoardSnapshot?.nodeId,
       sendFinal: (text) => this.send(/^[a-z]$/i.test(text.trim()) ? "interim" : "final", { text }),
@@ -1896,7 +1891,7 @@ export class SessionManager {
         return;
       }
       if (state !== "SPEAKING") {
-        const action = preAudioSpeechAction({ transcript, inFlightRequest: this.inFlightReply, restarts: this.preAudioRestarts, wakeNames: COMPANION_WAKE_NAMES });
+        const action = preAudioSpeechAction({ transcript, inFlightRequest: this.inFlightReply, restarts: this.preAudioRestarts, wakeNames: wakeNamesFor(this.companion) });
         console.log(` 🎮 [turn-taking] [pre-audio] [${action}] state=${state} restarts=${this.preAudioRestarts}`);
         this.debugRecorder.recordEvent("transcript", `pre_audio_${action}`, { turnState: state, round: auditRound, transcriptLength: transcript.length });
         if (action === "repeat") return;

@@ -149,6 +149,12 @@ export const schemas = {
         coversThroughTurnId: text.nullable(), coversThroughAt: instant.nullable(), importedFrom: text.optional(), memory: z.record(z.string(), z.unknown()) }),
     'companion.name_given': z.strictObject({ companionId: text, name: z.string().trim().min(1).max(60), kind: z.enum(['nickname', 'role']), childWords: text.optional(), givenAt: instant }),
     'companion.game_result': z.strictObject({ companionId: text, activityId: z.string().trim().min(1).max(60), result: z.enum(['child_win', 'companion_win', 'draw']), at: instant }),
+    // Who her companion is from this moment (companion swap). The newest row is current; older rows are dated history.
+    'companion.assigned': z.strictObject({ companionId: text, fromCompanionId: text.optional(), via: z.enum(['door_swap', 'operator']), at: instant }),
+    // A face-off she judged behind the big door: one per bar she fills (offerId). A dated fact for her companions.
+    // The owner opened one face-off for her before her bar was full. His grant; it never changes her reps or her bar.
+    'companion.face_off_granted': z.strictObject({ offerId: text, by: z.enum(['owner']), at: instant }),
+    'companion.face_off': z.strictObject({ offerId: text, currentId: text, challengerId: text, winnerId: text, starsCurrent: z.number().int().min(0).max(9), starsChallenger: z.number().int().min(0).max(9), at: instant }),
     // The tutor's own record (INSPECT-01, owner 2026-12-21): the skill it picked to teach and the untaught comparison, each
     // code-written check it gave (blind, mastery or retention) and each practice answer. Checks are the neutral test of
     // whether she learned; practice answers are practice and never a check.
@@ -167,7 +173,7 @@ export type Payloads = {
 export const actors: Record<FactType, readonly string[]> = {
     'stimulus.played': ['system'],
     'activity.limited': ['system'],
-    'test_schedule.set': ['parent'],
+    'test_schedule.set': ['parent', 'child'], // child: her own correction of an assumed date, told to her companion
     'engagement.observed': ['room', 'system'],
     'child.profile_set': ['parent'], 'assignment.ingested': ['system'], 'words.tagged': ['planner'],
     'prediction.prior': ['planner'], 'item.presented': ['system'], 'response.observed': ['system'],
@@ -182,7 +188,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
     'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner', 'parent'],
     'board.seen': ['system'],
-    'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'],
+    'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'], 'companion.assigned': ['system'], 'companion.face_off': ['system'], 'companion.face_off_granted': ['system'],
     'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
@@ -286,6 +292,9 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'companion.memory_summarized': key = p.summaryId; break;
         case 'companion.name_given': key = [p.companionId, p.name, p.givenAt]; break;
         case 'companion.game_result': key = [p.companionId, p.activityId, p.at]; break;
+        case 'companion.assigned': key = [p.companionId, p.at]; break;
+        case 'companion.face_off': key = p.offerId; break;
+        case 'companion.face_off_granted': key = p.offerId; break;
         case 'tutor.skills_picked': key = [p.runId, p.taught, p.control]; break;
         case 'tutor.check_taken': key = [p.skill, p.checkpoint]; break;
         case 'tutor.practice_answer': key = [p.setId, p.itemId]; break;

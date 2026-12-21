@@ -20,6 +20,8 @@ export type CompanionCareChartInput = {
   };
   companion: {
     presetId: string;
+    /** The file her wallet has always been in. Set when a chart row assigns her a different companion, so it stays hers. */
+    walletId?: string;
   };
   learningProfile: LearningProfile;
   economy: {
@@ -33,10 +35,16 @@ export type LoadedCompanionCarePlan = {
   created: boolean;
 };
 
+/**
+ * Her coins, the things she owns and her saved looks are hers, whoever her companion is (companion swap). The care
+ * file is named after the companion she had when it was created; it stays her one wallet when her companion changes.
+ */
+const walletIdOf = (chart: CompanionCareChartInput): string => chart.companion.walletId ?? chart.companion.presetId;
+
 function carePlanPath(chart: CompanionCareChartInput): string {
   return path.join(
     chart.links.companionCareDir,
-    `${chart.companion.presetId}.json`,
+    `${walletIdOf(chart)}.json`,
   );
 }
 
@@ -73,7 +81,7 @@ function normalizeLoadedPlan(
     ...care,
     version: 1,
     childId: chart.childId,
-    companionId: chart.companion.presetId,
+    companionId: walletIdOf(chart),
     economy: {
       coins,
       storeUnlocks: Array.isArray(plan.economy?.storeUnlocks)
@@ -141,7 +149,7 @@ export function loadCompanionCarePlanForChart(
   const filePath = carePlanPath(chart);
   // Matilda's plan saved as hikari.json during the 11/10 merge is read as hers; saves go to matilda.json.
   const existing = readJsonKeepingCorrupt<CompanionCarePlan>(
-    resolveMatildaReadPath(chart.childId, chart.companion.presetId, filePath),
+    resolveMatildaReadPath(chart.childId, walletIdOf(chart), filePath),
     "companion-care",
   );
   if (existing) {
@@ -154,7 +162,7 @@ export function loadCompanionCarePlanForChart(
   const nowIso = opts.nowIso ?? new Date().toISOString();
   const plan = createStarterCompanionCarePlan({
     childId: chart.childId,
-    companionId: chart.companion.presetId,
+    companionId: walletIdOf(chart),
     nowIso,
     seed: chart.learningProfile.tamagotchi,
     coinBalance: chart.economy.coinBalance,
@@ -173,7 +181,7 @@ export function saveCompanionCarePlan(
   // A care save changes coins, vitals, inventory and pets only. Companion memory lives in her chart (Part 5b); a memory
   // block an older file still holds is kept exactly as it is (moved to the chart once, never written again).
   const latest = readJsonKeepingCorrupt<{ memory?: unknown }>(
-    resolveMatildaReadPath(chart.childId, chart.companion.presetId, filePath),
+    resolveMatildaReadPath(chart.childId, walletIdOf(chart), filePath),
     "companion-care",
   );
   const { memory: _noMemory, ...care } = plan as CompanionCarePlan & { memory?: unknown };
@@ -181,11 +189,11 @@ export function saveCompanionCarePlan(
     ...care,
     ...(latest?.memory !== undefined && { memory: latest.memory }),
     childId: chart.childId,
-    companionId: chart.companion.presetId,
+    companionId: walletIdOf(chart),
     updatedAt: new Date().toISOString(),
   });
   // Contract 70: new reward receipts also go into her chart (never throws; a failure is logged).
-  mirrorRewardReceipts(chart.childId, chart.companion.presetId, plan);
+  mirrorRewardReceipts(chart.childId, walletIdOf(chart), plan);
 }
 
 export function mirrorCompanionCareToLearningProfile(

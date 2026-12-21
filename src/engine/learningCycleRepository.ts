@@ -872,6 +872,8 @@ export type LearningCycleProjection = {
 export type ProjectLearningCycleOptions = {
   /** Static AI-authored visual layout. Canonical cycle state and bindings always win. */
   presentationPlan?: ActiveSessionPlan | null;
+  /** The companion her chart names. The board is drawn for her; she is never written into the cycle. */
+  companion?: { id: string; name: string };
 };
 
 const BOARD_THEME: AdventureBoardJson["theme"] = {
@@ -2354,6 +2356,7 @@ export function projectLearningCycle(
   options: ProjectLearningCycleOptions = {},
 ): LearningCycleProjection {
   assertCycle(cycle);
+  const companion = options.companion ?? { id: "elli", name: "Elli" };
   const planId = `learning-cycle:${cycle.homeworkId}:r${cycle.revision}`;
   // Only the current published board is shown. Unauthorized (locked) Quest/Boss
   // placeholders from legacy cycles are absent, never markers (contract 21).
@@ -2426,8 +2429,8 @@ export function projectLearningCycle(
       previousCompletedNodeCount: boardNodes.filter((node) => node.state === "completed").length,
     },
     companionPolicy: {
-      companionId: "elli",
-      displayName: "Elli",
+      companionId: companion.id,
+      displayName: companion.name,
       openingLinePolicy: cycle.nodes.some((node) => node.role === "evaluation")
         && !cycle.nodes.some((node) => node.role === "baseline")
         ? "silent"
@@ -2457,7 +2460,7 @@ export function projectLearningCycle(
     boardId:board.boardId,planId,childId:cycle.childId,domain:cycle.domain,
     allowReadyActivitySelection:allowsReadyActivitySelection(cycle),
     activities:nodePlan.map(node => ({...node,...encounterOf(boardNodes.find(item => item.nodeId === node.id)),verified:boardNodes.find(item => item.nodeId === node.id)?.artifactBinding?.validationStatus === "passed",wordRadarConfig:node.wordRadarConfig ? {...node.wordRadarConfig} : undefined,state:boardNodes.find(item => item.nodeId === node.id)?.state})),
-    selections:cycle.routeSelection?.choices,companion:{id:"elli",name:"Elli"},
+    selections:cycle.routeSelection?.choices,companion,
     notReady:Object.fromEntries(boardNodes.flatMap(node=> { const reason = node.notReadyReason ?? unavailableActivityReason(node); return reason ? [[node.nodeId,reason]] : []; })),
     optional:optionalNodeIds(cycle),
   }) : buildAdventureBoardFromActiveSessionPlan({
@@ -2478,7 +2481,7 @@ export function projectLearningCycle(
       evidenceDesign: "Quest and Boss appear only on a successor board their evidence authorized.",
       layoutChoice: "Render the canonical intervention sequence without semantic rewrites.",
     },
-    companion: { id: "elli", name: "Elli" },
+    companion,
     progress: {
       completedNodeIds: boardNodes
         .filter((node) => node.state === "completed")

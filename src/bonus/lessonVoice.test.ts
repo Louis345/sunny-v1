@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { COMPANIONS_BY_CHILD } from "../companions/loader";
+import { CHARLOTTE_CREATOR, ELLI, MATILDA } from "../companions/loader";
+import { readChildrenConfig } from "../profiles/childrenConfig";
 import { NARRATOR_VOICE_ID } from "../server/narratorVoice";
 import { speakWithElevenLabs, speechFileName } from "./bonusRoutes";
 import { LESSON_CONTRACT } from "./bonusTutor";
@@ -20,7 +21,7 @@ describe("a tutor lesson is read by the narrator, not by her companion", () => {
   };
 
   it("every child hears the narrator, with no voice set and with a companion voice set", async () => {
-    for (const child of Object.keys(COMPANIONS_BY_CHILD)) {
+    for (const child of Object.keys(readChildrenConfig().childCompanionIds ?? {})) {
       const id = child.toLowerCase();
       expect(await said(id, { ELEVENLABS_API_KEY: "test" })).toContain(`/text-to-speech/${NARRATOR_VOICE_ID}?`);
       expect(await said(id, { ELEVENLABS_API_KEY: "test", [`ELEVENLABS_VOICE_ID_${child.toUpperCase()}`]: "companion-voice" })).toContain(`/text-to-speech/${NARRATOR_VOICE_ID}?`);
@@ -28,7 +29,7 @@ describe("a tutor lesson is read by the narrator, not by her companion", () => {
   });
 
   it("the narrator is nobody's companion", () => {
-    expect(Object.values(COMPANIONS_BY_CHILD).map((companion) => companion.voiceId)).not.toContain(NARRATOR_VOICE_ID);
+    expect([ELLI, MATILDA, CHARLOTTE_CREATOR].map((companion) => companion.voiceId)).not.toContain(NARRATOR_VOICE_ID);
   });
 
   it("a line saved in another voice is never replayed as the narrator's", () => {

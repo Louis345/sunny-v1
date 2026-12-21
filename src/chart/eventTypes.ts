@@ -12,7 +12,7 @@ export const EVENT_TYPES = [
   'ai_usage.recorded', 'voice_usage.recorded', 'planner.decision_recorded', 'reward.recorded',
   'math.answer_observed', 'teaching.source', 'encounter.rated',
   'game.created', 'game.placed', 'game.judged', 'game.retired', 'board.seen',
-  'companion.turn', 'companion.memory_summarized', 'companion.name_given', 'companion.game_result',
+  'companion.turn', 'companion.memory_summarized', 'companion.name_given', 'companion.game_result', 'companion.assigned', 'companion.face_off', 'companion.face_off_granted',
   'tutor.skills_picked', 'tutor.check_taken', 'tutor.practice_answer',
 ] as const;
 export type EventType = typeof EVENT_TYPES[number];

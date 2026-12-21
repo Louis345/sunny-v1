@@ -25,6 +25,8 @@ import {
 } from "./currentBoardSnapshot";
 import { shouldPersistSessionData } from "../utils/runtimeMode";
 import { lookUpContextLine } from "./companionCoreToolSpec";
+import { assumedTestDateFacts } from "./companionTestDateCorrection";
+import { familyDay } from "../utils/familyCalendar";
 
 export type UrgentIntentType =
   | "help_request"
@@ -355,6 +357,11 @@ export function buildActivityCompanionContext(input: {
   if (reported && chart) {
     try { subjects = describeSubjectDoorsForCompanion(subjectDoorsFromChart(chart)); }
     catch (error) { console.warn(` 🎮 [companion-context] [subjects] [unavailable] child=${input.childId}`, error); }
+    // On the hallway only: which of her test dates are guesses nobody gave, so she can check them with the child.
+    if (input.screenReport?.screen === "hallway") {
+      const assumed = assumedTestDateFacts(chart.homework?.activeByDomain, familyDay(new Date()));
+      if (assumed) { subjects = [subjects, assumed].filter(Boolean).join("\n\n"); console.log(` 🎮 [companion-context] [assumed-test-dates] [included] child=${input.childId}`); }
+    }
   }
   const speed = input.speechRate === undefined || !activityOnScreen ? ""
     : `Configured speech speed: ${input.speechRate} (1=normal; stays for every next problem in this game; another game or a check starts at normal pace).`;

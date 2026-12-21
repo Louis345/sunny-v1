@@ -273,7 +273,7 @@ export async function hostSessionLog(
         `${correct ? "correct" : "incorrect"}.]`;
       console.log(`  📌 activeWordContext: ${session.activeWordContext}`);
 
-      if (session.companion.tracksActiveWord && session.activeWord) {
+      if (session.activeWord) {
         const active = session.activeWord.toLowerCase().trim();
         if (loggedWordKey !== active) {
           console.warn(

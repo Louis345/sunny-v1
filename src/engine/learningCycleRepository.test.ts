@@ -263,6 +263,17 @@ describe("canonical learning cycle repository", () => {
     expect(JSON.parse(fs.readFileSync(`${file}.v1.backup`, "utf8"))).toMatchObject({ homeworkId: "hw-math-cycle" });
   });
 
+  it("draws the board for the companion her chart names, and never writes the companion into the cycle", () => {
+    const rootDir = root();
+    const cycle = createLearningCycle(authoredInput(), { rootDir });
+    const before = JSON.stringify(cycle);
+    const projection = projectLearningCycle(cycle, { companion: { id: "matilda", name: "Matilda" } });
+
+    expect(projection.activeSessionPlan.companionPolicy).toMatchObject({ companionId: "matilda", displayName: "Matilda" });
+    expect(projection.adventureBoard.companion).toEqual({ id: "matilda", name: "Matilda" });
+    expect(JSON.stringify(cycle)).toBe(before); // a companion change never touches learning evidence
+  });
+
   it("projects the frozen definition deterministically without inventing encounters", () => {
     const rootDir = root();
     const cycle = createLearningCycle(authoredInput(), { rootDir });

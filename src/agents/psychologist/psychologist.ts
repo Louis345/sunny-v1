@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { generateText, stepCountIs } from "ai";
 import { anthropic } from "@ai-sdk/anthropic";
 import { PSYCHOLOGIST_PROMPT } from "../prompts";
-import { getCompanionConfig } from "../../companions/loader";
+import { getChildChart } from "../../profiles/childChart";
 import { appendToContext } from "../../utils/appendToContext";
 import { querySessions, flagGap } from "./tools";
 import {
@@ -554,7 +554,7 @@ export async function runPsychologist(
   const tools = { querySessions, flagGap };
   console.log("Tools registered:", Object.keys(tools));
 
-  const companionName = getCompanionConfig(childName).name;
+  const companionName = getChildChart(slug).companion.displayName;
   const { text, steps } = await generateText({
     model: anthropic("claude-sonnet-5"),
     system: PSYCHOLOGIST_PROMPT(childName, hasNatalie, companionName),

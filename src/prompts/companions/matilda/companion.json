@@ -2,6 +2,8 @@
   "name": "Matilda",
   "voiceId": "XrExE9yKIg1WjnnlVkGX",
   "voiceModelId": "eleven_multilingual_v2",
+  "languageVoices": { "ja": "vsOHlw2syHreLeo0GXA1" },
+  "faceOff": true,
   "ttsName": "mah-TILL-dah",
   "unlockCost": 0,
   "vrmPath": "/companions/sample.vrm",

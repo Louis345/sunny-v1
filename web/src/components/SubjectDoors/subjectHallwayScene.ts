@@ -24,6 +24,7 @@ import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin } from "../.
 import { HallwaySfx } from "./hallwaySfx";
 import { FLY_S, GLIDE_START_S, TripClock, glide } from "./doorTrip";
 import type { HallwayGrand } from "./SubjectHallway";
+import { DoorChainLinks } from "./doorChainLinks";
 
 export type HallwaySceneOptions = {
   doors: SubjectDoor[];
@@ -55,6 +56,10 @@ export type HallwaySceneOptions = {
   resolveLook?: () => Promise<BoardPortraitLook>;
   /** The grand door, when her one bar has a section (REPS-01). */
   grand?: HallwayGrand | null;
+  /** The links she earned have fallen from the grand door (at once when none were owed). */
+  onLinksDropped?: () => void;
+  /** She tapped the locked grand door. */
+  onGrandTap?: () => void;
 };
 
 const V3 = THREE.Vector3;
@@ -155,6 +160,7 @@ export class SubjectHallwayScene {
   private readonly ndc = new THREE.Vector2();
   private readonly tmp = new V3();
   private grand: Grand | null = null;
+  private chains: DoorChainLinks | null = null;
   private readonly bursts: Burst[] = [];
   private confetti: { mesh: THREE.InstancedMesh; parts: Array<{ p: THREE.Vector3; vy: number; sw: number; ph: number; r: THREE.Vector3; rv: THREE.Vector3 }>; age: number } | null = null;
   private glow: THREE.Texture | null = null;
@@ -200,6 +206,7 @@ export class SubjectHallwayScene {
     this.camLook.copy(this.camHome.look);
     this.camera.position.copy(this.camHome.pos);
     if (opts.returningFrom && this.doors.some((door) => door.domain === opts.returningFrom)) this.startBack(opts.returningFrom);
+    else this.dropLinks(); // not on her way back: the door is already standing in front of her
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
     this.renderer.domElement.addEventListener("pointermove", this.onPointerMove);
@@ -272,6 +279,15 @@ export class SubjectHallwayScene {
     console.log(` 🎮 [subject-door] [hallway-3d] [retreat] domain=${this.chosen}`);
   }
 
+  /** Her view stands still in the hallway: the links she earned since she last saw the big door fall now. */
+  private dropLinks(): void {
+    const done = () => {
+      console.log(" 🎮 [subject-door] [hallway-3d] [links] [dropped]");
+      this.opts.onLinksDropped?.();
+    };
+    if (this.chains) this.chains.drop(done, this.opts.reducedMotion); else done();
+  }
+
   /** Today's surprise room opened (the server said so): lock off, doors swing, confetti, the present opens. */
   startFinale(): void {
     const grand = this.grand;
@@ -307,6 +323,7 @@ export class SubjectHallwayScene {
     if (this.disposed) return;
     this.disposed = true;
     this.renderer.setAnimationLoop(null);
+    this.chains?.dispose();
     // Freeing the GPU memory takes long enough to drop frames, so it waits until her board has arrived.
     setTimeout(() => this.release(), RELEASE_AFTER_MS);
     this.timers.forEach(clearTimeout);
@@ -607,6 +624,10 @@ export class SubjectHallwayScene {
     const hit = new THREE.Mesh(new THREE.BoxGeometry(GW + 0.6, GH + 0.6, 0.5), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     hit.position.set(0, (GH + 0.6) / 2, 0.2); hit.userData.grand = true; g.add(hit); this.hits.push(hit);
     this.grand = { g, leaves, lock, shackle, gems, leak, raysMat, gift, lidPivot, prize, lockT: -1, lockGone: false, open: false, wiggleT: -1, giftT: -1 };
+    // Her chains (doorChains.ts): a link for each right answer still needed. An open door has none.
+    if (!grand.open && grand.chains?.length) {
+      this.chains = new DoorChainLinks(g, grand.chains, { burst: (at, color, count, speed, life) => this.burst(at, color, count, speed, life), clink: (step) => this.sfx.clink(step), chainFall: () => { this.sfx.chainFall(); this.cheer(); } });
+    }
     // Already opened today: the room stands open, the present open, no ceremony.
     if (grand.open) { this.grand.lockGone = true; lock.visible = false; this.grand.open = true; this.grand.giftT = 3; leaves.forEach((leaf) => { leaf.ang.x = 1.5; }); this.finale = true; }
   }
@@ -752,7 +773,10 @@ export class SubjectHallwayScene {
     const domain = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 12 && this.phase === "hall" ? this.pick(e) : null;
     if (!domain) { this.opts.onDoorPress(null); return; }
     // The grand door is locked until today's surprise: a tap rattles the lock.
-    if (domain === "grand") { if (this.grand && !this.grand.open && !this.opts.reducedMotion) { this.grand.wiggleT = 0; this.sfx.rattle(); if (this.companion) this.companion.happy = 0.6; } return; }
+    if (domain === "grand") {
+      if (this.grand && !this.grand.open) { if (!this.opts.reducedMotion) { this.grand.wiggleT = 0; this.sfx.rattle(); if (this.companion) this.companion.happy = 0.6; } this.opts.onGrandTap?.(); }
+      return;
+    }
     this.opts.onDoorTap(domain);
   };
 
@@ -861,6 +885,7 @@ export class SubjectHallwayScene {
 
   private updateGrand(now: number, dt: number): void {
     const grand = this.grand; if (!grand) return;
+    this.chains?.update(dt);
     const RM = this.opts.reducedMotion;
     for (const gem of Object.values(grand.gems)) {
       if (!gem) continue;
@@ -960,7 +985,7 @@ export class SubjectHallwayScene {
       this.placeCamera(this.backFrom * (1 - q));
       const door = this.doors.find((candidate) => candidate.domain === this.chosen);
       if (this.phaseT > 0.7 && door?.isOpen) { door.isOpen = false; door.openT = -1; this.shutting = door.domain; }
-      if (this.phaseT >= (RM ? 0.4 : BACK_S)) { this.phase = "hall"; this.chosen = null; this.along = 0; this.play("wave", 0.3); this.opts.onSettled(); }
+      if (this.phaseT >= (RM ? 0.4 : BACK_S)) { this.phase = "hall"; this.chosen = null; this.along = 0; this.play("wave", 0.3); this.opts.onSettled(); this.dropLinks(); }
     } else if (this.phase === "hall") {
       const goalPos = this.tmp.copy(this.camHome.pos);
       const goalLook = this.goalLook.copy(this.camHome.look);
