@@ -1,4 +1,5 @@
 import { childCycles, normalizeGameVerdict, shelfFrom, verdictTrackRecord, type SavedGameVerdict } from "./gameTrackRecord";
+import { retiredGames } from "../chart/gameLibrary";
 import { compressRequestCopies, plannerDecisionProvenance, recordPlannerDecisionProvenance } from "./plannerProvenance";
 import { ANSWER_SHOWN, answerShown, logAnswerShown } from "./answerInWording";
 import type { DailyGoalOrder } from "./dailyGoals";
@@ -1586,7 +1587,7 @@ function dropCommittedRequestCopies(cycle: LearningCycleRecordV2, opts: Learning
 /** Contract 64: her shelf, as a view over her own saved cycles in this subject. */
 function shelfFacts(cycle:LearningCycleRecordV2,opts:LearningCycleRepositoryOptions):Pick<SuccessorFacts,"shelf"|"verdictRecord">{
   const mine=childCycles(cycle.childId,opts).filter(row=>(row.domain??"")===(cycle.domain??""));
-  const shelf=shelfFrom(mine,{childId:cycle.childId,homeworkId:cycle.homeworkId,domain:cycle.domain});
+  const shelf=shelfFrom(mine,{childId:cycle.childId,homeworkId:cycle.homeworkId,domain:cycle.domain},retiredGames(cycle.childId));
   const verdictRecord=verdictTrackRecord(mine.map(row=>row.homeworkId===cycle.homeworkId?cycle:row));
   return {...(shelf.length?{shelf}:{}),...(verdictRecord.length?{verdictRecord}:{})};
 }
