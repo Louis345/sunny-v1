@@ -36,6 +36,17 @@ it("never counts unknown help as on her own", () => {
   expect(piece(report, "monster-stampede")).toMatchObject({ scored: 2, own: { right: 0, total: 0 }, excluded: { unknownHelp: 2 } });
 });
 
+it("calls a practice game's answers practice, not a recording fault", () => {
+  // Contract line 27: an answer is recorded as independent, assisted or practice as it happened, and code never upgrades
+  // one into another. A practice format leaves help unknown on purpose, so the report must not read as a defect.
+  const practice = { assistance: { status: "unknown", scaffolds: [] }, confounds: ["first_response", "measurement_role:practice"] };
+  const report = buildContentInspection({ childId: "lab-child", cycles: [cycle("lab-child", [node("g1", "letter-rush")], [
+    obs("g1", "i-lantern", true, at(2), practice), obs("g1", "i-pebble", true, at(2, 16), { assistance: { status: "unknown", scaffolds: [] } }),
+  ])] });
+  expect(piece(report, "letter-rush")).toMatchObject({ own: { right: 0, total: 0 }, excluded: { unknownHelp: 2 }, practice: 1 });
+  expect(renderContentInspection(report)).toContain("practice by design 1");
+});
+
 it("never pools two children", () => {
   const mine = cycle("lab-child", [node("g1", "letter-rush")], [obs("g1", "i-lantern", true, at(2))]);
   const twin = cycle("lab-twin", [node("g1", "letter-rush")], [obs("g1", "i-lantern", false, at(2)), obs("g1", "i-pebble", false, at(2, 16))]);
@@ -97,6 +108,6 @@ it("prints counts, what is left out and what is missing, in plain lines", () => 
   const text = renderContentInspection(report);
   expect(text).toContain("wheel-of-fortune");
   expect(text).toContain("never played");
-  expect(text).toContain("help unknown 1");
+  expect(text).toContain("help unknown 1, practice by design 0");
   expect(text).toContain("No missed word or problem has a later try alone yet.");
 });

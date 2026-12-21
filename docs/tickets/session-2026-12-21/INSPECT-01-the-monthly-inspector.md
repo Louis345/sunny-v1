@@ -90,7 +90,7 @@ Each step is a repair to measuring until step 5. The Inspector is only as good a
 
 1. **Correct the audit scripts and make them the packet builder.** Read-only. Fixes the miscounts from the first audit.
 2. **Tutor results into the chart, under skill names the games also carry.** Closes the join between the two records.
-3. **Help status recorded on the standing formats that leave it unknown.**
+3. **Practice answers labelled as practice in the report.** The standing practice formats leave help unknown on purpose (the record never upgrades practice into her own work), so the recording stays as it is and the report stops showing it as a fault.
 4. **Retire takes a game off the shelf.**
 5. **The Inspector's first run, propose only.**
 

@@ -12,7 +12,9 @@ import type { LearningCycleRecordV2, LearningObservation } from "./learningCycle
  */
 export type ContentPiece = {
   piece: string; kind: "format" | "library" | "built"; title: string; subject: string; placements: number; played: number; lastPlayed: string | null;
-  scored: number; right: number; own: Tally; excluded: ValueAssignment["excluded"]; verdict: string | null;
+  scored: number; right: number; own: Tally; excluded: ValueAssignment["excluded"];
+  /** Of `excluded.unknownHelp`, the answers given in a practice role. Practice leaves help unknown on purpose (the record never upgrades practice into her own work), so these are not a recording fault. */
+  practice: number; verdict: string | null;
 };
 /** One word or problem she missed on her own: the pieces that touched it afterwards, and her next try alone on a later family day. */
 export type StoryLine = { homeworkId: string; key: string; label: string; missedOn: string; touchedBy: string[]; followUp: { day: string; right: boolean } | null };
@@ -48,7 +50,7 @@ export function buildContentInspection(input: { childId: string; cycles: Cycle[]
     for (const node of (cycle.nodes ?? []).filter(row => row.role !== "mystery")) {
       const id = pieceOf(cycle, node);
       const entry = pieces.get(id.piece) ?? { ...id, subject, placements: 0, played: 0, lastPlayed: null, scored: 0, right: 0, own: { right: 0, total: 0 },
-        excluded: { helped: 0, unknownHelp: 0, answerShown: 0, retries: 0 }, verdict: null };
+        excluded: { helped: 0, unknownHelp: 0, answerShown: 0, retries: 0 }, practice: 0, verdict: null };
       const rows = scored.filter(item => item.node?.nodeId === node.nodeId).map(item => item.row);
       entry.placements += 1;
       if (rows.length) {
@@ -60,6 +62,7 @@ export function buildContentInspection(input: { childId: string; cycles: Cycle[]
         entry.scored += 1;
         if (row.result.correct) entry.right += 1;
         const why = notCounted(row);
+        if (why === "unknownHelp" && (row.confounds ?? []).includes("measurement_role:practice")) entry.practice += 1;
         if (why) entry.excluded[why] += 1;
         else { entry.own.total += 1; if (row.result.correct) entry.own.right += 1; }
       }
@@ -97,14 +100,15 @@ export function renderContentInspection(report: ContentInspection): string {
     const name = row.kind === "built" ? `${row.title} (${row.piece})` : row.piece;
     if (!row.played) return `- ${name}: ${row.placements} placed, never played.${row.verdict ? ` Verdict: ${row.verdict}` : ""}`;
     const own = row.own.total ? `${row.own.right} of ${row.own.total} right` : "none";
-    return `- ${name}: ${row.placements} placed, ${row.played} played, last played ${row.lastPlayed}. First tries alone: ${own}. Left out: helped ${row.excluded.helped}, help unknown ${row.excluded.unknownHelp}, `
+    return `- ${name}: ${row.placements} placed, ${row.played} played, last played ${row.lastPlayed}. First tries alone: ${own}. Left out: helped ${row.excluded.helped}, help unknown ${row.excluded.unknownHelp - row.practice}, practice by design ${row.practice}, `
       + `answer shown ${row.excluded.answerShown}, retries ${row.excluded.retries}.${row.verdict ? ` Verdict: ${row.verdict}` : ""}`;
   };
   const group = (kind: ContentPiece["kind"]) => report.pieces.filter(row => row.kind === kind).sort((a, b) => b.placements - a.placements || a.piece.localeCompare(b.piece)).map(line);
   const followed = report.recovery.filter(row => row.followedUp);
   return [
     `# Content inspection: ${report.childId} (${familyDay(report.generatedAt)})`, "",
-    "Only first tries done alone count. Help, unknown help, an answer shown and retries are left out and counted beside.", "",
+    "Only first tries done alone count. Help, unknown help, an answer shown and retries are left out and counted beside.",
+    "A practice game's answers are practice by design and never count as on her own: judge it by her later tries alone, below.", "",
     "## Standing formats", ...group("format"), "", "## Library games", ...group("library"), "", "## Built games", ...group("built"), "",
     "## Missed on her own, then tried alone on a later day",
     ...(followed.length ? report.recovery.map(row => `- ${row.subject}: ${row.right} of ${row.followedUp} right. ${row.followedUp} of ${row.missed} missed items got a later try alone.`)

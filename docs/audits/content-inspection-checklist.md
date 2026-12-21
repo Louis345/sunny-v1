@@ -92,7 +92,7 @@ These came out of the review. Each is a repair to measuring, not a new feature.
 1. The tutor keeps its own record (`<child>/bonus/`), apart from the chart. Nothing joins tutor results to games.
 2. Games and the tutor do not share skill labels. The tutor has eight named math skills; game answers do not carry them.
 3. The tutor covers math only.
-4. Help status is unknown on a large share of answers, including whole formats.
+4. Practice games record their answers as practice, by design: the record never upgrades practice into her own work. The report labels them so, and a practice game is judged only by her later tries alone. Answers with help unknown outside practice are still a gap.
 5. Most missed items never get a later check on her own.
 6. A retire verdict is recorded but nothing takes the game off the shelf.
 7. Rewards have no measure: chosen replays are not recorded.
