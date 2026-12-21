@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { seedSpellingLab } from "./fixtures/spellingEvidenceFirst";
+import { recordedCount } from "./fixtures/recordedIntake";
 import { plainDraw } from "./fixtures/successorToolConversation";
 import { runItemsIntake } from "./itemsIntake";
 import { buildIngestSummary } from "./ingestHomework";
@@ -47,6 +48,8 @@ function plannerSend(requests: ToolLoopRequest[]) {
       { name: "add_stop", input: { title: "River Run", story: "Rafting the parity river", picture: "A raft on a bright river", purpose: "Practice even and odd sums",
         item_ids: ["p3"], check_first: false, prediction } },
       { name: "finish_intake", input: { title: "Even and odd sums", theory: "Secure on sums; parity is new." } },
+      // Her count comes with her first board (the intake names the test date, assumed here).
+      ...recordedCount(/School test: (\d{4}-\d{2}-\d{2})/.exec(JSON.stringify(request.messages[0]))?.[1]),
     ];
     return { id: `intake-${turn}`, type: "message", role: "assistant", model: request.model, stop_reason: "tool_use", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 },
       content: calls.map((call, index) => ({ type: "tool_use", id: `intake-${turn}-${index}`, ...call })) } as never;

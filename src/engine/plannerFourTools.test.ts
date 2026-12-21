@@ -116,7 +116,8 @@ describe("REL-01 row 2: a 15-board, 60-word history sends tools that do not grow
       expect(budget.unions).toBeLessThanOrEqual(16);
       expect(JSON.stringify(long.tools).length).toBe(JSON.stringify(short.tools).length);
       // Today on this fixture: 32,164 characters at 15 boards (22,609 at 3), growing every board; these stay flat.
-      expect(JSON.stringify(long.tools).length).toBeLessThanOrEqual(27_000);
+      // 2026-12-21: set_test_plan now says what her count is and how to size it (about 200 characters more, flat).
+      expect(JSON.stringify(long.tools).length).toBeLessThanOrEqual(27_200);
       const strip = (node: unknown): unknown => Array.isArray(node) ? node.map(strip) : node && typeof node === "object"
         ? Object.fromEntries(Object.entries(node).filter(([key, value]) => key !== "description" || typeof value !== "string").map(([key, value]) => [key, strip(value)])) : node;
       const grammar = JSON.stringify(doors.map(tool => strip(tool.input_schema))).length;

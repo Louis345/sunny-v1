@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { expandJourneySequence, type AdventureJourneyDefinition } from "../shared/adventureBoardDefinition";
 import { resolveSpellingDiagnosticSelection, type AssignmentPlanningPacket, type SpellingIntake } from "./assignmentPlanner";
+import type { DailyGoalOrder } from "./dailyGoals";
 import { toolFor, type PlannerTool } from "./plannerToolLoop";
 
 /** The intake Planner's small locked tools: it reads the worksheet and chooses the Discovery
  * instrument. Code builds the one-stop journey (start, the diagnostic, finish) for the artist,
  * so the board's identity, links and version are never the model's to write. */
 type Capture = Pick<SpellingIntake, "words" | "sourceNotes"> & { uncertainty: Array<{ kind: "unreadable_word" | "ambiguous_word" | "assignment_scope"; pageNumber: number; detail: string }> };
-export type DiscoveryState = { capture?: Capture; diagnostic?: NonNullable<SpellingIntake["diagnostic"]>; result?: { capture: SpellingIntake; journey?: AdventureJourneyDefinition } };
+export type DiscoveryState = { dailyGoal?: DailyGoalOrder; capture?: Capture; diagnostic?: NonNullable<SpellingIntake["diagnostic"]>; result?: { capture: SpellingIntake; journey?: AdventureJourneyDefinition } };
 
 const text = (description: string) => z.string().min(1).describe(description);
 const enumOf = (values: readonly string[], fallback: string) => z.enum((values.length ? values : [fallback]) as [string, ...string[]]);

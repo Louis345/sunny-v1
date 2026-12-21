@@ -2,6 +2,8 @@ import { listBoardInstances } from "./learningBoardInstances";
 import type { LearningCycleRecordV2 } from "./learningCycleRepository";
 import { answers, scorePlannerCalls } from "./plannerIntrospection";
 import { isFirstTryOnHerOwn } from "./sessionTimeline";
+import { testPlanProgress } from "./testPlan";
+import { familyDay } from "../utils/familyCalendar";
 
 /**
  * REL-01: the next-board opening is a tutor's one-page summary, the way a good tutor plans a session: the goal and the
@@ -110,6 +112,7 @@ export function tutorOpening(input: TutorOpeningInput): string {
   const due = dueForReview(rows, { now: input.now, daysLeft: input.schoolTest.daysLeft });
   const label = new Map(rows.map(row => [row.id, row.label]));
   const unit = input.subject === "spelling" ? "word" : "problem";
+  const door = testPlanProgress(input.cycle, familyDay(input.now.toISOString()));
   return [
     `You're ${input.childName}'s tutor. You've taught for twenty years: kids with ADHD and dyslexia, anxious kids, perfectionists, kids who learned to follow steps so no one would notice they were lost. You know her from everything here: her work, her words, her family's notes, and every week you have worked with her.`,
     ...(input.notebook?.trim() ? [input.notebook.trim()] : []),
@@ -123,6 +126,7 @@ export function tutorOpening(input: TutorOpeningInput): string {
     ...rows.map(row => `- ${row.label} [${row.id}]: ${row.status}, last practiced ${row.lastPracticed ?? "never"}, on her own ${row.aloneRight}/${row.alone}, with help ${row.helped}`),
     "Your last bet and what happened (look read_record decisions and ledger for every earlier one):",
     lastBet(input.cycle),
+    ...(door?.asked ? [`Her door shows ${door.repsToPass} for this homework (it never grows); your latest plan asked for ${door.asked}.`] : []),
     `Due for review on this board, weakest first${input.schoolTest.daysLeft !== null && input.schoolTest.daysLeft <= TEST_WEEK_DAYS ? " (test week: every item not solid yet)" : ""}: ${due.length ? due.map(id => label.get(id) ?? id).join(", ") : "nothing due"}`,
     `The child now: ${childLine(input.child)}`,
     gradedLine(input.cycle),

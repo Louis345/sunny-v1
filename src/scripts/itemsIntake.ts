@@ -5,7 +5,7 @@ import path from "path";
 import type Anthropic from "@anthropic-ai/sdk";
 import { assembleAdventureBoardDefinition, expandJourneySequence, type AdventureBoardComposition, type AdventureBoardDefinition, type AdventureJourneyDefinition } from "../shared/adventureBoardDefinition";
 import { acquireMathGenerationLease, hashDiscoveryContract, recordGenerationFailure, releaseMathGenerationLease, resolveAdaptiveMathDraftDir } from "../engine/adaptiveMathDiscovery";
-import { ASSIGNMENT_PLANNER_PERSONA, buildAssignmentPlanningPacket, resolveAssignmentPlannerModel, type AssignmentPlanningPacket } from "../engine/assignmentPlanner";
+import { ASSIGNMENT_PLANNER_PERSONA, buildAssignmentMasteryContext, buildAssignmentPlanningPacket, resolveAssignmentPlannerModel, type AssignmentPlanningPacket } from "../engine/assignmentPlanner";
 import { assignmentPlannerContent, assignmentSourceFileHash, loadOrExtractAssignmentSource } from "../engine/assignmentSourceExtraction";
 import { prepareSuccessorBoard } from "../engine/canonicalProgressionGenerator";
 import { drawJourney } from "../engine/directMathExperience";
@@ -19,7 +19,7 @@ import { writeActiveSessionPlan } from "../engine/sessionPlanFromChart";
 import type { SpellingGameClient } from "../engine/spellingGameBuilder";
 import { getChildChart } from "../profiles/childChart";
 import { pastNotebook, pastWeeksForDraft, pastWeeksLine, readPastWeeks, type PastWeeksArchive } from "../engine/pastWeeks";
-import type { HomeworkSources } from "../engine/schoolTestObjective";
+import { nextFriday, schoolTestFacts, type HomeworkSources } from "../engine/schoolTestObjective";
 
 /**
  * Math intake in spelling's shape (owner, 2026-11-08: one pipeline for every subject). The Planner records
@@ -48,7 +48,7 @@ async function planItemIntake(packet: AssignmentPlanningPacket, homeworkId: stri
     label: "math-intake", prompt: `${pastNotebook({ childId: packet.childId, stage: "math-intake", subject: "math", targets: packet.capturedHomework.words, archive: past })}${buildItemIntakePrompt(packet)}${door ? `\n${door.notes}` : ""}${past ? `\n${pastWeeksLine(past)}` : ""}`, system: ASSIGNMENT_PLANNER_PERSONA,
     content: prompt => assignmentPlannerContent(packet.sourceDocument, prompt),
     model, maxTokens: 16000, tools: door ? [...kit.tools, ...recordDoorTools<ItemIntakeState>({ pastWeeks: door.pastWeeks, record: { learning_history: door.learningHistory },
-      childEvidence: { childId: packet.childId, homeworkId, asOf: new Date().toISOString(), rootDir: door.rootDir } })] : kit.tools, state: kit.initialState(), finished: kit.finished,
+      childEvidence: { childId: packet.childId, homeworkId, asOf: new Date().toISOString(), rootDir: door.rootDir } })] : kit.tools, state: kit.initialState(), finished: kit.finished, countExpected: Boolean(packet.masteryContext?.testDate),
     send: options.send ?? providerTurnSender({ label: "math-intake", stagePrefix: "math-intake-tools", draftDir }),
   });
   // Without recorded problems there is nothing to build; the intake stays unpublished and says why.
@@ -133,9 +133,15 @@ export async function runItemsIntake(args: { childId: string; sourceFile: string
     console.log(` 🎮 [math-intake] [assignment-capture] [running] child=${args.childId} homework=${homeworkId}`);
     const { extraction } = await loadOrExtractAssignmentSource(args.sourceFile, path.join(draft, "assignment-extraction.json"));
     const packetFile = path.join(draft, "math-intake-request.json");
+    // Her test date: the parent's (this run, else the one already on this homework); with none, the Friday after today is
+    // assumed (the same inference as spelling) so her first board can carry a plan. The packet keeps it across restarts.
+    const given = args.testDate ?? schoolTestFacts(chart.homework as HomeworkSources, homeworkId)?.testDate;
     const packet = fs.existsSync(packetFile) ? JSON.parse(fs.readFileSync(packetFile, "utf8")) as AssignmentPlanningPacket
-      : buildAssignmentPlanningPacket({ childId: args.childId, extraction, childChart: chart });
+      : buildAssignmentPlanningPacket({ childId: args.childId, extraction, childChart: chart,
+        masteryContext: buildAssignmentMasteryContext(given ? { testDate: given, testDateSource: "human_confirmed", testDateConfirmed: true } : { testDate: nextFriday(), testDateSource: "inferred_next_friday" }) });
     if (packet.childId !== args.childId || packet.sourceDocument.fileHash !== fingerprint) throw new Error("math_intake_checkpoint_identity_mismatch");
+    const assumed = !given && packet.masteryContext?.testDateSource === "inferred_next_friday" ? packet.masteryContext.testDate : null;
+    if (assumed) console.log(` 🎮 [math-intake] [test-date] [assumed] homework=${homeworkId} testDate=${assumed}`);
     if (!fs.existsSync(packetFile)) save("math-intake-request.json", packet);
     // A restart replays the saved intake and map at no cost.
     const responseFile = path.join(draft, "math-intake-response.json");
@@ -159,7 +165,7 @@ export async function runItemsIntake(args: { childId: string; sourceFile: string
     // What the kiosk reads: math is her current homework, and the plan is the cycle's own projection.
     const contentProfile = { practiceDomain: "math", contentDomain: "math", topic: cycle.assignment.title, primarySkill: cycle.assignment.title, assignmentFormat: "worksheet", concepts: [], sourceEvidence: cycle.assignment.capturedEvidenceIds };
     writeActiveHomeworkLane(args.childId, "math", {
-      homeworkId, weekOf: cycle.createdAt.slice(0, 10), testDate: args.testDate ?? null, returnTag: cycle.assignment.returnTag, wordList: [], contentProfile,
+      homeworkId, weekOf: cycle.createdAt.slice(0, 10), testDate: given ?? assumed, ...(assumed ? { testDateSource: "inferred_next_friday" as const, testDateConfirmed: false } : {}), returnTag: cycle.assignment.returnTag, wordList: [], contentProfile,
       capturedContent: { title: cycle.assignment.title, type: "math", rawText: extraction.fullText, words: [], questions: output.intake.items.map(item => item.prompt),
         sourceDocuments: [{ filename: extraction.filename, mediaType: extraction.mediaType }], contentProfile },
       generatedAt: cycle.createdAt, nodes: [],
