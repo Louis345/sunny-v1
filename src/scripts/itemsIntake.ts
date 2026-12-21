@@ -20,6 +20,7 @@ import type { SpellingGameClient } from "../engine/spellingGameBuilder";
 import { getChildChart } from "../profiles/childChart";
 import { pastNotebook, pastWeeksForDraft, pastWeeksLine, readPastWeeks, type PastWeeksArchive } from "../engine/pastWeeks";
 import { nextFriday, schoolTestFacts, type HomeworkSources } from "../engine/schoolTestObjective";
+import { assumedTestDateOf } from "../profiles/homeworkTestDate";
 
 /**
  * Math intake in spelling's shape (owner, 2026-11-08: one pipeline for every subject). The Planner records
@@ -135,10 +136,12 @@ export async function runItemsIntake(args: { childId: string; sourceFile: string
     const packetFile = path.join(draft, "math-intake-request.json");
     // Her test date: the parent's (this run, else the one already on this homework); with none, the Friday after today is
     // assumed (the same inference as spelling) so her first board can carry a plan. The packet keeps it across restarts.
-    const given = args.testDate ?? schoolTestFacts(chart.homework as HomeworkSources, homeworkId)?.testDate;
+    // A date already on it that Sunny itself assumed is still a guess, kept as it is; it is never read back as given.
+    const guessed = assumedTestDateOf(chart.homework as never, homeworkId);
+    const given = args.testDate ?? (guessed ? undefined : schoolTestFacts(chart.homework as HomeworkSources, homeworkId)?.testDate);
     const packet = fs.existsSync(packetFile) ? JSON.parse(fs.readFileSync(packetFile, "utf8")) as AssignmentPlanningPacket
       : buildAssignmentPlanningPacket({ childId: args.childId, extraction, childChart: chart,
-        masteryContext: buildAssignmentMasteryContext(given ? { testDate: given, testDateSource: "human_confirmed", testDateConfirmed: true } : { testDate: nextFriday(), testDateSource: "inferred_next_friday" }) });
+        masteryContext: buildAssignmentMasteryContext(given ? { testDate: given, testDateSource: "human_confirmed", testDateConfirmed: true } : { testDate: guessed ?? nextFriday(), testDateSource: "inferred_next_friday" }) });
     if (packet.childId !== args.childId || packet.sourceDocument.fileHash !== fingerprint) throw new Error("math_intake_checkpoint_identity_mismatch");
     const assumed = !given && packet.masteryContext?.testDateSource === "inferred_next_friday" ? packet.masteryContext.testDate : null;
     if (assumed) console.log(` 🎮 [math-intake] [test-date] [assumed] homework=${homeworkId} testDate=${assumed}`);

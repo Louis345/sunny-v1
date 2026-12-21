@@ -91,7 +91,7 @@ import { persistIngestedLearningCycle, buildSpellingRecallItems, createSpellingD
 import { planSpellingIntakeWithTools } from "../engine/spellingIntakeWithTools";
 import { pastWeeksForDraft, readPastWeeks } from "../engine/pastWeeks";
 import { nextFriday, schoolTestFacts, type HomeworkSources } from "../engine/schoolTestObjective";
-import { setHomeworkTestDate } from "../profiles/homeworkTestDate";
+import { assumedTestDateOf, setHomeworkTestDate } from "../profiles/homeworkTestDate";
 import { acquireMathGenerationLease, releaseMathGenerationLease, resolveAdaptiveMathDraftDir, publishDiscoveryExperience, hashDiscoveryContract, runMathProviderStage, recordGenerationFailure, completeDiscoveryEvaluation, queueTargetedMathGeneration } from "../engine/adaptiveMathDiscovery";
 import { getLearningCycle, lockDailyGoal, repairLatestHistoricalLearningCycleBeforePlanning } from "../engine/learningCycleRepository";
 import { createIngestProgress, type IngestProgress } from "../utils/ingestOutput";
@@ -2167,8 +2167,10 @@ export async function runSpellingDiscoveryIntake(args: {
     const packetFile = path.join(draft, "spelling-intake-request.json");
     // The parent's test date (this run's --testDate, else the one already on this week) sets the Planner's clock (E5).
     // With none given, the Friday after today is assumed (the same inference as math), so her first board can carry a plan.
-    const testDate = validIsoDate(args.testDate) ? args.testDate : schoolTestFacts(chart.homework as HomeworkSources, homeworkId)?.testDate ?? null;
-    const assumedTestDate = testDate ? undefined : nextFriday();
+    // A date already on it that Sunny itself assumed is still a guess, kept as it is; it is never read back as given.
+    const guessed = assumedTestDateOf(chart.homework as never, homeworkId);
+    const testDate = validIsoDate(args.testDate) ? args.testDate : guessed ? null : schoolTestFacts(chart.homework as HomeworkSources, homeworkId)?.testDate ?? null;
+    const assumedTestDate = testDate ? undefined : guessed ?? nextFriday();
     if (assumedTestDate) console.log(` 🎮 [spelling-discovery] [test-date] [assumed] homework=${homeworkId} testDate=${assumedTestDate}`);
     const masteryContext = buildAssignmentMasteryContext(testDate ? { testDate, testDateSource: "human_confirmed", testDateConfirmed: true } : { testDate: assumedTestDate, testDateSource: "inferred_next_friday" });
     const packet = fs.existsSync(packetFile) ? JSON.parse(fs.readFileSync(packetFile, "utf8")) as AssignmentPlanningPacket

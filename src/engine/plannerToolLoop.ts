@@ -121,6 +121,11 @@ export async function runPlannerToolLoop<S>(input: {
       return ask();
     });
     if (!response) return done("finished");
+    // An answer to the extra ask that was cut off is a failed ask: the accepted board goes out without it.
+    if (countAsked && input.finished(input.state) && ["max_tokens", "refusal", "model_context_window_exceeded", "pause_turn"].includes(response.stop_reason ?? "")) {
+      console.error(` 🎮 [test-plan] [ask-failed] label=${input.label} reason=planner_response_${response.stop_reason}`);
+      return done("finished");
+    }
     assertPlannerResponseComplete(response);
     messages.push({ role: "assistant", content: response.content });
     const uses = response.content.filter((block): block is Anthropic.Messages.ToolUseBlock => block.type === "tool_use");

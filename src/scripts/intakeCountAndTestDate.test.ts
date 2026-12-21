@@ -8,6 +8,7 @@ import { recordedSpellingDiagnostic, seedSpellingLab } from "./fixtures/spelling
 import { plainDraw } from "./fixtures/successorToolConversation";
 import { runSpellingDiscoveryIntake } from "./ingestHomework";
 import { runItemsIntake } from "./itemsIntake";
+import { resolveAdaptiveMathDraftDir } from "../engine/adaptiveMathDiscovery";
 import { getLearningCycle } from "../engine/learningCycleRepository";
 import type { ToolLoopRequest } from "../engine/plannerToolLoop";
 import { nextFriday } from "../engine/schoolTestObjective";
@@ -108,4 +109,15 @@ it("a date a parent gave is used as given and never called assumed", async () =>
   const lane = laneOf(rootDir, "math");
   expect(lane).toMatchObject({ homeworkId, testDate: "2030-04-10" });
   expect(lane.testDateSource).not.toBe("inferred_next_friday");
+});
+
+it("an assumed date read back on a later intake of the same homework is still called assumed", async () => {
+  const rootDir = lab("sunny-intake-count-math-again-");
+  const assumed = nextFriday(), requests: ToolLoopRequest[] = [];
+  const { homeworkId } = await mathIntake(rootDir, requests);
+  // The same paper comes in again with its saved draft gone: the date on the homework is Sunny's own guess, not a parent's.
+  fs.rmSync(resolveAdaptiveMathDraftDir("lab-child", homeworkId, { rootDir }), { recursive: true, force: true });
+  await mathIntake(rootDir, requests);
+  expect(openingOf(requests.at(-1)!)).toContain(`School test: ${assumed} (assumed`);
+  expect(laneOf(rootDir, "math")).toMatchObject({ homeworkId, testDate: assumed, testDateSource: "inferred_next_friday", testDateConfirmed: false });
 });

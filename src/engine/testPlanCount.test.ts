@@ -109,6 +109,19 @@ describe("a board with no count asks once more, then goes out", () => {
   });
 });
 
+describe("an extra ask that is cut off", () => {
+  it("never holds back the board: an answer that ran out of room is logged and the board goes out", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let asks = 0;
+    const result = await run(async () => { asks += 1; return asks > 1 ? { ...reply(goal), stop_reason: "max_tokens" as const } : reply({ name: "finish", input: {} }); });
+    expect(asks).toBe(2);
+    expect(result.stats.stop).toBe("finished");
+    expect(result.state.dailyGoal).toBeUndefined();
+    expect(logged(error, " 🎮 [test-plan] [ask-failed] label=lab")).toBe(true);
+    error.mockRestore();
+  });
+});
+
 describe("the Planner reads its own miss", () => {
   const now = new Date("2026-12-10T18:00:00Z");
   const locked = (repsToPass: number, lockedAt: string): TestPlan => ({ planId: `p-${lockedAt}`, stage: "next-board", lockedAt, why: "w", testDate: "2026-12-14", repsToPass, testScore: { min: 0.5, max: 0.8 }, days: [] });
