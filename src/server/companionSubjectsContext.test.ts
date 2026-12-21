@@ -24,3 +24,24 @@ it("gives her companion her subjects as facts on the hallway", async () => {
   expect(text).not.toContain("2031-03-07");
   expect(text).toContain("math: board still being built");
 });
+
+// A test date the intake only assumed is told to her companion as a guess, on the hallway and nowhere else.
+it("tells her companion on the hallway which test date is assumed, and not on a board or once it is confirmed", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const { buildActivityCompanionContext } = await import("./urgentLearningSupport");
+  const build = (screen: Record<string, unknown>) => buildActivityCompanionContext({ childId: "lab", companionId: "Elli", presence: "summoned", snapshot: null, screenReport: screen as never });
+  const spelling = lanes.spelling as Record<string, unknown>;
+  Object.assign(spelling, { testDateSource: "inferred_next_friday", testDateConfirmed: false });
+  try {
+    const hallway = build({ screen: "hallway" });
+    expect(hallway).toContain("[Test dates Sunny assumed]");
+    const block = hallway.slice(hallway.indexOf("[Test dates Sunny assumed]")).split("\n\n")[0];
+    expect(block).toContain("- spelling:");
+    expect(block).toContain("2031-03-07");
+    expect(block).not.toContain("math");
+    expect(build({ screen: "board", boardId: "b1" })).not.toContain("[Test dates Sunny assumed]");
+    expect(build({ screen: "tutor" })).not.toContain("[Test dates Sunny assumed]");
+    Object.assign(spelling, { testDateSource: "child_corrected", testDateConfirmed: true });
+    expect(build({ screen: "hallway" })).not.toContain("[Test dates Sunny assumed]");
+  } finally { delete spelling.testDateSource; delete spelling.testDateConfirmed; }
+});

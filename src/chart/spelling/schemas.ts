@@ -165,7 +165,7 @@ export type Payloads = {
 export const actors: Record<FactType, readonly string[]> = {
     'stimulus.played': ['system'],
     'activity.limited': ['system'],
-    'test_schedule.set': ['parent'],
+    'test_schedule.set': ['parent', 'child'], // child: her own correction of an assumed date, told to her companion
     'engagement.observed': ['room', 'system'],
     'child.profile_set': ['parent'], 'assignment.ingested': ['system'], 'words.tagged': ['planner'],
     'prediction.prior': ['planner'], 'item.presented': ['system'], 'response.observed': ['system'],

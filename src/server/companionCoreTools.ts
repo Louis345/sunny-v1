@@ -31,6 +31,7 @@ import { todaysPlayLines } from "./todaysPlayFacts";
 import { companionActivityOnScreen, companionScreenReport, describeLiveBoardForCompanion, describeTutorPlanForCompanion } from "./urgentLearningSupport";
 import { companionChartWriteBlocked } from "../chart/companionMemory";
 import type { ScreenReport } from "./screenReport";
+import { TEST_DATE_NOTE_KIND, correctTestDateFromChild, type TestDateCalls } from "./companionTestDateCorrection";
 
 /** Where the companion is when it looks something up or notes it. Code fills this in; the model never names a child. */
 export type CompanionPlace = {
@@ -53,6 +54,10 @@ export type CompanionPlace = {
   rootDir?: string;
   /** The kiosk's screen report: board stops are listed only while that board is on her screen. */
   screenReport?: ScreenReport | null;
+  /** Set while she works on her own (a check is open, or she is inside tutor mode): the reason, as a fact. */
+  quiet?: string;
+  /** This session's count of test-date corrections asked for (at most three are acted on). */
+  testDateCalls?: TestDateCalls;
 };
 
 const plain = (text: string) => text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -135,7 +140,7 @@ export function lookUpForCompanion(place: CompanionPlace, input: unknown, reader
   }
 }
 
-export type NoteResult = { saved: boolean; kind?: string; reason?: string };
+export type NoteResult = { saved: boolean; kind?: string; reason?: string; subject?: string; testDate?: string; previous?: string | null };
 
 
 /** about_her: a dated fact in her chart, the store every companion and the Planner read. Never a child signal. */
@@ -191,6 +196,9 @@ export function noteForCompanion(place: CompanionPlace, input: unknown, now: Dat
   };
   if (!parsed.success) return done({ saved: false, reason: "invalid_note" });
   const note = parsed.data;
+  // The date she gave for a test Sunny had only assumed: her own lane, marked as hers, on the hallway only.
+  if (note.kind === TEST_DATE_NOTE_KIND) return done(correctTestDateFromChild({ childId: place.childId, subject: note.subject, date: note.date, screen: place.screen,
+    quiet: place.quiet, calls: place.testDateCalls, persist: place.persist, rootDir: place.rootDir, now }));
   if (!clip(note.text, 600)) return done({ saved: false, reason: "empty_text" });
   try {
     if (note.kind === "about_her") return done(noteAboutHer(place, note, now));
@@ -220,6 +228,7 @@ export function boardPlace(session: any): CompanionPlace {
     screen: session.screenReport?.screen ?? (activityOnScreen ? "activity" : "board"), activityOnScreen,
     ...(activityOnScreen && { activityId: String(activityState?.game ?? snapshot?.activityId ?? nodeId), nodeId, itemId: snapshot?.itemId }),
     heardBy: "room_mic", persist: shouldPersistSessionData(), screenReport: session.screenReport ?? null, turnState: String(session.turnSM?.getState?.() ?? ""), activityState,
+    ...(session.bonusCheckOpen ? { quiet: "check_open" } : session.tutorVisit ? { quiet: "tutor_quiet" } : {}), testDateCalls: (session.testDateCalls ??= { count: 0 }),
   };
 }
 
