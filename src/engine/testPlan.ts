@@ -71,13 +71,15 @@ function repsBefore(testDate: string, observations: LearningObservation[]): numb
 
 /**
  * Her section of the one bar today, for the latest plan whose test is today or later (REPS-01, owner 2026-12-12): every
- * right-on-her-own rep since the homework arrived counts, against the latest plan's reps to pass. A later plan may ask
- * for fewer, so the bar may move backwards: the fraction is shown honestly.
+ * right-on-her-own rep since the homework arrived counts. The count she works against is the lowest any plan for this
+ * homework has asked (owner, 2026-12-21): it may shrink, it never grows. When the latest plan asks for more, `asked`
+ * says so, so the miss can be read back; the door does not change.
  */
-export function testPlanProgress(cycle: { testPlans?: TestPlan[]; observations: LearningObservation[] }, today: string): { testDate: string; repsToPass: number; reps: number } | null {
-  const latest = [...(cycle.testPlans ?? [])].reverse().find(row => row.testDate >= today);
+export function testPlanProgress(cycle: { testPlans?: TestPlan[]; observations: LearningObservation[] }, today: string): { testDate: string; repsToPass: number; reps: number; asked?: number } | null {
+  const plans = cycle.testPlans ?? [], latest = [...plans].reverse().find(row => row.testDate >= today);
   if (!latest) return null;
-  return { testDate: latest.testDate, repsToPass: latest.repsToPass, reps: repsBefore(latest.testDate, cycle.observations) };
+  const repsToPass = Math.min(...plans.map(row => row.repsToPass));
+  return { testDate: latest.testDate, repsToPass, reps: repsBefore(latest.testDate, cycle.observations), ...(latest.repsToPass > repsToPass ? { asked: latest.repsToPass } : {}) };
 }
 
 type ForecastRow = { modelId: string; lockedAt?: string; expectedMetric: { min: number; max: number } };

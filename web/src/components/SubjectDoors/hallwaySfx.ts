@@ -35,6 +35,18 @@ export class HallwaySfx {
   rattle(): void { this.run("rattle", (tone, noise) => [0, 0.07, 0.14].forEach((t) => { tone(260, 200, "triangle", t, 0.04, 0.08); noise(t, 0.04, 0.05, 1800, 1400); })); }
   creak(): void { this.run("creak", (tone, noise) => { tone(75, 118, "sawtooth", 0, 0.9, 0.05); noise(0, 0.85, 0.08, 300, 1200); }); }
   whoosh(): void { this.run("whoosh", (_tone, noise) => noise(0, 1.1, 0.16, 300, 4000)); }
+  /** One link comes off her big door: a small bright ring; each one a little higher than the last. */
+  clink(step = 0): void {
+    const base = 1900 + (step % 8) * 130;
+    this.run("clink", (tone, noise) => { tone(base, null, "triangle", 0, 0.16, 0.07); tone(base * 1.51, null, "triangle", 0, 0.11, 0.045); tone(base * 2.76, null, "sine", 0, 0.07, 0.03); noise(0, 0.03, 0.03, 5200, 3800); });
+  }
+  /** A whole chain is gone: its links tumble down, then the rattle on the floor. */
+  chainFall(): void {
+    this.run("chain-fall", (tone, noise) => {
+      for (let i = 0; i < 7; i++) { const f = 2600 - i * 170; tone(f, null, "triangle", i * 0.055, 0.12, 0.05); tone(f * 1.51, null, "sine", i * 0.055, 0.08, 0.03); }
+      noise(0.1, 0.5, 0.07, 2400, 700); tone(180, 90, "sine", 0.42, 0.25, 0.12);
+    });
+  }
   /** A section of her one bar is full (and the surprise room's present opens). */
   goldChord(): void {
     this.run("gold", (tone) => { [60, 64, 67, 72, 76].forEach((m, i) => tone(hz(m), null, "triangle", i * 0.02, 1.8, 0.065)); tone(hz(48), null, "sine", 0, 1.5, 0.12);

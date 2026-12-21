@@ -117,7 +117,9 @@ export type HomeworkTestDateSource =
   | "cli"
   | "extracted"
   | "inferred_next_friday"
-  | "human_confirmed";
+  | "human_confirmed"
+  /** The child corrected an assumed date herself; a parent's later date replaces it. */
+  | "child_corrected";
 
 export interface HomeworkCalibrationEntry {
   calibrationId: string;

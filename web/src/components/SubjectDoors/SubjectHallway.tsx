@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { barFull, barLog, doorState, type BarSection, type SubjectDoor } from "../../../../src/shared/subjectDoor";
 import { DOOR_LOOK, doorArtUrl, prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
 import type { SubjectHallwayScene } from "./subjectHallwayScene";
+import type { DoorChain } from "./doorChains";
 import { placePortal } from "./DoorPortal";
 import { FLY_S, LAND_S, TripClock, glide } from "./doorTrip";
 import { HallwaySfx } from "./hallwaySfx";
@@ -12,8 +13,8 @@ import { postChartWearing } from "../../lib/wardrobeWallet";
 export type HallwayCompanion = { name: string; vrmUrl: string | null; companionId?: string; childId?: string };
 type Nonced = { domain: DoorDomain; nonce: number };
 /** The grand door: one gem per section of her one bar (REPS-01), lit when that section is full; open once today's surprise
- * room opened; finale while it opens. */
-export type HallwayGrand = { gems: DoorDomain[]; full: DoorDomain[]; open: boolean; finale: boolean };
+ * room opened; finale while it opens. chains: a link for each right answer still needed (the 3D hallway draws them). */
+export type HallwayGrand = { gems: DoorDomain[]; full: DoorDomain[]; open: boolean; finale: boolean; chains?: DoorChain[] };
 
 export type SubjectHallwayProps = {
   doors: SubjectDoor[];
@@ -38,6 +39,10 @@ export type SubjectHallwayProps = {
   onShut?: () => void;
   /** Her view of the hallway stands still again after coming back. */
   onSettled?: () => void;
+  /** The links she earned have fallen from the grand door (at once when none were owed, or none are drawn). */
+  onLinksDropped?: () => void;
+  /** She tapped the locked grand door. */
+  onGrandTap?: () => void;
   /** A door that stayed shut (its board is still being built). */
   refused: Nonced | null;
   /** She came home from this subject's board: the hallway starts inside that doorway. */
@@ -64,6 +69,9 @@ let measuredFlat: number | null = null;
 function webglAvailable(): boolean {
   return typeof window !== "undefined" && typeof (window as { WebGLRenderingContext?: unknown }).WebGLRenderingContext !== "undefined";
 }
+
+/** This kiosk draws the 3D hallway (it has WebGL and has not measured too slow): her big door then carries its chains. */
+export const hallwayDraws3D = (): boolean => webglAvailable() && measuredFlat === null;
 
 /** The hallway of her subject doors: 3D when this kiosk renders it smoothly, flat picture doors otherwise. */
 export function SubjectHallway(props: SubjectHallwayProps) {
@@ -175,6 +183,8 @@ function Hallway3D(props: SubjectHallwayProps & { onSlow: (fps: number, level: n
           onReady: () => latest.current.onReady?.(),
           onShut: () => latest.current.onShut?.(),
           onSettled: () => latest.current.onSettled?.(),
+          onLinksDropped: () => latest.current.onLinksDropped?.(),
+          onGrandTap: () => latest.current.onGrandTap?.(),
           arriveAt: () => latest.current.arriveAt ?? LAND_S,
           tripReady: () => latest.current.tripReady ?? true,
           placeView: (x, y, size) => placePortal(latest.current.portal?.current ?? null, x, y, size),
@@ -243,6 +253,8 @@ function FlatHallway(props: SubjectHallwayProps) {
   const reduced = prefersReducedMotion();
   const latest = useRef(props);
   latest.current = props;
+  // The flat door draws no chains: nothing falls, so whatever waits on the fall may go on at once.
+  useEffect(() => { latest.current.onLinksDropped?.(); }, []);
   const hall = useRef<HTMLDivElement | null>(null);
   const wentTo = useRef<DoorDomain | null>(null);
   useEffect(() => { latest.current.onReady?.(); }, []);
@@ -335,7 +347,7 @@ function FlatHallway(props: SubjectHallwayProps) {
         {left.map(renderDoor)}
         {grand ? (
           <div data-testid="grand-door" data-open={String(grand.open)} className={`sd-grand${grand.open ? " sd-gopen" : ""}${grand.finale ? " sd-finale" : ""}`}
-            onClick={() => { if (!grand.open) { setWiggle((n) => n + 1); if (!reduced) sfx.current?.rattle(); } }}>
+            onClick={() => { if (!grand.open) { setWiggle((n) => n + 1); if (!reduced) sfx.current?.rattle(); props.onGrandTap?.(); } }}>
             <span className="sd-room"><span className="sd-present"><span className="sd-lid" /><span className="sd-prize">★</span></span></span>
             <span className="sd-gleaf sd-gleft" /><span className="sd-gleaf sd-gright" />
             <span key={wiggle} className={`sd-lock${wiggle ? " sd-wobble" : ""}`} />
