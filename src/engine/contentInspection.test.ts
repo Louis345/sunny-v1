@@ -36,6 +36,17 @@ it("never counts unknown help as on her own", () => {
   expect(piece(report, "monster-stampede")).toMatchObject({ scored: 2, own: { right: 0, total: 0 }, excluded: { unknownHelp: 2 } });
 });
 
+it("calls a practice game's answers practice, not a recording fault", () => {
+  // Contract line 27: an answer is recorded as independent, assisted or practice as it happened, and code never upgrades
+  // one into another. A practice format leaves help unknown on purpose, so the report must not read as a defect.
+  const practice = { assistance: { status: "unknown", scaffolds: [] }, confounds: ["first_response", "measurement_role:practice"] };
+  const report = buildContentInspection({ childId: "lab-child", cycles: [cycle("lab-child", [node("g1", "letter-rush")], [
+    obs("g1", "i-lantern", true, at(2), practice), obs("g1", "i-pebble", true, at(2, 16), { assistance: { status: "unknown", scaffolds: [] } }),
+  ])] });
+  expect(piece(report, "letter-rush")).toMatchObject({ own: { right: 0, total: 0 }, excluded: { unknownHelp: 2 }, practice: 1 });
+  expect(renderContentInspection(report)).toContain("practice by design 1");
+});
+
 it("never pools two children", () => {
   const mine = cycle("lab-child", [node("g1", "letter-rush")], [obs("g1", "i-lantern", true, at(2))]);
   const twin = cycle("lab-twin", [node("g1", "letter-rush")], [obs("g1", "i-lantern", false, at(2)), obs("g1", "i-pebble", false, at(2, 16))]);
@@ -49,6 +60,20 @@ it("counts two math problems on one skill as two first tries", () => {
     obs("g1", "p1", true, at(2), { constructLinks: skill }), obs("g1", "p2", false, at(2, 16), { constructLinks: skill }),
   ], { homeworkId: "hw-math-lab", domain: "math" })] });
   expect(piece(report, "hw-math-lab/g1")).toMatchObject({ kind: "built", own: { right: 1, total: 2 } });
+});
+
+it("tells a game she finished that saved no answers from one she never opened, and keeps its log out of the data", () => {
+  // The first monthly inspection (2026-12-21) found the report calling a reward "never played" when she had finished it
+  // many times and it had saved nothing, and found a log line in front of the --json output.
+  const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const report = buildContentInspection({ childId: "lab-child", cycles: [cycle("lab-child", [node("g1", "wheel-of-fortune"), node("g2", "wheel-of-fortune", { state: "ready" }), node("g3", "speed-catcher", { state: "ready" })], [])] });
+  expect(piece(report, "wheel-of-fortune")).toMatchObject({ placements: 2, finished: 1, played: 0 });
+  const text = renderContentInspection(report);
+  expect(text).toContain("wheel-of-fortune: 2 placed, 1 finished, no answers saved.");
+  expect(text).toContain("speed-catcher: 1 placed, never opened.");
+  expect(log).not.toHaveBeenCalled();
+  expect(out).not.toHaveBeenCalled();
 });
 
 it("shows no last-played day for a game that was placed and never answered", () => {
@@ -96,7 +121,32 @@ it("prints counts, what is left out and what is missing, in plain lines", () => 
   ])] });
   const text = renderContentInspection(report);
   expect(text).toContain("wheel-of-fortune");
-  expect(text).toContain("never played");
-  expect(text).toContain("help unknown 1");
+  expect(text).toContain("1 finished, no answers saved");
+  expect(text).toContain("help unknown 1, practice by design 0");
   expect(text).toContain("No missed word or problem has a later try alone yet.");
 });
+
+it("sets the tutor's checks beside her games: the neutral test, from her chart", () => {
+  const ev = (type: string, payload: Record<string, unknown>, occurred_at: string) => ({ event_id: `e-${type}-${occurred_at}`, child_id: "lab-child", type, occurred_at, recorded_at: occurred_at, actor: "system", cites: [], payload, sequence: 1 }) as never;
+  const report = buildContentInspection({ childId: "lab-child", cycles: [], events: [
+    ev("tutor.skills_picked", { runId: "r1", taught: "division-facts", control: "rounding", why: "her record" }, at(1)),
+    ev("tutor.check_taken", { skill: "division-facts", checkpoint: "day0", runId: "r1", kind: "blind", right: 3, total: 10, nearRight: 3, farRight: 0, outcome: null }, at(1, 16)),
+    ev("tutor.check_taken", { skill: "division-facts", checkpoint: "mastery-1", runId: "r1", kind: "mastery", right: 9, total: 10, nearRight: 6, farRight: 3, outcome: "passed" }, at(8)),
+    ev("tutor.practice_answer", { runId: "r1", setId: "s1", itemId: "s1-1", skill: "division-facts", reviewId: null, transfer: "near", prompt: "24 ÷ 6", response: "4", correct: true }, at(3)),
+    ev("session.started", { sessionId: "s" }, at(3)),
+  ] });
+  expect(report.tutor.picks).toEqual([{ day: "2026-11-01", taught: "division-facts", control: "rounding" }]);
+  expect(report.tutor.checks).toEqual([
+    { day: "2026-11-01", skill: "division-facts", checkpoint: "day0", kind: "blind", right: 3, total: 10, outcome: null },
+    { day: "2026-11-08", skill: "division-facts", checkpoint: "mastery-1", kind: "mastery", right: 9, total: 10, outcome: "passed" },
+  ]);
+  expect(report.tutor.practice).toEqual([{ skill: "division-facts", right: 1, total: 1 }]);
+  const text = renderContentInspection(report);
+  expect(text).toContain("division-facts day0 (blind) 2026-11-01: 3 of 10");
+  expect(text).toContain("taught division-facts, left untaught rounding");
+});
+
+it("says so when her chart holds no tutor checks", () => {
+  expect(renderContentInspection(buildContentInspection({ childId: "lab-child", cycles: [] }))).toContain("No tutor checks in her chart yet.");
+});
+
