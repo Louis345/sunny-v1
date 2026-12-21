@@ -8,6 +8,7 @@ import type { ChartEvent } from "../chart/eventTypes";
 import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 import { boardWaits, renderBoardWaits } from "../engine/boardWaits";
 import { buildFreeBuilderReport, buildValueReport, renderFreeBuilderReport, renderValueReport } from "../engine/valueReport";
+import { buildContentInspection, renderContentInspection } from "../engine/contentInspection";
 import { resolveChildContextDir } from "../utils/contextRoot";
 import { readBonusEvents, readBonusState } from "../bonus/bonusStore";
 import { renderTutorDoorReport, tutorDoorReport } from "../bonus/tutorDoor";
@@ -19,6 +20,7 @@ import { renderTutorDoorReport, tutorDoorReport } from "../bonus/tutorDoor";
  *   npm run sunny:report:value -- --child <id> --free-builder --from 2026-12-16 --through 2027-01-14 [--json]   (FREE-01 trial rows)
  *   npm run sunny:report:value -- --child <id> --board-waits [--since 2026-12-01]   (SPEED-01: the wait between boards)
  *   npm run sunny:report:value -- --child <id> --tutor-door [--json]   (TUTOR-01: loops, mastery tests, retention gain)
+ *   npm run sunny:report:value -- --child <id> --content [--json]   (INSPECT-01: each format and game, and her missed items followed up)
  */
 export function readCycles(childId: string, rootDir?: string): LearningCycleRecordV2[] {
   const dir = path.join(resolveChildContextDir(childId, { rootDir }), "homework", "cycles");
@@ -69,6 +71,10 @@ if (require.main === module) {
       const trial = buildFreeBuilderReport({ childId, cycles, events: chart.events, from, through });
       console.error(` 🎮 [value-report] [free-builder] [ok] child=${childId} games=${trial.mechanics.games} chart=${chart.available}`);
       process.stdout.write(`${argv.includes("--json") ? JSON.stringify(trial, null, 2) : renderFreeBuilderReport(trial)}\n`);
+    } else if (argv.includes("--content")) {
+      const inspection = buildContentInspection({ childId, cycles });
+      console.error(` 🎮 [value-report] [content] [ok] child=${childId} pieces=${inspection.pieces.length} storyLines=${inspection.storyLines.length}`);
+      process.stdout.write(`${argv.includes("--json") ? JSON.stringify(inspection, null, 2) : renderContentInspection(inspection)}\n`);
     } else if (argv.includes("--board-waits")) {
       const waits = boardWaits(cycles, chart.events, { since });
       console.error(` 🎮 [value-report] [board-waits] [ok] child=${childId} boards=${waits.transitions.length} chart=${chart.available}`);
