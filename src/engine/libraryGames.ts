@@ -155,11 +155,11 @@ export function libraryGameHtml(input: { id: LibraryGameId; childId: string; nod
  * A Quest or Boss game is placeable only where this stage offers an encounter. Elli's Classroom (owner, 2026-11-27) is
  * offered only to a child who has a lesson saved, and goes on an ordinary practice step: a lesson teaches, never measures.
  */
-export function libraryGameOffer(input: { subject: string; encounterOffered: boolean; childId?: string; retired?: ReadonlySet<string>; rootDir?: string }): { games: Array<{ id: LibraryGameId; title: string; role: LibraryGameRole; builtFor: string }>; line: string } {
+export function libraryGameOffer(input: { subject: string; encounterOffered: boolean; childId?: string; retired?: ReadonlySet<string>; rootDir?: string }): { games: Array<{ id: LibraryGameId; title: string; role: LibraryGameRole }>; line: string } {
   const lessons = input.childId ? classroomLessons(input.childId, input.subject, { rootDir: input.rootDir }) : [];
   // Shared by every child in the subject (owner, 2026-12-21); one her own tutor or parent retired is off her menu. A teach game plays her own saved lesson.
   const games = Object.values(LIBRARY_GAMES).filter(game => game.subject === input.subject && (game.role === "teach" ? lessons.length > 0 : !input.retired?.has(game.id)))
-    .map(game => ({ id: game.id, title: game.title, role: game.role, builtFor: game.childId }));
+    .map(game => ({ id: game.id, title: game.title, role: game.role }));
   const practiceGames = games.filter(game => game.role !== "teach"), teach = games.find(game => game.role === "teach");
   const practiceLine = practiceGames.length
     ? `These hand-built 3D games are ready for any step (one may be new to her: try it, and retire it with note_game if it does not work for her): ${practiceGames.map(game => `${game.id} = ${game.title}`).join("; ")}. Each takes any step's ${input.subject === "math" ? "problems" : "words"}. Whether and when is your call from her evidence; to use one, put library_game on any step, a Quest or Boss included.\n`
