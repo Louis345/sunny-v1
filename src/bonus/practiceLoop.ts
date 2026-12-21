@@ -1,5 +1,6 @@
 import { BLIND_CHECKPOINTS, generateBlindCheck, gradeBlindAnswer, practiceDraft, type BlindCheckSkill } from "./blindCheck";
-import { bonusSkills, openLesson, prizeLocked, runCheckpoint, runId, taken, type BonusState } from "./bonusPhase";
+import { bonusSkills, openLesson, prizeLocked, runCheckpoint, runId, taken, type BonusState, setLightsBar } from "./bonusPhase";
+export { BAR_RIGHT } from "./bonusPhase";
 import { REVIEW_PLACES, REVIEW_TYPES, retentionDue, reviewDue, settleReview, type ReviewRow } from "./retention";
 import { checkPrompts, currentLoop, missedPrompts, notYets } from "./tutorDoor";
 
@@ -244,8 +245,8 @@ export function answerSet(state: BonusState, input: { setId: string; itemId: str
     ...(open.reviewOnly ? { reviewOnly: true } : {}),
   };
   const next = (lit: boolean): BonusState => ({ ...(reviewed?.state ?? state), practice: { ...practice, carry, open: null, sets: [...practice.sets, { ...row, lit }] } });
-  // One rule for the bar (loopBars): the set lit one if the meter grew with it.
-  const lit = !open.reviewOnly && loopBars(next(true), now).filled > barsBefore;
+  // One rule for the bar (loopBars): the set lit one if it was good enough (setLightsBar) and the meter grew with it.
+  const lit = !open.reviewOnly && setLightsBar(row) && loopBars(next(true), now).filled > barsBefore;
   return {
     ok: true, state: next(lit), changed: true, correct, finished: true, lit, done: { ...row, lit },
     ...(reviewed?.row ? { review: { row: reviewed.row, skill: open.review!.skill, waitDays: reviewed.waitDays! } } : {}),

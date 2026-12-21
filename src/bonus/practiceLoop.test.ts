@@ -9,7 +9,7 @@ import { BLIND_CHECKPOINTS, factKey, generateBlindCheck, type BlindCheckSkill } 
 import { bonusPhase, type BonusState, type CheckRecord } from "./bonusPhase";
 import { bonusDir, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
 import { checkItems, masteryCheckpoint } from "./tutorDoor";
-import { loopBars, METER_BARS, SET_SIZE, testWait } from "./practiceLoop";
+import { BAR_RIGHT, loopBars, METER_BARS, SET_SIZE, testWait } from "./practiceLoop";
 
 /**
  * TUTOR-02 part 1 (docs/tickets/session-2026-12-19/TUTOR-02-practice-as-much-as-she-wants.md): the door stays open for
@@ -102,6 +102,60 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     };
     return { deps, get, post, seed, state, view, clock, contextRoot, playSet, takeTest, rightAnswer };
   }
+
+  // Lab invariant (2026-12-21, a kiosk session): a child did several sets in a row with most answers wrong, every set lit a bar, and
+  // her test opened for the next day. A human caught it reading the log; the log said test=tomorrow and nothing looked
+  // wrong, and the lab only ever played sets with most answers right. A bar now means she is ready, not that she finished.
+  const lowSet = [0, 1, 2, 3, 4, 5, 6, 7]; // 8 wrong
+  const doneLesson = (bonusId: string, at: string) => ({ bonusId, builtAt: at, startedAt: at, finishedAt: at, costUsd: 1 });
+  const planDone = (childId: string): BonusState => ({
+    childId, skills: picked(), checks: [day0("rounding")],
+    cycle: { childId, taughtSkill: "rounding", plannedBonuses: 1, prizeId: "game:chess", startedAt: "2026-12-18T15:00:00.000Z", finished: [{ bonusId: "b1", finishedAt: "2026-12-18T16:00:00.000Z", score: { right: 3, total: 5 } }] },
+    plan: { plannedBonuses: 1, spacingDays: [0], why: "w", expectedScore: 7, decidedAt: "2026-12-19T15:00:00.000Z" },
+    bonuses: [doneLesson("b1", "2026-12-18T16:00:00.000Z")],
+  });
+
+  it(`a set lights a bar only at ${BAR_RIGHT} of ${SET_SIZE} right: four low sets light nothing and no test opens`, async () => {
+    const ctx = start();
+    ctx.seed(planDone("child-a"));
+    for (let n = 0; n < 4; n++) {
+      const done = await ctx.playSet("child-a", lowSet);
+      expect(done).toMatchObject({ finished: true, lit: false, meter: { filled: 1, total: 5, unlocked: false } }); // the lesson's bar only
+    }
+    expect(ctx.state("child-a").practice!.sets.map((row) => row.lit)).toEqual([false, false, false, false]);
+    expect(loopBars(ctx.state("child-a")).filled).toBe(1);
+    ctx.clock.now = new Date(NEXT_MORNING);
+    expect((await ctx.view("child-a")).kind).toBeUndefined(); // no test the next day
+  });
+
+  it(`${BAR_RIGHT} right lights a bar and ${BAR_RIGHT - 1} does not`, async () => {
+    const ctx = start();
+    ctx.seed(planDone("child-a"));
+    expect(await ctx.playSet("child-a", [0, 1, 2])).toMatchObject({ lit: true, meter: { filled: 2 } });
+    expect(await ctx.playSet("child-a", [0, 1, 2, 3])).toMatchObject({ lit: false, meter: { filled: 2 } });
+  });
+
+  it("two low sets in a row bring the tutor back with a lesson on what she missed, at most once a day", async () => {
+    const ctx = start();
+    ctx.seed(planDone("child-a"));
+    await ctx.playSet("child-a", lowSet);
+    expect((await ctx.view("child-a")).readyLesson ?? null).toBeNull(); // one low set is not a pattern
+    await ctx.playSet("child-a", lowSet);
+    const v = await ctx.view("child-a");
+    expect(v.readyLesson).toMatchObject({ bonusId: "b2" });
+    expect(v.practice).toBe(true); // practice is never blocked by a lesson
+    const asked = (ctx.deps.deliver as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+    expect(asked).toMatchObject({ skill: "rounding", firstBonus: false });
+    expect(JSON.stringify(asked.folder)).toContain("999999"); // her wrong answers reach the tutor
+    // The same day, two more low sets: no second lesson (Law 2: one tutor call a day for this).
+    const lesson = await ctx.post("/api/bonus/child-a/finish", { bonusId: "b2", right: 1, total: 5 });
+    expect(lesson.status).toBe(200);
+    await ctx.playSet("child-a", lowSet);
+    await ctx.playSet("child-a", lowSet);
+    await ctx.view("child-a");
+    expect(ctx.deps.deliver).toHaveBeenCalledTimes(1);
+    expect(ctx.state("child-a").bonuses.map((row) => row.bonusId)).toEqual(["b1", "b2"]);
+  });
 
   it("END TO END, two children: check or lesson, 5 sets, full meter, refused the same day, the test the next day", async () => {
     const ctx = start({ pickSkills: vi.fn(async () => ({ taught: "elapsed-time" as const, control: "three-digit-subtraction" as const, why: "next", usage: { inputTokens: 1, outputTokens: 1 } })) });

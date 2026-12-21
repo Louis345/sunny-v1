@@ -10,7 +10,7 @@ import { closeLoop, currentLoop, cycleSkills, isMasteryCheckpoint, masteryMisses
 import { answerSet, openSet, practiceOpen, prizeMeter, setView, testWait } from "./practiceLoop";
 import { settleRetentionCheck } from "./retention";
 import { raiseParentAlert } from "../engine/sunnyHealth";
-import { PRIZE_ID, prizeLocked, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
+import { PRIZE_ID, prizeLocked, rescueDue, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, lessonPath, readBonusEvents, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
 import { lessonContractProblems, practiceFacts, runSkillPick, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type SkillPickDelivery, type TutorAsk, type TutorDelivery, type TutorRecord } from "./bonusTutor";
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
@@ -185,6 +185,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
         practice: practiceThisRun(childId, state, taught),
       });
       ask = { skill: taught, folder, firstBonus };
+      if (rescueDue(state, deps.now())) console.log(` 🎮 [bonus] [rescue] [asked] child=${childId} skill=${taught} two low sets in a row since her last lesson`);
     }
     let repairNotes: string[] | undefined;
     let callError: string | undefined;
