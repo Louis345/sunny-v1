@@ -2,6 +2,7 @@ import { familyDay } from "../utils/familyCalendar";
 import { normalizeGameVerdict } from "./gameTrackRecord";
 import { observationNode } from "./observationNode";
 import { notCounted, type Tally, type ValueAssignment } from "./valueReport";
+import type { ChartEvent } from "../chart/eventTypes";
 import type { LearningCycleRecordV2, LearningObservation } from "./learningCycleRepository";
 
 /**
@@ -21,6 +22,10 @@ export type StoryLine = { homeworkId: string; key: string; label: string; missed
 export type ContentInspection = {
   childId: string; generatedAt: string; pieces: ContentPiece[];
   recovery: Array<{ subject: string; missed: number; followedUp: number; right: number }>; storyLines: StoryLine[];
+  /** The tutor's record from her chart (contract 77): its code-written checks are the neutral test; practice answers are practice. */
+  tutor: { picks: Array<{ day: string; taught: string; control: string }>;
+    checks: Array<{ day: string; skill: string; checkpoint: string; kind: string; right: number; total: number; outcome: string | null }>;
+    practice: Array<{ skill: string } & Tally> };
 };
 type Cycle = Pick<LearningCycleRecordV2, "childId" | "homeworkId" | "domain" | "nodes" | "observations" | "decisionHistory">;
 type Node = Cycle["nodes"][number];
@@ -32,7 +37,23 @@ function pieceOf(cycle: Cycle, node: Node): Pick<ContentPiece, "piece" | "kind" 
   return format === "generated-game" ? { piece: `${cycle.homeworkId}/${node.nodeId}`, kind: "built", title: node.title } : { piece: format, kind: "format", title: format };
 }
 
-export function buildContentInspection(input: { childId: string; cycles: Cycle[]; now?: Date }): ContentInspection {
+function tutorOf(events: ChartEvent[]): ContentInspection["tutor"] {
+  const rows = events.filter(row => row.type.startsWith("tutor.")).sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
+  const practice = new Map<string, { skill: string } & Tally>();
+  for (const row of rows.filter(row => String(row.type) === "tutor.practice_answer")) {
+    const skill = String(row.payload.skill), tally = practice.get(skill) ?? { skill, right: 0, total: 0 };
+    tally.total += 1; if (row.payload.correct === true) tally.right += 1;
+    practice.set(skill, tally);
+  }
+  return {
+    picks: rows.filter(row => String(row.type) === "tutor.skills_picked").map(row => ({ day: familyDay(row.occurred_at), taught: String(row.payload.taught), control: String(row.payload.control) })),
+    checks: rows.filter(row => String(row.type) === "tutor.check_taken").map(row => ({ day: familyDay(row.occurred_at), skill: String(row.payload.skill), checkpoint: String(row.payload.checkpoint),
+      kind: String(row.payload.kind), right: Number(row.payload.right), total: Number(row.payload.total), outcome: typeof row.payload.outcome === "string" ? row.payload.outcome : null })),
+    practice: [...practice.values()],
+  };
+}
+
+export function buildContentInspection(input: { childId: string; cycles: Cycle[]; events?: ChartEvent[]; now?: Date }): ContentInspection {
   const pieces = new Map<string, ContentPiece>();
   const recovery = new Map<string, { subject: string; missed: number; followedUp: number; right: number }>();
   const storyLines: StoryLine[] = [];
@@ -90,7 +111,8 @@ export function buildContentInspection(input: { childId: string; cycles: Cycle[]
     if (total.missed) recovery.set(subject, total);
   }
   const report = { childId: input.childId, generatedAt: (input.now ?? new Date()).toISOString(), pieces: [...pieces.values()],
-    recovery: [...recovery.values()].sort((a, b) => a.subject.localeCompare(b.subject)), storyLines };
+    recovery: [...recovery.values()].sort((a, b) => a.subject.localeCompare(b.subject)), storyLines,
+    tutor: tutorOf((input.events ?? []).filter(row => row.child_id === input.childId)) };
   console.log(` 🎮 [content-inspection] [built] [ok] child=${input.childId} pieces=${report.pieces.length} storyLines=${storyLines.length}`);
   return report;
 }
@@ -113,6 +135,11 @@ export function renderContentInspection(report: ContentInspection): string {
     "## Missed on her own, then tried alone on a later day",
     ...(followed.length ? report.recovery.map(row => `- ${row.subject}: ${row.right} of ${row.followedUp} right. ${row.followedUp} of ${row.missed} missed items got a later try alone.`)
       : ["No missed word or problem has a later try alone yet."]), "",
+    "## Tutor checks (written by code; the neutral test)",
+    ...report.tutor.picks.map(row => `- ${row.day}: the tutor taught ${row.taught}, left untaught ${row.control}.`),
+    ...(report.tutor.checks.length ? report.tutor.checks.map(row => `- ${row.skill} ${row.checkpoint} (${row.kind}) ${row.day}: ${row.right} of ${row.total}${row.outcome ? `, ${row.outcome}` : ""}.`)
+      : ["No tutor checks in her chart yet."]),
+    ...report.tutor.practice.map(row => `- ${row.skill} practice sets: ${row.right} of ${row.total} right (practice, never a check).`), "",
     "## Story lines",
     ...report.storyLines.map(row => `- ${row.label} (${row.homeworkId}): missed ${row.missedOn}; then ${row.touchedBy.join(", ") || "nothing recorded"}; `
       + (row.followUp ? `${row.followUp.right ? "right" : "missed"} alone ${row.followUp.day}.` : "no later try alone.")),

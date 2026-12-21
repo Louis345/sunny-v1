@@ -111,3 +111,28 @@ it("prints counts, what is left out and what is missing, in plain lines", () => 
   expect(text).toContain("help unknown 1, practice by design 0");
   expect(text).toContain("No missed word or problem has a later try alone yet.");
 });
+
+it("sets the tutor's checks beside her games: the neutral test, from her chart", () => {
+  const ev = (type: string, payload: Record<string, unknown>, occurred_at: string) => ({ event_id: `e-${type}-${occurred_at}`, child_id: "lab-child", type, occurred_at, recorded_at: occurred_at, actor: "system", cites: [], payload, sequence: 1 }) as never;
+  const report = buildContentInspection({ childId: "lab-child", cycles: [], events: [
+    ev("tutor.skills_picked", { runId: "r1", taught: "division-facts", control: "rounding", why: "her record" }, at(1)),
+    ev("tutor.check_taken", { skill: "division-facts", checkpoint: "day0", runId: "r1", kind: "blind", right: 3, total: 10, nearRight: 3, farRight: 0, outcome: null }, at(1, 16)),
+    ev("tutor.check_taken", { skill: "division-facts", checkpoint: "mastery-1", runId: "r1", kind: "mastery", right: 9, total: 10, nearRight: 6, farRight: 3, outcome: "passed" }, at(8)),
+    ev("tutor.practice_answer", { runId: "r1", setId: "s1", itemId: "s1-1", skill: "division-facts", reviewId: null, transfer: "near", prompt: "24 ÷ 6", response: "4", correct: true }, at(3)),
+    ev("session.started", { sessionId: "s" }, at(3)),
+  ] });
+  expect(report.tutor.picks).toEqual([{ day: "2026-11-01", taught: "division-facts", control: "rounding" }]);
+  expect(report.tutor.checks).toEqual([
+    { day: "2026-11-01", skill: "division-facts", checkpoint: "day0", kind: "blind", right: 3, total: 10, outcome: null },
+    { day: "2026-11-08", skill: "division-facts", checkpoint: "mastery-1", kind: "mastery", right: 9, total: 10, outcome: "passed" },
+  ]);
+  expect(report.tutor.practice).toEqual([{ skill: "division-facts", right: 1, total: 1 }]);
+  const text = renderContentInspection(report);
+  expect(text).toContain("division-facts day0 (blind) 2026-11-01: 3 of 10");
+  expect(text).toContain("taught division-facts, left untaught rounding");
+});
+
+it("says so when her chart holds no tutor checks", () => {
+  expect(renderContentInspection(buildContentInspection({ childId: "lab-child", cycles: [] }))).toContain("No tutor checks in her chart yet.");
+});
+
