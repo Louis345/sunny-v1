@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFinishedBoard, watchForNextBoard } from "../hooks/useFinishedBoard";
@@ -53,6 +55,12 @@ describe("a finished board belongs to its own subject", () => {
     kiosk.rerender({ packet: packetFor("spelling", 9, "quest_ready") });
     await settle(60_000);
     expect(kiosk.result.current.waiting).toBe(false);
+  });
+
+  it("is wired into the App itself, not only this lab", () => {
+    const app = readFileSync(join(process.cwd(), "src/App.tsx"), "utf8");
+    expect(app).toContain("useFinishedBoard(plannerBoardPacket)");
+    expect(app).toContain("enabled: watchForNextBoard(targetedMathGenerationPending, finishedBoardId)");
   });
 
   it("offers Let's go when she returns and the next board was built while she was away", async () => {
