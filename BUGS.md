@@ -1,3 +1,15 @@
+## 2026-12-21 — A ready board hid behind the "building" screen after a subject switch (fixed: `fix/ready-board-opens`)
+
+A child finished a board in one subject and opened the other subject's door. That board had been ready for hours, but the
+kiosk showed "building" and never let her in. The page remembered one finished board for the whole kiosk, not per homework,
+and stopped asking the server for status because the board on screen was already built.
+- **Why a human caught it:** she was in front of it, three times.
+- **Why the logs did not:** they said `screen=waiting`, which is also true of a real build; nothing compared it with the
+  published board.
+- **Why the lab missed it:** every test finished a board and waited in the same subject.
+- **Invariant:** `web/src/tests/finishedBoardAcrossSubjects.test.tsx`: a finished board belongs to its own homework, and
+  while its screen is up something is always watching for the next board.
+
 ## 2026-12-21 — Found while building the big door's chains and the Planner's count (open; none fixed in that branch)
 
 Logged per Law 3; each is its own change.
