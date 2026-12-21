@@ -62,6 +62,20 @@ it("counts two math problems on one skill as two first tries", () => {
   expect(piece(report, "hw-math-lab/g1")).toMatchObject({ kind: "built", own: { right: 1, total: 2 } });
 });
 
+it("tells a game she finished that saved no answers from one she never opened, and keeps its log out of the data", () => {
+  // The first monthly inspection (2026-12-21) found the report calling a reward "never played" when she had finished it
+  // many times and it had saved nothing, and found a log line in front of the --json output.
+  const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const report = buildContentInspection({ childId: "lab-child", cycles: [cycle("lab-child", [node("g1", "wheel-of-fortune"), node("g2", "wheel-of-fortune", { state: "ready" }), node("g3", "speed-catcher", { state: "ready" })], [])] });
+  expect(piece(report, "wheel-of-fortune")).toMatchObject({ placements: 2, finished: 1, played: 0 });
+  const text = renderContentInspection(report);
+  expect(text).toContain("wheel-of-fortune: 2 placed, 1 finished, no answers saved.");
+  expect(text).toContain("speed-catcher: 1 placed, never opened.");
+  expect(log).not.toHaveBeenCalled();
+  expect(out).not.toHaveBeenCalled();
+});
+
 it("shows no last-played day for a game that was placed and never answered", () => {
   const report = buildContentInspection({ childId: "lab-child", cycles: [cycle("lab-child", [node("g1", "wheel-of-fortune"), node("g2", "letter-rush")], [obs("g2", "i-lantern", true, at(4))])] });
   expect(piece(report, "wheel-of-fortune")).toMatchObject({ placements: 1, played: 0, lastPlayed: null });
@@ -107,7 +121,7 @@ it("prints counts, what is left out and what is missing, in plain lines", () => 
   ])] });
   const text = renderContentInspection(report);
   expect(text).toContain("wheel-of-fortune");
-  expect(text).toContain("never played");
+  expect(text).toContain("1 finished, no answers saved");
   expect(text).toContain("help unknown 1, practice by design 0");
   expect(text).toContain("No missed word or problem has a later try alone yet.");
 });

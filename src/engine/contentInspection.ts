@@ -12,7 +12,9 @@ import type { LearningCycleRecordV2, LearningObservation } from "./learningCycle
  * counted beside), on the family's calendar. Facts for the monthly Inspector and the owner; code decides nothing here.
  */
 export type ContentPiece = {
-  piece: string; kind: "format" | "library" | "built"; title: string; subject: string; placements: number; played: number; lastPlayed: string | null;
+  piece: string; kind: "format" | "library" | "built"; title: string; subject: string; placements: number;
+  /** Placements she finished, whether or not an answer was saved; `played` counts placements with a saved scored answer. */
+  finished: number; played: number; lastPlayed: string | null;
   scored: number; right: number; own: Tally; excluded: ValueAssignment["excluded"];
   /** Of `excluded.unknownHelp`, the answers given in a practice role. Practice leaves help unknown on purpose (the record never upgrades practice into her own work), so these are not a recording fault. */
   practice: number; verdict: string | null;
@@ -70,10 +72,11 @@ export function buildContentInspection(input: { childId: string; cycles: Cycle[]
 
     for (const node of (cycle.nodes ?? []).filter(row => row.role !== "mystery")) {
       const id = pieceOf(cycle, node);
-      const entry = pieces.get(id.piece) ?? { ...id, subject, placements: 0, played: 0, lastPlayed: null, scored: 0, right: 0, own: { right: 0, total: 0 },
+      const entry = pieces.get(id.piece) ?? { ...id, subject, placements: 0, finished: 0, played: 0, lastPlayed: null, scored: 0, right: 0, own: { right: 0, total: 0 },
         excluded: { helped: 0, unknownHelp: 0, answerShown: 0, retries: 0 }, practice: 0, verdict: null };
       const rows = scored.filter(item => item.node?.nodeId === node.nodeId).map(item => item.row);
       entry.placements += 1;
+      if (node.state === "completed") entry.finished += 1;
       if (rows.length) {
         entry.played += 1;
         const last = familyDay(rows.at(-1)!.observedAt);
@@ -113,16 +116,15 @@ export function buildContentInspection(input: { childId: string; cycles: Cycle[]
   const report = { childId: input.childId, generatedAt: (input.now ?? new Date()).toISOString(), pieces: [...pieces.values()],
     recovery: [...recovery.values()].sort((a, b) => a.subject.localeCompare(b.subject)), storyLines,
     tutor: tutorOf((input.events ?? []).filter(row => row.child_id === input.childId)) };
-  console.log(` 🎮 [content-inspection] [built] [ok] child=${input.childId} pieces=${report.pieces.length} storyLines=${storyLines.length}`);
   return report;
 }
 
 export function renderContentInspection(report: ContentInspection): string {
   const line = (row: ContentPiece) => {
     const name = row.kind === "built" ? `${row.title} (${row.piece})` : row.piece;
-    if (!row.played) return `- ${name}: ${row.placements} placed, never played.${row.verdict ? ` Verdict: ${row.verdict}` : ""}`;
+    if (!row.played) return `- ${name}: ${row.placements} placed, ${row.finished ? `${row.finished} finished, no answers saved` : "never opened"}.${row.verdict ? ` Verdict: ${row.verdict}` : ""}`;
     const own = row.own.total ? `${row.own.right} of ${row.own.total} right` : "none";
-    return `- ${name}: ${row.placements} placed, ${row.played} played, last played ${row.lastPlayed}. First tries alone: ${own}. Left out: helped ${row.excluded.helped}, help unknown ${row.excluded.unknownHelp - row.practice}, practice by design ${row.practice}, `
+    return `- ${name}: ${row.placements} placed, ${row.finished} finished, ${row.played} with saved answers, last played ${row.lastPlayed}. First tries alone: ${own}. Left out: helped ${row.excluded.helped}, help unknown ${row.excluded.unknownHelp - row.practice}, practice by design ${row.practice}, `
       + `answer shown ${row.excluded.answerShown}, retries ${row.excluded.retries}.${row.verdict ? ` Verdict: ${row.verdict}` : ""}`;
   };
   const group = (kind: ContentPiece["kind"]) => report.pieces.filter(row => row.kind === kind).sort((a, b) => b.placements - a.placements || a.piece.localeCompare(b.piece)).map(line);
