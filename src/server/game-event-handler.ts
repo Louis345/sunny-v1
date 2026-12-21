@@ -3,7 +3,7 @@
  * Session state lives on SessionManager; this module holds extracted handlers (no circular imports).
  */
 
-import { subjectDoorEventRecord } from "./subjectDoors";
+import { doorChainFact, subjectDoorEventRecord } from "./subjectDoors";
 import { noteGamePace } from "./gamePace";
 import { finishItemAttempts, itemWasHinted, noteItemAnswer, noteItemHint, noteItemOpened, serverResponseTimes, takeServerTries } from "./itemAttemptFacts";
 import { takeCompanionHelpItemIds } from "./companionItemHelp";
@@ -348,6 +348,9 @@ export function handleGameEventForSession(
     const shut = record.fields.reason === "board_building" ? "That board is still being built"
       : record.fields.reason === "no_new_homework" ? "That subject is locked until new homework comes in" : null;
     if (record.action === "refused" && shut) noteScreenMoment(s, `[board_event] She tapped her ${String(record.fields.domain ?? "subject")} door. ${shut}, so the door stayed shut and she is still at her doors.`);
+    // Her big door's chains: the links she just earned, or her look at the prize, as facts for her companion.
+    const chains = doorChainFact(record.action, record.fields);
+    if (chains) noteScreenMoment(s, chains);
     return;
   }
 

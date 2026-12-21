@@ -168,7 +168,35 @@ export function describeSubjectDoorsForCompanion(doors: SubjectDoor[], opts: { d
   return ["[Her subjects: each has its own door and its own board]", ...rows].join("\n");
 }
 
-const DOOR_EVENT_ACTIONS = new Set(["shown", "chosen", "home", "refused", "renderer", "turned_back"]);
+const DOOR_EVENT_ACTIONS = new Set(["shown", "chosen", "home", "refused", "renderer", "turned_back", "links", "prize_look"]);
+/** "math:7,spelling:30" as subject and count pairs; anything else is dropped. At most one pair per subject. */
+function linkCounts(value: unknown): Array<{ domain: HomeworkDomain; count: number }> {
+  if (typeof value !== "string") return [];
+  const rows = value.split(",").slice(0, HOMEWORK_DOMAINS.length).flatMap((part) => {
+    const match = /^([a-z_]+):(\d{1,3})$/.exec(part.trim()), domain = match ? normalizeHomeworkDomain(match[1]) : null;
+    return match && domain ? [{ domain, count: Number(match[2]) }] : [];
+  });
+  return rows.filter((row, index) => rows.findIndex((other) => other.domain === row.domain) === index);
+}
+const linkText = (rows: Array<{ domain: HomeworkDomain; count: number }>) => rows.map((row) => `${row.domain}:${row.count}`).join(",") || undefined;
+
+/**
+ * A big-door moment as facts for her companion to say in her own words (owner, 2026-12-21): the links she just earned
+ * off its chains, or her look at what is behind it. Null for every other door moment, and when nothing usable came.
+ */
+export function doorChainFact(action: string, fields: Record<string, unknown>): string | null {
+  const fell = linkCounts(fields.fell).filter((row) => row.count > 0), left = linkCounts(fields.left);
+  const still = left.some((row) => row.count > 0)
+    ? `Still on the door: ${left.map((row) => `${row.domain} ${row.count}`).join(", ")}. When every chain is gone the big door opens.`
+    : left.length ? "No links are left on the door: the big door is about to open." : "";
+  if (action === "links" && fell.length) {
+    return `[board_event] She is back at her doors. On her big door, ${fell.map((row) => `${row.count} ${row.domain}`).join(" and ")} link${fell.length === 1 && fell[0].count === 1 ? "" : "s"} just fell off the chains: each link is one answer she got right on her own. ${still}`.trim();
+  }
+  if (action === "prize_look" && left.length) {
+    return `[board_event] She tapped her locked big door and is watching what is behind it: the face-off, where two companions try out in front of her and she is the judge. ${still}`.trim();
+  }
+  return null;
+}
 const short = (value: unknown, max = 200) => (typeof value === "string" && value.trim() ? value.replace(/\s+/g, " ").trim().slice(0, max) : undefined);
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined);
 
@@ -190,6 +218,8 @@ export function subjectDoorEventRecord(event: Record<string, unknown>): { action
     renderer: event.renderer === "3d" || event.renderer === "flat" ? event.renderer : undefined, fps: count(event.fps),
     level: typeof event.level === "number" && Number.isInteger(event.level) && event.level >= 0 && event.level <= 3 ? event.level : undefined,
     bar: action === "shown" ? short(event.bar, 160) : undefined,
+    fell: action === "links" ? linkText(linkCounts(event.fell)) : undefined,
+    left: action === "links" || action === "prize_look" ? linkText(linkCounts(event.left)) : undefined,
   };
   const fields = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== undefined));
   if (action === "renderer") {
@@ -202,7 +232,7 @@ export function subjectDoorEventRecord(event: Record<string, unknown>): { action
     fields.order !== undefined ? `order=${fields.order}` : "", fields.msToChoose !== undefined ? `ms=${fields.msToChoose}` : "",
     fields.stopsDone !== undefined ? `stopsDone=${fields.stopsDone}` : "", fields.reason ? `reason=${fields.reason}` : "",
     fields.renderer ? `renderer=${fields.renderer}` : "", fields.fps !== undefined ? `fps=${fields.fps}` : "",
-    fields.bar ? `bar=${fields.bar}` : "",
+    fields.bar ? `bar=${fields.bar}` : "", fields.fell ? `fell=${fields.fell}` : "", fields.left ? `left=${fields.left}` : "",
   ].filter(Boolean).join(" ");
   return { action, fields, logLine: detail };
 }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CallGamePlayer } from "../components/CallGamePlayer";
 import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
 import type { TutorScreen } from "../utils/kioskScreenReport";
+import { loadCurtain, playCurtain as playSharedCurtain } from "./curtain";
 import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForToday, doorAction, lessonOf, masteryCurtain, practiceAnswer, prizeGame, shouldPlayPrizeCeremony, tutorDoorLook, type BonusView, type SessionDone } from "./bonusFlow";
 
 /**
@@ -38,25 +39,7 @@ const sessionKey = (childId: string, sessionId: string | null) => `${childId}:${
 /** Tests start each case from a fresh session. */
 export function forgetBonusSessions(): void { bonusSessions.clear(); }
 
-type RevealApi = { play: (data: unknown) => Promise<void>; destroy: () => void };
-const CURTAIN_URL: string = "/bonus/curtain/prize-reveal.js"; // a static file in web/public, loaded at runtime
-type CurtainModule = { createPrizeReveal: (h: HTMLElement) => RevealApi };
-let curtainLoad: Promise<CurtainModule> | null = null;
-/** One load, shared by the glowing door and her tap; a failed one is tried again next time. */
-const loadCurtain = () => curtainLoad ??= (import(/* @vite-ignore */ CURTAIN_URL) as Promise<CurtainModule>).catch((error: unknown) => { curtainLoad = null; throw error; });
-async function playCurtain(data: unknown): Promise<void> {
-  const mod = await Promise.race([loadCurtain(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error("curtain_timed_out")), ANSWER_LIMIT_MS))]);
-  const host = document.createElement("div");
-  host.style.cssText = "position:fixed;inset:0;z-index:400;";
-  document.body.appendChild(host);
-  try {
-    const reveal = mod.createPrizeReveal(host);
-    await reveal.play(data);
-    reveal.destroy();
-  } finally {
-    host.remove();
-  }
-}
+const playCurtain = (data: unknown) => playSharedCurtain(data, ANSWER_LIMIT_MS);
 
 type Props = {
   childId: string;
