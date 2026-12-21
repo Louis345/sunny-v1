@@ -1,4 +1,5 @@
-import { assignCompanion, readFaceOffs, recordFaceOffRow } from "../chart/companionAssignment";
+import { assignCompanion, grantFaceOffRow, readFaceOffGrants, readFaceOffs, recordFaceOffRow } from "../chart/companionAssignment";
+import { familyDay } from "../utils/familyCalendar";
 import { getChildChart } from "../profiles/childChart";
 import { CompanionRegistry } from "../prompts/companions/registry";
 import { barFull, barSections, type SubjectDoor } from "../shared/subjectDoor";
@@ -34,14 +35,29 @@ function contestants(): FaceOffContestant[] {
 
 export function faceOffOffer(childId: string, opts: Options = {}): FaceOffOffer {
   const chart = getChildChart(childId, opts.rootDir ? { rootDir: opts.rootDir } : undefined);
-  const doors = opts.doors ?? subjectDoorsFromChart(chart), sections = barSections(doors), offerId = barOfferId(doors);
+  const doors = opts.doors ?? subjectDoorsFromChart(chart), sections = barSections(doors), barId = barOfferId(doors);
+  const held = new Set(readFaceOffs(chart.childId).map((row) => row.offerId));
+  // Her own filled bar comes first. Otherwise one the owner opened for her early, if it has not been held yet.
+  const earned = Boolean(barId) && barFull(sections) && !held.has(barId!);
+  const granted = earned ? undefined : readFaceOffGrants(chart.childId).map((row) => row.offerId).filter((id) => !held.has(id)).at(-1);
+  const offerId = granted ?? barId;
   const current: FaceOffContestant = { id: chart.companion.presetId, name: chart.companion.displayName, body: chart.companion.config.vrmUrl };
   const challengers = contestants().filter((companion) => companion.id !== current.id);
-  const reason = !sections.length || !offerId ? "no_bar" as const
-    : !barFull(sections) ? "bar_not_full" as const
-      : readFaceOffs(chart.childId).some((row) => row.offerId === offerId) ? "already_held" as const
-        : !challengers.length ? "no_challenger" as const : undefined;
+  const reason = !challengers.length ? "no_challenger" as const
+    : granted || earned ? undefined
+      : !sections.length || !barId ? "no_bar" as const
+        : !barFull(sections) ? "bar_not_full" as const : "already_held" as const;
   return { available: !reason, ...(reason && { reason }), offerId, current, challengers };
+}
+
+/**
+ * The owner opens one face-off for her before her bar is full (his call; the same idea as opening a waiting tutor
+ * challenge early). One per family day. It is his grant with its date; it never changes her reps or her bar.
+ */
+export function grantFaceOff(childId: string, opts: { nowIso?: string } = {}): { ok: true; offerId: string } | { ok: false; reason: "no_chart" } {
+  const at = opts.nowIso ?? new Date().toISOString(), offerId = `owner:${familyDay(at)}`;
+  const outcome = grantFaceOffRow(childId.trim().toLowerCase(), { offerId, by: "owner", at });
+  return outcome === "written" || outcome === "duplicate" ? { ok: true, offerId } : { ok: false, reason: "no_chart" };
 }
 
 /**

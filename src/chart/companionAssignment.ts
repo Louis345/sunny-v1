@@ -14,7 +14,9 @@ import { factId, type Payloads } from './spelling/schemas';
 export type CompanionAssignment = Payloads['companion.assigned'];
 /** A face-off she judged behind the big door: who faced whom, who won, and when. */
 export type FaceOffRecord = Payloads['companion.face_off'];
-type RowType = 'companion.assigned' | 'companion.face_off';
+/** The owner opened one face-off for her early. */
+export type FaceOffGrant = Payloads['companion.face_off_granted'];
+type RowType = 'companion.assigned' | 'companion.face_off' | 'companion.face_off_granted';
 const chartReady = () => Boolean(process.env.SUNNY_CHART_DIR?.trim());
 /** Her chart is read on every turn; rows only append, so they are decoded again only when one was added. */
 const readCache = new Map<string, { key: string; rows: unknown[] }>();
@@ -67,6 +69,15 @@ function writeRow<T extends RowType>(childId: string, type: T, payload: Payloads
 export const readCompanionAssignments = (childId: string): CompanionAssignment[] => readRows(childId, 'companion.assigned');
 /** Every face-off she has judged, oldest first. */
 export const readFaceOffs = (childId: string): FaceOffRecord[] => readRows(childId, 'companion.face_off');
+
+/** Every face-off the owner opened for her early, oldest first. */
+export const readFaceOffGrants = (childId: string): FaceOffGrant[] => readRows(childId, 'companion.face_off_granted');
+/** Records the owner's grant. One row per offer id. */
+export function grantFaceOffRow(childId: string, row: FaceOffGrant): 'written' | 'duplicate' | 'blocked' | 'failed' {
+  const outcome = writeRow(childId, 'companion.face_off_granted', row, row.at);
+  if (outcome === 'written') console.log(` 🎮 [companion] [face-off] [granted] child=${childId} offer=${row.offerId} by=${row.by}`);
+  return outcome;
+}
 
 /** The companion her chart assigns her now, or null when no assignment was ever recorded. */
 export function assignedCompanionId(childId: string): string | null {
