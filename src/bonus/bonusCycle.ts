@@ -9,7 +9,8 @@ export type BonusFinish = { bonusId: string; finishedAt: string; score: { right:
 export type BonusCycle = {
   readonly childId: string;
   readonly taughtSkill: BlindCheckSkill;
-  readonly controlSkill: BlindCheckSkill;
+  /** The untaught comparison skill of runs from before TUTOR-05; absent for every later run (the comparison is retired). */
+  readonly controlSkill?: BlindCheckSkill;
   readonly plannedBonuses: number;
   readonly prizeId: string;
   readonly startedAt: string;

@@ -120,9 +120,11 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     expect(a).toMatchObject({ phase: "ready", bonusId: "b1", practice: true, readyLesson: { bonusId: "b1" }, meter: { filled: 0, total: 5, unlocked: false, wrapped: false }, door: { state: "glowing" } });
     const lesson = await ctx.post("/api/bonus/child-a/finish", { bonusId: "b1", right: 4, total: 5 });
     expect(lesson.body).toMatchObject({ before: { filled: 0, total: 5 }, meter: { filled: 1, total: 5 }, unlocked: false });
-    // B: her comparison check is still owed, yet practice is open and the meter shows 0 of 5 with no plan at all.
+    // B: her day-0 check is in and no lesson is planned yet; practice is open and the meter shows 0 of 5 with no plan at all.
+    // (TUTOR-05: an old pick's comparison skill is owed no check.)
     let b = await ctx.view("child-b");
-    expect(b).toMatchObject({ phase: "check", checkpoint: "day0", skill: "three-digit-subtraction", practice: true, meter: { filled: 0, total: 5 }, door: { state: "glowing" } });
+    expect(b).toMatchObject({ practice: true, meter: { filled: 0, total: 5 }, door: { state: "glowing" } });
+    expect(b.phase).not.toBe("check");
 
     for (const [childId, sets, from] of [["child-a", 4, 1], ["child-b", 5, 0]] as const) {
       for (let n = 1; n <= sets; n++) {
@@ -136,7 +138,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
       expect(full.kind).toBeUndefined();
     }
     expect(ctx.state("child-a").cycle!.finished).toHaveLength(1); // sets never enter the lessons' own list
-    expect(ctx.state("child-b").cycle).toBeNull();
+    expect(ctx.state("child-b").cycle?.finished ?? []).toHaveLength(0); // her first lesson may be built; sets never fill its list
 
     // The same local day (though already tomorrow in UTC): the test is refused for both.
     ctx.clock.now = new Date(LATER_SAME_NIGHT);
@@ -147,7 +149,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     }
     expect(ctx.deps.grantPrize).not.toHaveBeenCalled();
 
-    // The next local day: the test opens first for both (for B, ahead of her owed comparison check), and a pass wins the prize.
+    // The next local day: the test opens first for both, ahead of a ready lesson, and a pass wins the prize.
     ctx.clock.now = new Date(NEXT_MORNING);
     for (const childId of ["child-a", "child-b"]) {
       const due = await ctx.view(childId);

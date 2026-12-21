@@ -1,6 +1,6 @@
 import { BLIND_CHECKPOINTS, generateBlindCheck, gradeBlindAnswer, practiceDraft, type BlindCheckSkill } from "./blindCheck";
 import { bonusSkills, openLesson, prizeLocked, runCheckpoint, runId, taken, type BonusState } from "./bonusPhase";
-import { REVIEW_PLACES, REVIEW_TYPES, reviewDue, settleReview, type ReviewRow } from "./retention";
+import { REVIEW_PLACES, REVIEW_TYPES, retentionDue, reviewDue, settleReview, type ReviewRow } from "./retention";
 import { checkPrompts, currentLoop, missedPrompts, notYets } from "./tutorDoor";
 
 /**
@@ -31,8 +31,10 @@ export type OpenSet = {
   answers: { itemId: string; response: string; correct: boolean; answeredAt: string }[];
   /** The passed skill reviewed in this set, and the places (0-based) of its 3 questions. Absent = no review. */
   review?: { id: string; runId: string; skill: BlindCheckSkill; at: number[] };
+  /** TUTOR-05: a review visit: only the 3 review questions, opened while ordinary practice is closed. It lights no bar. */
+  reviewOnly?: boolean;
 };
-export type FinishedSet = { setId: string; skill: BlindCheckSkill; finishedAt: string; right: number; total: number; lit: boolean; last: { itemId: string; correct: boolean }; review?: { id: string; skill: BlindCheckSkill; right: number; total: number } };
+export type FinishedSet = { setId: string; skill: BlindCheckSkill; finishedAt: string; right: number; total: number; lit: boolean; last: { itemId: string; correct: boolean }; review?: { id: string; skill: BlindCheckSkill; right: number; total: number }; reviewOnly?: boolean };
 export type PracticeState = {
   /** Sets ever started (names the next one). */
   started: number;
@@ -108,9 +110,29 @@ export function prizeMeter(state: BonusState, now: Date, owned: boolean): { fill
  * cannot bring it closer then, so the door never invites it.
  */
 export function practiceOpen(state: BonusState, now?: Date): boolean {
+  return ordinaryPracticeOpen(state, now) || reviewVisit(state, now);
+}
+
+function ordinaryPracticeOpen(state: BonusState, now?: Date): boolean {
   const skills = bonusSkills(state);
   if (prizeLocked(state) || loopBars(state, now).filled >= METER_BARS) return false;
   return Boolean(skills && !state.focus && !state.partial && taken(state, runCheckpoint("day0", runId(state)), skills.taught));
+}
+
+/**
+ * TUTOR-05 (human question 12/21, "reviews that stop the skill from fading"): a review rides inside a practice set, so
+ * when ordinary practice is closed (her prize won, or no skill being taught) a due review would wait forever.
+ * Then her door opens for the review alone: 3 questions, no bar, no prize promised. Never during an urgent focus or a
+ * check she left partway. A review visit she started stays open until she finishes it.
+ */
+export function reviewVisit(state: BonusState, now?: Date): boolean {
+  if (state.practice?.open?.reviewOnly) return true;
+  if (!now || state.focus || state.partial || state.practice?.open || ordinaryPracticeOpen(state, now)) return false;
+  // Five stars today means done for today (TUTOR-04): a review then waits for tomorrow's ordinary set.
+  if (!prizeLocked(state) && bonusSkills(state)) return false;
+  // A due day-30/60 check comes first; the review waits for the visit after it.
+  if (retentionDue(state, now)) return false;
+  return reviewDue(state, now) !== null;
 }
 
 /** Everything a practice question on this skill avoids: her checks on it, all earlier practice, and (first run) the day 0/7/14/30 pools still to come. */
@@ -145,7 +167,7 @@ function withNextItem(state: BonusState, practice: PracticeState, open: OpenSet)
 
 export function setView(open: OpenSet): SetView {
   const item = open.items[open.answers.length]!;
-  return { setId: open.setId, index: open.answers.length, total: SET_SIZE, marks: open.answers.map((a) => a.correct), item: { id: item.id, prompt: item.prompt, transfer: item.transfer } };
+  return { setId: open.setId, index: open.answers.length, total: open.slots.length, marks: open.answers.map((a) => a.correct), item: { id: item.id, prompt: item.prompt, transfer: item.transfer } };
 }
 
 /**
@@ -155,6 +177,12 @@ export function setView(open: OpenSet): SetView {
 export function openSet(state: BonusState, now: Date): { state: BonusState; started: boolean } {
   const practice = practiceOf(state);
   if (practice.open) return { state, started: false };
+  if (reviewVisit(state, now)) {
+    const due = reviewDue(state, now)!;
+    const review = { id: `review-${due.reviews.length + 1}@${due.runId}`, runId: due.runId, skill: due.skill, at: REVIEW_PLACES.map((_, i) => i) };
+    const open: OpenSet = { setId: `s${practice.started + 1}`, skill: due.skill, startedAt: now.toISOString(), slots: [...REVIEW_TYPES], items: [], answers: [], review, reviewOnly: true };
+    return { state: { ...state, practice: withNextItem(state, { ...practice, started: practice.started + 1 }, open) }, started: true };
+  }
   const skill = bonusSkills(state)!.taught;
   const carry = [...new Set(practice.carry)].filter((slot) => SLOT_ORDER.includes(slot));
   const types = [...carry, ...SLOT_ORDER.filter((slot) => !carry.includes(slot))];
@@ -199,7 +227,7 @@ export function answerSet(state: BonusState, input: { setId: string; itemId: str
     if (back >= 0) slots[back] = item.slot;
     carry = [...carry.filter((slot) => slot !== item.slot), item.slot].slice(-MAX_CARRY);
   }
-  if (answers.length < SET_SIZE) {
+  if (answers.length < open.slots.length) {
     const next = withNextItem(state, { ...practice, carry }, { ...open, slots, answers });
     return { ok: true, state: { ...state, practice: next }, changed: true, correct, finished: false, set: setView(next.open!) };
   }
@@ -213,10 +241,11 @@ export function answerSet(state: BonusState, input: { setId: string; itemId: str
     setId: open.setId, skill: open.skill, finishedAt: now.toISOString(), right: taught.filter((a) => a.correct).length, total: taught.length,
     lit: true, last: { itemId: item.id, correct },
     ...(reviewed?.row ? { review: { id: reviewed.row.id, skill: open.review!.skill, right: reviewed.row.right, total: reviewed.row.total } } : {}),
+    ...(open.reviewOnly ? { reviewOnly: true } : {}),
   };
   const next = (lit: boolean): BonusState => ({ ...(reviewed?.state ?? state), practice: { ...practice, carry, open: null, sets: [...practice.sets, { ...row, lit }] } });
   // One rule for the bar (loopBars): the set lit one if the meter grew with it.
-  const lit = loopBars(next(true), now).filled > barsBefore;
+  const lit = !open.reviewOnly && loopBars(next(true), now).filled > barsBefore;
   return {
     ok: true, state: next(lit), changed: true, correct, finished: true, lit, done: { ...row, lit },
     ...(reviewed?.row ? { review: { row: reviewed.row, skill: open.review!.skill, waitDays: reviewed.waitDays! } } : {}),

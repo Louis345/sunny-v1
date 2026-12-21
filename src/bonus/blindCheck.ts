@@ -229,7 +229,9 @@ function elapsedProblem(rand: Rand, farIndex: number): Problem {
     `You start reading at ${clock(start)} and stop at ${clock(end)}. How many minutes did you read?`,
     `The bus leaves at ${clock(start)} and gets to school at ${clock(end)}. How many minutes is the ride?`,
   ][farIndex % 4]!;
-  return { key: start * 100 + length, near: `From ${clock(start)} to ${clock(end)} is how many minutes?`, far, answer: length };
+  // TUTOR-05: the lane rides on the start time, never the length (start * 100 + length filtered on the length alone, so a
+  // check could only have 2 or 3 different answers). Same problem, same key; every length can come up in every lane.
+  return { key: length * 1000 + start, near: `From ${clock(start)} to ${clock(end)} is how many minutes?`, far, answer: length };
 }
 
 const MAKERS: Partial<Record<BlindCheckSkill, (rand: Rand, farIndex: number) => Problem>> = {

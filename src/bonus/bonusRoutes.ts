@@ -6,13 +6,13 @@ import type { Express, Request, Response } from "express";
 import Anthropic from "@anthropic-ai/sdk";
 import { BLIND_CHECKPOINTS, generateBlindCheck, gradeBlindAnswer, type BlindCheckSkill } from "./blindCheck";
 import { finishBonus, meterView, startBonusCycle } from "./bonusCycle";
-import { closeLoop, comparisonMenu, currentLoop, isMasteryCheckpoint, keptControl, masteryMisses, scoreCheck, tutorDoorView, tutorMenu, withPick, writeCheck } from "./tutorDoor";
+import { closeLoop, currentLoop, cycleSkills, isMasteryCheckpoint, masteryMisses, scoreCheck, tutorDoorView, tutorMenu, tutorRecord, withPick, writeCheck } from "./tutorDoor";
 import { answerSet, openSet, practiceOpen, prizeMeter, setView, testWait } from "./practiceLoop";
 import { settleRetentionCheck } from "./retention";
 import { raiseParentAlert } from "../engine/sunnyHealth";
 import { PRIZE_ID, prizeLocked, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, lessonPath, readBonusEvents, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
-import { lessonContractProblems, practiceFacts, runSkillPick, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type SkillPickDelivery, type TutorAsk, type TutorDelivery } from "./bonusTutor";
+import { lessonContractProblems, practiceFacts, runSkillPick, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type SkillPickDelivery, type TutorAsk, type TutorDelivery, type TutorRecord } from "./bonusTutor";
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
 import { grantBonusPrize, prizeGameInstalled } from "./bonusPrize";
 import { allTransferChecks, answerTransferItem, finishFocusLesson, nextFocusLessonId, numbersSeen, startTransferCheck, urgentBrief } from "./bonusFocus";
@@ -29,9 +29,8 @@ export type BonusRouteDeps = {
   now: () => Date;
   loadChart: (childId: string) => Record<string, unknown>;
   deliver: (input: TutorAsk) => Promise<TutorDelivery>;
-  /** BONUS-03: the tutor picks her taught and comparison skills from her chart and the menu, before her first check. */
-  /** TUTOR-02: `control` = her comparison skill is already chosen and stays (her next skill after a pass or 3 not-yets); the tutor picks only the skill to teach. */
-  pickSkills?: (input: { childId: string; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[]; control?: BlindCheckSkill }) => Promise<SkillPickDelivery>;
+  /** BONUS-03: the tutor picks the skill to teach from her chart, its own record of her, and the menu (TUTOR-05: no comparison skill). */
+  pickSkills?: (input: { childId: string; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[]; record: TutorRecord }) => Promise<SkillPickDelivery>;
   /** BONUS-02: her homework's learning cycle, through the existing repository (no new store). */
   loadCycle?: (childId: string, homeworkId: string) => unknown;
   grantPrize: (childId: string, prizeId: string) => void;
@@ -81,7 +80,7 @@ export function defaultBonusDeps(): BonusRouteDeps {
     loadChart: (childId) => getChildChart(childId) as unknown as Record<string, unknown>,
     loadCycle: (childId, homeworkId) => getLearningCycle(childId, homeworkId),
     deliver: (input) => runTutor({ client, ...input }),
-    pickSkills: (input) => runSkillPick({ client, chart: input.chart, menu: input.menu, ...(input.control ? { control: input.control } : {}) }),
+    pickSkills: (input) => runSkillPick({ client, chart: input.chart, menu: input.menu, record: input.record }),
     grantPrize: grantBonusPrize,
     prizeReady: prizeGameInstalled,
     speak: (childId, text) => speakWithElevenLabs(childId, text),
@@ -118,7 +117,7 @@ export function experimentFacts(state: BonusState): ChildExperimentFacts {
   return {
     childId: state.childId,
     taught: scores(skills.taught, runId(state)),
-    control: scores(skills.control, "r1"),
+    control: skills.control ? scores(skills.control, "r1") : {},
     bonusesStarted: started,
     bonusesFinished: finished,
     blockedSessions: state.blockedSessions ?? 0,
@@ -149,6 +148,17 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       .filter((e) => e.type === "practice_set_answer" && e.skill === skill && e.review !== true && (e.runId ?? "r1") === runId(state) && typeof e.prompt === "string")
       .map((e) => ({ question: String(e.prompt), herAnswer: String(e.response ?? ""), correct: e.correct === true }));
     return practiceFacts(skill, rows);
+  }
+
+  /** TUTOR-05: her chart asks for her questions to be read to her (the reading profile's existing read-aloud setting). */
+  function readAloudOn(childId: string): boolean {
+    try {
+      const chart = deps.loadChart(childId) as { learningProfile?: { readingProfile?: { dyslexiaMode?: unknown } } };
+      return chart.learningProfile?.readingProfile?.dyslexiaMode === true;
+    } catch (error) {
+      console.warn(` 🎮 [bonus] [read-aloud] [chart-unavailable] child=${childId} ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
   }
 
   async function build(childId: string): Promise<void> {
@@ -207,7 +217,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
         const { planned, spacingDays } = normalizedPlan(delivery);
         next = {
           ...fresh,
-          cycle: startBonusCycle({ childId, taughtSkill: (bonusSkills(fresh) ?? FIRST_EXPERIMENT_SKILLS).taught, controlSkill: (bonusSkills(fresh) ?? FIRST_EXPERIMENT_SKILLS).control, plannedBonuses: planned, prizeId: BONUS_PRIZE.id, startedAt: now }),
+          cycle: startBonusCycle({ childId, ...cycleSkills(bonusSkills(fresh) ?? FIRST_EXPERIMENT_SKILLS), plannedBonuses: planned, prizeId: BONUS_PRIZE.id, startedAt: now }),
           plan: { plannedBonuses: planned, spacingDays, why: delivery.bet.why, expectedScore: delivery.bet.expectedScore, decidedAt: now },
         };
       }
@@ -231,24 +241,21 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
   async function pick(childId: string, chart: Record<string, unknown>): Promise<void> {
     if (!deps.pickSkills) throw new Error("bonus_skill_pick_unavailable");
     const before = readBonusState(childId, root);
-    // Off her menu: a skill that used all its loops, her comparison skill, and a passed skill that has not missed a check.
+    // Off her menu: a skill that used all its loops, and a passed skill that has not missed a check.
     const menu = tutorMenu(before);
-    const control = keptControl(before);
-    const controls = comparisonMenu(before);
     if (!menu.length) return; // nothing left to teach: the view says so, and no call is made
     let problem = "";
     for (let attempt = 1; attempt <= MAX_BUILD_ATTEMPTS; attempt++) {
       let got: SkillPickDelivery;
-      try { got = await deps.pickSkills({ childId, chart, menu, ...(control ? { control } : {}) }); }
+      try { got = await deps.pickSkills({ childId, chart, menu, record: tutorRecord(before) }); }
       catch (error) {
         problem = error instanceof Error ? error.message : String(error);
         console.warn(` 🎮 [bonus] [skills] [call-failed] child=${childId} attempt=${attempt}/${MAX_BUILD_ATTEMPTS} ${problem}`);
         continue;
       }
       const taught = (menu as readonly string[]).includes(got.taught) ? got.taught as BlindCheckSkill : null;
-      const untaught = control ?? ((controls as readonly string[]).includes(got.control) ? got.control as BlindCheckSkill : null);
-      if (!taught || !untaught || taught === untaught) {
-        problem = `bonus_skill_pick_invalid taught=${got.taught} control=${got.control}`;
+      if (!taught) {
+        problem = `bonus_skill_pick_invalid taught=${got.taught}`;
         console.warn(` 🎮 [bonus] [skills] [rejected] child=${childId} attempt=${attempt}/${MAX_BUILD_ATTEMPTS} ${problem}`);
         continue;
       }
@@ -256,9 +263,9 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       const pickedAt = deps.now().toISOString();
       const fresh = readBonusState(childId, root);
       if (bonusSkills(fresh)) return; // picked or started meanwhile: keep what is there
-      writeBonusState(withPick(fresh, { taught, control: untaught, why: got.why, pickedAt }), root);
-      appendBonusEvent(childId, { type: "skills_picked", runId: runId(fresh), taught, control: untaught, why: got.why, costUsd, attempts: attempt }, root);
-      console.log(` 🎮 [bonus] [skills] [picked] child=${childId} run=${runId(fresh)} taught=${taught} control=${untaught} cost=$${costUsd.toFixed(2)}`);
+      writeBonusState(withPick(fresh, { taught, why: got.why, pickedAt }), root);
+      appendBonusEvent(childId, { type: "skills_picked", runId: runId(fresh), taught, why: got.why, costUsd, attempts: attempt }, root);
+      console.log(` 🎮 [bonus] [skills] [picked] child=${childId} run=${runId(fresh)} taught=${taught} cost=$${costUsd.toFixed(2)}`);
       notReady.delete(childId);
       return;
     }
@@ -366,7 +373,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (phase.phase === "check") {
       const { items } = writeCheck(state, phase.skill, phase.checkpoint);
       const partial = state.partial?.checkpoint === phase.checkpoint && state.partial.skill === phase.skill ? state.partial : null;
-      return withDoor({ ...base, ...phase, items: items.map(({ id, prompt, transfer }) => ({ id, prompt, transfer })), answered: partial?.answers.map((a) => a.itemId) ?? [] });
+      return withDoor({ ...base, ...phase, items: items.map(({ id, prompt, transfer }) => ({ id, prompt, transfer })), answered: partial?.answers.map((a) => a.itemId) ?? [], ...(readAloudOn(childId) ? { readAloud: true } : {}) });
     }
     if (phase.phase === "transfer-check") {
       // Shown and answered exactly like a blind check; the answers stay on the server.
@@ -394,7 +401,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
   app.post("/api/bonus/:childId/answer", (req: Request, res: Response) => {
     const childId = childParam(req);
     if (!childId || !enabled(childId)) return res.status(404).json({ error: "bonus_off" });
-    const body = (req.body ?? {}) as { checkpoint?: string; skill?: string; itemId?: string; response?: string };
+    const body = (req.body ?? {}) as { checkpoint?: string; skill?: string; itemId?: string; response?: string; readAloud?: unknown };
     const state = readBonusState(childId, root);
     if (state.focus) return answerTransfer(childId, state, body, res);
     const phase = bonusPhase(state, deps.now());
@@ -408,7 +415,9 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (!items.some((item) => item.id === itemId)) return res.status(400).json({ error: "bonus_check_bad_item" });
     const now = deps.now().toISOString();
     const earlier = state.partial?.checkpoint === checkpoint && state.partial.skill === skill ? state.partial.answers : [];
-    const answers = [...earlier.filter((a) => a.itemId !== itemId), { itemId, response: String(body.response ?? ""), answeredAt: now }];
+    // Whether the narrator read this question to her is kept only for a child whose chart asks for read-aloud.
+    const heard = readAloudOn(childId) ? { readAloud: body.readAloud === true } : {};
+    const answers = [...earlier.filter((a) => a.itemId !== itemId), { itemId, response: String(body.response ?? ""), answeredAt: now, ...heard }];
     if (answers.length < items.length) {
       writeBonusState({ ...state, partial: { checkpoint, skill, answers } }, root);
       console.log(` 🎮 [bonus] [answer] [saved] child=${childId} ${checkpoint} ${skill} ${answers.length}/${items.length}`);
@@ -417,7 +426,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     const given = new Map(answers.map((a) => [a.itemId, a]));
     const graded = items.map((item) => {
       const a = given.get(item.id)!;
-      return { itemId: item.id, prompt: item.prompt, transfer: item.transfer, response: a.response, correct: gradeBlindAnswer(item, a.response), answeredAt: a.answeredAt };
+      return { itemId: item.id, prompt: item.prompt, transfer: item.transfer, response: a.response, correct: gradeBlindAnswer(item, a.response), answeredAt: a.answeredAt, ...(typeof a.readAloud === "boolean" ? { readAloud: a.readAloud } : {}) };
     });
     // Same-fact reuse (a small skill ran out of new facts) is counted on its own; a repeat of a question she missed is an error.
     const reuse = { ...(written.reused ? { reusedFacts: written.reused } : {}), ...(written.repeated ? { repeatedMissed: written.repeated } : {}) };
@@ -429,7 +438,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     // A day-30 or day-60 check on a passed skill decides its retention: held, mastered, or missed (reviews start again).
     const settled = settleRetentionCheck({ ...state, partial: null, checks: [...state.checks, record] }, record, deps.now());
     writeBonusState(settled?.state ?? { ...state, partial: null, checks: [...state.checks, record] }, root);
-    appendBonusEvent(childId, { type: "check_taken", skill, checkpoint, right: record.right, total: record.total, nearRight: record.nearRight, farRight: record.farRight, ...reuse, ...(settled ? { retention: settled.result, runId: settled.row.runId, round: settled.row.round } : {}) }, root);
+    appendBonusEvent(childId, { type: "check_taken", skill, checkpoint, right: record.right, total: record.total, nearRight: record.nearRight, farRight: record.farRight, ...reuse, ...readAloudCount(record), ...(settled ? { retention: settled.result, runId: settled.row.runId, round: settled.row.round } : {}) }, root);
     console.log(` 🎮 [bonus] [check] [graded] child=${childId} ${checkpoint} ${skill} ${record.right}/${record.total}`);
     if (settled) console.log(` 🎮 [retention] [${settled.result}] child=${childId} skill=${skill} run=${settled.row.runId} round=${settled.row.round}${settled.result === "missed" ? ` reviews start again, next in ${settled.row.waitDays} days` : ""}`);
     res.json({ saved: true, finished: true, right: record.right, total: record.total, sheet: scoreSheet(record) });
@@ -445,7 +454,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     writeBonusState(closed.state, root);
     const loop = closed.state.loops![closed.state.loops!.length - 1]!;
     const run = loop.runId!;
-    appendBonusEvent(childId, { type: "mastery_test_graded", runId: run, skill: record.skill, loop: loop.loop, outcome: closed.outcome, ...loop.test, bets: loop.bets }, root);
+    appendBonusEvent(childId, { type: "mastery_test_graded", runId: run, skill: record.skill, loop: loop.loop, outcome: closed.outcome, ...loop.test, ...readAloudCount(record), bets: loop.bets }, root);
     console.log(` 🎮 [bonus] [mastery] [${closed.outcome}] child=${childId} run=${run} skill=${record.skill} loop=${loop.loop} right=${record.right}/${record.total} word=${loop.test.farRight}/${loop.test.farTotal}`);
     if (closed.outcome === "passed") {
       const prizeId = state.cycle?.prizeId ?? BONUS_PRIZE.id;
@@ -795,4 +804,10 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     const facts = experimentFacts(readBonusState(childId, root));
     res.json({ facts, ...childVerdict(facts) });
   });
+}
+
+/** TUTOR-05: how many of a check's questions the narrator read to her; absent when read-aloud is off for her. */
+function readAloudCount(record: CheckRecord): { readAloud?: number } {
+  if (!record.answers.some((a) => typeof a.readAloud === "boolean")) return {};
+  return { readAloud: record.answers.filter((a) => a.readAloud === true).length };
 }

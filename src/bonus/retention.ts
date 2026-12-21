@@ -10,7 +10,8 @@ import { masteryPassed } from "./tutorDoor";
  * - Full checks 30 and 60 days after the pass. Both passed (the test's own pass rule) = mastered, and the reviews stop.
  * - One missed = a new round: reviews start again at 3 days, with new day-30 and day-60 checks counted from that miss,
  *   and the tutor may pick the skill again. She keeps her prize.
- * The comparison skill is checked 30 and 60 days after the pass as well; it never decides mastery.
+ * TUTOR-05: the untaught comparison skill is retired: a record from before keeps its name, but it is never checked again.
+ * A review that is due opens her door on its own when practice is closed (practiceLoop.ts), so a won prize never pauses it.
  */
 export const REVIEW_WAITS = [3, 7, 14] as const;
 export const REVIEW_SIZE = 3;
@@ -36,7 +37,8 @@ export type SkillRetention = {
   /** The run that passed. */
   runId: string;
   skill: BlindCheckSkill;
-  control: BlindCheckSkill;
+  /** The untaught comparison of a run before TUTOR-05 (history only). */
+  control?: BlindCheckSkill;
   passedAt: string;
   /** 1, plus one for each missed day-30 or day-60 check. */
   round: number;
@@ -53,11 +55,11 @@ export type SkillRetention = {
 
 const after = (at: string, days: number) => new Date(Date.parse(at) + days * DAY_MS).toISOString();
 
-export function startRetention(input: { runId: string; skill: BlindCheckSkill; control: BlindCheckSkill; passedAt: string }): SkillRetention {
+export function startRetention(input: { runId: string; skill: BlindCheckSkill; control?: BlindCheckSkill; passedAt: string }): SkillRetention {
   return { ...input, round: 1, from: input.passedAt, waitDays: REVIEW_WAITS[0], reviewDueAt: after(input.passedAt, REVIEW_WAITS[0]), reviews: [], status: "reviewing" };
 }
 
-/** Every day-30/60 check still to take, with when it is due: the passed skill's of its current round, and the comparison skill's from the pass. */
+/** Every day-30/60 check still to take, with when it is due: the passed skill's, of its current round. */
 function retentionChecks(state: BonusState): Array<{ at: number; checkpoint: CheckpointId; skill: BlindCheckSkill }> {
   const out: Array<{ at: number; checkpoint: CheckpointId; skill: BlindCheckSkill }> = [];
   for (const row of state.retention ?? []) {
@@ -68,7 +70,6 @@ function retentionChecks(state: BonusState): Array<{ at: number; checkpoint: Che
     };
     // TUTOR-04: with her prize won and no new one, a missed check starts no second round.
     if (row.status === "reviewing" && !(row.round > 1 && prizeLocked(state))) next(row.skill, row.round, row.from);
-    if (row.control) next(row.control, 1, row.passedAt);
   }
   return out.sort((a, b) => a.at - b.at);
 }
@@ -81,6 +82,12 @@ export function retentionDue(state: BonusState, now: Date): { checkpoint: Checkp
 
 export function nextRetentionAt(state: BonusState, now: Date): number | null {
   return retentionChecks(state).find((row) => row.at > now.getTime())?.at ?? null;
+}
+
+/** When her next review comes due (TUTOR-05: a sleeping door says so); null = none. */
+export function nextReviewAt(state: BonusState, now: Date): number | null {
+  const times = (state.retention ?? []).filter((row) => row.status === "reviewing").map((row) => Date.parse(row.reviewDueAt)).filter((t) => t > now.getTime());
+  return times.length ? Math.min(...times) : null;
 }
 
 /** The passed skill whose review is due, the most overdue first; null = none. One skill per set, so never more than 3 review questions. */

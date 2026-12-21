@@ -499,6 +499,29 @@ function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; vi
   const [sending, setSending] = useState(false);
   const [sheet, setSheet] = useState<{ rows: SheetRow[]; result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null } | null>(null);
   const item = items[index];
+  // TUTOR-05: when her chart asks for it, the narrator (ElevenLabs, never a browser voice) reads each question to her.
+  const heard = useRef(new Set<string>());
+  const player = useRef<HTMLAudioElement | null>(null);
+  const readAloud = view.readAloud === true;
+  const hear = useCallback(async (id: string, text: string) => {
+    try {
+      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+      if (!res.ok) throw new Error(`say ${res.status}`);
+      const src = URL.createObjectURL(await res.blob());
+      player.current?.pause();
+      const audio = new Audio(src);
+      player.current = audio;
+      audio.onended = () => URL.revokeObjectURL(src);
+      await audio.play();
+      heard.current.add(id);
+    } catch (error) {
+      console.error(" 🎮 [bonus-layer] [read-aloud] [failed]", error);
+    }
+  }, [childId]);
+  useEffect(() => {
+    if (readAloud && item && !sheet) void hear(item.id, item.prompt);
+  }, [readAloud, item, sheet, hear]);
+  useEffect(() => () => { player.current?.pause(); }, []);
   // How far along she is (a count only) and whether her sheet is up, for the screen report.
   useEffect(() => { onProgress(sheet ? "sheet" : { answered: done.current.size, total: items.length }); }, [index, sheet, items.length, onProgress]);
 
@@ -511,7 +534,7 @@ function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; vi
     try {
       const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/answer`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ checkpoint: view.checkpoint, skill: view.skill, itemId: item.id, response: answer }),
+        body: JSON.stringify({ checkpoint: view.checkpoint, skill: view.skill, itemId: item.id, response: answer, ...(readAloud ? { readAloud: heard.current.has(item.id) } : {}) }),
       });
       if (!res.ok) throw new Error(`answer ${res.status}`);
       const saved = (await res.json()) as { finished?: boolean; outcome?: unknown; unlocked?: unknown; sheet?: SheetRow[] };
@@ -530,7 +553,7 @@ function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; vi
     const next = later >= 0 ? later : nextOpen(items, done.current, 0);
     if (finished || next < 0) { onDone(result); return; }
     setIndex(next);
-  }, [answer, childId, index, item, items, onDone, sending, view]);
+  }, [answer, childId, index, item, items, onDone, readAloud, sending, view]);
 
   if (sheet) return <ScoreSheet rows={sheet.rows} onNext={() => onDone(sheet.result)} />;
   if (!item) return null;
@@ -542,6 +565,15 @@ function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; vi
           {items.map((row, i) => <span key={row.id} style={{ width: 18, height: 18, borderRadius: 9, background: i < index ? "#b6ff3b" : i === index ? "#ffd23f" : "rgba(255,255,255,.2)" }} />)}
         </div>
         <div style={{ fontSize: item.transfer === "far" ? 30 : 44, fontWeight: 800, lineHeight: 1.3, minHeight: 130 }}>{item.prompt}</div>
+        {readAloud && (
+          <button type="button" aria-label="Hear it" onClick={() => void hear(item.id, item.prompt)}
+            style={{ width: 76, height: 76, borderRadius: 38, border: "3px solid rgba(255,255,255,.7)", background: "rgba(255,255,255,.14)", cursor: "pointer", display: "inline-grid", placeItems: "center" }}>
+            <svg viewBox="0 0 48 48" width="42" height="42" aria-hidden="true">
+              <path d="M8 18 H16 L28 8 V40 L16 30 H8 Z" fill="#ffd23f" />
+              <path d="M34 16 Q40 24 34 32 M38 11 Q47 24 38 37" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
         <div style={{ margin: "18px auto", width: 260, height: 76, borderRadius: 18, background: "#fff", color: "#241332", fontSize: 48, fontWeight: 900, display: "grid", placeItems: "center" }}>{answer || " "}</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 90px)", gap: 10, justifyContent: "center" }}>
           {["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓"].map((k) => (

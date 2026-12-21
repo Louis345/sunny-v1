@@ -8,7 +8,7 @@ import { registerBonusRoutes, type BonusRouteDeps } from "./bonusRoutes";
 import { BLIND_CHECK_SKILLS, factKey, generateFreshCheck, practiceDraft, type BlindCheckSkill } from "./blindCheck";
 import { bonusPhase, bonusSkills, runCheckpoint, type BonusState, type CheckRecord } from "./bonusPhase";
 import { readBonusEvents, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
-import { checkItems, comparisonMenu, missedPrompts, tutorMenu, withPick } from "./tutorDoor";
+import { checkItems, missedPrompts, tutorMenu, withPick } from "./tutorDoor";
 import { loopBars, openSet, SET_SIZE, testWait } from "./practiceLoop";
 import { REVIEW_SIZE, reviewDue, startRetention, upgradeBonusState, type SkillRetention } from "./retention";
 
@@ -88,7 +88,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
       expect(opened.status).toBe(200);
       let current = opened.body.set;
       let last: any = null;
-      for (let i = current.index; i < SET_SIZE; i++) {
+      for (let i = current.index; i < SET_SIZE && !last?.finished; i++) { // a review visit is only 3 questions (TUTOR-05)
         const res = await post(`/api/bonus/${childId}/set/answer`, { setId: current.setId, itemId: current.item.id, response: wrongAt.includes(i) ? "999999" : rightAnswer(childId) });
         expect(res.status).toBe(200);
         expect(JSON.stringify(res.body)).not.toContain("\"answer\"");
@@ -138,13 +138,14 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(s.loops![0]).toMatchObject({ runId: "r1", outcome: "passed" });
     expect(s.practice!.sets).toEqual([]);
 
-    // The door goes straight on: the tutor picks the next skill with the same comparison skill, then its own day-0 check.
+    // The door goes straight on: the tutor picks the next skill, then its own day-0 check. TUTOR-05: no comparison is
+    // carried, and the old comparison skill is on the menu like any other.
     const next = await ctx.view("child-a");
     expect(ctx.pickSkills).toHaveBeenCalledTimes(1);
     const asked = ctx.pickSkills.mock.calls[0]![0];
-    expect(asked.control).toBe("three-digit-subtraction");
+    expect(asked).not.toHaveProperty("control");
     expect(asked.menu).not.toContain("rounding"); // passed, being reviewed
-    expect(asked.menu).not.toContain("three-digit-subtraction"); // the comparison stays untaught
+    expect(asked.menu).toContain("three-digit-subtraction");
     expect(next).toMatchObject({ phase: "check", checkpoint: "day0@r2", skill: "elapsed-time", practice: false, meter: { filled: 0, total: 5, unlocked: false, wrapped: false }, door: { state: "glowing" } });
     expect((await ctx.post("/api/bonus/child-a/set")).status).toBe(409); // practice opens after its day-0 check
     await ctx.take("child-a", next, false);
@@ -155,7 +156,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(ctx.reviewAnswers("child-a", "s6")).toHaveLength(0); // no review before it is due
     s = ctx.state("child-a");
     expect(s.checks.map((row) => `${row.skill}:${row.checkpoint}`)).toEqual(expect.arrayContaining(["rounding:day0", "rounding:mastery-1", "elapsed-time:day0@r2"]));
-    expect(bonusSkills(s)).toEqual({ taught: "elapsed-time", control: "three-digit-subtraction" });
+    expect(bonusSkills(s)).toEqual({ taught: "elapsed-time" });
 
     // Reviews: 3 questions on the passed skill inside a normal set, at 3 days, then 7, then 14.
     const waits = [[3, 7], [10, 14], [24, 14]] as const;
@@ -177,17 +178,14 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     }
     expect(new Set(ctx.state("child-a").retention![0]!.reviews.map((r) => r.id)).size).toBe(3);
 
-    // Day 30 after the pass: a full check on the passed skill (then the comparison skill), ahead of anything else due.
+    // Day 30 after the pass: a full check on the passed skill, ahead of anything else due (no comparison check: TUTOR-05).
     ctx.clock.now = day(30);
     const d30 = await ctx.view("child-a");
     expect(d30).toMatchObject({ phase: "check", kind: "retention", checkpoint: "retain30", skill: "rounding" });
     expect(d30.items).toHaveLength(10);
     await ctx.take("child-a", d30);
     expect(ctx.state("child-a").retention![0]!.status).toBe("reviewing");
-    const c30 = await ctx.view("child-a");
-    expect(c30).toMatchObject({ phase: "check", kind: "retention", checkpoint: "retain30", skill: "three-digit-subtraction" });
-    await ctx.take("child-a", c30, false); // the comparison skill never decides mastery
-    expect(ctx.state("child-a").retention![0]!.status).toBe("reviewing");
+    expect((await ctx.view("child-a")).skill).not.toBe("three-digit-subtraction");
 
     // Day 60: passed too, so the skill is mastered and its reviews stop.
     ctx.clock.now = day(60);
@@ -243,8 +241,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     let row = ctx.state("child-c").retention![0]!;
     expect(row).toMatchObject({ status: "reviewing", round: 2, waitDays: 3, from: day(0).toISOString(), reviewDueAt: day(3).toISOString() });
     expect(tutorMenu(ctx.state("child-c"))).toContain("rounding"); // the tutor may pick it again
-    await ctx.take("child-c", await ctx.view("child-c")); // the comparison skill's own day-60 check, from the pass
-    expect((await ctx.view("child-c")).kind).toBeUndefined(); // the old round's checks are not asked again
+    expect((await ctx.view("child-c")).kind).toBeUndefined(); // the old round's checks are not asked again, nor a comparison's
 
     ctx.clock.now = day(3);
     await ctx.playSet("child-c");
@@ -340,7 +337,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(await ctx.view("child-a")).toMatchObject({ phase: "check", kind: "mastery", checkpoint: "mastery-2" });
   });
 
-  it("three not-yets -> one alert, a new skill in a new run with the same comparison skill, and no lesson rule on the fresh skill", async () => {
+  it("three not-yets -> one alert, a new skill in a new run (no comparison carried: TUTOR-05), and no lesson rule on the fresh skill", async () => {
     const ctx = start();
     ctx.seed(fresh("child-a"));
     for (let n = 1; n <= 3; n++) expect((await ctx.loop("child-a", false)).outcome).toBe("not-yet");
@@ -348,7 +345,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(ctx.alertParent).toHaveBeenCalledTimes(1);
     expect(ctx.alertParent.mock.calls[0]![0]).toMatchObject({ childId: "child-a", kind: "tutor_door_loops" });
     expect(ctx.pickSkills).toHaveBeenCalledTimes(1);
-    expect(ctx.pickSkills.mock.calls[0]![0]).toMatchObject({ control: "three-digit-subtraction" });
+    expect(ctx.pickSkills.mock.calls[0]![0]).not.toHaveProperty("control");
     expect(ctx.pickSkills.mock.calls[0]![0].menu).not.toContain("rounding");
     expect(next).toMatchObject({ phase: "check", checkpoint: "day0@r2", skill: "elapsed-time", meter: { filled: 0, total: 5, unlocked: false } });
     const s = ctx.state("child-a");
@@ -362,7 +359,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(ctx.alertParent).toHaveBeenCalledTimes(1);
   });
 
-  it("TUTOR-04: she wins, and the door sleeps: no practice, no new skill picked, the owner hears once, and day 30 opens it", async () => {
+  it("TUTOR-04: she wins, and the door sleeps: no practice, no new skill picked, the owner hears once; a due review (TUTOR-05) and day 30 open it", async () => {
     const ctx = start();
     ctx.seed(fresh("child-a"));
     for (let n = 0; n < 5; n++) await ctx.playSet("child-a");
@@ -372,8 +369,16 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(passed).toMatchObject({ outcome: "passed", unlocked: true, owned: true });
     expect(await ctx.view("child-a")).toMatchObject({ phase: "waiting", practice: false, readyLesson: null, meter: { unlocked: true }, door: { state: "sleeping" } });
     expect((await ctx.post("/api/bonus/child-a/set")).status).toBe(409);
-    ctx.clock.now = day(14);
+    ctx.clock.now = day(2);
     expect((await ctx.view("child-a")).door.state).toBe("sleeping");
+    // TUTOR-05: her 3-day review opens the door for the review alone: 3 questions, no bar, the same owned prize.
+    ctx.clock.now = day(3);
+    expect(await ctx.view("child-a")).toMatchObject({ practice: true, meter: { filled: 0, unlocked: true }, door: { state: "glowing" } });
+    const review = await ctx.playSet("child-a");
+    expect(review).toMatchObject({ finished: true, lit: false, meter: { filled: 0, unlocked: true } });
+    expect(ctx.state("child-a").retention![0]!.reviews).toHaveLength(1);
+    expect(await ctx.view("child-a")).toMatchObject({ practice: false, door: { state: "sleeping" } });
+    expect((await ctx.post("/api/bonus/child-a/set")).status).toBe(409);
     expect(ctx.pickSkills).not.toHaveBeenCalled();
     expect(ctx.deliver).not.toHaveBeenCalled();
     expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1);
@@ -418,21 +423,20 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(pickSkills).toHaveBeenCalledTimes(2); // not hammered
     // Her day-30 check on the passed skill still opens with no skill picked.
     ctx.clock.now = day(30);
-    pickSkills.mockImplementation(async () => ({ taught: "elapsed-time", control: "three-digit-subtraction", why: "w", usage: { inputTokens: 1, outputTokens: 1 } }) as never);
+    pickSkills.mockImplementation(async () => ({ taught: "elapsed-time", why: "w", usage: { inputTokens: 1, outputTokens: 1 } }) as never);
     const later = await ctx.view("child-a");
     expect(later).toMatchObject({ phase: "check", kind: "retention", checkpoint: "retain30", skill: "rounding" });
-    await ctx.take("child-a", later);
-    await ctx.take("child-a", await ctx.view("child-a"));
+    await ctx.take("child-a", later); // no comparison check follows it (TUTOR-05)
     expect(await ctx.view("child-a")).toMatchObject({ phase: "check", checkpoint: "day0@r2", skill: "elapsed-time" }); // tried again, and it worked
   });
 
   it("with no skill left to pick: no call, a clear log, no crash, and the door rests until a check is due", async () => {
     const log = vi.spyOn(console, "log");
     const ctx = start();
-    const others = BLIND_CHECK_SKILLS.filter((skill) => skill !== "three-digit-subtraction");
+    const others = [...BLIND_CHECK_SKILLS]; // TUTOR-05: an old comparison skill is on the menu too, so every skill is mastered here
     const all = others.map((skill, i) => ({ ...retained({ skill, runId: `r${i + 1}`, status: "mastered" as const }, 100) }));
     ctx.clock.now = day(0);
-    ctx.seed({ childId: "child-a", cycle: null, plan: null, skills: null, bonuses: [], run: others.length + 1, retention: all, checks: all.flatMap((row) => (["retain30", "retain60"] as const).flatMap((base) => [passedCheck(row.skill, runCheckpoint(base, row.runId)), passedCheck(row.control, runCheckpoint(base, row.runId))])) });
+    ctx.seed({ childId: "child-a", cycle: null, plan: null, skills: null, bonuses: [], run: others.length + 1, retention: all, checks: all.flatMap((row) => (["retain30", "retain60"] as const).map((base) => passedCheck(row.skill, runCheckpoint(base, row.runId)))) });
     const view = await ctx.view("child-a");
     expect(view).toMatchObject({ enabled: true, phase: "complete", practice: false, door: { state: "sleeping" } });
     expect(ctx.pickSkills).not.toHaveBeenCalled();
@@ -552,24 +556,16 @@ describe("after the test: the rules on their own (pure)", () => {
     expect(bonusPhase({ ...state, checks: [...state.checks, day0("rounding", "day0@r3")] }, now).phase).toBe("needs-tutor");
   });
 
-  it("the tutor's menu: never the comparison skill, never a passed skill until it misses a day-30 or day-60 check; picking it again ends its old reviews", () => {
+  it("the tutor's menu: an old comparison skill like any other (TUTOR-05), never a passed skill until it misses a day-30 or day-60 check; picking it again ends its old reviews", () => {
     const reviewing = inRunTwo("child-a", [retained()], { skills: null });
     expect(tutorMenu(reviewing)).not.toContain("rounding");
-    expect(tutorMenu(reviewing)).not.toContain("three-digit-subtraction");
+    expect(tutorMenu(reviewing)).toContain("three-digit-subtraction");
     const missed = inRunTwo("child-a", [retained({ round: 2 })], { skills: null });
     expect(tutorMenu(missed)).toContain("rounding");
-    const repicked = withPick(missed, { taught: "rounding", control: "three-digit-subtraction", why: "missed day 60", pickedAt: now.toISOString() });
+    const repicked = withPick(missed, { taught: "rounding", why: "missed day 60", pickedAt: now.toISOString() });
     expect(repicked.retention![0]!.status).toBe("retaught");
     expect(reviewDue(repicked, day(400))).toBeNull();
-    expect(bonusSkills(repicked)).toEqual({ taught: "rounding", control: "three-digit-subtraction" });
-  });
-
-  it("the comparison skill is kept across runs, and a skill that was taught is never eligible as comparison", () => {
-    expect(comparisonMenu(inRunTwo("child-a", [retained()], { skills: null }))).toEqual(["three-digit-subtraction"]);
-    // No comparison on file at all (cannot happen from the routes): everything ever taught is still left out.
-    const orphan: BonusState = { childId: "child-a", cycle: null, plan: null, checks: [], bonuses: [], skills: null, retention: [{ ...retained(), control: undefined as never }] };
-    expect(comparisonMenu(orphan)).not.toContain("rounding");
-    expect(comparisonMenu(orphan)).toHaveLength(BLIND_CHECK_SKILLS.length - 1);
+    expect(bonusSkills(repicked)).toEqual({ taught: "rounding" });
   });
 
   it("the lesson bar is scoped to the skill and loop: a first loop and a fresh skill are never held at 4", () => {
