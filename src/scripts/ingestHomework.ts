@@ -2135,7 +2135,7 @@ export async function reviewSpellingIntake(args: {
 
 /** Existing intake entrypoint's spelling phase; the targeted Planner runs only after committed Discovery. */
 export async function runSpellingDiscoveryIntake(args: {
-  childId: string; sourceFile: string; rootDir?: string; testDate?: string | null;
+  childId: string; sourceFile: string; rootDir?: string; testDate?: string | null; testDateBy?: "paper";
   confirmedCapture?: { capture: SpellingIntake; reviewer: string; approvedAt: string };
 }, options: {
   model?: string;
@@ -2172,7 +2172,7 @@ export async function runSpellingDiscoveryIntake(args: {
     const testDate = validIsoDate(args.testDate) ? args.testDate : guessed ? null : schoolTestFacts(chart.homework as HomeworkSources, homeworkId)?.testDate ?? null;
     const assumedTestDate = testDate ? undefined : guessed ?? nextFriday();
     if (assumedTestDate) console.log(` 🎮 [spelling-discovery] [test-date] [assumed] homework=${homeworkId} testDate=${assumedTestDate}`);
-    const masteryContext = buildAssignmentMasteryContext(testDate ? { testDate, testDateSource: "human_confirmed", testDateConfirmed: true } : { testDate: assumedTestDate, testDateSource: "inferred_next_friday" });
+    const masteryContext = buildAssignmentMasteryContext(testDate ? { testDate, ...(args.testDateBy ? { testDateSource: "extracted", testDateConfirmed: false } : { testDateSource: "human_confirmed", testDateConfirmed: true }) } : { testDate: assumedTestDate, testDateSource: "inferred_next_friday" });
     const packet = fs.existsSync(packetFile) ? JSON.parse(fs.readFileSync(packetFile, "utf8")) as AssignmentPlanningPacket
       : args.confirmedCapture ? buildAssignmentPlanningPacket({ childId: args.childId, extraction, childChart: chart, masteryContext })
         : prepareSpellingDiagnosticPacket(buildAssignmentPlanningPacket({ childId: args.childId, extraction, childChart: chart, masteryContext }), chart);
@@ -2241,7 +2241,7 @@ export async function runSpellingDiscoveryIntake(args: {
     // Today's goal and her count, when the Planner set them with her first board; recorded once.
     const dailyGoal = saved?.dailyGoal ?? result.dailyGoal;
     if (dailyGoal) lockDailyGoal(args.childId, homeworkId, dailyGoal, "spelling-intake", { rootDir });
-    if (validIsoDate(args.testDate)) setHomeworkTestDate(args.childId, homeworkId, args.testDate, "spelling intake --testDate", { rootDir, chart: options.chart?.db });
+    if (validIsoDate(args.testDate)) setHomeworkTestDate(args.childId, homeworkId, args.testDate, args.testDateBy ? "her school paper" : "spelling intake --testDate", { rootDir, ...(args.testDateBy ? { by: args.testDateBy } : {}), chart: options.chart?.db });
     if (checkItemIds?.length === 0) {
       // The Planner opened with teaching: Discovery closes with no answers and the teaching board starts building now.
       const opened = completeDiscoveryEvaluation({ ...scope, completedAt: new Date().toISOString() });

@@ -15,6 +15,7 @@ import { runOriginalSpellingForecast } from '../chart/spelling/originalForecast'
 import { setupOriginalSpellingParentRoutes } from './originalSpellingParent';
 import {commitOriginalSpellingAttempt} from './originalSpellingCommit';
 import {withOriginalSpellingChart} from '../chart/spelling/originalResponses';
+import { setupSchoolPaperRoutes } from "./schoolPaperRoutes";
 import { setupKioskHealthRoutes } from "./kioskHealthRoutes";
 import { setupGamePlayRoutes } from "./gamePlay";
 import Anthropic from "@anthropic-ai/sdk";
@@ -843,6 +844,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
   const launchTargetedWorker = runtime.launchAdaptiveMathWorker ?? launchAdaptiveMathWorker;
   setupKioskHealthRoutes(app);
   setupGamePlayRoutes(app);
+  setupSchoolPaperRoutes(app);
   setupOriginalSpellingParentRoutes(app, isValidRegistryChildId, undefined, runtime.forecastSpelling);
   setImmediate(() => {
     // BUGS.md W7 (a): a missing approved companion body is logged at startup; it never blocks.
