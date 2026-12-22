@@ -22,12 +22,17 @@ import { factId, type FactType } from "../chart/spelling/schemas";
 import type { EventInput } from "../chart/eventTypes";
 import { recordGradedTest, type Transcription } from "./recordGradedTest";
 import { resolveChildContextDir } from "../utils/contextRoot";
+import type { Doubt } from "./schoolPaperCheck";
+import { readJson, writeJson } from "./schoolPaperQuestions";
 
 export const SUBJECTS = ["math", "spelling", "reading", "writing"] as const;
-const KINDS: Array<[string, PaperKind]> = [["report card", "report card"], ["homework", "homework"], ["test", "test"], ["quiz", "test"], ["review", "review"],
-  ["newsletter", "newsletter"], ["conference", "conference"], ["iep", "iep"], ["other", "other"]];
+/** In this order: a "test review" is a review, not a graded test. */
+const KINDS: Array<[string, PaperKind]> = [["report card", "report card"], ["newsletter", "newsletter"], ["conference", "conference"], ["iep", "iep"],
+  ["homework", "homework"], ["review", "review"], ["test", "test"], ["quiz", "test"], ["other", "other"]];
 export type PaperKind = "homework" | "test" | "review" | "newsletter" | "report card" | "conference" | "iep" | "other";
-export type PaperName = { date: string; child: string; subject: (typeof SUBJECTS)[number] | null; kind: PaperKind; label: string | null; ext: string | null };
+export type PaperName = { date: string; child: string; subject: (typeof SUBJECTS)[number] | null; kind: PaperKind; label: string | null; ext: string | null;
+  /** The name does not say what kind of paper it is; the paper itself does. */
+  open?: boolean };
 const PAPER_EXTENSIONS = new Set([".pdf", ".jpg", ".jpeg", ".png", ".heic", ".webp"]);
 const SETTLE_MS = 60_000;
 
@@ -42,10 +47,18 @@ export type PaperReading = {
   score: { points: number; max: number } | null; testDate: string | null; accommodations: string[];
   dates: Array<{ date: string; what: string; subject: string | null }>;
   modelId: string;
+  /** What the page itself looks like, whatever the file is called. */
+  paperKind?: PaperKind | "unsure"; paperSubject?: (typeof SUBJECTS)[number] | "unsure";
+  /** The readers did not settle whose name is on it; not the same as no name. */
+  nameUnclear?: boolean;
+  /** Where the readers could not agree (schoolPaperCheck.ts). A paper with a doubt is not filed until a parent picks. */
+  doubts?: Doubt[];
 };
 export type PaperReader = (input: { files: string[]; paper: PaperName; childNames: string[] }) => Promise<PaperReading>;
 export type PlannedRow = { type: FactType; payload: Record<string, unknown> };
-export type SortResult = { item: string; outcome: "filed" | "would-file" | "needs-a-look" | "already-recorded"; child?: string; reason?: string;
+/** A paper only a parent can settle: whose it is, or which reading is right. */
+export type PaperAsk = { why: "child" | "reading"; text: string; paper: PaperName; reading: PaperReading; childFrom?: ChildFrom };
+export type SortResult = { item: string; outcome: "filed" | "would-file" | "needs-a-look" | "already-recorded" | "waiting"; ask?: PaperAsk; parkedAt?: string; paper?: PaperName; reading?: PaperReading; keptAt?: string; child?: string; reason?: string;
   note?: string; documentId?: string; rows?: PlannedRow[]; homeworkHandoff?: string };
 export type SortOptions = {
   root: string; dataDir: string; chartDir?: string; children: string[]; reader: PaperReader; dryRun?: boolean; now?: Date;
@@ -55,6 +68,8 @@ export type SortOptions = {
   /** A parent's note for a paper, by file name (backfill only). */
   notes?: Record<string, string>;
   only?: string;
+  /** Papers a parent just settled: filed from where they wait, with the reading already made. */
+  answered?: Array<{ item: string; paper: PaperName; reading: PaperReading; childFrom: ChildFrom }>;
 };
 
 const log = (action: string, result: string, detail: string) => console.log(` 🎮 [paper-sorter] [${action}] [${result}] ${detail}`);
@@ -62,29 +77,36 @@ const display = (child: string) => child.charAt(0).toUpperCase() + child.slice(1
 const realDate = (value: string) => { const time = Date.parse(`${value}T00:00:00.000Z`);
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value; };
 
-/** The parent's naming contract (`How to add papers.txt`). A name it cannot read is an error, never a guess. */
-/** `lenient` (backfill only): a subject with no kind, as some older library names have, is "other". */
-export function parsePaperName(name: string, children: string[], lenient = false): PaperName | { error: string } {
-  const ext = path.extname(name).toLowerCase();
-  const hasExt = PAPER_EXTENSIONS.has(ext);
-  const stem = hasExt ? name.slice(0, -ext.length) : name;
-  const match = stem.trim().match(/^(\d{4}-\d{2}-\d{2})\s+(\S+)\s*(.*)$/);
-  if (!match) return { error: `The file name does not start with a date and a child's name, like "2026-12-09 ${display(children[0] ?? "Child")} math homework".` };
-  const [, date, who, rest] = match as unknown as [string, string, string, string];
-  if (!realDate(date)) return { error: `The date "${date}" in the file name is not a real date.` };
-  const child = children.find(id => id.toLowerCase() === who.toLowerCase());
-  if (!child) return { error: `"${who}" in the file name is not one of the children (${children.map(display).join(" or ")}).` };
-  let tail = rest.trim().toLowerCase().replace(/\s+/g, " ");
-  let subject: PaperName["subject"] = null;
-  const first = tail.split(" ")[0] ?? "";
-  if ((SUBJECTS as readonly string[]).includes(first)) { subject = first as PaperName["subject"]; tail = tail.slice(first.length).trim(); }
-  if (!tail && lenient && subject) return { date, child, subject, kind: "other", label: null, ext: hasExt ? ext : null };
-  if (!tail) return { error: "The file name does not say what kind of paper it is (homework, test, review, newsletter, report card or other)." };
-  const found = KINDS.find(([word]) => tail === word || tail.startsWith(`${word} `));
-  const kind: PaperKind = found ? found[1] : "other";
-  const label = found ? tail.slice(found[0].length).trim() || null : tail;
-  if (!found && !subject) return { error: "The file name does not say what kind of paper it is (homework, test, review, newsletter, report card or other)." };
-  return { date, child, subject, kind, label: label ? (rest.trim().replace(/\s+/g, " ").slice(-label.length)) : null, ext: hasExt ? ext : null };
+/** Any name with one child in it (owner 2026-12-21). It never guesses the child; what else the name leaves out, the paper says.
+ * `lenient` (backfill only): a subject with no kind, as some older library names have, is "other". */
+export function parsePaperName(name: string, children: string[], lenient = false, scanDay?: string): PaperName | { error: string } {
+  const rawExt = path.extname(name).toLowerCase();
+  const ext = PAPER_EXTENSIONS.has(rawExt) ? rawExt : null;
+  const stem = (ext ? name.slice(0, -ext.length) : name).trim();
+  const written = stem.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+  if (written && !realDate(written)) return { error: `The date "${written}" in the file name is not a real date.` };
+  const date = written ?? scanDay;
+  let words = stem.replace(written ?? "", " ").split(/[\s_]+/).filter(Boolean);
+  const plain = (word: string) => word.toLowerCase().replace(/['’]s$/, "").replace(/[^a-z]/g, "");
+  const named = children.filter(id => words.some(word => plain(word) === id.toLowerCase()));
+  if (!date || named.length !== 1) return { error: `The file name needs one child's name (${children.map(display).join(" or ")}), like "2026-12-09 ${display(children[0] ?? "Child")} math homework".` };
+  const child = named[0]!;
+  words = words.filter(word => plain(word) !== child.toLowerCase());
+  const subject = SUBJECTS.find(s => words.some(word => plain(word) === s)) ?? null;
+  if (subject) words.splice(words.findIndex(word => plain(word) === subject), 1);
+  const found = KINDS.find(([kind]) => ` ${words.join(" ").toLowerCase()} `.includes(` ${kind} `));
+  const label = (found ? ` ${words.join(" ")} `.replace(new RegExp(` ${found[0]} `, "i"), " ") : words.join(" ")).trim().replace(/\s+/g, " ") || null;
+  return { date, child, subject, kind: found ? found[1] : "other", label, ext, ...(!found && !lenient ? { open: true } : {}) };
+}
+/** What the name left out, from the paper. A "test" nobody marked that reads as something else is what it reads as. */
+function settle(paper: PaperName, reading: PaperReading): PaperName {
+  const { open, ...named } = paper;
+  const saw = reading.paperKind && reading.paperKind !== "unsure" ? reading.paperKind : null;
+  const unmarked = !reading.score && reading.questions.every(q => q.teacherMark === "unmarked");
+  const kind = saw && (open || (paper.kind === "test" && saw !== "test" && unmarked)) ? saw : paper.kind;
+  const subject = paper.subject ?? (reading.paperSubject && reading.paperSubject !== "unsure" && !["newsletter", "report card", "conference", "iep"].includes(kind) ? reading.paperSubject : null);
+  if (kind !== paper.kind || subject !== paper.subject) log("kind", "from-paper", `child=${paper.child} kind=${kind} subject=${subject ?? "none"}`);
+  return { ...named, kind, subject };
 }
 
 export function libraryFolder(paper: PaperName): string {
@@ -103,13 +125,14 @@ function canonicalName(paper: PaperName): string {
 const documentKind = (kind: PaperKind) => ({ homework: "homework", test: "graded_test", review: "other", newsletter: "newsletter", "report card": "report_card",
   conference: "conference", iep: "iep", other: "other" } as const)[kind];
 
-/** `SUNNY_PAPERS_ROOT` wins; then Google Drive for Desktop's `My Drive/Sunny`; then `~/Desktop/Sunny`. */
+/** The folder that holds Sunny Inbox. `SUNNY_PAPERS_ROOT` wins; then the inbox a parent shared at the top of Google Drive; then Google Drive for Desktop's `My Drive/Sunny`; then `~/Desktop/Sunny`. */
 export function resolveSunnyRoot(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string {
   if (env.SUNNY_PAPERS_ROOT?.trim()) return env.SUNNY_PAPERS_ROOT.trim();
   const cloud = path.join(home, "Library", "CloudStorage");
   if (fs.existsSync(cloud)) for (const name of fs.readdirSync(cloud).filter(n => n.startsWith("GoogleDrive-")).sort()) {
-    const candidate = path.join(cloud, name, "My Drive", "Sunny");
-    if (fs.existsSync(candidate)) return candidate;
+    const drive = path.join(cloud, name, "My Drive");
+    if (fs.existsSync(path.join(drive, "Sunny Inbox"))) return drive;
+    if (fs.existsSync(path.join(drive, "Sunny"))) return path.join(drive, "Sunny");
   }
   return path.join(home, "Desktop", "Sunny");
 }
@@ -150,7 +173,7 @@ function moveInto(item: string, folder: string, name = path.basename(item)): str
   return target;
 }
 
-function readEvents(chartDir: string | undefined, child: string): Array<{ event_id: string; type: string; payload: any; sequence: number }> {
+export function readEvents(chartDir: string | undefined, child: string): Array<{ event_id: string; type: string; payload: any; sequence: number }> {
   try {
     const db = openChart(child, { ...(chartDir ? { chartDir } : {}), readonly: true });
     try { return db.sql.prepare("SELECT * FROM events ORDER BY sequence").all().map(decodeRow) as never; } finally { db.sql.close(); }
@@ -264,27 +287,38 @@ function tidy(reading: PaperReading, scanDate: string): PaperReading {
     paperDate: reading.paperDate && realDate(reading.paperDate) ? reading.paperDate : null, accommodations: reading.accommodations.filter(a => a?.trim()) };
 }
 
+export const localDay = (at: Date) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+/** An unreachable reader is retried for a day of runs, then the paper is parked like any other failure. */
+function firstTries(opts: SortOptions, hash: string): boolean {
+  if (opts.dryRun) return false;
+  const file = path.join(opts.dataDir, "paper-read-tries.json");
+  const tries = readJson<Record<string, number>>(file, {});
+  tries[hash] = (tries[hash] ?? 0) + 1;
+  writeJson(file, tries);
+  return tries[hash]! <= 288;
+}
+
 export const CHECKED_FOLDER = "Checked by parent";
 export type ChildFrom = "name_on_paper" | "parent_checked" | "file_name";
-/** Never guess the child: a name on the paper must be hers and not her sister's. A paper with no name is filed only
- * after a parent moves it into "Checked by parent" (owner 2026-12-08); newsletters carry no child's name. */
-function whoseIs(paper: PaperName, reading: PaperReading, children: string[], parentChecked: boolean): { problem: string } | { childFrom: ChildFrom } {
+/** Never guess the child: a name on the paper must be hers and not her sister's. A paper with no name is hers when the
+ * file name says so (owner 2026-12-21); one whose name is unclear waits for a parent. */
+function whoseIs(paper: PaperName, reading: PaperReading, children: string[], parentChecked: boolean): { problem: string; ask?: true } | { childFrom: ChildFrom } {
   if (!reading.readable) return { problem: `Sunny could not read this paper${reading.unreadableReason ? `: ${reading.unreadableReason.replace(/\.$/, "")}` : ""}.` };
   const written = reading.nameOnPaper?.trim();
   if (!written) {
-    if (paper.kind === "newsletter") return { childFrom: "file_name" };
     if (parentChecked) return { childFrom: "parent_checked" };
-    return { problem: `There is no child's name on this paper; if it is ${display(paper.child)}'s, move it into the "${CHECKED_FOLDER}" folder.` };
+    if (!reading.nameUnclear || paper.kind === "newsletter") return { childFrom: "file_name" };
+    return { problem: `Sunny is not sure whose name is on this paper; if it is ${display(paper.child)}'s, move it into the "${CHECKED_FOLDER}" folder.`, ask: true };
   }
   const words = written.toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const others = children.filter(c => c !== paper.child && words.includes(c.toLowerCase()));
   if (others.length || !words.includes(paper.child.toLowerCase()))
-    return { problem: `The name written on the paper is "${written}", but the file name says ${display(paper.child)}.` };
+    return { problem: `The name written on the paper is "${written}", but the file name says ${display(paper.child)}.`, ask: true };
   return { childFrom: "name_on_paper" };
 }
 
 function dayFile(dataDir: string, now: Date) { return path.join(dataDir, "daily-summary", `${now.toISOString().slice(0, 10)}.txt`); }
-function appendLine(file: string, line: string) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.appendFileSync(file, `${line}\n`); }
+export function appendLine(file: string, line: string) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.appendFileSync(file, `${line}\n`); }
 
 function backupChart(chartDir: string | undefined, dataDir: string, child: string, now: Date): string | null {
   const db = openChart(child, chartDir ? { chartDir } : {});
@@ -340,7 +374,7 @@ function write(p: Plan, item: string, files: string[], manifest: string | null, 
   return keptAt;
 }
 
-function summaryLine(p: Plan, handoff: string | null): string {
+function summaryLine(p: Plan): string {
   const who = `${display(p.child)}'s`;
   const what = p.paper.kind === "newsletter" ? "newsletter" : `${p.paper.subject ? `${p.paper.subject} ` : ""}${p.paper.kind}`;
   const questions = p.reading.questions.length;
@@ -352,7 +386,6 @@ function summaryLine(p: Plan, handoff: string | null): string {
   if (p.note) line += ` ${p.note}`;
   for (const d of p.reading.dates) line += ` Date noted: ${d.what} on ${d.date}.`;
   for (const c of p.dateChanges) line += ` The ${c.what} date changed from ${c.from} to ${c.to}.`;
-  if (handoff) line += ` Ready for her board when you say go.`;
   return line;
 }
 
@@ -360,13 +393,17 @@ export async function sortInbox(opts: SortOptions): Promise<SortResult[]> {
   const now = opts.now ?? new Date();
   const source = opts.source ?? "inbox";
   const inbox = path.join(opts.root, "Sunny Inbox");
-  const parked = path.join(opts.root, "Needs a look");
-  const checkedDir = path.join(opts.root, CHECKED_FOLDER);
-  const library = path.join(opts.root, "Sunny Library");
+  // At the top of a parent's Drive, everything stays inside the one folder they shared.
+  const home = path.basename(opts.root) === "My Drive" ? inbox : opts.root;
+  const parked = path.join(home, "Needs a look");
+  const checkedDir = path.join(home, CHECKED_FOLDER);
+  const library = path.join(home, "Sunny Library");
+  const ours = new Set([parked, checkedDir, library]);
   const results: SortResult[] = [];
   const items: string[] = [];
-  if (source === "inbox") {
-    for (const dir of [inbox, checkedDir]) if (fs.existsSync(dir)) items.push(...fs.readdirSync(dir).filter(n => !n.startsWith(".")).sort().map(n => path.join(dir, n)));
+  if (opts.answered) items.push(...opts.answered.map(a => a.item));
+  else if (source === "inbox") {
+    for (const dir of [inbox, checkedDir]) if (fs.existsSync(dir)) items.push(...fs.readdirSync(dir).filter(n => !n.startsWith(".")).sort().map(n => path.join(dir, n)).filter(p => !ours.has(p)));
   } else if (fs.existsSync(library)) {
     for (const child of fs.readdirSync(library).filter(n => !n.startsWith(".")).sort()) for (const folder of fs.readdirSync(path.join(library, child)).filter(n => !n.startsWith(".")).sort()) {
       const dir = path.join(library, child, folder);
@@ -376,19 +413,21 @@ export async function sortInbox(opts: SortOptions): Promise<SortResult[]> {
   const backedUp = new Set<string>();
   for (const item of items.filter(i => !opts.only || path.basename(i).includes(opts.only))) {
     const name = path.basename(item);
-    if (now.getTime() - newestChange(item) < SETTLE_MS) { log("wait", "copying", `item=${JSON.stringify(name)}`); continue; }
-    const park = (reason: string, child?: string): void => {
+    const settled = opts.answered?.find(a => a.item === item);
+    if (!settled && now.getTime() - newestChange(item) < SETTLE_MS) { log("wait", "copying", `item=${JSON.stringify(name)}`); continue; }
+    const park = (reason: string, child?: string, ask?: PaperAsk): void => {
       log("needs-a-look", source === "inbox" && !opts.dryRun ? "moved" : "reported", `item=${JSON.stringify(name)} reason=${JSON.stringify(reason)}`);
-      results.push({ item: name, outcome: "needs-a-look", reason, ...(child ? { child } : {}) });
+      results.push({ item: name, outcome: "needs-a-look", reason, ...(child ? { child } : {}), ...(ask ? { ask } : {}) });
       if (opts.dryRun || source !== "inbox") return;
-      const moved = moveInto(item, parked);
+      const moved = path.dirname(item) === parked ? item : moveInto(item, parked);
+      results.at(-1)!.parkedAt = moved;
       const stem = fs.statSync(moved).isDirectory() ? path.basename(moved) : path.basename(moved, path.extname(moved));
       fs.writeFileSync(freePath(path.join(parked, `${stem}.txt`)), `${reason}\n`);
       fs.mkdirSync(checkedDir, { recursive: true });
       appendLine(dayFile(opts.dataDir, now), `${name} needs a look: ${reason}`);
     };
     try {
-      const paper = parsePaperName(name, opts.children, source === "library");
+      let paper = settled?.paper ?? parsePaperName(name, opts.children, source === "library", localDay(new Date(newestChange(item))));
       if ("error" in paper) { park(paper.error); continue; }
       const files = paperFiles(item);
       if (!files.length || (!paper.ext && !fs.statSync(item).isDirectory())) { park("Sunny can only read PDF files, photos, or a folder of photos."); continue; }
@@ -402,29 +441,39 @@ export async function sortInbox(opts: SortOptions): Promise<SortResult[]> {
         continue;
       }
       let reading: PaperReading;
-      try { reading = tidy(await opts.reader({ files, paper, childNames: opts.children.map(display) }), paper.date); }
-      catch (error) { park(`Sunny could not read this paper this time (${error instanceof Error ? error.message : String(error)}); put it back in the Inbox to try again.`, paper.child); continue; }
-      const whose = whoseIs(paper, reading, opts.children, path.dirname(item) === checkedDir);
-      if ("problem" in whose) { park(whose.problem, paper.child); continue; }
+      try { reading = settled?.reading ?? tidy(await opts.reader({ files, paper, childNames: opts.children.map(display) }), paper.date); }
+      catch (error) {
+        // Nobody could be reached (the Mac was offline): the paper waits where it is and the next run reads it.
+        if ((error as { retry?: boolean }).retry && firstTries(opts, hash)) { log("wait", "reader-unreachable", `item=${JSON.stringify(name)}`); results.push({ item: name, outcome: "waiting", child: paper.child }); continue; }
+        park(`Sunny could not read this paper this time (${error instanceof Error ? error.message : String(error)}); put it back in the Inbox to try again.`, paper.child); continue;
+      }
+      paper = settle(paper, reading);
+      const whose = settled ? { childFrom: settled.childFrom } : whoseIs(paper, reading, opts.children, path.dirname(item) === checkedDir);
+      if ("problem" in whose) { park(whose.problem, paper.child, whose.ask ? { why: "child", text: whose.problem, paper, reading } : undefined); continue; }
+      if (source === "inbox" && reading.doubts?.length) {
+        park(`Sunny is not sure about the ${reading.doubts[0]!.what} on this paper.`, paper.child, { why: "reading", text: reading.doubts[0]!.what, paper, reading, childFrom: whose.childFrom });
+        continue;
+      }
       if (paper.kind === "test" && !reading.questions.length) { park("Sunny could not read any questions on this test.", paper.child); continue; }
       const fileName = source === "inbox" ? canonicalName(paper) : name;
       const p = plan(paper, reading, hash, fileName, events, opts.dataDir, opts.notes?.[name] ?? null, whose.childFrom);
       if (opts.dryRun) {
         log("would-file", "ok", `item=${JSON.stringify(name)} child=${p.child} rows=${p.rows.length}${p.testMatch ? ` already=${p.testMatch}` : ""}`);
-        results.push({ item: name, outcome: "would-file", child: p.child, documentId: p.documentId, rows: p.rows, ...(p.note ? { note: p.note } : {}) });
+        results.push({ item: name, outcome: "would-file", paper, reading, child: p.child, documentId: p.documentId, rows: p.rows, ...(p.note ? { note: p.note } : {}) });
         continue;
       }
       let backup: string | null = null;
       if (!backedUp.has(p.child)) { backup = backupChart(opts.chartDir, opts.dataDir, p.child, now); backedUp.add(p.child); }
-      write(p, item, files, manifest, opts);
+      const keptAt = write(p, item, files, manifest, opts);
       let handoff: string | null = null;
-      if (source === "inbox" && paper.kind === "homework" && paper.subject) {
+      if (source === "inbox" && (paper.kind === "homework" || paper.kind === "review") && paper.subject) {
         const incoming = (opts.homeworkIncomingDir ?? defaultIncomingDir)(p.child);
         fs.mkdirSync(incoming, { recursive: true });
         handoff = freePath(path.join(incoming, fileName));
         fs.cpSync(item, handoff, { recursive: true, errorOnExist: true });
-        log("homework", "queued", `child=${p.child} subject=${paper.subject} file=${JSON.stringify(handoff)} start="npm run sunny:ingest:${paper.subject} -- --child=${p.child} --file=<that file>"`);
+        log("homework", "queued", `child=${p.child} subject=${paper.subject} file=${JSON.stringify(handoff)} `);
       }
+      if (settled) fs.rmSync(path.join(parked, `${path.basename(item, path.extname(item))}.txt`), { force: true });
       if (source === "inbox") moveInto(item, path.join(library, display(p.child), libraryFolder(paper)), fileName);
       const changes = path.join(opts.dataDir, "record-changes.log");
       appendLine(changes, `${now.toISOString()} paper-sorter filed ${p.child} ${paper.subject ?? ""} ${paper.kind} ${paper.date} doc=${p.documentId} rows=${p.rows.length}${p.testMatch ? ` test-already=${p.testMatch}` : ""}${backup ? ` backup=${backup}` : ""} (sorter)`.replace(/\s+/g, " "));
@@ -432,9 +481,9 @@ export async function sortInbox(opts: SortOptions): Promise<SortResult[]> {
         appendLine(changes, `${now.toISOString()} paper-sorter test date changed ${p.child} "${c.what}" ${c.from} -> ${c.to} (from ${fileName}; both dates stay in her record) (sorter)`);
         log("test-date", "changed", `child=${p.child} what=${JSON.stringify(c.what)} from=${c.from} to=${c.to}`);
       }
-      appendLine(dayFile(opts.dataDir, now), summaryLine(p, handoff));
+      appendLine(dayFile(opts.dataDir, now), summaryLine(p));
       log("filed", "ok", `item=${JSON.stringify(name)} child=${p.child} document=${p.documentId} rows=${p.rows.length}`);
-      results.push({ item: name, outcome: "filed", child: p.child, documentId: p.documentId, rows: p.rows, ...(p.note ? { note: p.note } : {}), ...(handoff ? { homeworkHandoff: handoff } : {}) });
+      results.push({ item: name, outcome: "filed", paper, reading, keptAt, child: p.child, documentId: p.documentId, rows: p.rows, ...(p.note ? { note: p.note } : {}), ...(handoff ? { homeworkHandoff: handoff } : {}) });
     } catch (error) {
       // No blocking checks: one bad paper is parked and the next one is still filed.
       const reason = `Sunny hit an error filing this paper (${error instanceof Error ? error.message : String(error)}); nothing was deleted.`;
@@ -448,40 +497,4 @@ export async function sortInbox(opts: SortOptions): Promise<SortResult[]> {
 /** The existing homework intake's own inbox for this child (ingestHomework reads `homework/incoming`). */
 function defaultIncomingDir(childId: string): string {
   return path.join(resolveChildContextDir(childId), "homework", "incoming");
-}
-
-/** One run at a time: a lock file holding the running process id; a dead process's lock is taken over. */
-function withLock<T>(dataDir: string, run: () => Promise<T>): Promise<T | null> {
-  fs.mkdirSync(dataDir, { recursive: true });
-  const lock = path.join(dataDir, "paper-sorter.lock");
-  try { fs.writeFileSync(lock, String(process.pid), { flag: "wx" }); }
-  catch {
-    const pid = Number(fs.readFileSync(lock, "utf8"));
-    let alive = false;
-    try { if (pid) { process.kill(pid, 0); alive = true; } } catch { alive = false; }
-    if (alive) { log("run", "skipped", `reason=another_run pid=${pid}`); return Promise.resolve(null); }
-    fs.writeFileSync(lock, String(process.pid));
-  }
-  return run().finally(() => fs.rmSync(lock, { force: true }));
-}
-
-if (process.argv[1]?.endsWith("schoolPaperSorter.ts")) {
-  void (async () => {
-    await import("dotenv/config");
-    const args = process.argv.slice(2);
-    const arg = (name: string) => args.find(part => part.startsWith(`--${name}=`))?.slice(name.length + 3);
-    const dryRun = args.includes("--dry-run");
-    const root = resolveSunnyRoot();
-    const dataDir = process.env.SUNNY_DATA_DIR?.trim() || path.join(os.homedir(), "SunnyData");
-    const { listIngestChildIds } = await import("./ingestHomework");
-    const children = listIngestChildIds().filter(id => /^[a-z]+$/.test(id));
-    const { readSchoolPaper } = await import("./schoolPaperReader");
-    const notes = arg("notes") ? JSON.parse(fs.readFileSync(arg("notes")!, "utf8")) as Record<string, string> : undefined;
-    const run = () => sortInbox({ root, dataDir, chartDir: process.env.SUNNY_CHART_DIR, children, reader: readSchoolPaper, dryRun,
-      source: args.includes("--library") ? "library" : "inbox", ...(notes ? { notes } : {}), ...(arg("only") ? { only: arg("only") } : {}) });
-    log("run", "started", `root=${JSON.stringify(root)} dry_run=${dryRun} source=${args.includes("--library") ? "library" : "inbox"}`);
-    const results = dryRun ? await run() : await withLock(dataDir, run);
-    if (arg("out") && results) fs.writeFileSync(arg("out")!, `${JSON.stringify(results, null, 2)}\n`);
-    log("run", "done", `items=${results?.length ?? 0} filed=${results?.filter(r => r.outcome === "filed" || r.outcome === "would-file").length ?? 0} parked=${results?.filter(r => r.outcome === "needs-a-look").length ?? 0}`);
-  })().catch(error => { console.error(` 🎮 [paper-sorter] [run] [failed] reason=${error instanceof Error ? error.message : String(error)}`); process.exit(1); });
 }

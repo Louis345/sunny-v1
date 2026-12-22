@@ -59,4 +59,15 @@ describe("homework/current.json owns her subjects", () => {
     expect(saved.activeByDomain.spelling).toMatchObject({ testDate: "2026-11-19", testDateConfirmed: true });
     expect(saved.current).toMatchObject({ testDate: "2026-11-19", testDateConfirmed: true });
   });
+
+  // 2026-12-21, caught in review: a date read from her school paper went back to Sunny's own guess on the next save.
+  it("a save keeps a date read from her school paper over the profile's guess, still labelled as the paper's", () => {
+    const { rootDir, file } = setup();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    setHomeworkTestDate("ila", "hw-spelling-new", "2030-04-11", "her school paper", { rootDir, by: "paper" });
+    const guess = { ...lane("hw-spelling-new"), testDate: "2030-04-12", testDateSource: "inferred_next_friday", testDateConfirmed: false };
+    writeWaterfallHomework("ila", { childId: "ila", chartLinks: {}, selectedHomeworkDomain: "spelling", pendingHomework: guess,
+      activeHomeworkByDomain: { spelling: guess } } as unknown as LearningProfile, { rootDir });
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).activeByDomain.spelling).toMatchObject({ testDate: "2030-04-11", testDateSource: "extracted", testDateConfirmed: false });
+  });
 });

@@ -115,7 +115,7 @@ function itemCycleInput(input: { childId: string; homeworkId: string; fingerprin
   };
 }
 
-export async function runItemsIntake(args: { childId: string; sourceFile: string; rootDir?: string; testDate?: string | null }, options: ItemsIntakeOptions = {}): Promise<{ homeworkId: string }> {
+export async function runItemsIntake(args: { childId: string; sourceFile: string; rootDir?: string; testDate?: string | null; testDateBy?: "paper" }, options: ItemsIntakeOptions = {}): Promise<{ homeworkId: string }> {
   const rootDir = args.rootDir ?? process.cwd();
   const chart = getChildChart(args.childId, { rootDir });
   const fingerprint = assignmentSourceFileHash(args.sourceFile);
@@ -141,7 +141,7 @@ export async function runItemsIntake(args: { childId: string; sourceFile: string
     const given = args.testDate ?? (guessed ? undefined : schoolTestFacts(chart.homework as HomeworkSources, homeworkId)?.testDate);
     const packet = fs.existsSync(packetFile) ? JSON.parse(fs.readFileSync(packetFile, "utf8")) as AssignmentPlanningPacket
       : buildAssignmentPlanningPacket({ childId: args.childId, extraction, childChart: chart,
-        masteryContext: buildAssignmentMasteryContext(given ? { testDate: given, testDateSource: "human_confirmed", testDateConfirmed: true } : { testDate: guessed ?? nextFriday(), testDateSource: "inferred_next_friday" }) });
+        masteryContext: buildAssignmentMasteryContext(given ? { testDate: given, ...(args.testDateBy && args.testDate ? { testDateSource: "extracted", testDateConfirmed: false } : { testDateSource: "human_confirmed", testDateConfirmed: true }) } : { testDate: guessed ?? nextFriday(), testDateSource: "inferred_next_friday" }) });
     if (packet.childId !== args.childId || packet.sourceDocument.fileHash !== fingerprint) throw new Error("math_intake_checkpoint_identity_mismatch");
     const assumed = !given && packet.masteryContext?.testDateSource === "inferred_next_friday" ? packet.masteryContext.testDate : null;
     if (assumed) console.log(` 🎮 [math-intake] [test-date] [assumed] homework=${homeworkId} testDate=${assumed}`);
@@ -168,7 +168,7 @@ export async function runItemsIntake(args: { childId: string; sourceFile: string
     // What the kiosk reads: math is her current homework, and the plan is the cycle's own projection.
     const contentProfile = { practiceDomain: "math", contentDomain: "math", topic: cycle.assignment.title, primarySkill: cycle.assignment.title, assignmentFormat: "worksheet", concepts: [], sourceEvidence: cycle.assignment.capturedEvidenceIds };
     writeActiveHomeworkLane(args.childId, "math", {
-      homeworkId, weekOf: cycle.createdAt.slice(0, 10), testDate: given ?? assumed, ...(assumed ? { testDateSource: "inferred_next_friday" as const, testDateConfirmed: false } : {}), returnTag: cycle.assignment.returnTag, wordList: [], contentProfile,
+      homeworkId, weekOf: cycle.createdAt.slice(0, 10), testDate: given ?? assumed, ...(assumed ? { testDateSource: "inferred_next_friday" as const, testDateConfirmed: false } : args.testDateBy && args.testDate ? { testDateSource: "extracted" as const, testDateConfirmed: false } : {}), returnTag: cycle.assignment.returnTag, wordList: [], contentProfile,
       capturedContent: { title: cycle.assignment.title, type: "math", rawText: extraction.fullText, words: [], questions: output.intake.items.map(item => item.prompt),
         sourceDocuments: [{ filename: extraction.filename, mediaType: extraction.mediaType }], contentProfile },
       generatedAt: cycle.createdAt, nodes: [],

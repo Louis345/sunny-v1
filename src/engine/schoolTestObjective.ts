@@ -37,9 +37,9 @@ export function nextFriday(): string {
 }
 
 /** An intake's one line about the test and her count, so her first board can carry a plan (set_test_plan). */
-export function intakeTestLine(context: { testDate: string | null; testDateConfirmed: boolean } | undefined): string {
+export function intakeTestLine(context: { testDate: string | null; testDateConfirmed: boolean; testDateSource?: string } | undefined): string {
   if (!context?.testDate) return "";
-  return `\nSchool test: ${context.testDate}${context.testDateConfirmed ? "." : " (assumed: none was given, so the Friday after intake stands until a parent or she corrects it)."} Before she sees this board, give her count for this homework: set_daily_goal, then set_test_plan.`;
+  return `\nSchool test: ${context.testDate}${context.testDateConfirmed ? "." : context.testDateSource === "extracted" ? " (read from her own school paper)." : " (assumed: none was given, so the Friday after intake stands until a parent or she corrects it)."} Before she sees this board, give her count for this homework: set_daily_goal, then set_test_plan.`;
 }
 
 /** One line for the Planner: the date and days left, or that none is recorded. */
