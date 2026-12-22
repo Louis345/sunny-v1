@@ -172,7 +172,7 @@ it("readings that never agree write nothing and start nothing until the parent p
   expect(s.started).toEqual([]);
   const [q] = s.questions();
   expect(q!.kind).toBe("reading");
-  const pick = q!.options.find(o => /napkin/.test(o.label))!;
+  const pick = q!.options.find(o => /^Has "napkin"/.test(o.label))!;
   answerQuestion(s.dataDir, q!.id, { option: pick.id });
   await s.run({ reader: async () => { throw new Error("must not read again"); } });
   expect(s.rows("ada").filter(r => r.type === "paper.question").map(r => r.payload.prompt)).toEqual(["lantern", "napkin"]);

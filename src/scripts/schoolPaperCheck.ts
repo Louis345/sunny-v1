@@ -67,7 +67,9 @@ export function doubleCheckedReader(first: PaperReader, second: PaperReader, ref
       const agreed = shared(voters, field.key, field.same) ?? (field.same && voters.length === 1 ? voters[0]! : null);
       if (agreed) { Object.assign(result, field.patch(agreed)); continue; }
       const choices = voters.filter((r, i) => voters.findIndex(other => field.key(other) === field.key(r)) === i);
-      result.doubts!.push({ what: field.what, options: choices.map(r => ({ label: field.label(r), patch: field.patch(r) })) });
+      // The words that differ come first: one letter is easy to miss in a list of twenty.
+      const differs = (r: PaperReading) => field.what === "words" && choices.length > 1 ? wordsOf(r).filter(w => !choices.every(c => wordsOf(c).includes(w))) : [];
+      result.doubts!.push({ what: field.what, options: choices.map(r => ({ label: `${differs(r).length ? `Has "${differs(r).join('", "')}". ` : ""}${field.label(r)}`, patch: field.patch(r) })) });
     }
     log("compare", result.doubts!.length ? "unsure" : "agreed", `readings=${readings.length} models=${readings.map(r => r.modelId).join(",")} doubts=${result.doubts!.map(d => d.what).join(",") || "none"}`);
     return result;
