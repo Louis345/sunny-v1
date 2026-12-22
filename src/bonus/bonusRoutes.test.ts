@@ -46,7 +46,7 @@ describe("bonus routes", () => {
     servers.push(server);
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const get = async (route: string) => { const res = await fetch(base + route); return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? await res.json() as any : await res.text() }; };
-    const post = async (route: string, body: unknown) => { const res = await fetch(base + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: res.status, body: await res.json() as any }; };
+    const post = async (route: string, body: unknown) => { const res = await fetch(base + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? await res.json() as any : await res.text() }; };
     return { deps, get, post, contextRoot, clock };
   }
 
@@ -439,6 +439,25 @@ describe("bonus routes", () => {
       } finally { log.mockRestore(); }
     });
 
+    it("an urgent transfer check is read aloud too when her chart asks for it (TUTOR-05 review)", async () => {
+      const divisionCycle = { ...cycle, observations: [
+        { observationId: "o1", sourceId: "node-a", itemId: "i1", prompt: "4 ÷ 4 = ?", childResponse: "1", result: { correct: true }, provenance: "practice", observedAt: "2026-12-11T10:00:00.000Z" },
+        { observationId: "o2", sourceId: "node-a", itemId: "i2", prompt: "3 ÷ 3 = ?", childResponse: "5", result: { correct: false }, provenance: "independent_probe", observedAt: "2026-12-11T10:01:00.000Z" },
+      ] };
+      const ctx = start({ loadCycle: vi.fn(() => divisionCycle as never), loadChart: () => ({ learningProfile: { readingProfile: { dyslexiaMode: true } } }), speak: vi.fn(async () => Buffer.from("mp3")) });
+      writeBonusState(setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "test soon", setBy: "owner", transferSkill: "division-rules" }, new Date("2026-12-09T17:00:00.000Z")), ctx.contextRoot);
+      const ready = await settle(ctx.get);
+      await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 3, total: 3 });
+      const check = await ctx.get("/api/bonus/demo-child");
+      expect(check.body).toMatchObject({ phase: "check", transferCheck: true, readAloud: true });
+      const items = check.body.items as Array<{ id: string; prompt: string }>;
+      await ctx.post("/api/bonus/demo-child/say", { text: items[0]!.prompt });
+      await ctx.post("/api/bonus/demo-child/answer", { checkpoint: "t1-1", skill: "division-rules", itemId: items[0]!.id, response: "1", readAloud: true });
+      await ctx.post("/api/bonus/demo-child/answer", { checkpoint: "t1-1", skill: "division-rules", itemId: items[1]!.id, response: "1", readAloud: true });
+      const answers = readBonusState("demo-child", ctx.contextRoot).focus!.transferChecks![0]!.answers;
+      expect(answers.map((a) => (a as { readAloud?: boolean }).readAloud)).toEqual([true, false]);
+    });
+
     it("never asks a transfer item with a number from the lesson she just had", async () => {
       const inLesson = Array.from({ length: 98 }, (_, i) => i + 2).filter((n) => n !== 57); // 2..99 except 57
       const lessonHtml = `<html><body><script>const items=${JSON.stringify(inLesson)};parent.postMessage({ type: "bonus_complete", right: 1, total: 1 }, "*");</script></body></html>`;
@@ -516,16 +535,26 @@ describe("bonus routes", () => {
     });
 
     it("each answer records whether its question was read to her, and the check event counts them", async () => {
-      const { get, post, contextRoot } = start({ loadChart: readingChart(true) });
+      const { get, post, contextRoot } = start({ loadChart: readingChart(true), speak: vi.fn(async () => Buffer.from("mp3")) });
       await settle(get);
       const items = generateBlindCheck({ childId: "demo-child", skill: "rounding", checkpoint: "day0" }).items;
       for (const [i, item] of items.entries()) {
-        await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: item.id, response: "0", readAloud: i < 7 });
+        if (i < 7) expect((await post("/api/bonus/demo-child/say", { text: item.prompt })).status).toBe(200);
+        // TUTOR-05 review: the page claims every question was read; only the 7 the narrator voiced count.
+        await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: item.id, response: "0", readAloud: true });
       }
       const check = readBonusState("demo-child", contextRoot).checks[0]!;
       expect(check.answers.filter((a) => a.readAloud === true)).toHaveLength(7);
       const taken = fs.readFileSync(path.join(contextRoot, "demo-child", "bonus", "events.ndjson"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((e) => e.type === "check_taken");
       expect(taken.readAloud).toBe(7);
+    });
+
+    it("saves each question with her half-done answer, so a later change of questions never regrades it", async () => {
+      const { get, post, contextRoot } = start();
+      await settle(get);
+      const item = generateBlindCheck({ childId: "demo-child", skill: "rounding", checkpoint: "day0" }).items[0]!;
+      await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: item.id, response: "0" });
+      expect(readBonusState("demo-child", contextRoot).partial!.answers[0]).toMatchObject({ itemId: item.id, prompt: item.prompt });
     });
 
     it("a page that claims read-aloud for a child whose chart does not ask for it records nothing", async () => {

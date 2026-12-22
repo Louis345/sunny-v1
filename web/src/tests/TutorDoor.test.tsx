@@ -290,3 +290,22 @@ describe("one door at a time", () => {
     } finally { vi.useRealTimers(); }
   });
 });
+
+// TUTOR-05 review: a review came due while she stood in the hallway, and the sleeping door never woke, because the door
+// refreshed only on entering the hallway. Its sleep has a time on it; the door looks again when that time comes.
+describe("a sleeping door wakes when its time comes", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it("looks again at the time the server gave, and glows if a visit is due", async () => {
+    const soon = new Date(Date.now() + 600).toISOString();
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/door-opened")) return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      calls++;
+      const view = Date.now() < Date.parse(soon) ? { phase: "waiting", door: { state: "sleeping", nextAt: soon } } : { phase: "check", checkpoint: "day0", skill: "rounding", items, door: { state: "glowing" } };
+      return new Response(JSON.stringify({ enabled: true, meter: { filled: 0, total: 5, unlocked: false }, prize, ...view }), { status: 200 });
+    }));
+    render(<BonusLayer childId="demo-child" inHallway onCompanion={() => {}} />);
+    expect((await door()).getAttribute("data-state")).toBe("sleeping");
+    await waitFor(() => expect(screen.getByRole("button", { name: "tutor door" }).getAttribute("data-state")).toBe("glowing"), { timeout: 4000 });
+  });
+});

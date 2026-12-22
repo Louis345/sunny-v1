@@ -1,5 +1,5 @@
 import { RETENTION_CHECKPOINTS, type BlindCheckSkill, type CheckpointId, type RetentionCheckpoint } from "./blindCheck";
-import { runCheckpoint, prizeLocked, taken, withLessonsSetAside, type BonusState, type CheckRecord } from "./bonusPhase";
+import { runCheckpoint, taken, withLessonsSetAside, type BonusState, type CheckRecord } from "./bonusPhase";
 import { masteryPassed } from "./tutorDoor";
 
 /**
@@ -68,8 +68,8 @@ function retentionChecks(state: BonusState): Array<{ at: number; checkpoint: Che
       const base = RETENTION_CHECKPOINTS.find((cp) => !taken(state, runCheckpoint(cp, row.runId, round), skill));
       if (base) out.push({ at: Date.parse(from) + RETENTION_DAYS[base] * DAY_MS, checkpoint: runCheckpoint(base, row.runId, round), skill });
     };
-    // TUTOR-04: with her prize won and no new one, a missed check starts no second round.
-    if (row.status === "reviewing" && !(row.round > 1 && prizeLocked(state))) next(row.skill, row.round, row.from);
+    // TUTOR-05 review: a missed check starts its new round even with the prize won (contract 80 needs day-60 evidence).
+    if (row.status === "reviewing") next(row.skill, row.round, row.from);
   }
   return out.sort((a, b) => a.at - b.at);
 }
@@ -130,7 +130,8 @@ export function settleRetentionCheck(state: BonusState, record: CheckRecord, now
  * A file from before runs (TUTOR-01): one passed skill held the whole door. It becomes that skill's retention record, and
  * the door goes on to the next skill. Nothing is dropped; a file without `passed` is returned as it is.
  */
-export function upgradeBonusState(state: BonusState): BonusState {
+export function upgradeBonusState(input: BonusState): BonusState {
+  const state = retireStalePartial(input);
   const { passed, ...rest } = state as BonusState & { passed?: { skill: BlindCheckSkill; control: BlindCheckSkill; passedAt: string } | null };
   if (!passed) return passed === null ? rest : state;
   return {
@@ -138,4 +139,22 @@ export function upgradeBonusState(state: BonusState): BonusState {
     retention: [...(state.retention ?? []), startRetention({ runId: `r${state.run ?? 1}`, skill: passed.skill, control: passed.control, passedAt: passed.passedAt })],
     ...(state.practice ? { practice: { ...state.practice, sets: [], open: null, carry: [] } } : {}),
   };
+}
+
+/**
+ * TUTOR-05 review: a half-done check is set aside (logged, never graded) when the door will never ask it again (an old
+ * untaught comparison skill) or when its questions changed under it (clock checks before the fair questions saved no
+ * question with each answer, and their questions are written differently now).
+ */
+function retireStalePartial(state: BonusState): BonusState {
+  const partial = state.partial;
+  if (!partial) return state;
+  const taught = state.skills?.taught ?? state.cycle?.taughtSkill;
+  const controls = new Set([state.skills?.control, state.cycle?.controlSkill, ...(state.retention ?? []).map((r) => r.control)].filter(Boolean));
+  const retained = (state.retention ?? []).some((r) => r.skill === partial.skill);
+  const comparison = controls.has(partial.skill) && partial.skill !== taught && !retained && !state.focus;
+  const changed = partial.skill === "elapsed-time" && partial.answers.some((a) => !a.prompt);
+  if (!comparison && !changed) return state;
+  console.warn(` 🎮 [bonus] [check] [set-aside] child=${state.childId} ${partial.checkpoint} ${partial.skill} answers=${partial.answers.length} reason=${comparison ? "comparison-retired" : "questions-changed"}`);
+  return { ...state, partial: null };
 }

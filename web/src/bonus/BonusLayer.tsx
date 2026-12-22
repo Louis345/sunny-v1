@@ -23,6 +23,8 @@ const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [$
 /** Told to her companion only when it is so: she already owns the prize, so nothing new is promised. */
 const ownedFact = (data: { owned: boolean }): { owned?: true } => (data.owned ? { owned: true } : {});
 const POLL_MS = 4000;
+/** A sleeping door looks again by itself only when it wakes within this long; a later wake waits for her next visit. */
+const WAKE_LOOK_MAX_MS = 6 * 60 * 60 * 1000;
 /** How long her tap on the door may wait for an answer or the curtain (Law 2). */
 const ANSWER_LIMIT_MS = 8000;
 const MAX_POLLS = 150; // ten minutes of waiting for the tutor, then stop asking (Law 2)
@@ -205,6 +207,16 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     log("door", `[next] action=${action} check_done=${memory.check} lesson_done=${memory.lesson}`);
     if (action === "none") toDoor(); else setStage(action === "wait" ? "waiting" : action);
   }, [toDoor]);
+
+  // A sleeping door says when it wakes (a review, a check, tomorrow): look again then, if she is still in her hallway.
+  // Only a time still ahead sets the timer, so a door still asleep after its time never polls (Law 2).
+  useEffect(() => {
+    const at = view?.door?.state === "sleeping" && view.door.nextAt ? Date.parse(view.door.nextAt) : NaN;
+    const wait = at - Date.now();
+    if (!inHallway || !Number.isFinite(wait) || wait <= 0 || wait > WAKE_LOOK_MAX_MS) return;
+    const timer = setTimeout(() => { log("door", "[wake-look]"); void refresh(); }, wait + 250);
+    return () => clearTimeout(timer);
+  }, [view, inHallway, refresh]);
 
   // When she is waiting and the tutor has finished building, go on to what is ready.
   useEffect(() => {
@@ -503,17 +515,23 @@ function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; vi
   const heard = useRef(new Set<string>());
   const player = useRef<HTMLAudioElement | null>(null);
   const readAloud = view.readAloud === true;
+  // Only the newest request may play (a late voice never reads an old question), nothing plays after she leaves, and a
+  // question counts as read to her only once the narrator finished it (TUTOR-05 review).
+  const latest = useRef(0);
+  const gone = useRef(false);
   const hear = useCallback(async (id: string, text: string) => {
+    const ticket = ++latest.current;
+    player.current?.pause();
     try {
       const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
       if (!res.ok) throw new Error(`say ${res.status}`);
-      const src = URL.createObjectURL(await res.blob());
-      player.current?.pause();
+      const blob = await res.blob();
+      if (gone.current || ticket !== latest.current) return; // she left, or a newer question took the voice
+      const src = URL.createObjectURL(blob);
       const audio = new Audio(src);
       player.current = audio;
-      audio.onended = () => URL.revokeObjectURL(src);
+      audio.addEventListener("ended", () => { URL.revokeObjectURL(src); if (ticket === latest.current && !gone.current) heard.current.add(id); });
       await audio.play();
-      heard.current.add(id);
     } catch (error) {
       console.error(" 🎮 [bonus-layer] [read-aloud] [failed]", error);
     }
@@ -521,7 +539,7 @@ function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; vi
   useEffect(() => {
     if (readAloud && item && !sheet) void hear(item.id, item.prompt);
   }, [readAloud, item, sheet, hear]);
-  useEffect(() => () => { player.current?.pause(); }, []);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; latest.current += 1; player.current?.pause(); }; }, []);
   // How far along she is (a count only) and whether her sheet is up, for the screen report.
   useEffect(() => { onProgress(sheet ? "sheet" : { answered: done.current.size, total: items.length }); }, [index, sheet, items.length, onProgress]);
 

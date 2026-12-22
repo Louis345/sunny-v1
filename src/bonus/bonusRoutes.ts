@@ -150,6 +150,11 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     return practiceFacts(skill, rows);
   }
 
+  /** TUTOR-05 review: lines the narrator voiced for each child since this server started; read-aloud counts only these. */
+  const voiced = new Map<string, Set<string>>();
+  const sayKey = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, MAX_SAY_CHARS);
+  const wasVoiced = (childId: string, prompt: string) => voiced.get(childId)?.has(sayKey(prompt)) === true;
+
   /** TUTOR-05: her chart asks for her questions to be read to her (the reading profile's existing read-aloud setting). */
   function readAloudOn(childId: string): boolean {
     try {
@@ -334,7 +339,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     said.add(`prize:${childId}`);
     console.log(` 🎮 [bonus] [prize] [no-next-prize] child=${childId} owned=${BONUS_PRIZE.id}`);
     if (!deps.alertParent) { console.warn(` 🎮 [bonus] [parent-alert] [unavailable] child=${childId} kind=tutor_door_no_next_prize`); return; }
-    const alert = { childId, kind: "tutor_door_no_next_prize", text: `${childId} already won ${BONUS_PRIZE.name} and no next prize is ready. Her tutor door sleeps until there is a new prize (it opens only for her day-30 and day-60 checks and urgent homework help). Add the next prize game when you can.` };
+    const alert = { childId, kind: "tutor_door_no_next_prize", text: `${childId} already won ${BONUS_PRIZE.name} and no next prize is ready. Her tutor door sleeps until there is a new prize (it still opens for her short reviews, her day-30 and day-60 checks, and urgent homework help). Add the next prize game when you can.` };
     void deps.alertParent(alert, `tutor_door_no_next_prize:${BONUS_PRIZE.id}`)
       .catch((error: unknown) => console.error(` 🎮 [bonus] [parent-alert] [failed] child=${childId}`, error));
   }
@@ -378,7 +383,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (phase.phase === "transfer-check") {
       // Shown and answered exactly like a blind check; the answers stay on the server.
       const record = state.focus!.transferChecks!.find((row) => row.checkId === phase.checkId)!;
-      return withDoor({ ...base, phase: "check" as const, transferCheck: true, checkpoint: record.checkId, skill: record.skill, items: record.items.map(({ id, prompt, transfer }) => ({ id, prompt, transfer })), answered: record.answers.map((a) => a.itemId) });
+      return withDoor({ ...base, phase: "check" as const, transferCheck: true, checkpoint: record.checkId, skill: record.skill, items: record.items.map(({ id, prompt, transfer }) => ({ id, prompt, transfer })), answered: record.answers.map((a) => a.itemId), ...(readAloudOn(childId) ? { readAloud: true } : {}) });
     }
     if (phase.phase === "ready") return withDoor({ ...base, ...phase, lessonUrl: `/api/bonus/${childId}/lesson/${phase.bonusId}` });
     return withDoor({ ...base, ...phase });
@@ -416,8 +421,10 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     const now = deps.now().toISOString();
     const earlier = state.partial?.checkpoint === checkpoint && state.partial.skill === skill ? state.partial.answers : [];
     // Whether the narrator read this question to her is kept only for a child whose chart asks for read-aloud.
-    const heard = readAloudOn(childId) ? { readAloud: body.readAloud === true } : {};
-    const answers = [...earlier.filter((a) => a.itemId !== itemId), { itemId, response: String(body.response ?? ""), answeredAt: now, ...heard }];
+    // TUTOR-05 review: the page's word is not enough; the narrator must have voiced this very question for her.
+    const prompt = items.find((item) => item.id === itemId)!.prompt;
+    const heard = readAloudOn(childId) ? { readAloud: body.readAloud === true && wasVoiced(childId, prompt) } : {};
+    const answers = [...earlier.filter((a) => a.itemId !== itemId), { itemId, response: String(body.response ?? ""), answeredAt: now, prompt, ...heard }];
     if (answers.length < items.length) {
       writeBonusState({ ...state, partial: { checkpoint, skill, answers } }, root);
       console.log(` 🎮 [bonus] [answer] [saved] child=${childId} ${checkpoint} ${skill} ${answers.length}/${items.length}`);
@@ -722,12 +729,14 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
   }
 
   /** One answer on the transfer check after an urgent lesson: saved as she gives it, first try only. */
-  function answerTransfer(childId: string, state: BonusState, body: { checkpoint?: string; skill?: string; itemId?: string; response?: string }, res: Response) {
+  function answerTransfer(childId: string, state: BonusState, body: { checkpoint?: string; skill?: string; itemId?: string; response?: string; readAloud?: unknown }, res: Response) {
     const pending = state.focus?.transferChecks?.find((row) => !row.gradedAt);
     if (!pending || pending.checkId !== body.checkpoint || pending.skill !== body.skill) return res.status(409).json({ error: "bonus_check_not_due", due: bonusPhase(state, deps.now()) });
     // An empty ✓ is not her answer: ignored, so her first real try still counts.
     if (!String(body.response ?? "").trim()) return res.status(400).json({ error: "bonus_check_empty_answer" });
-    const out = answerTransferItem(state, { checkId: pending.checkId, itemId: String(body.itemId ?? ""), response: String(body.response ?? "") }, deps.now());
+    const item = pending.items.find((row) => row.id === String(body.itemId ?? ""));
+    const heard = readAloudOn(childId) && item ? { readAloud: body.readAloud === true && wasVoiced(childId, item.prompt) } : {};
+    const out = answerTransferItem(state, { checkId: pending.checkId, itemId: String(body.itemId ?? ""), response: String(body.response ?? ""), ...heard }, deps.now());
     if (!out.ok) return res.status(out.error === "transfer_check_bad_item" ? 400 : 409).json({ error: out.error });
     writeBonusState(out.state, root);
     const { record } = out;
@@ -791,7 +800,9 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
         fs.writeFileSync(file, audio);
         console.log(` 🎮 [bonus] [say] [recorded] child=${childId} chars=${text.length}`);
       }
-      res.type("audio/mpeg").send(fs.readFileSync(file));
+      const audio = fs.readFileSync(file);
+      voiced.set(childId, (voiced.get(childId) ?? new Set<string>()).add(text));
+      res.type("audio/mpeg").send(audio);
     } catch (error) {
       console.error(` 🎮 [bonus] [say] [failed] child=${childId}`, error);
       res.status(502).json({ error: error instanceof Error ? error.message : String(error) });
