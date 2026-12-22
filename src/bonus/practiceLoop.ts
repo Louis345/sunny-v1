@@ -35,7 +35,7 @@ export type OpenSet = {
   /** TUTOR-05: a review visit: only the 3 review questions, opened while ordinary practice is closed. It lights no bar. */
   reviewOnly?: boolean;
 };
-export type FinishedSet = { setId: string; skill: BlindCheckSkill; finishedAt: string; right: number; total: number; lit: boolean; last: { itemId: string; correct: boolean }; review?: { id: string; skill: BlindCheckSkill; right: number; total: number }; reviewOnly?: boolean };
+export type FinishedSet = { setId: string; skill: BlindCheckSkill; finishedAt: string; right: number; total: number; overall?: { right: number; total: number }; lit: boolean; last: { itemId: string; correct: boolean }; review?: { id: string; skill: BlindCheckSkill; right: number; total: number }; reviewOnly?: boolean };
 export type PracticeState = {
   /** Sets ever started (names the next one). */
   started: number;
@@ -77,7 +77,8 @@ export function lessonOwed(state: BonusState, now?: Date): boolean {
 /** Her bars in the current loop: finished lessons plus the sets that lit a bar, 5 at most; fullAt = when the fifth one lit. */
 export function loopBars(state: BonusState, now?: Date): { filled: number; total: number; lessons: number; sets: number; fullAt: string | null } {
   const lessons = (state.cycle?.finished ?? []).map((row) => row.finishedAt);
-  const lit = practiceOf(state).sets.filter((row) => row.lit).map((row) => row.finishedAt).sort();
+  // A set saved before the 7-of-10 rule that was low no longer counts toward her test (#144: a bar means she is ready).
+  const lit = practiceOf(state).sets.filter((row) => row.lit && setLightsBar(row)).map((row) => row.finishedAt).sort();
   const sets = lessonOwed(state, now) ? lit.slice(0, METER_BARS - 1) : lit;
   // After a not-yet the meter is full only once the lesson is in: sets finished before it fill 4 bars at most.
   const first = lessons.length && skillNotYets(state) > 0 ? [...lessons].sort()[0]! : null;
@@ -242,6 +243,7 @@ export function answerSet(state: BonusState, input: { setId: string; itemId: str
   const barsBefore = loopBars(state, now).filled;
   const row: FinishedSet = {
     setId: open.setId, skill: open.skill, finishedAt: now.toISOString(), right: taught.filter((a) => a.correct).length, total: taught.length,
+    overall: { right: answers.filter((a) => a.correct).length, total: answers.length },
     lit: true, last: { itemId: item.id, correct },
     ...(reviewed?.row ? { review: { id: reviewed.row.id, skill: open.review!.skill, right: reviewed.row.right, total: reviewed.row.total } } : {}),
     ...(open.reviewOnly ? { reviewOnly: true } : {}),

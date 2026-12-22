@@ -8,6 +8,7 @@ import { registerBonusRoutes, type BonusRouteDeps } from "./bonusRoutes";
 import { BLIND_CHECKPOINTS, factKey, generateBlindCheck, type BlindCheckSkill } from "./blindCheck";
 import { bonusPhase, type BonusState, type CheckRecord } from "./bonusPhase";
 import { bonusDir, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
+import { startRetention } from "./retention";
 import { checkItems, masteryCheckpoint } from "./tutorDoor";
 import { BAR_RIGHT, loopBars, METER_BARS, SET_SIZE, testWait } from "./practiceLoop";
 
@@ -155,6 +156,75 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     await ctx.view("child-a");
     expect(ctx.deps.deliver).toHaveBeenCalledTimes(1);
     expect(ctx.state("child-a").bonuses.map((row) => row.bonusId)).toEqual(["b1", "b2"]);
+  });
+
+  // #144 review (another company's reviewer): the rescue lesson, built after the plan was done, earned no bar and never
+  // reset her low sets, so the same two misses asked for a new paid lesson every day.
+  it("a finished rescue lesson lights its own bar and clears the low sets that asked for it", async () => {
+    const ctx = start();
+    ctx.seed(planDone("child-a"));
+    await ctx.playSet("child-a", lowSet);
+    await ctx.playSet("child-a", lowSet);
+    const v = await ctx.view("child-a");
+    expect(v.readyLesson).toMatchObject({ bonusId: "b2" });
+    const done = await ctx.post("/api/bonus/child-a/finish", { bonusId: "b2", right: 1, total: 5 });
+    expect(done.body.meter.filled).toBe(2); // b1 and the rescue
+    const state = ctx.state("child-a");
+    expect(state.cycle!.finished.map((row) => row.bonusId)).toEqual(["b1", "b2"]);
+    expect(state.bonuses.find((row) => row.bonusId === "b2")).toMatchObject({ rescue: true });
+    ctx.clock.now = new Date(NEXT_MORNING);
+    await ctx.view("child-a");
+    expect(ctx.deps.deliver).toHaveBeenCalledTimes(1); // no new low sets since the rescue: no new lesson
+  });
+
+  it("a rescue whose build fails is asked again on a later day, never twice the same day, even after a restart", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const deliver = vi.fn(async () => { throw new Error("tutor down"); });
+      const ctx = start({ deliver });
+      ctx.seed(planDone("child-a"));
+      await ctx.playSet("child-a", lowSet);
+      await ctx.playSet("child-a", lowSet);
+      const first = await ctx.view("child-a");
+      expect(first.practice).toBe(true); // a failed lesson never blocks practice
+      const calls = deliver.mock.calls.length;
+      expect(calls).toBeGreaterThan(0);
+      expect(ctx.state("child-a").noLesson ?? null).toBeNull(); // a failed rescue is not "no lesson this loop"
+      const again = start({ deliver, contextRoot: ctx.contextRoot } as Partial<BonusRouteDeps>); // a restart, the same evening
+      again.clock.now = ctx.clock.now;
+      await again.view("child-a");
+      expect(deliver.mock.calls.length).toBe(calls);
+      again.clock.now = new Date(NEXT_MORNING);
+      await again.view("child-a");
+      expect(deliver.mock.calls.length).toBeGreaterThan(calls);
+    } finally { err.mockRestore(); warn.mockRestore(); }
+  });
+
+  it("a bar means 7 of all 10 answers, review questions included", async () => {
+    const ctx = start();
+    const state = planDone("child-a");
+    ctx.seed({ ...state, retention: [{ ...startRetention({ runId: "r0", skill: "division-facts", passedAt: "2026-11-01T15:00:00.000Z" }), reviewDueAt: "2026-12-01T15:00:00.000Z" }] });
+    const opened = await ctx.post("/api/bonus/child-a/set");
+    expect(opened.status).toBe(200);
+    const review = ctx.state("child-a").practice!.open!.review!.at;
+    expect(review).toHaveLength(3);
+    const taughtWrong = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((i) => !review.includes(i)).slice(0, 2);
+    let current = opened.body.set;
+    let last: any = null;
+    for (let i = 0; i < SET_SIZE; i++) {
+      const wrong = review.includes(i) || taughtWrong.includes(i);
+      last = (await ctx.post("/api/bonus/child-a/set/answer", { setId: current.setId, itemId: current.item.id, response: wrong ? "999999" : ctx.rightAnswer("child-a") })).body;
+      if (!last.finished) current = last.set;
+    }
+    expect(last).toMatchObject({ finished: true, lit: false }); // 5 of 7 on the taught skill, 5 of 10 in all
+  });
+
+  it("sets saved before the rule that were low no longer count toward the test", () => {
+    const low = (n: number) => ({ setId: `s${n}`, skill: "rounding" as const, finishedAt: `2026-12-19T2${n}:00:00.000Z`, right: 2, total: 10, lit: true, last: { itemId: "x", correct: false } });
+    const state: BonusState = { ...planDone("child-a"), practice: { started: 4, sets: [low(1), low(2), low(3), low(4)], open: null, carry: [], prompts: {}, reused: 0 } } as BonusState;
+    expect(loopBars(state).filled).toBe(1); // the lesson's bar only
+    expect(testWait(state, new Date(NEXT_MORNING))).not.toBe("open");
   });
 
   it("END TO END, two children: check or lesson, 5 sets, full meter, refused the same day, the test the next day", async () => {
