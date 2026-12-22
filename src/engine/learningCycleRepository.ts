@@ -554,6 +554,8 @@ export function isItemIntakeMathCycle(cycle: Pick<LearningCycleRecordV2, "domain
 export const CUT_OFF_STOP_REASON = "successor_node_failed:provider_outcome_uncertain:";
 /** A build request that never reached the provider (no network): nothing was paid (2026-12-02). */
 export const NOT_SENT_FAILURE = /: not_sent: /;
+/** Ends the reason of a rebuild the computer slept through (lid closed, 2026-12-21). */
+export const SLEPT_FAILURE = ": the computer was asleep";
 const NEVER_SENT_NOTE = "It was never sent (no network), so nothing was paid.";
 export const MAX_STOP_REBUILD_TRIES = 12;
 /** Rebuilds of a stop that failed without ever being sent: free, so they never use up its one paid rebuild. */

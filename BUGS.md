@@ -72,6 +72,18 @@ Next: each gets a kind in `web/src/utils/kioskScreenReport.ts` + `src/server/scr
 checker in `web/src/tests/tutorScreenReport.test.tsx` shows how to prove it.
 Also next (plan step 3, not in this branch): board events still enter her history as child speech (`[board_event]`).
 
+## 2026-12-21 — A closed lid killed builds, and the one rebuild was spent asleep (fixed: `fix/recover-after-sleep`)
+
+A closed lid sleeps the kiosk Mac whatever `caffeinate` asks for (REL-05). Two games on a board died that way, and their one
+automatic rebuild ran in the few seconds the Mac wakes with the lid closed, so it died too and the games stayed dead.
+Unfinished work was picked up only at a server start, never at a wake.
+- **Why a human caught it:** he saw a board skip two games. **Why the logs did not:** they said a socket timed out, never
+  that the computer had slept. **Why the lab missed it:** no test ever let the wall clock jump.
+- **Invariant:** `src/engine/machineSleep.test.ts`, "slept through" in `src/engine/canonicalProgressionGenerator.test.ts`, and
+  "after the computer slept" in `src/server/blockedBoardRetryAtSessionStart.test.ts`.
+- **Open, not fixed here:** the first-board math worker runs in its own process and has no sleep watch; parent alerts reach a
+  phone only when `SUNNY_PARENT_ALERT_URL` is set.
+
 ## Merge gate for PR #59 (owner, 2026-11-12)
 
 PR #59 (`weekend/economy-and-faster-planner`) merges only when all of these hold:
