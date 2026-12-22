@@ -44,11 +44,11 @@ describe("the face-off behind the big door", () => {
     expect(offer.available).toBe(true);
     expect(offer.offerId).toBe("bar:math@2027-01-15|spelling@2027-01-15");
     expect(offer.current).toMatchObject({ id: "elli", name: "Elli" });
+    expect(offer.challengers.length).toBe(CompanionRegistry.getAll().length - 1); // everyone she can call can stand in it
     expect(offer.challengers.map((challenger) => challenger.id)).toContain("hikari");
     expect(offer.challengers.map((challenger) => challenger.id)).not.toContain("elli");
     // Only companions marked ready for a face-off in their own file stand in one.
     expect(offer.challengers.map((challenger) => challenger.id).sort()).toEqual(CompanionRegistry.getAll().filter((companion) => companion.faceOff && companion.id !== "elli").map((companion) => companion.id).sort());
-    expect(offer.challengers.length).toBeLessThan(CompanionRegistry.getAll().length - 1);
     for (const challenger of offer.challengers) { expect(challenger.name).toBeTruthy(); expect(challenger.body).toMatch(/\.vrm$/); }
   });
 

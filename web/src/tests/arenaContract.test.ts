@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolveShowSlot, runEvent, type ArenaApi, type ArenaEvent, type ArenaShow } from "../components/arena/contract";
-import { asContestant, boardUrlFromFaceOff, enteredKey, faceOffUrl, hallwayMayAskForFaceOff, shouldEnterFaceOff } from "../components/arena/faceOffEntry";
+import { asContestant, boardUrlFromFaceOff, faceOffUrl, hallwayMayAskForFaceOff } from "../components/arena/faceOffEntry";
 
 /**
  * The Arena's contract (companion swap). A round can only act through ArenaApi, and rounds, shows and looks are data
@@ -96,16 +96,6 @@ describe("getting to the face-off and back", () => {
     expect(faceOffUrl("Tester", "?child=tester&sunnyKioskToken=abc&x=1")).toBe("/face-off?child=tester&sunnyKioskToken=abc");
     expect(boardUrlFromFaceOff("?child=tester&sunnyKioskToken=abc")).toBe("/?child=tester&sunnyKioskToken=abc");
     expect(boardUrlFromFaceOff("")).toBeNull();
-  });
-
-  it("takes her in once per offer, and never when none is offered", () => {
-    const entered = new Set<string>(), has = (key: string) => entered.has(key);
-    expect(shouldEnterFaceOff({ available: true, offerId: "bar:a" }, has)).toBe(true);
-    entered.add(enteredKey("bar:a"));
-    expect(shouldEnterFaceOff({ available: true, offerId: "bar:a" }, has)).toBe(false);
-    expect(shouldEnterFaceOff({ available: true, offerId: "bar:b" }, has)).toBe(true);
-    expect(shouldEnterFaceOff({ available: false, offerId: "bar:c" }, has)).toBe(false);
-    expect(shouldEnterFaceOff(null, has)).toBe(false);
   });
 
   it("the hallway asks only when the door's own ceremony is not on screen, whether or not the door is open", () => {

@@ -95,7 +95,7 @@ describe("her subject doors on the kiosk", { timeout: 10_000 }, () => {
     const { loadPacket, sendEvent } = gate([ready("spelling", true), ready("math")]);
     act(() => { window.dispatchEvent(new CustomEvent(SUBJECT_DOOR_OPENED_EVENT, { detail: { domain: "math", switched: true, words: "math please" } })); });
     await waitFor(() => expect(screen.getByText("her map")).toBeTruthy(), { timeout: 5000 });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.filter((call) => String(call[0]).endsWith("/subject"))).toHaveLength(0); // the server already moved her
     expect(loadPacket).toHaveBeenCalledTimes(1);
     expect(sendEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "chosen", domain: "math", via: "voice", words: "math please" }));
   });

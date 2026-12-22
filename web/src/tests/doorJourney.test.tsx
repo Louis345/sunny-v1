@@ -306,7 +306,7 @@ describe("from the tap to her board", () => {
     const sendEvent = vi.fn(), doorClaim = { current: "tutor" as const };
     render(gateView({ doorClaim, sendEvent }));
     await tapMath();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.filter((call) => String(call[0]).endsWith("/subject"))).toHaveLength(0);
     expect(mathDoor().querySelector(".sd-wobble")).toBeTruthy();
     expect(sendEvent).toHaveBeenCalledWith({ action: "refused", domain: "math", via: "tap", reason: "tutor_door_open" });
     voice("math"); await tick(LAND_MS + SLACK);

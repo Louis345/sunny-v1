@@ -2,6 +2,8 @@
   "name": "Princess",
   "voiceId": "Nggzl2QAXh3OijoXD116",
   "voiceModelId": "eleven_multilingual_v2",
+  "languageVoices": { "ja": "6KjeF79VZF00h2NU8wKp" },
+  "faceOff": true,
   "ttsName": "PRIN-sess",
   "unlockCost": 850,
   "vrmPath": "/companions/princess.vrm",

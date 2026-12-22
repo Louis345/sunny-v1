@@ -41,7 +41,7 @@ export type SubjectHallwayProps = {
   onSettled?: () => void;
   /** The links she earned have fallen from the grand door (at once when none were owed, or none are drawn). */
   onLinksDropped?: () => void;
-  /** She tapped the locked grand door. */
+  /** She tapped the grand door, locked or open. */
   onGrandTap?: () => void;
   /** A door that stayed shut (its board is still being built). */
   refused: Nonced | null;
@@ -347,7 +347,7 @@ function FlatHallway(props: SubjectHallwayProps) {
         {left.map(renderDoor)}
         {grand ? (
           <div data-testid="grand-door" data-open={String(grand.open)} className={`sd-grand${grand.open ? " sd-gopen" : ""}${grand.finale ? " sd-finale" : ""}`}
-            onClick={() => { if (!grand.open) { setWiggle((n) => n + 1); if (!reduced) sfx.current?.rattle(); props.onGrandTap?.(); } }}>
+            onClick={() => { if (!grand.open) { setWiggle((n) => n + 1); if (!reduced) sfx.current?.rattle(); } props.onGrandTap?.(); }}>
             <span className="sd-room"><span className="sd-present"><span className="sd-lid" /><span className="sd-prize">★</span></span></span>
             <span className="sd-gleaf sd-gleft" /><span className="sd-gleaf sd-gright" />
             <span key={wiggle} className={`sd-lock${wiggle ? " sd-wobble" : ""}`} />

@@ -168,7 +168,7 @@ export function describeSubjectDoorsForCompanion(doors: SubjectDoor[], opts: { d
   return ["[Her subjects: each has its own door and its own board]", ...rows].join("\n");
 }
 
-const DOOR_EVENT_ACTIONS = new Set(["shown", "chosen", "home", "refused", "renderer", "turned_back", "links", "prize_look"]);
+const DOOR_EVENT_ACTIONS = new Set(["shown", "chosen", "home", "refused", "renderer", "turned_back", "links", "prize_look", "battle_ready"]);
 /** "math:7,spelling:30" as subject and count pairs; anything else is dropped. At most one pair per subject. */
 function linkCounts(value: unknown): Array<{ domain: HomeworkDomain; count: number }> {
   if (typeof value !== "string") return [];
@@ -194,6 +194,9 @@ export function doorChainFact(action: string, fields: Record<string, unknown>): 
   }
   if (action === "prize_look" && left.length) {
     return `[board_event] She tapped her locked big door and is watching what is behind it: the face-off, where two companions try out in front of her and she is the judge. ${still}`.trim();
+  }
+  if (action === "battle_ready") {
+    return "[board_event] Her big door is ready for her right now: behind it is the face-off, where she picks a companion, two companions try out in front of her and she is the judge. A tap on the big door opens it; she decides when.";
   }
   return null;
 }

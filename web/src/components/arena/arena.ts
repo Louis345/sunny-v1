@@ -188,6 +188,23 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   const tween = (dur: number, fn: (q: number) => void) => new Promise<void>((done) => { tweens.push({ t: 0, dur, fn, done }); });
   const wait = (seconds: number) => tween(seconds, () => {});
   const corners = [new THREE.Vector3(-3.3, 5.63, -4.39), new THREE.Vector3(3.3, 2.67, -4.39)], iframe = el<HTMLIFrameElement>(".ar-screen");
+  const FIREWORK_COLORS = [0xffd23f, 0xff8fb8, 0x6fe0ff, 0x9be564, 0xb08cff];
+  const fireworks = async (count: number) => {
+    for (let i = 0; i < Math.min(count, 12); i++) { burst(new THREE.Vector3((Math.random() - 0.5) * 7, 3 + Math.random() * 1.6, -1.5 - Math.random()), FIREWORK_COLORS[i % FIREWORK_COLORS.length], 110); nod = 1; await wait(0.22); }
+  };
+  const crown = async (side: SideId) => {
+    const gold = new THREE.MeshStandardMaterial({ color: 0xffc93c, emissive: 0xffa800, emissiveIntensity: 0.45, metalness: 0.4, roughness: 0.3, side: THREE.DoubleSide }), g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.125, 0.07, 28, 1, true), gold));
+    for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2, tip = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.11, 10), gold); tip.position.set(Math.cos(a) * 0.13, 0.085, Math.sin(a) * 0.13); g.add(tip); }
+    const a = actors[side], head = a.vrm.humanoid?.getRawBoneNode("head"), at = new THREE.Vector3(), top = new THREE.Box3().setFromObject(a.vrm.scene).max.y;
+    // How far her head reaches above its bone: a small face and a big one both wear it on top.
+    const above0 = head ? Math.min(0.9, Math.max(0.16, top - head.getWorldPosition(at).y)) : 0;
+    play(a, "dance_victory"); a.happy = 1; scene.add(g);
+    const rain = fireworks(12);
+    const place = (above: number) => { if (head) head.getWorldPosition(at); else at.copy(spots[side]).setY(top); g.position.set(at.x, at.y + above0 + above, at.z); };
+    await tween(1.6, (q) => { place((1 - easeOutBack(q)) * 2.2); g.rotation.y = (1 - q) * 9; });
+    await tween(2.4, () => place(0)); await rain;
+  };
   let disposed = false, last = performance.now(), lastFrameAt = performance.now(), nod = 0;
   const dummy = new THREE.Object3D();
   const frameStep = () => {
@@ -285,7 +302,8 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   // ------------------------------------------------------------ the show
   log("show", `start show=${show.id} skin=${skin.id} slots=${show.events.length} left=${options.left.id} right=${options.right.id}`);
   for (const side of ["L", "R"] as SideId[]) { const a = actors[side]; burst(spots[side].clone().setY(1.3), a.who.color, 110); a.happy = 1; play(a, "wave"); await tween(0.6, (q) => a.vrm.scene.scale.setScalar(Math.max(0.001, easeOutBack(q)))); }
-  await wait(0.8);
+  // The big entrance: names on the screen, then fireworks over the crowd while they strike a pose.
+  drawScreen("", `${options.left.name}  ⚡  ${options.right.name}`); await fireworks(6); play(actors.L, "surprise_jump"); play(actors.R, "surprise_jump"); await wait(1.2);
   if (show.opening) {
     options.note("Before it starts, each one speaks for herself.");
     const [first, second] = await Promise.all([lineFor("L", "opening"), lineFor("R", "opening")]);
@@ -339,6 +357,8 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     await tween(0.6, (q) => actors[loser].vrm.scene.scale.setScalar(Math.max(0.001, 1 - q))); actors[loser].vrm.scene.visible = false;
     play(actors[winner], "dance_victory"); actors[winner].happy = 1; await speak(winner, won);
   }
+  // The crowning: a gold crown comes down onto the winner while the fireworks go off.
+  await crown(winner);
   caption("", ""); await wait(1.2);
   log("show", `done winner=${winner} stars=${stars.L}-${stars.R}`);
 

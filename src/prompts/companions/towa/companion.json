@@ -2,6 +2,8 @@
   "name": "Towa",
   "voiceId": "BlgEcC0TfWpBak7FmvHW",
   "voiceModelId": "eleven_multilingual_v2",
+  "languageVoices": { "ja": "6KjeF79VZF00h2NU8wKp" },
+  "faceOff": true,
   "ttsName": "TOH-wah",
   "unlockCost": 750,
   "vrmPath": "/companions/7339187387832391139.vrm"

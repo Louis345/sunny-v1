@@ -40,7 +40,7 @@ describe("her doors and the grand door follow the one bar", () => {
     expect(document.querySelector(".sd-star")).toBeNull();
     expect(screen.queryByTestId("arch-spelling")).toBeNull();
     expect(screen.queryByTestId("grand-door")).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(surpriseRequests()).toHaveLength(0);
   });
 
   it("lights a gem per full bar section, not per daily goal; the room stays shut while the bar is not full", async () => {
@@ -49,7 +49,7 @@ describe("her doors and the grand door follow the one bar", () => {
     expect(screen.getByTestId("gem-math").getAttribute("data-lit")).toBe("true");
     expect(screen.getByTestId("grand-door").getAttribute("data-open")).toBe("false");
     await new Promise(resolve => setTimeout(resolve, 1200));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(surpriseRequests()).toHaveLength(0);
   });
 });
 

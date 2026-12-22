@@ -34,4 +34,12 @@ describe("her companion is told what happened on the big door", () => {
   it("other door moments tell nothing here", () => {
     expect(doorChainFact("home", { from: "math" })).toBeNull();
   });
+
+  it("tells her companion the battle is waiting behind the big door, and that a tap opens it", () => {
+    const record = subjectDoorEventRecord({ action: "battle_ready" });
+    expect(record?.action).toBe("battle_ready");
+    const fact = doorChainFact("battle_ready", record?.fields ?? {});
+    expect(fact).toContain("face-off");
+    expect(fact).toContain("tap");
+  });
 });

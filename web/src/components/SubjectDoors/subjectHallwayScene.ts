@@ -774,7 +774,8 @@ export class SubjectHallwayScene {
     if (!domain) { this.opts.onDoorPress(null); return; }
     // The grand door is locked until today's surprise: a tap rattles the lock.
     if (domain === "grand") {
-      if (this.grand && !this.grand.open) { if (!this.opts.reducedMotion) { this.grand.wiggleT = 0; this.sfx.rattle(); if (this.companion) this.companion.happy = 0.6; } this.opts.onGrandTap?.(); }
+      if (this.grand && !this.grand.open) { if (!this.opts.reducedMotion) { this.grand.wiggleT = 0; this.sfx.rattle(); if (this.companion) this.companion.happy = 0.6; } }
+      this.opts.onGrandTap?.();
       return;
     }
     this.opts.onDoorTap(domain);
