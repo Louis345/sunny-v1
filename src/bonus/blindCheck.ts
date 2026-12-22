@@ -133,19 +133,27 @@ function subtractionItems(rand: (min: number, max: number) => number, lane: numb
 }
 
 type Rand = (min: number, max: number) => number;
-type Problem = { key: number; near: string; far: string; answer: number };
+type Problem = { key: number; near: string; far: string; answer: number; crosses?: boolean };
 
 /**
  * Six near and four far items from one problem maker. Each problem's key (its numbers) falls in this checkpoint's lane
  * (key % 4 === lane), so no item repeats across day 0, 7, 14 and 30; no key repeats inside a check. Bounded draws.
  */
-function laneItems(rand: Rand, lane: number, make: (rand: Rand, farIndex: number) => Problem): Draft[] {
+/** TUTOR-05 review: a clock check spreads on its own, not only across children: 10 different answers, 3+ across the hour. */
+const MIN_HOUR_CROSSINGS = 3;
+
+function laneItems(rand: Rand, lane: number, make: (rand: Rand, farIndex: number) => Problem, spread = false): Draft[] {
   const keys = new Set<number>();
+  const answers = new Set<number>();
+  let crossings = 0;
   const out: Draft[] = [];
   for (let i = 0; i < MAX_DRAWS && out.length < 10; i++) {
     const problem = make(rand, Math.max(0, out.length - 6));
     if (problem.key % 4 !== lane || keys.has(problem.key)) continue;
+    if (spread && (answers.has(problem.answer) || (!problem.crosses && 10 - out.length <= MIN_HOUR_CROSSINGS - crossings))) continue;
     keys.add(problem.key);
+    answers.add(problem.answer);
+    if (problem.crosses) crossings++;
     out.push({ transfer: out.length < 6 ? "near" : "far", prompt: out.length < 6 ? problem.near : problem.far, answer: problem.answer });
   }
   if (out.length < 10) throw new Error(`blind_check_draw_exhausted lane=${lane} items=${out.length}`);
@@ -229,9 +237,10 @@ function elapsedProblem(rand: Rand, farIndex: number): Problem {
     `You start reading at ${clock(start)} and stop at ${clock(end)}. How many minutes did you read?`,
     `The bus leaves at ${clock(start)} and gets to school at ${clock(end)}. How many minutes is the ride?`,
   ][farIndex % 4]!;
-  // TUTOR-05: the lane rides on the start time, never the length (start * 100 + length filtered on the length alone, so a
-  // check could only have 2 or 3 different answers). Same problem, same key; every length can come up in every lane.
-  return { key: length * 1000 + start, near: `From ${clock(start)} to ${clock(end)} is how many minutes?`, far, answer: length };
+  // TUTOR-05: the lane rides on the start hour, never the length or the minutes (start * 100 + length filtered on the
+  // length alone, so a check could only have 2 or 3 different answers). Same problem, same key; every length and every
+  // minute can come up in every lane, so any length can cross the hour.
+  return { key: length * 100000 + (start % 60) * 100 + Math.floor(start / 60), near: `From ${clock(start)} to ${clock(end)} is how many minutes?`, far, answer: length, crosses: Math.floor(end / 60) !== Math.floor(start / 60) };
 }
 
 const MAKERS: Partial<Record<BlindCheckSkill, (rand: Rand, farIndex: number) => Problem>> = {
@@ -245,7 +254,7 @@ const MAKERS: Partial<Record<BlindCheckSkill, (rand: Rand, farIndex: number) => 
 
 function draftsFor(skill: BlindCheckSkill, seed: string, lane: number): Draft[] {
   const rand = makeRandom(hashSeed(seed));
-  return skill === "rounding" ? roundingItems(rand, lane) : skill === "three-digit-subtraction" ? subtractionItems(rand, lane) : laneItems(rand, lane, MAKERS[skill]!);
+  return skill === "rounding" ? roundingItems(rand, lane) : skill === "three-digit-subtraction" ? subtractionItems(rand, lane) : laneItems(rand, lane, MAKERS[skill]!, skill === "elapsed-time");
 }
 
 export function generateBlindCheck(input: { childId: string; skill: BlindCheckSkill; checkpoint: BlindCheckpoint }): BlindCheck {

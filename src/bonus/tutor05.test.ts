@@ -43,7 +43,11 @@ describe("the right next step: nothing is forever untaught", () => {
   it("no further cold check is given on the old comparison skill: only the taught skill's", () => {
     const taughtTaken = { ...teaching(), checks: [...teaching().checks, ...(["day7", "day14", "day30"] as const).map((cp) => check("rounding", cp))] };
     for (const days of [8, 15, 31, 61]) expect(bonusPhase(taughtTaken, at(days)).phase, `day ${days}`).not.toBe("check");
-    for (const days of [30, 31, 60, 61]) expect(retentionDue(won(), at(days))?.skill ?? "elapsed-time").toBe("elapsed-time");
+    // Each due day-30/60 check is on the taught skill; none is ever on the old comparison skill.
+    expect(retentionDue(won(), at(30))).toMatchObject({ skill: "elapsed-time", checkpoint: "retain30" });
+    const after30 = { ...won(), checks: [...won().checks, check("elapsed-time", "retain30", 10, at(30).toISOString())] };
+    expect(retentionDue(after30, at(31))).toBeNull();
+    expect(retentionDue(after30, at(60))).toMatchObject({ skill: "elapsed-time", checkpoint: "retain60" });
   });
   it("a new pick has no comparison skill, and its run closes without one", () => {
     const picked = withPick(won({ prizes: {} }), { taught: "area-of-rectangles", why: "she has not learned it", pickedAt: at(1).toISOString() });
@@ -62,8 +66,11 @@ describe("the right next step: nothing is forever untaught", () => {
       checks: [...passed.checks, check("area-of-rectangles", "day0@r2", 0), check("area-of-rectangles", "retain30@r2", 8)],
       retention: [...passed.retention!, startRetention({ runId: "r2", skill: "area-of-rectangles", passedAt: at(5).toISOString() })],
     };
+    state.loops = [{ runId: "r2", skill: "area-of-rectangles", loop: 1, why: "w", startedAt: at(1).toISOString(), endedAt: at(5).toISOString(), outcome: "passed", test: { checkpoint: "mastery-1@r2", right: 9, total: 10, nearRight: 6, nearTotal: 6, farRight: 3, farTotal: 4 }, bets: [], items: [] }] as unknown as BonusState["loops"];
     const report = tutorDoorReport(state);
+    expect(report.retention.at(-1)).toMatchObject({ before: { right: 0, total: 10 }, passedTest: { right: 9, total: 10 } });
     expect(report.retention.at(-1)!.day30).toMatchObject({ before: 0, taught: 8, gain: 8 });
+    expect(renderTutorDoorReport(report)).toMatch(/Before teaching 0\/10; passed 9\/10/);
     expect(renderTutorDoorReport(report)).toMatch(/area-of-rectangles.*before teaching 0\/10.*day 30 8\/10/s);
   });
 });

@@ -328,7 +328,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     ctx.seed({ ...childB(), checks: [] });
     expect((await ctx.view("child-b")).practice).toBe(false);
     expect((await ctx.post("/api/bonus/child-b/set")).status).toBe(409);
-    ctx.seed({ ...childB(), partial: { skill: "three-digit-subtraction", checkpoint: "day0", answers: [{ itemId: "three-digit-subtraction:day0:1", response: "1", answeredAt: EVENING }] } });
+    ctx.seed({ ...childB(), partial: { skill: "rounding", checkpoint: "mastery-1", answers: [{ itemId: "rounding:mastery-1:1", response: "1", answeredAt: EVENING }] } });
     expect((await ctx.view("child-b")).practice).toBe(false); // the check she left is finished first
     expect((await ctx.post("/api/bonus/child-b/set")).status).toBe(409);
     ctx.seed({ ...childB(), focus: { homeworkId: "hw-1", why: "test soon", setAt: EVENING, lessons: [] } as never });

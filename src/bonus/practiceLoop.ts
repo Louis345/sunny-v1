@@ -127,8 +127,10 @@ function ordinaryPracticeOpen(state: BonusState, now?: Date): boolean {
  * check she left partway. A review visit she started stays open until she finishes it.
  */
 export function reviewVisit(state: BonusState, now?: Date): boolean {
-  if (state.practice?.open?.reviewOnly) return true;
-  if (!now || state.focus || state.partial || state.practice?.open || ordinaryPracticeOpen(state, now)) return false;
+  if (state.focus || state.partial) return false;
+  // A half-done review goes on only while its skill is still being reviewed and no day-30/60 check is due ahead of it.
+  if (state.practice?.open?.reviewOnly) return !now || (!retentionDue(state, now) && reviewDue(state, now) !== null);
+  if (!now || state.practice?.open || ordinaryPracticeOpen(state, now)) return false;
   // Five stars today means done for today (TUTOR-04): a review then waits for tomorrow's ordinary set.
   if (!prizeLocked(state) && bonusSkills(state)) return false;
   // A due day-30/60 check comes first; the review waits for the visit after it.

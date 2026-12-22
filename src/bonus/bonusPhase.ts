@@ -36,7 +36,8 @@ export type CheckRecord = {
 export type PartialCheck = {
   skill: BlindCheckSkill;
   checkpoint: CheckpointId;
-  answers: { itemId: string; response: string; answeredAt: string; readAloud?: boolean }[];
+  /** prompt (TUTOR-05 review): the question as she saw it, saved with each answer so a later change of questions never regrades it. */
+  answers: { itemId: string; response: string; answeredAt: string; readAloud?: boolean; prompt?: string }[];
 };
 
 export type TutorPlan = {

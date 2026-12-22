@@ -37,7 +37,7 @@ async function openCheck() {
 describe("read-aloud on her checks (TUTOR-05)", () => {
   beforeEach(() => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
-    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(async () => {});
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(async function (this: HTMLMediaElement) { setTimeout(() => this.dispatchEvent(new Event("ended")), 0); });
   });
   afterEach(() => { forgetBonusSessions(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -67,6 +67,35 @@ describe("read-aloud on her checks (TUTOR-05)", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
     await waitFor(() => expect(answered(fetchMock)).toHaveLength(1));
     expect(answered(fetchMock)[0].readAloud).toBe(false);
+  });
+
+  // TUTOR-05 review (another company's reviewer, by tracing the code): a late voice could read the previous question or
+  // speak after she left, and "read to her" was recorded the moment playback started.
+  it("an answer given while the question is still being read is not counted as read to her", async () => {
+    const fetchMock = stub({ phase: "check", checkpoint: "day0", skill: "rounding", items, readAloud: true });
+    (HTMLMediaElement.prototype.play as unknown as ReturnType<typeof vi.fn>).mockImplementation(async () => {}); // never ends
+    await openCheck();
+    await waitFor(() => expect(said(fetchMock)).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "5" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); });
+    await waitFor(() => expect(answered(fetchMock)).toHaveLength(1));
+    expect(answered(fetchMock)[0].readAloud).toBe(false);
+  });
+
+  it("a voice that arrives after she left, or after she moved on, never plays", async () => {
+    let release: (() => void) | null = null;
+    const fetchMock = stub({ phase: "check", checkpoint: "day0", skill: "rounding", items, readAloud: true });
+    const plain = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/say")) { await new Promise<void>((r) => { release = r; }); return new Response("mp3", { status: 200, headers: { "content-type": "audio/mpeg" } }); }
+      return plain(url, init);
+    });
+    const play = HTMLMediaElement.prototype.play as unknown as ReturnType<typeof vi.fn>;
+    await openCheck();
+    await waitFor(() => expect(release).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    await act(async () => { release!(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(play).not.toHaveBeenCalled();
   });
 
   it("without read-aloud in her chart: no voice, no button, and the answer carries nothing extra", async () => {
