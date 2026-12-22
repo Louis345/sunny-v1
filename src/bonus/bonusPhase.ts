@@ -71,6 +71,8 @@ export type TutorLoop = {
   startedAt: string;
   endedAt: string;
   outcome: "passed" | "not-yet";
+  /** The owner opened this test on the day the meter filled, so it is not next-day evidence. */
+  sameDay?: boolean;
   test: { checkpoint: CheckpointId; right: number; total: number; nearRight: number; nearTotal: number; farRight: number; farTotal: number };
   /** The tutor's bet before each lesson of this loop, for its bet vs her result. */
   bets: { bonusId: string; expectedScore: number }[];
@@ -111,6 +113,8 @@ export type BonusState = {
   practice?: PracticeState;
   /** TUTOR-02: the big curtain show she has seen, by prize: it plays once per prize. */
   shows?: Record<string, string>;
+  /** The owner opened one challenge on the day her meter filled (openChallengeEarly.ts). It fits only that meter: fullAt names it. */
+  earlyTest?: { fullAt: string; at: string; by: "owner" };
 };
 
 export type BonusPhase =

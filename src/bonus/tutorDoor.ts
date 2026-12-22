@@ -3,6 +3,7 @@ import {
   type BlindCheckItem, type BlindCheckSkill, type CheckpointId, type MasteryCheckpoint,
 } from "./blindCheck";
 import { bonusSkills, runCheckpoint, runId, withLessonsSetAside, type BonusPhase, type BonusState, type CheckRecord, type SkillPick, type TutorLoop } from "./bonusPhase";
+import { localDay, loopBars } from "./practiceLoop";
 import { startRetention } from "./retention";
 import type { TutorDoor } from "../shared/subjectDoor";
 
@@ -143,6 +144,7 @@ export function closeLoop(state: BonusState, record: CheckRecord, now: Date): { 
   const skills = bonusSkills(state);
   if (!skills) throw new Error("tutor_door_no_skill_to_close");
   const run = runId(state);
+  const { fullAt } = loopBars(state, now);
   const startedAt = cycle?.startedAt ?? state.practice?.sets[0]?.finishedAt ?? now.toISOString();
   const score = recordScore(state, record);
   const outcome = masteryPassed(score) ? "passed" as const : "not-yet" as const;
@@ -150,7 +152,7 @@ export function closeLoop(state: BonusState, record: CheckRecord, now: Date): { 
   const lessonIds = new Set((cycle?.finished ?? []).map((row) => row.bonusId));
   const row: TutorLoop = {
     runId: run, skill: skills.taught, control: skills.control, loop, why: state.skills?.why ?? state.plan?.why ?? "",
-    startedAt, endedAt: now.toISOString(), outcome,
+    startedAt, endedAt: now.toISOString(), outcome, ...(fullAt && localDay(new Date(fullAt)) === localDay(now) ? { sameDay: true } : {}),
     test: { checkpoint: record.checkpoint, ...score },
     bets: state.bonuses.filter((b) => lessonIds.has(b.bonusId)).map((b) => ({ bonusId: b.bonusId, expectedScore: b.bet?.expectedScore ?? 0 })),
     items: record.answers.map((a, index) => ({ position: index + 1, transfer: a.transfer ?? "near", correct: a.correct })),
