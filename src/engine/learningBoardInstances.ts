@@ -287,6 +287,11 @@ export function successorPreparationStatus(cycle: LearningCycleRecordV2): { upda
     const since = evaluatingSince(cycle.decisionHistory.length) ?? cycle.createdAt;
     return { updatedAt: since, startedAt: since, phase: "successor_preparing", nodes: [] };
   }
+  // Every stop played and the next decision blocked: nothing new is ready, so the played board is never offered again (2026-12-21).
+  if (latest?.publishedAt && cycle.lifecycle === "blocked" && latest.nodeIds.length > 0 && latest.nodeIds.every(id => cycle.nodes.find(node => node.nodeId === id)?.state === "completed")) {
+    const since = evaluatingSince(cycle.decisionHistory.length) ?? cycle.createdAt;
+    return { updatedAt: since, startedAt: since, phase: "needs_attention", nodes: [] };
+  }
   if (!latest || latest.kind !== "successor") return undefined;
   const decision = cycle.decisionHistory.findIndex((entry) => entry.decisionId === latest.plannerDecisionId);
   const decidedAt = (decision >= 0 ? evaluatingSince(decision) ?? cycle.decisionHistory[decision]!.createdAt : undefined) ?? cycle.createdAt;
@@ -333,6 +338,7 @@ export type SystemBlockedStop = { nodeId: string; title: string; game: string; c
 export type BoardDelivery = { boardId: string; number: number; kind: LearningBoardKind; publishedAt: string; planned: number; delivered: number; systemBlocked: number; stops: SystemBlockedStop[] };
 
 const PLAIN_STOP_FAILURES: Array<[RegExp, string]> = [
+  [/: the computer was asleep$/, "the computer was asleep (the lid was closed) while it was being built"],
   [/provider_outcome_uncertain/, "its build was cut off before it finished (the kiosk restarted or the connection dropped)"],
   [/learning_cycle_revision_conflict/, "its finished game was not saved because another save landed at the same moment"],
   [/generated_game_problems/, "the built game still failed Sunny's checks after the repair round"],

@@ -44,7 +44,7 @@ const LIB={pop:'hit_pop.wav',tick:'tick.mp3',correct:'correct.mp3',combo:'combo.
 const FALLBACK={sizzle:'pop',syrup:'coin',drop:'pop',oops:'thunk',chomp:'pop',moonwake:'legendary'};
 
 /* ---------- save ---------- */
-const SAVE_KEY='sunny.midnightSpiritToast.ila.v1';
+const SAVE_KEY=SL.saveKey?.('sunny.midnightSpiritToast.ila.v1')??'sunny.midnightSpiritToast.ila.v1';
 let save={runs:0,best:0,glow:{},jp:['sugoi'],top:null,tops:[]};
 try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s&&typeof s==='object')save=Object.assign(save,s);}catch(e){}
 save.glow=Object.assign({pardon:0,carnivore:0,charge:0,dormant:0},save.glow||{});

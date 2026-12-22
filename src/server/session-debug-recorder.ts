@@ -7,6 +7,7 @@ import { ttsLogLabel } from "./audit-log";
 import { shouldPersistSessionData } from "../utils/runtimeMode";
 import { writeSessionHandoff } from "../engine/sessionHandoff";
 import { writeSessionScorecard } from "../engine/sessionScorecard";
+import { openTryCounts } from "./itemAttemptFacts";
 import { getLearningCycle } from "../engine/learningCycleRepository";
 import { bondWeekPredictionsAtSessionEnd } from "../engine/predictionBond";
 import { getChildChart } from "../profiles/childChart";
@@ -290,19 +291,20 @@ export function startSessionHandoff(session: any, write = writeSessionHandoff,
   const { lanes = readLaneHomeworkIds, scorecard = writeSessionScorecard, bond = bondWeekPredictionsAtSessionEnd } = deps;
   const stops = deps.stops ?? ((homeworkId: string) => readStops(session.chartChildId, homeworkId));
   const childId: string = session.chartChildId, sessionDir: string = session.debugRecorder.sessionDir;
+  const heldTries = openTryCounts(childId);
   const homeworkId = session.spellingLaunch?.homeworkId ?? session.options?.homeworkId ?? readCurrentHomeworkId(childId);
   const handoff = (id?: string) => void write({ childId, sessionDir, ...(id ? { homeworkId: id } : {}) })
     .catch(error => console.error(` 🎮 [handoff] [failed] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`));
   const allLanes = homeworkId ? [homeworkId, ...lanes(childId).filter(id => id !== homeworkId)] : [];
   // Her other subjects' stops, so each card's minutes never count them as its play (2026-12-02).
   const othersOf = (id: string) => allLanes.filter(other => other !== id).flatMap(stops);
-  if (homeworkId) scorecard({ childId, homeworkId, sessionDir, otherSubjectStops: othersOf(homeworkId) });
+  if (homeworkId) scorecard({ childId, homeworkId, sessionDir, otherSubjectStops: othersOf(homeworkId), heldTries });
   // Owner 2026-11-12: the week's locked predictions on record in her chart before any graded test.
   if (homeworkId) bond(childId, homeworkId);
   handoff(homeworkId);
   // 2026-12-02: she can switch subject doors mid-session; every other subject she answered in gets its own card and handoff.
   for (const other of allLanes.slice(1)) {
-    if (!scorecard({ childId, homeworkId: other, sessionDir, onlyIfAnswered: true, otherSubjectStops: othersOf(other) })) continue;
+    if (!scorecard({ childId, homeworkId: other, sessionDir, onlyIfAnswered: true, otherSubjectStops: othersOf(other), heldTries })) continue;
     bond(childId, other);
     handoff(other);
   }

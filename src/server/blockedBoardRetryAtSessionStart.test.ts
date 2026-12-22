@@ -16,7 +16,7 @@ import { acquireMathGenerationLease, resolveAdaptiveMathDraftDir } from "../engi
 import { seedSpellingLab } from "../scripts/fixtures/spellingEvidenceFirst";
 import { linearJourneyFixture } from "../scripts/fixtures/authoredJourney";
 import { resumeSuccessorAtSessionStart } from "./session-bootstrap";
-import { resumeSuccessorBoards } from "./routes";
+import { recoverAfterSleep, resumeSuccessorBoards } from "./routes";
 
 // RETRY-01, human-caught over four weeks of records: a kiosk restart (deploy) or a dropped connection cut off the
 // Planner's next-board decision; the board was marked blocked and waited, often for hours, until the owner approved a
@@ -160,6 +160,40 @@ describe("a board blocked by a restart or dropped connection retries once at the
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(advance).toHaveBeenCalledTimes(1);
     expect(automaticRetries()).toHaveLength(1);
+  });
+
+  // 2026-12-21: the lid was closed. The parent hears about it only when the sleep really cut her work off.
+  describe("after the computer slept", () => {
+    const alertsFile = () => path.join(root, "src/context", childId, "sunny_health", "parent-alerts.ndjson");
+    const alerts = () => fs.existsSync(alertsFile()) ? fs.readFileSync(alertsFile(), "utf8").trim().split("\n").map(line => JSON.parse(line) as { kind: string; text: string }) : [];
+    const slept = (endedMsAgo: number) => ({ from: new Date(Date.now() - endedMsAgo - 40 * 60_000), to: new Date(Date.now() - endedMsAgo), minutes: 40 });
+
+    it("tells the parent once in plain words, however many times the lid closes, then resumes her work", async () => {
+      blocked(DROPPED);
+      const resume = vi.fn();
+      await recoverAfterSleep(slept(0), resume); await recoverAfterSleep(slept(0), resume);
+      expect(alerts()).toHaveLength(1);
+      expect(alerts()[0]).toMatchObject({ kind: "kiosk_slept", text: expect.stringMatching(/asleep for about 40 minutes.*Keep the lid open/) });
+      expect(resume).toHaveBeenCalledTimes(2);
+    });
+
+    it("says nothing about a board that was already blocked before the lid closed", async () => {
+      blocked(DROPPED);
+      const later = { from: new Date(Date.now() + 60_000), to: new Date(Date.now() + 120_000), minutes: 1 }, resume = vi.fn();
+      await recoverAfterSleep(later, resume);
+      expect(alerts()).toEqual([]);
+      expect(resume).toHaveBeenCalledTimes(1);
+    });
+
+    it("still resumes everything when one homework cannot be read", async () => {
+      blocked(DROPPED);
+      const cycles = path.join(root, "src/context", childId, "homework/cycles");
+      for (const file of fs.readdirSync(cycles)) fs.writeFileSync(path.join(cycles, file), "{broken");
+      const resume = vi.fn();
+      await recoverAfterSleep(slept(0), resume);
+      expect(resume).toHaveBeenCalledTimes(1);
+      expect((console.error as unknown as ReturnType<typeof vi.fn>).mock.calls.some(call => String(call[0]).includes("[wake-recovery] [skipped]"))).toBe(true);
+    });
   });
 
   it("refuses (Law 2 counter guard) a history that already holds two automatic retries since the last decision", () => {

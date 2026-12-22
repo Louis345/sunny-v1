@@ -63,6 +63,24 @@ describe("session scorecard with retries", () => {
       expect(apart.play).toBe(0);
       expect(apart.learning).toBe(leaked.learning);
       expect(fs.existsSync(path.join(rootDir, "src/context/lab-child/sunny_health/parent-alerts.ndjson"))).toBe(false);
+      // 2026-12-21: tries held while her page may reconnect are not lost yet; tries in no record still raise the alert.
+      const quit = path.join(rootDir, "logs/sessions/s4"); fs.mkdirSync(quit, { recursive: true });
+      fs.writeFileSync(path.join(quit, "metadata.json"), JSON.stringify({ sessionId: "s4", startedAt }));
+      fs.writeFileSync(path.join(quit, "game-traces.ndjson"), [0, 1, 2, 3, 4, 5, 6].map(index => JSON.stringify({ ts: at(1 + index / 10), nodeId: "kappa", activityTitle: "Kappa Hop", type: "attempt_event" })).join("\n"));
+      const alerts = path.join(rootDir, "src/context/lab-child/sunny_health/parent-alerts.ndjson");
+      writeSessionScorecard({ childId: "lab-child", homeworkId: "hw-math", sessionDir: quit, heldTries: new Map([["kappa", 2]]) }, { rootDir });
+      expect(fs.existsSync(alerts)).toBe(false);
+      writeSessionScorecard({ childId: "lab-child", homeworkId: "hw-math", sessionDir: quit, heldTries: new Map([["another-subject", 2]]) }, { rootDir });
+      expect(fs.readFileSync(alerts, "utf8")).toContain("answers_not_saved");
+      fs.rmSync(alerts);
+      // Spelling saves each answer as she types it: one still in memory there failed to save, and is never "waiting".
+      const cycleFile = path.join(rootDir, "src/context/lab-child/homework/cycles/hw-math.json");
+      const mathWeek = fs.readFileSync(cycleFile, "utf8");
+      fs.writeFileSync(cycleFile, JSON.stringify({ ...JSON.parse(mathWeek), domain: "spelling" }));
+      writeSessionScorecard({ childId: "lab-child", homeworkId: "hw-math", sessionDir: quit, heldTries: new Map([["kappa", 2]]) }, { rootDir });
+      expect(fs.readFileSync(alerts, "utf8")).toContain("answers_not_saved");
+      fs.rmSync(alerts);
+      fs.writeFileSync(cycleFile, mathWeek);
       // 2026-12-02: another subject's lane after a door switch gets a card only when she answered there this session.
       const later = path.join(rootDir, "logs/sessions/s2"); fs.mkdirSync(later, { recursive: true });
       fs.writeFileSync(path.join(later, "metadata.json"), JSON.stringify({ sessionId: "s2", startedAt: new Date(Date.now() + 60_000).toISOString() }));

@@ -4,7 +4,8 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createLearningCycle, getLearningCycle, transitionLearningCycle } from "./learningCycleRepository";
+import { SLEPT_FAILURE, createLearningCycle, getLearningCycle, transitionLearningCycle } from "./learningCycleRepository";
+import { resolveChildContextDir } from "../utils/contextRoot";
 import { buildSpellingRecallItems } from "./learningCycleIngest";
 import { runDirectBrowserSmokeCheck, buildAdaptiveProgressionCreatorPrompt } from "./directMathExperience";
 import { judgeChildFacingScreens } from "./childFacingVisualGate";
@@ -776,6 +777,32 @@ describe("repairing a Not ready activity in place", () => {
       }
       expect(() => transitionLearningCycle("reina", "hw-progression", cycle.revision, { type: "not_ready_paid_retry_authorized", nodeId: questId, reason: "Automatic" }, { rootDir }))
         .toThrow(/too_many_tries/);
+    } finally { fs.rmSync(rootDir, { recursive: true, force: true }); }
+  });
+
+  // 2026-12-21 (human-caught: two games on a board stayed dead for days): the lid closed during a build, and the one
+  // automatic rebuild was cut off by the same sleep. The logs said "timeout", never "asleep"; no lab slept the machine.
+  it("tries once more when the machine slept through the one rebuild, and never a third time", async () => {
+    const rootDir = root();
+    try {
+      const created = createLearningCycle(baseInput(), { rootDir });
+      const questId = decideQuest(rootDir, created.revision).nodes.find(node => node.role === "quest")!.nodeId;
+      const failed = getLearningCycle("reina", "hw-progression", { rootDir })!;
+      const cutOff = "provider_outcome_uncertain:/lab/provider-receipts/" + "e".repeat(64) + ".json: Socket timeout";
+      transitionLearningCycle("reina", "hw-progression", failed.revision, { type: "artifact_generation_attention_required", nodeId: questId, reason: `successor_node_failed:${cutOff}`, notReady: true }, { rootDir });
+      const retry = vi.fn(async (input: { nodeId: string; reason: string }) => {
+        const now = getLearningCycle("reina", "hw-progression", { rootDir })!, failure = `${cutOff}${SLEPT_FAILURE}`;
+        const authorized = transitionLearningCycle("reina", "hw-progression", now.revision, { type: "not_ready_paid_retry_authorized", nodeId: input.nodeId, reason: input.reason }, { rootDir });
+        return { cycle: transitionLearningCycle("reina", "hw-progression", authorized.revision, { type: "not_ready_paid_retry_failed", nodeId: input.nodeId, reason: failure }, { rootDir }), rebuilt: false, failure, setAside: [] };
+      });
+      const alerts = path.join(resolveChildContextDir("reina", { rootDir }), "sunny_health", "parent-alerts.ndjson");
+      const network = vi.fn(async () => { if (retry.mock.calls.length === 1) expect(fs.existsSync(alerts)).toBe(false); return true; });
+      await Promise.all([1, 2].map(() => autoRepairNotReadyStops({ childId: "reina", homeworkId: "hw-progression" }, { rootDir }, retry as never, network)));
+      expect(retry).toHaveBeenCalledTimes(2);
+      expect(fs.readFileSync(alerts, "utf8").trim().split("\n")).toHaveLength(1);
+      expect(fs.readFileSync(alerts, "utf8")).toMatch(/computer was asleep/);
+      await autoRepairNotReadyStops({ childId: "reina", homeworkId: "hw-progression" }, { rootDir }, retry as never, network);
+      expect(retry).toHaveBeenCalledTimes(2);
     } finally { fs.rmSync(rootDir, { recursive: true, force: true }); }
   });
 
