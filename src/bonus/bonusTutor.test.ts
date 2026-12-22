@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { STREAM_CEILING_MS } from "../engine/plannerTransport";
 import { BLIND_CHECK_SKILLS } from "./blindCheck";
-import { LESSON_CONTRACT, MASTERY_FACTS, NEXT_PICK_PROMPT, PICK_PROMPT, practiceFacts, SKILL_LABELS, runSkillPick, TUTOR_PROMPT, TUTOR_STALL_MS, URGENT_CONTRACT, URGENT_PROMPT, lessonContractProblems, runTutor, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
+import { LESSON_CONTRACT, MASTERY_FACTS, PICK_PROMPT, practiceFacts, SKILL_LABELS, runSkillPick, TUTOR_PROMPT, TUTOR_STALL_MS, URGENT_CONTRACT, URGENT_PROMPT, lessonContractProblems, runTutor, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
 
 describe("tutor prompt", () => {
   it("is pinned: any added steering shows up as a failing test in review", () => {
@@ -151,14 +151,16 @@ describe("urgent focus tutor (BONUS-02)", () => {
 });
 
 describe("the tutor picks the skill (BONUS-03)", () => {
-  it("pins the pick prompt: her need from her record, an untaught comparison, and why; nothing else", () => {
+  it("pins the pick prompt: the whole child, a gap first if she is behind, ahead if she is solid, and why; no comparison (TUTOR-05)", () => {
     expect(PICK_PROMPT).toBe([
       "You are a tutor. This is your student.",
-      "Choose the one skill from the menu that she most needs to learn, from her record. You will teach it in a few bonus lessons over about a month.",
-      "Also choose a second skill from the menu that you will not teach. It is the untaught comparison: her blind checks on both skills show whether your teaching worked, so choose one she could also still improve on.",
-      "Write down why you chose them.",
+      "Look at her whole record: her school work done alone, her tutor checks and lessons, and her answers on her boards.",
+      "If she is behind on a skill her class has already taught, choose the one gap that most holds her back, before anything new.",
+      "If her foundations are solid, choose a skill that moves her ahead of her class.",
+      "Choose the one skill from the menu that she most needs next. You will teach it in bonus lessons, she practices it in sets written by code, and code checks on later days whether it lasted.",
+      "Write down why you chose it, from her record.",
     ].join("\n"));
-    expect(PICK_PROMPT.toLowerCase()).not.toMatch(/fun|game|rounding|dopamine/);
+    expect(PICK_PROMPT.toLowerCase()).not.toMatch(/fun|game|rounding|dopamine|comparison/);
   });
 
   it("has a plain label for every skill on the menu", () => {
@@ -167,12 +169,12 @@ describe("the tutor picks the skill (BONUS-03)", () => {
 
   it("sends her record and the menu with labels, and returns what the tutor picked with its usage", async () => {
     const sent: Array<{ model: string; messages: Array<{ content: string }>; tools: Array<{ name: string; input_schema: { properties: Record<string, { enum?: string[] }> } }> }> = [];
-    const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 900, output_tokens: 80 }, content: [{ type: "tool_use", name: "pick_skills", input: { taughtSkill: "division-facts", controlSkill: "elapsed-time", why: "misses sharing problems" } }] };
+    const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 900, output_tokens: 80 }, content: [{ type: "tool_use", name: "pick_skills", input: { taughtSkill: "division-facts", why: "misses sharing problems" } }] };
     const stream = vi.fn((request: (typeof sent)[number]) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       const out = await runSkillPick({ client: { messages: { stream } } as never, chart: { childVoice: { said: ["likes owls"] }, planner: { theory: "secret" } }, menu: BLIND_CHECK_SKILLS });
-      expect(out).toEqual({ taught: "division-facts", control: "elapsed-time", why: "misses sharing problems", usage: { inputTokens: 900, outputTokens: 80 } });
+      expect(out).toEqual({ taught: "division-facts", why: "misses sharing problems", usage: { inputTokens: 900, outputTokens: 80 } });
       const text = sent[0]!.messages[0]!.content;
       expect(text).toContain(PICK_PROMPT);
       expect(text).toContain("likes owls");
@@ -257,25 +259,20 @@ describe("what the tutor is told about what follows a test (TUTOR-02 parts 2 and
     expect(tutorFolder({ chart: {}, skill: "rounding", day0: null, ownHistory: [] })).not.toHaveProperty("herPracticeSetsThisRun");
   });
 
-  it("pins the next-skill pick: only the skill to teach is asked for, and the comparison skill stays", async () => {
-    expect(NEXT_PICK_PROMPT).toBe([
-      "You are a tutor. This is your student.",
-      "Choose the one skill from the menu that she most needs to learn next, from her record. You will teach it in bonus lessons, and she also practices it in sets written by code.",
-      "The untaught comparison skill is already chosen and stays the same: {control}. It is not on the menu.",
-      "Write down why you chose it.",
-    ].join("\n"));
+  it("asks only for the skill to teach, with what the tutor door has seen of her (TUTOR-05)", async () => {
     const sent: Array<{ messages: Array<{ content: string }>; tools: Array<{ input_schema: { properties: Record<string, unknown>; required: string[] } }> }> = [];
     const message = { id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "tool_use", name: "pick_skills", input: { taughtSkill: "elapsed-time", why: "next" } }] };
     const stream = vi.fn((request: (typeof sent)[number]) => { sent.push(request); return { on: () => {}, finalMessage: async () => message }; });
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      const out = await runSkillPick({ client: { messages: { stream } } as never, chart: {}, menu: ["elapsed-time", "division-facts"], control: "rounding" });
-      expect(out).toMatchObject({ taught: "elapsed-time", control: "rounding", why: "next" });
+      const record = { checks: [{ skill: "rounding", checkpoint: "day0", right: 3, total: 10, notAnswered: 1, takenAt: "2026-12-19T15:00:00.000Z" }], passed: [] };
+      const out = await runSkillPick({ client: { messages: { stream } } as never, chart: {}, menu: ["elapsed-time", "division-facts"], record });
+      expect(out).toEqual({ taught: "elapsed-time", why: "next", usage: { inputTokens: 1, outputTokens: 1 } });
       const schema = sent[0]!.tools[0]!.input_schema;
       expect(schema.properties).not.toHaveProperty("controlSkill");
       expect(schema.required).toEqual(["taughtSkill", "why"]);
-      expect(sent[0]!.messages[0]!.content).toContain("stays the same: rounding (");
-      expect(sent[0]!.messages[0]!.content).not.toContain("Also choose a second skill");
+      expect(sent[0]!.messages[0]!.content).toContain('"notAnswered":1');
+      expect(sent[0]!.messages[0]!.content).not.toMatch(/comparison/i);
     } finally { log.mockRestore(); }
   });
 });

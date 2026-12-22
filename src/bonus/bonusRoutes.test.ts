@@ -34,7 +34,7 @@ describe("bonus routes", () => {
         lessonHtml: okLesson,
         usage: { inputTokens: 1000, outputTokens: 2000 },
       })),
-      pickSkills: vi.fn(async () => ({ taught: "rounding", control: "three-digit-subtraction", why: "from her chart", usage: { inputTokens: 100, outputTokens: 50 } })),
+      pickSkills: vi.fn(async () => ({ taught: "rounding", why: "from her chart", usage: { inputTokens: 100, outputTokens: 50 } })),
       grantPrize: vi.fn(),
       prizeReady: () => true,
       ...overrides,
@@ -46,11 +46,11 @@ describe("bonus routes", () => {
     servers.push(server);
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const get = async (route: string) => { const res = await fetch(base + route); return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? await res.json() as any : await res.text() }; };
-    const post = async (route: string, body: unknown) => { const res = await fetch(base + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: res.status, body: await res.json() as any }; };
+    const post = async (route: string, body: unknown) => { const res = await fetch(base + route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: res.status, body: res.headers.get("content-type")?.includes("json") ? await res.json() as any : await res.text() }; };
     return { deps, get, post, contextRoot, clock };
   }
 
-  async function answerDay0(post: (r: string, b: unknown) => Promise<{ status: number; body: any }>, get: (r: string) => Promise<{ status: number; body: any }>, skills: readonly BlindCheckSkill[] = ["rounding", "three-digit-subtraction"]) {
+  async function answerDay0(post: (r: string, b: unknown) => Promise<{ status: number; body: any }>, get: (r: string) => Promise<{ status: number; body: any }>, skills: readonly BlindCheckSkill[] = ["rounding"]) {
     await settle(get); // BONUS-03: the tutor picks her skills before her first check
     for (const skill of skills) {
       const check = generateBlindCheck({ childId: "demo-child", skill, checkpoint: "day0" });
@@ -125,7 +125,7 @@ describe("bonus routes", () => {
     expect(state.checks[0]).toMatchObject({ skill: "rounding", checkpoint: "day0", right: 1, total: 10 });
     expect(state.checks[0].answers[0]).toMatchObject({ itemId: items[0].id, correct: true });
     expect(typeof state.checks[0].answers[0].answeredAt).toBe("string");
-    expect((await get("/api/bonus/demo-child")).body).toMatchObject({ phase: "check", skill: "three-digit-subtraction", answered: [] });
+    expect((await get("/api/bonus/demo-child")).body.phase).not.toBe("check"); // TUTOR-05: no comparison check follows
   });
 
   // TUTOR-02: the meter always has 5 bars; lessons and practice sets fill it, and the full meter opens the test the next day.
@@ -187,8 +187,8 @@ describe("bonus routes", () => {
   describe("the tutor door (TUTOR-01)", () => {
     it("a pass grants the prize once and plays the unlock; she is never sent a score; then the door sleeps and no next skill is picked", async () => {
       const pickSkills = vi.fn()
-        .mockResolvedValueOnce({ taught: "rounding", control: "three-digit-subtraction", why: "w", usage: { inputTokens: 1, outputTokens: 1 } })
-        .mockResolvedValue({ taught: "elapsed-time", control: "three-digit-subtraction", why: "next", usage: { inputTokens: 1, outputTokens: 1 } });
+        .mockResolvedValueOnce({ taught: "rounding", why: "w", usage: { inputTokens: 1, outputTokens: 1 } })
+        .mockResolvedValue({ taught: "elapsed-time", why: "next", usage: { inputTokens: 1, outputTokens: 1 } });
       const ctx = start({ pickSkills });
       const { get, post, deps, contextRoot } = ctx;
       await answerDay0(post, get);
@@ -246,8 +246,8 @@ describe("bonus routes", () => {
     it("after 3 loops on one skill the tutor picks a different skill, and the parent gets one alert", async () => {
       const alertParent = vi.fn(async (_input: { childId: string; kind: string; text: string }, _once: string) => {});
       const pickSkills = vi.fn()
-        .mockResolvedValueOnce({ taught: "rounding", control: "three-digit-subtraction", why: "w", usage: { inputTokens: 1, outputTokens: 1 } })
-        .mockResolvedValue({ taught: "elapsed-time", control: "three-digit-subtraction", why: "a new need", usage: { inputTokens: 1, outputTokens: 1 } });
+        .mockResolvedValueOnce({ taught: "rounding", why: "w", usage: { inputTokens: 1, outputTokens: 1 } })
+        .mockResolvedValue({ taught: "elapsed-time", why: "a new need", usage: { inputTokens: 1, outputTokens: 1 } });
       const ctx = start({ alertParent, pickSkills });
       const { get, post, contextRoot } = ctx;
       await answerDay0(post, get);
@@ -305,7 +305,7 @@ describe("bonus routes", () => {
     const ready = await settle(get);
     await post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 2, total: 5 });
     const events = fs.readFileSync(path.join(contextRoot, "demo-child", "bonus", "events.ndjson"), "utf8").trim().split("\n").map((l) => JSON.parse(l).type);
-    expect(events).toEqual(["skills_picked", "check_taken", "check_taken", "bonus_built", "bonus_finished"]);
+    expect(events).toEqual(["skills_picked", "check_taken", "bonus_built", "bonus_finished"]);
   });
 
   it("retries a failed tutor call once (BONUS-02), then shows not ready", async () => {
@@ -439,6 +439,25 @@ describe("bonus routes", () => {
       } finally { log.mockRestore(); }
     });
 
+    it("an urgent transfer check is read aloud too when her chart asks for it (TUTOR-05 review)", async () => {
+      const divisionCycle = { ...cycle, observations: [
+        { observationId: "o1", sourceId: "node-a", itemId: "i1", prompt: "4 ÷ 4 = ?", childResponse: "1", result: { correct: true }, provenance: "practice", observedAt: "2026-12-11T10:00:00.000Z" },
+        { observationId: "o2", sourceId: "node-a", itemId: "i2", prompt: "3 ÷ 3 = ?", childResponse: "5", result: { correct: false }, provenance: "independent_probe", observedAt: "2026-12-11T10:01:00.000Z" },
+      ] };
+      const ctx = start({ loadCycle: vi.fn(() => divisionCycle as never), loadChart: () => ({ learningProfile: { readingProfile: { dyslexiaMode: true } } }), speak: vi.fn(async () => Buffer.from("mp3")) });
+      writeBonusState(setUrgentFocus(readBonusState("demo-child", ctx.contextRoot), { homeworkId: "hw-math-demo", why: "test soon", setBy: "owner", transferSkill: "division-rules" }, new Date("2026-12-09T17:00:00.000Z")), ctx.contextRoot);
+      const ready = await settle(ctx.get);
+      await ctx.post("/api/bonus/demo-child/finish", { bonusId: ready.body.bonusId, right: 3, total: 3 });
+      const check = await ctx.get("/api/bonus/demo-child");
+      expect(check.body).toMatchObject({ phase: "check", transferCheck: true, readAloud: true });
+      const items = check.body.items as Array<{ id: string; prompt: string }>;
+      await ctx.post("/api/bonus/demo-child/say", { text: items[0]!.prompt });
+      await ctx.post("/api/bonus/demo-child/answer", { checkpoint: "t1-1", skill: "division-rules", itemId: items[0]!.id, response: "1", readAloud: true });
+      await ctx.post("/api/bonus/demo-child/answer", { checkpoint: "t1-1", skill: "division-rules", itemId: items[1]!.id, response: "1", readAloud: true });
+      const answers = readBonusState("demo-child", ctx.contextRoot).focus!.transferChecks![0]!.answers;
+      expect(answers.map((a) => (a as { readAloud?: boolean }).readAloud)).toEqual([true, false]);
+    });
+
     it("never asks a transfer item with a number from the lesson she just had", async () => {
       const inLesson = Array.from({ length: 98 }, (_, i) => i + 2).filter((n) => n !== 57); // 2..99 except 57
       const lessonHtml = `<html><body><script>const items=${JSON.stringify(inLesson)};parent.postMessage({ type: "bonus_complete", right: 1, total: 1 }, "*");</script></body></html>`;
@@ -504,37 +523,85 @@ describe("bonus routes", () => {
       expect((await settle(get)).body).toMatchObject({ phase: "check", checkpoint: "day0", skill: "rounding", meter: { filled: 0, total: 5 } });
     });
   });
-  describe("the tutor picks her skills (BONUS-03)", () => {
-    const pick = (taught: string, control: string) => vi.fn(async () => ({ taught, control, why: "her chart shows it", usage: { inputTokens: 100, outputTokens: 50 } }));
+  // TUTOR-05 lab invariant: the checks were text only, so a child whose chart asks for read-aloud was measured on reading
+  // as much as on the skill. Logs showed nothing (she answered); the lab never asked how the question reached her.
+  describe("read-aloud on her checks (TUTOR-05)", () => {
+    const readingChart = (dyslexiaMode: boolean) => () => ({ identity: { displayName: "Kid" }, learningProfile: { readingProfile: { dyslexiaMode } } });
 
-    it("a new child: the tutor picks from her chart and the menu, then her day-0 checks are on those skills", async () => {
-      const pickSkills = pick("division-facts", "elapsed-time");
+    it("the check view says read it aloud only when her chart asks for it", async () => {
+      expect((await settle(start({ loadChart: readingChart(true) }).get)).body).toMatchObject({ phase: "check", readAloud: true });
+      expect((await settle(start({ loadChart: readingChart(false) }).get)).body.readAloud).toBeUndefined();
+      expect((await settle(start().get)).body.readAloud).toBeUndefined();
+    });
+
+    it("each answer records whether its question was read to her, and the check event counts them", async () => {
+      const { get, post, contextRoot } = start({ loadChart: readingChart(true), speak: vi.fn(async () => Buffer.from("mp3")) });
+      await settle(get);
+      const items = generateBlindCheck({ childId: "demo-child", skill: "rounding", checkpoint: "day0" }).items;
+      for (const [i, item] of items.entries()) {
+        if (i < 7) expect((await post("/api/bonus/demo-child/say", { text: item.prompt })).status).toBe(200);
+        // TUTOR-05 review: the page claims every question was read; only the 7 the narrator voiced count.
+        await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: item.id, response: "0", readAloud: true });
+      }
+      const check = readBonusState("demo-child", contextRoot).checks[0]!;
+      expect(check.answers.filter((a) => a.readAloud === true)).toHaveLength(7);
+      const taken = fs.readFileSync(path.join(contextRoot, "demo-child", "bonus", "events.ndjson"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((e) => e.type === "check_taken");
+      expect(taken.readAloud).toBe(7);
+    });
+
+    it("saves each question with her half-done answer, so a later change of questions never regrades it", async () => {
+      const { get, post, contextRoot } = start();
+      await settle(get);
+      const item = generateBlindCheck({ childId: "demo-child", skill: "rounding", checkpoint: "day0" }).items[0]!;
+      await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: item.id, response: "0" });
+      expect(readBonusState("demo-child", contextRoot).partial!.answers[0]).toMatchObject({ itemId: item.id, prompt: item.prompt });
+    });
+
+    it("a page that claims read-aloud for a child whose chart does not ask for it records nothing", async () => {
+      const { get, post, contextRoot } = start();
+      await settle(get);
+      const items = generateBlindCheck({ childId: "demo-child", skill: "rounding", checkpoint: "day0" }).items;
+      for (const item of items) await post("/api/bonus/demo-child/answer", { checkpoint: "day0", skill: "rounding", itemId: item.id, response: "0", readAloud: true });
+      const check = readBonusState("demo-child", contextRoot).checks[0]!;
+      expect(check.answers.some((a) => "readAloud" in a)).toBe(false);
+    });
+  });
+
+  describe("the tutor picks her skills (BONUS-03)", () => {
+    const pick = (taught: string) => vi.fn(async () => ({ taught, why: "her chart shows it", usage: { inputTokens: 100, outputTokens: 50 } }));
+
+    it("a new child: the tutor picks from her chart, its record of her and the menu, then her day-0 check is on that skill", async () => {
+      const pickSkills = pick("division-facts");
       const { get, post, deps, contextRoot } = start({ pickSkills });
       const first = await settle(get);
       expect(first.body).toMatchObject({ phase: "check", checkpoint: "day0", skill: "division-facts" });
       expect(pickSkills).toHaveBeenCalledTimes(1);
-      const asked = (pickSkills.mock.calls[0] as unknown as [{ childId: string; chart: unknown; menu: readonly string[] }])[0];
+      const asked = (pickSkills.mock.calls[0] as unknown as [{ childId: string; chart: unknown; menu: readonly string[]; record: unknown }])[0];
+      expect(asked.record).toEqual({ checks: [], passed: [] });
       expect(asked.childId).toBe("demo-child");
       expect(asked.chart).toMatchObject({ childVoice: { said: ["likes chess"] } });
       expect([...asked.menu].sort()).toEqual([...BLIND_CHECK_SKILLS].sort());
       expect(deps.deliver).not.toHaveBeenCalled();
       const state = readBonusState("demo-child", contextRoot);
-      expect(state.skills).toMatchObject({ taught: "division-facts", control: "elapsed-time", why: "her chart shows it" });
-      await answerDay0(post, get, ["division-facts", "elapsed-time"]);
+      expect(state.skills).toMatchObject({ taught: "division-facts", why: "her chart shows it" });
+      await answerDay0(post, get, ["division-facts"]);
       const ready = await settle(get);
       expect(ready.body.phase).toBe("ready");
-      expect(readBonusState("demo-child", contextRoot).cycle).toMatchObject({ taughtSkill: "division-facts", controlSkill: "elapsed-time" });
+      const cycle = readBonusState("demo-child", contextRoot).cycle!;
+      expect(cycle).toMatchObject({ taughtSkill: "division-facts" });
+      expect(cycle.controlSkill).toBeUndefined();
       expect((deps.deliver as ReturnType<typeof vi.fn>).mock.calls[0]![0]).toMatchObject({ skill: "division-facts" });
       const events = fs.readFileSync(path.join(contextRoot, "demo-child", "bonus", "events.ndjson"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-      expect(events[0]).toMatchObject({ type: "skills_picked", taught: "division-facts", control: "elapsed-time", why: "her chart shows it" });
+      expect(events[0]).toMatchObject({ type: "skills_picked", taught: "division-facts", why: "her chart shows it" });
+      expect(events[0].control).toBeUndefined();
       expect(typeof events[0].costUsd).toBe("number");
     });
 
-    it("an off-menu or same-skill pick is retried once, then shows not ready: no check, and never a silent fallback to rounding", async () => {
+    it("an off-menu pick is retried once, then shows not ready: no check, and never a silent fallback to rounding", async () => {
       const err = vi.spyOn(console, "error").mockImplementation(() => {});
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       try {
-        for (const bad of [pick("long-division", "rounding"), pick("rounding", "rounding")]) {
+        for (const bad of [pick("long-division"), pick("")]) {
           const { get, contextRoot } = start({ pickSkills: bad });
           expect((await settle(get)).body.phase).toBe("not-ready");
           expect(bad).toHaveBeenCalledTimes(2);
@@ -545,11 +612,12 @@ describe("bonus routes", () => {
     });
 
     it("an experiment that already started is never re-picked", async () => {
-      const pickSkills = pick("division-facts", "elapsed-time");
+      const pickSkills = pick("division-facts");
       const { get, post, contextRoot } = start({ pickSkills });
       const legacy = { ...readBonusState("demo-child", contextRoot), checks: [{ skill: "rounding" as const, checkpoint: "day0" as const, right: 3, total: 10, takenAt: "2026-12-09T17:00:00.000Z", answers: [] }] };
       writeBonusState(legacy, contextRoot);
-      expect((await get("/api/bonus/demo-child")).body).toMatchObject({ phase: "check", skill: "three-digit-subtraction" });
+      await settle(get);
+      expect(readBonusState("demo-child", contextRoot).cycle).toMatchObject({ taughtSkill: "rounding" });
       expect(pickSkills).not.toHaveBeenCalled();
       void post;
     });

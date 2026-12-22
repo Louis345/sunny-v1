@@ -9,6 +9,8 @@ import type { BonusPhase, BonusRecord, BonusState } from "./bonusPhase";
  * but it is NOT written to the learning cycle (no new canonical evidence type).
  */
 export type TransferAnswer = {
+  /** TUTOR-05 review: present only when her chart asks for read-aloud; true when the narrator voiced this question. */
+  readAloud?: boolean;
   itemId: string; rule: TransferRule; prompt: string; response: string; correct: boolean; answeredAt: string;
   assistance: "unassisted"; attempt: "first"; maker: "bonus-tutor"; homeworkId: string; provenance: "independent_transfer_check";
 };
@@ -103,7 +105,7 @@ export function startTransferCheck(state: BonusState, afterBonusId: string, seen
 }
 
 /** Saves one answer as she gives it (first try only); grades the check when every item has one. */
-export function answerTransferItem(state: BonusState, input: { checkId: string; itemId: string; response: string }, now: Date):
+export function answerTransferItem(state: BonusState, input: { checkId: string; itemId: string; response: string; readAloud?: boolean }, now: Date):
   | { ok: true; state: BonusState; record: TransferCheckRecord; finished: boolean }
   | { ok: false; error: "transfer_check_not_due" | "transfer_check_bad_item" | "transfer_check_already_answered" } {
   const focus = state.focus;
@@ -115,6 +117,7 @@ export function answerTransferItem(state: BonusState, input: { checkId: string; 
   const answer: TransferAnswer = {
     itemId: item.id, rule: item.rule, prompt: item.prompt, response: input.response, correct: gradeBlindAnswer(item, input.response), answeredAt: now.toISOString(),
     assistance: "unassisted", attempt: "first", maker: "bonus-tutor", homeworkId: record.homeworkId, provenance: "independent_transfer_check",
+    ...(typeof input.readAloud === "boolean" ? { readAloud: input.readAloud } : {}),
   };
   const answers = [...record.answers, answer];
   const finished = answers.length >= record.items.length;

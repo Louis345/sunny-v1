@@ -23,6 +23,8 @@ describe("which chart rows a tutor event becomes", () => {
   });
 
   it("a blind check keeps its skill, checkpoint and near and far scores", () => {
+    // TUTOR-05: how many questions were read to her goes into the chart with the check.
+    expect(tutorFacts({ at, type: "check_taken", skill: "rounding", checkpoint: "day0", right: 3, total: 10, nearRight: 2, farRight: 1, readAloud: 10 })[0].payload).toMatchObject({ readAloud: 10 });
     expect(tutorFacts({ at, type: "check_taken", skill: "rounding", checkpoint: "day7", right: 7, total: 10, nearRight: 5, farRight: 2 }))
       .toEqual([{ type: "tutor.check_taken", payload: { skill: "rounding", checkpoint: "day7", runId: "r1", kind: "blind", right: 7, total: 10, nearRight: 5, farRight: 2, outcome: null } }]);
   });
