@@ -24,6 +24,36 @@ export async function faceOffLine(childId: string, body: { companionId: string; 
   }
 }
 
+/** The level every companion speaks at (RMS, about -14 dB), and the most a quiet clip is turned up. */
+export const VOICE_TARGET = 0.2;
+const MOST_BOOST = 5;
+/** How much to turn this voice up to reach the one level, measured where she is speaking, not in her pauses. */
+export function voiceBoost(samples: Float32Array): number {
+  const block = 2400, levels: number[] = [];
+  for (let at = 0; at < samples.length; at += block) {
+    const end = Math.min(samples.length, at + block); let sum = 0;
+    for (let i = at; i < end; i++) sum += samples[i] * samples[i];
+    levels.push(sum / (end - at));
+  }
+  const floor = Math.max(0, ...levels) * 0.05, speaking = levels.filter((power) => power > floor);
+  if (!speaking.length) return 1;
+  return Math.min(MOST_BOOST, Math.max(1, VOICE_TARGET / Math.sqrt(speaking.reduce((sum, power) => sum + power, 0) / speaking.length)));
+}
+
+/** Her voice, louder and clearer: turned up to the one level, a little more presence, and a limiter so it never cracks. */
+export async function voiceChain(context: BaseAudioContext, audio: string): Promise<AudioNode> {
+  const gain = context.createGain(), presence = context.createBiquadFilter(), limiter = context.createDynamicsCompressor();
+  try {
+    const bytes = Uint8Array.from(atob(audio), (char) => char.charCodeAt(0));
+    gain.gain.value = voiceBoost((await context.decodeAudioData(bytes.buffer)).getChannelData(0));
+  } catch (error) { gain.gain.value = 1.6; console.warn(" 🎮 [arena] [voice] [not-measured] turned up by the usual amount", error); }
+  console.log(` 🎮 [arena] [voice] boost=${gain.gain.value.toFixed(2)}`);
+  presence.type = "peaking"; presence.frequency.value = 3000; presence.Q.value = 0.8; presence.gain.value = 3;
+  limiter.threshold.value = -6; limiter.knee.value = 3; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.12;
+  gain.connect(presence); presence.connect(limiter); limiter.connect(context.destination);
+  return gain;
+}
+
 /** Plays her line; `mouth` gets her voice level (0..1) about 20 times a second, then 0 when she stops. */
 export async function playLine(spoken: Line, mouth: (level: number) => void): Promise<void> {
   const audio = new Audio(`data:audio/mpeg;base64,${spoken.audio}`);
@@ -33,7 +63,8 @@ export async function playLine(spoken: Line, mouth: (level: number) => void): Pr
     if (!context) throw new Error("no audio context");
     void context.resume();
     const analyser = context.createAnalyser(); analyser.fftSize = 256;
-    context.createMediaElementSource(audio).connect(analyser); analyser.connect(context.destination);
+    const chain = await voiceChain(context, spoken.audio);
+    context.createMediaElementSource(audio).connect(analyser); analyser.connect(chain);
     const samples = new Uint8Array(analyser.fftSize);
     level = () => { analyser.getByteTimeDomainData(samples); let sum = 0; for (const v of samples) sum += (v - 128) * (v - 128); return Math.min(1, Math.sqrt(sum / samples.length) / 36); };
   } catch (error) { console.warn(" 🎮 [arena] [voice] [no-analyser] her mouth moves on a simple beat", error); }

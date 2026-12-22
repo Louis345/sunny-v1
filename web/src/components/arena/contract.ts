@@ -44,10 +44,11 @@ export type ArenaEvent =
 export type ShowSlot = string | { slot: "her" | "mystery"; from: string[] } | { slot: "planner"; event: string };
 
 /**
- * A show: its rounds in order, one star each, then its finale: the round where she asks up to `questions` questions about
- * herself, one star each. The finale is always held (2026-12-22: a show that stopped at three stars never reached it).
+ * A show: every round once, one star each, then its finale: she asks questions about herself, one star each, until one
+ * companion has filled `starsToWin`. At least one question is always asked (2026-12-22: a show that stopped early never
+ * reached her questions).
  */
-export type ArenaShow = { id: string; name: string; events: ShowSlot[]; finale: string; questions: number; opening: boolean; closing: boolean };
+export type ArenaShow = { id: string; name: string; events: ShowSlot[]; finale: string; starsToWin: number; opening: boolean; closing: boolean };
 
 /** A look for the Arena: colours only, so a new theme is a new file. */
 export type ArenaSkin = { id: string; name: string; sky: number; fog: number; floor: number; ring: number; crowd: number; screen: string; bloom: number };
@@ -76,6 +77,7 @@ export async function resolveShowSlot(slot: ShowSlot, events: ReadonlyMap<string
   if (slot.slot === "planner") { const event = events.get(slot.event); return event && !used.has(event.id) ? { event, chosenBy: "the Planner" } : null; }
   const pool = slot.from.map((id) => events.get(id)).filter((event): event is ArenaEvent => Boolean(event) && !used.has(event!.id));
   if (!pool.length) return null;
+  if (pool.length === 1) return { event: pool[0], chosenBy: "the show" }; // one left: nothing to pick
   return slot.slot === "her" ? { event: await pick.her(pool), chosenBy: "her" } : { event: await pick.chance(pool), chosenBy: "chance" };
 }
 
@@ -83,8 +85,7 @@ export async function resolveShowSlot(slot: ShowSlot, events: ReadonlyMap<string
 export type ShowHooks = {
   api: ArenaApi;
   pick: { her(pool: ArenaEvent[]): Promise<ArenaEvent>; chance(pool: ArenaEvent[]): Promise<ArenaEvent> };
-  /** A round begins. `left`: how many questions she still has, in the finale. */
-  begin(event: ArenaEvent, chosenBy: string, left?: number): Promise<void>;
+  begin(event: ArenaEvent, chosenBy: string): Promise<void>;
   judge(): Promise<SideId>;
   star(winner: SideId, stars: Record<SideId, number>, event: ArenaEvent, decidedBy: "page" | "her"): Promise<void>;
   skipped(event: ArenaEvent): void;
@@ -92,15 +93,17 @@ export type ShowHooks = {
   finale(): Promise<void>;
 };
 
-/** The whole show: every round, then her questions about herself. Returns the stars. */
+/** The whole show: every round, then her questions about herself until one has filled her stars. Returns the stars. */
 export async function playShow(show: ArenaShow, events: ReadonlyMap<string, ArenaEvent>, stage: ShowHooks): Promise<Record<SideId, number>> {
   const stars: Record<SideId, number> = { L: 0, R: 0 }, used = new Set<string>();
+  const won = () => Math.max(stars.L, stars.R) >= show.starsToWin;
   let played = 0;
-  const round = async (event: ArenaEvent, chosenBy: string, left?: number): Promise<boolean> => {
-    await stage.begin(event, chosenBy, left);
+  const round = async (event: ArenaEvent, chosenBy: string): Promise<boolean> => {
+    await stage.begin(event, chosenBy);
     const decided = await runEvent(event, stage.api, played);
     if (decided === "skip") { stage.skipped(event); return false; }
     played += 1;
+    if (won()) return true; // her stars are already full: no star is given that cannot count
     const winner = decided ?? await stage.judge();
     stars[winner] += 1;
     await stage.star(winner, { ...stars }, event, decided ? "page" : "her");
@@ -115,6 +118,7 @@ export async function playShow(show: ArenaShow, events: ReadonlyMap<string, Aren
   const last = events.get(show.finale);
   if (!last) throw new Error(`unknown finale ${show.finale}`);
   await stage.finale();
-  for (let asked = 0; asked < show.questions; asked++) if (!await round(last, "the show", show.questions - asked)) break; // she has no more to ask
+  const most = 2 * (show.starsToWin - 1) + 1; // Law 2: by then one of the two has filled her stars
+  for (let asked = 0; asked < most; asked++) if (!await round(last, "the show") || won()) break; // or she has no more to ask
   return stars;
 }

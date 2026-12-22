@@ -64,7 +64,7 @@ const HUD = `
 .ar-side.L{left:27%}.ar-side.R{left:73%}
 .ar-side b{display:inline-block;font-size:2.5vmin;background:rgba(10,6,24,.72);padding:.4vmin 1.6vmin;border-radius:2vmin}
 .ar-side.won b:before{content:"👑 "}
-.ar-stars{font-size:3.6vmin;white-space:nowrap;color:rgba(255,255,255,.45);text-shadow:0 .3vmin .8vmin rgba(0,0,0,.6)}
+.ar-stars{font-size:4.4vmin;white-space:nowrap;color:rgba(255,255,255,.45);text-shadow:0 .3vmin .8vmin rgba(0,0,0,.6)}
 .ar-stars i{font-style:normal;display:inline-block;transition:transform .4s,color .4s}.ar-stars i.on{color:#ffd23f;transform:scale(1.25)}
 .ar-give{display:none;margin:1vmin auto 0;width:11vmin;height:11vmin;border-radius:50%;border:.7vmin solid #fff;background:#ffd23f;font-size:5.5vmin;cursor:pointer;box-shadow:0 1vmin 3vmin rgba(0,0,0,.45);animation:ar-bob 1.4s ease-in-out infinite}
 .ar.judging .ar-give{display:block}
@@ -246,7 +246,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
 
   // ------------------------------------------------------------ her judge seat and the stars
   const sideEl = (side: SideId) => el(`.ar-side.${side}`);
-  (["L", "R"] as SideId[]).forEach((side) => { sideEl(side).querySelector("b")!.textContent = actors[side].who.name; sideEl(side).querySelector(".ar-stars")!.innerHTML = "<i>★</i>".repeat(show.events.length + show.questions); });
+  (["L", "R"] as SideId[]).forEach((side) => { sideEl(side).querySelector("b")!.textContent = actors[side].who.name; sideEl(side).querySelector(".ar-stars")!.innerHTML = "<i>★</i>".repeat(show.starsToWin); });
   el<HTMLButtonElement>(".ar-home").onclick = () => options.onLeave();
   const caption = (who: string, text: string) => { const cap = el(".ar-cap"); cap.textContent = ""; if (!text || !options.captions) return; if (who) { const b = document.createElement("b"); b.textContent = `${who}: `; cap.appendChild(b); } cap.appendChild(document.createTextNode(text)); };
   navigator.mediaDevices?.getUserMedia({ video: { width: 320, height: 320 } })
@@ -316,10 +316,10 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   };
   const stars = await playShow(show, EVENTS, {
     api, judge, pick: { her: pickCard, chance: drawMystery },
-    begin: async (event, chosenBy, left) => {
+    begin: async (event, chosenBy) => {
       log("event", `start id=${event.id} kind=${event.kind} chosenBy=${chosenBy}`);
       options.note(`${event.name}, chosen by ${chosenBy}. (${event.serves})`);
-      drawScreen(left ? `${event.icon}${"❓".repeat(left)}` : event.icon, event.name); await wait(1.2);
+      drawScreen(event.id === show.finale ? `${event.icon}❓` : event.icon, event.name); await wait(1.2);
     },
     skipped: (event) => { caption("", ""); log("event", `skipped id=${event.id} reason=could_not_be_held`); },
     star: async (winner, now, event, decidedBy) => {

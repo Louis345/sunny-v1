@@ -5,10 +5,11 @@
     "why-pick-me",
     { "slot": "planner", "event": "teach-me" },
     { "slot": "her", "from": ["japanese", "dance-off", "swim-race"] },
-    { "slot": "mystery", "from": ["japanese", "dance-off", "swim-race"] }
+    { "slot": "her", "from": ["japanese", "dance-off", "swim-race"] },
+    { "slot": "her", "from": ["japanese", "dance-off", "swim-race"] }
   ],
   "finale": "who-knows-me",
-  "questions": 3,
+  "starsToWin": 5,
   "opening": true,
   "closing": true
 }

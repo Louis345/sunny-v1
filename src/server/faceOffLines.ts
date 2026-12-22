@@ -43,7 +43,7 @@ export function faceOffFacts(moment: FaceOffMoment, context: FaceOffLineContext)
     case "answer":
       return context.question?.trim() ? `${setting} This is the last round: Who knows her best? She asks questions about herself and gives a star to the one who knew her better. She asked: ${quoted(context.question)} What you know about her is above. If the answer is not there, you do not know it, and she will notice a made-up answer.` : null;
     case "invite":
-      return `${setting} The last round is starting: Who knows her best? She may ask up to three questions about herself, like what she loves or what she is good at. You both answer, and each time she gives a star to the one who knew her better. She taps the microphone and asks. She does not read this anywhere: you are the one who tells her how it works.`;
+      return `${setting} The last round is starting: Who knows her best? She asks questions about herself, like what she loves or what she is good at. You both answer, and each time she gives a star to the one who knew her better. The first of you to fill five stars wins. She taps the microphone and asks. She does not read this anywhere: you are the one who tells her how it works.`;
     case "won":
     case "lost": {
       const stars = context.stars ?? { mine: 0, theirs: 0 }, score = `She gave you ${starWord(stars.mine)} and ${opponentName} ${stars.theirs}.`;

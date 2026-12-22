@@ -43,6 +43,7 @@ describe("the facts a companion is handed in a face-off", () => {
 
   it("invite: she is told how the last round works, so a child who does not read knows what to do", () => {
     expect(facts("invite")).toMatch(/questions about herself/i);
+    expect(facts("invite")).toMatch(/five stars/i);
   });
 
   it("the result: the stars, who is her companion now, and that it is not forever", () => {
