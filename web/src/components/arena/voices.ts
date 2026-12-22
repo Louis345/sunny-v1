@@ -42,7 +42,7 @@ export function voiceBoost(samples: Float32Array): number {
 
 /** Her voice, louder and clearer: turned up to the one level, a little more presence, and a limiter so it never cracks. */
 export async function voiceChain(context: BaseAudioContext, audio: string): Promise<AudioNode> {
-  const gain = context.createGain(), presence = context.createBiquadFilter(), limiter = context.createDynamicsCompressor();
+  const gain = context.createGain(), presence = context.createBiquadFilter(), limiter = context.createDynamicsCompressor(), trim = context.createGain();
   try {
     const bytes = Uint8Array.from(atob(audio), (char) => char.charCodeAt(0));
     gain.gain.value = voiceBoost((await context.decodeAudioData(bytes.buffer)).getChannelData(0));
@@ -50,7 +50,7 @@ export async function voiceChain(context: BaseAudioContext, audio: string): Prom
   console.log(` 🎮 [arena] [voice] boost=${gain.gain.value.toFixed(2)}`);
   presence.type = "peaking"; presence.frequency.value = 3000; presence.Q.value = 0.8; presence.gain.value = 3;
   limiter.threshold.value = -6; limiter.knee.value = 3; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.12;
-  gain.connect(presence); presence.connect(limiter); limiter.connect(context.destination);
+  gain.connect(presence); presence.connect(limiter); limiter.connect(trim); trim.gain.value = 0.9; trim.connect(context.destination); // the limiter adds level of its own
   return gain;
 }
 
