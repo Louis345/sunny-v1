@@ -16,6 +16,7 @@ import { registerBonusRoutes } from "./bonus/bonusRoutes";
 import { handleWsConnection } from "./server/ws-handler";
 import { openKioskCharts } from "./chart/kioskLifecycle";
 import { endActiveVoiceSessions } from "./server/voice-session-registry";
+import { saveAllOpenTries } from "./server/openTriesAtSessionEnd";
 import { setupWardrobeAssetRoute } from "./server/wardrobeAssetRoute";
 import { requiredSettingsReport } from "./server/requiredSettings";
 import { installServerLogFile } from "./server/serverLogFile";
@@ -117,6 +118,7 @@ async function shutdown(signal: string): Promise<void> {
 
   let exitCode = 0;
   try {
+    saveAllOpenTries(`shutdown-${Date.now()}`); // first: the launcher force-kills a slow shutdown after seconds
     await endActiveVoiceSessions();
     wss.close();
     httpServer.close();

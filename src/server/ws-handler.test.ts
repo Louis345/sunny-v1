@@ -24,8 +24,13 @@ vi.mock("./session-manager", () => ({
     setCompanionPresence: setCompanionPresenceMock,
     recordDebugEvent: vi.fn(),
     chartChildId: "ila",
+    sessionId: "session-1",
   })),
 }));
+
+const saveNowMock = vi.fn();
+const saveUnlessBackMock = vi.fn();
+vi.mock("./openTriesAtSessionEnd", () => ({ saveOpenTriesNow: (...args: unknown[]) => saveNowMock(...args), saveOpenTriesUnlessSheReturns: (...args: unknown[]) => saveUnlessBackMock(...args) }));
 
 vi.mock("../profiles/childChart", () => ({
   getChildChart: (...args: unknown[]) => getChildChartMock(...args),
@@ -309,5 +314,24 @@ describe("ws handler", () => {
       code: "voice_connection_unavailable",
       message: "Voice connection is having trouble. You can still type.",
     });
+  });
+
+  // The wiring for mathLeftEarly.test.ts (2026-12-21): both ways a session ends hand over the answers of a game left open.
+  it("saves a game left open before a session ends, and waits when only the connection dropped", async () => {
+    const order: string[] = [];
+    endMock.mockImplementation(async () => { order.push("end"); });
+    saveNowMock.mockImplementation(() => { order.push("save"); });
+    const ended = new FakeWs();
+    handleWsConnection(ended as never, req() as never);
+    await sendJson(ended, { type: "start_session", child: "Ila" });
+    await sendJson(ended, { type: "end_session" });
+    expect(saveNowMock).toHaveBeenCalledWith("ila", "session-1");
+    expect(order).toEqual(["save", "end"]); // the scorecard, written as it ends, counts them
+    const dropped = new FakeWs();
+    handleWsConnection(dropped as never, req() as never);
+    await sendJson(dropped, { type: "start_session", child: "Ila" });
+    dropped.emit("close");
+    await vi.waitFor(() => expect(saveUnlessBackMock).toHaveBeenCalledWith("ila", "session-1"));
+    expect(saveNowMock).toHaveBeenCalledTimes(1);
   });
 });

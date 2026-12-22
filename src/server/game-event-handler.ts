@@ -279,10 +279,17 @@ export function flushPendingRoundCompleteForSession(s: SM): void {
   s.handleGameEvent(ev, true);
 }
 
-function saveMathTriesLeftOpen(childId: string, nodeId: string, launchToken: unknown): void {
+/** The math week that owns this game, whichever homework her chart has open: she may have changed subject since. */
+function mathWeekOwning(childId: string, nodeId: string): LearningCycleRecordV2 | null {
+  const chart = getChildChart(childId), active = chart.homework?.activeByDomain?.math?.homeworkId;
+  return [chart.learningCycle, active ? getLearningCycle(childId, active) : null]
+    .find(cycle => cycle?.domain === "math" && cycle.nodes.some(node => node.nodeId === nodeId)) ?? null;
+}
+
+export function saveMathTriesLeftOpen(childId: string, nodeId: string, launchToken: unknown): void {
   try {
-    const cycle = getChildChart(childId).learningCycle;
-    if (!cycle || cycle.domain !== "math") return;
+    const cycle = mathWeekOwning(childId, nodeId);
+    if (!cycle) return; // Spelling saves each answer as she types it.
     const tries = takeServerTries(childId, nodeId, { unfinishedOnly: true });
     if (!tries.size) return;
     const launch = typeof launchToken === "string" && launchToken.trim() ? launchToken.trim() : `closed-${Date.now()}`;
