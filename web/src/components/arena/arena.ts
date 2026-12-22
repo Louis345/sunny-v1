@@ -73,7 +73,7 @@ const HUD = `
 .ar-cap:empty{display:none}.ar-cap b{color:#ffd23f}
 .ar-ask{position:absolute;left:50%;top:62vh;transform:translateX(-50%);display:none;gap:1vmin}
 .ar-ask.on{display:flex}.ar-ask input{display:none;width:44vmin;font-size:2.4vmin;padding:1.2vmin 1.6vmin;border-radius:2vmin;border:0}
-.ar-ask.typed input{display:block}.ar-ask .ar-done{background:#fff7e0}
+.ar-ask.typed input{display:block}.ar-ask .ar-done{background:#3fb24f;color:#fff}
 .ar-ask button{width:13vmin;height:13vmin;border-radius:50%;border:.7vmin solid #fff;background:#ffd23f;font-size:6.5vmin;cursor:pointer;box-shadow:0 1vmin 3vmin rgba(0,0,0,.45)}
 .ar-ask.hearing button{background:#ff7aa8;animation:ar-bob .7s ease-in-out infinite}
 .ar-home{position:absolute;left:2vmin;top:2vmin;width:9vmin;height:9vmin;border-radius:50%;border:.5vmin solid #fff;background:rgba(10,6,24,.6);font-size:4.6vmin;cursor:pointer}
