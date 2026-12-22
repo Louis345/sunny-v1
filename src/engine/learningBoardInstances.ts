@@ -287,6 +287,11 @@ export function successorPreparationStatus(cycle: LearningCycleRecordV2): { upda
     const since = evaluatingSince(cycle.decisionHistory.length) ?? cycle.createdAt;
     return { updatedAt: since, startedAt: since, phase: "successor_preparing", nodes: [] };
   }
+  // Every stop played and the next decision blocked: nothing new is ready, so the played board is never offered again (2026-12-21).
+  if (latest?.publishedAt && cycle.lifecycle === "blocked" && latest.nodeIds.length > 0 && latest.nodeIds.every(id => cycle.nodes.find(node => node.nodeId === id)?.state === "completed")) {
+    const since = evaluatingSince(cycle.decisionHistory.length) ?? cycle.createdAt;
+    return { updatedAt: since, startedAt: since, phase: "needs_attention", nodes: [] };
+  }
   if (!latest || latest.kind !== "successor") return undefined;
   const decision = cycle.decisionHistory.findIndex((entry) => entry.decisionId === latest.plannerDecisionId);
   const decidedAt = (decision >= 0 ? evaluatingSince(decision) ?? cycle.decisionHistory[decision]!.createdAt : undefined) ?? cycle.createdAt;
