@@ -49,6 +49,8 @@ export type PaperReading = {
   modelId: string;
   /** What the page itself looks like, whatever the file is called. */
   paperKind?: PaperKind | "unsure"; paperSubject?: (typeof SUBJECTS)[number] | "unsure";
+  /** The readers did not settle whose name is on it; not the same as no name. */
+  nameUnclear?: boolean;
   /** Where the readers could not agree (schoolPaperCheck.ts). A paper with a doubt is not filed until a parent picks. */
   doubts?: Doubt[];
 };
@@ -298,15 +300,15 @@ function firstTries(opts: SortOptions, hash: string): boolean {
 
 export const CHECKED_FOLDER = "Checked by parent";
 export type ChildFrom = "name_on_paper" | "parent_checked" | "file_name";
-/** Never guess the child: a name on the paper must be hers and not her sister's. A paper with no name is filed only
- * after a parent moves it into "Checked by parent" (owner 2026-12-08); newsletters carry no child's name. */
+/** Never guess the child: a name on the paper must be hers and not her sister's. A paper with no name is hers when the
+ * file name says so (owner 2026-12-21); one whose name is unclear waits for a parent. */
 function whoseIs(paper: PaperName, reading: PaperReading, children: string[], parentChecked: boolean): { problem: string; ask?: true } | { childFrom: ChildFrom } {
   if (!reading.readable) return { problem: `Sunny could not read this paper${reading.unreadableReason ? `: ${reading.unreadableReason.replace(/\.$/, "")}` : ""}.` };
   const written = reading.nameOnPaper?.trim();
   if (!written) {
-    if (paper.kind === "newsletter") return { childFrom: "file_name" };
     if (parentChecked) return { childFrom: "parent_checked" };
-    return { problem: `There is no child's name on this paper; if it is ${display(paper.child)}'s, move it into the "${CHECKED_FOLDER}" folder.`, ask: true };
+    if (!reading.nameUnclear || paper.kind === "newsletter") return { childFrom: "file_name" };
+    return { problem: `Sunny is not sure whose name is on this paper; if it is ${display(paper.child)}'s, move it into the "${CHECKED_FOLDER}" folder.`, ask: true };
   }
   const words = written.toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const others = children.filter(c => c !== paper.child && words.includes(c.toLowerCase()));

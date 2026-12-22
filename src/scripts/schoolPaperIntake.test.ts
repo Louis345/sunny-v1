@@ -180,6 +180,30 @@ it("readings that never agree write nothing and start nothing until the parent p
   expect(fs.readdirSync(s.inbox)).toEqual([]);
 });
 
+// Owner 2026-12-21: many sheets have a blank name line, so the file name is enough, and the message says that is what was used.
+it("a paper with no name goes to the child in the file name, and the message says so", async () => {
+  const s = lab({ reader: says(list({ nameOnPaper: null })) });
+  s.drop("2030-04-08 Ada spelling.pdf");
+  await s.run();
+  expect(s.questions().filter(q => q.kind === "child")).toEqual([]);
+  expect(s.rows("ada")[0]!.payload).toMatchObject({ childFrom: "file_name" });
+  expect(s.rows("bea")).toEqual([]);
+  expect(s.started[0]).toMatchObject({ childId: "ada" });
+  expect(s.sent.join("\n")).toMatch(/no name on it.*file name/i);
+});
+
+it("no name is not the same as an unclear name: when any reader saw her sister's name, or no two agree, Sunny still asks", async () => {
+  for (const [first, second, third] of [[null, "Bea", null], ["Ada", "Bea", null]] as const) {
+    const s = lab({ reader: doubleCheckedReader(says(list({ nameOnPaper: first })), says(list({ nameOnPaper: second })), says(list({ nameOnPaper: third }))) });
+    s.drop("2030-04-08 Ada spelling.pdf");
+    await s.run();
+    expect([...s.rows("ada"), ...s.rows("bea")]).toEqual([]);
+    expect(s.started).toEqual([]);
+    expect(s.questions()).toEqual([expect.objectContaining({ kind: "child", text: expect.stringMatching(/not sure/i) })]);
+    fs.rmSync(root, { recursive: true, force: true }); fs.mkdirSync(root);
+  }
+});
+
 it("the other child's name on the paper is a question, and nothing is written to either chart before the answer", async () => {
   const s = lab({ reader: says(list({ nameOnPaper: "Bea" })) });
   s.drop("2030-04-08 Ada spelling.pdf");

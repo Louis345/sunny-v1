@@ -13,6 +13,8 @@ tests: `src/scripts/schoolPaperSorter.test.ts`.
   numbers in each problem, the test dates, the score and the name (`schoolPaperCheck.ts`). They differ, or one found nothing:
   Opus 5.5 reads it alone, and two matching readings win. No match: nothing is filed until a parent picks a reading.
   Models: `SUNNY_PAPER_READER_MODEL`, `SUNNY_PAPER_SECOND_MODEL`, `SUNNY_PAPER_REFEREE_MODEL`.
+- **Whose it is:** the name on the paper. No name on it: the child in the file name, and the message says so (owner, 2026-12-21). The other
+  child's name, or readers who do not agree about the name: a parent is asked.
 - **Test date:** from that child's own papers, saved as `extracted`, never as a parent's. A newer paper moves it; a date a parent
   gave is only changed by a parent. With none, the intake's guess (next Friday) stands and a parent is asked.
 - **Starting:** math and spelling homework and reviews scanned in the last 7 days start through the existing intakes, when the kiosk
@@ -35,7 +37,7 @@ Sunny/
   Sunny Inbox/        the parent drops papers here
   Sunny Library/<Child>/<Math|Spelling|Reading and writing|School news|Report cards and conferences|Other>/
   Needs a look/       anything unclear, with a one-sentence .txt saying why
-  Checked by parent/  a paper with no name on it, moved here by a parent who confirmed whose it is
+  Checked by parent/  a paper whose name is unclear, moved here by a parent who confirmed whose it is
   How to add papers.txt   the naming contract the parent was given
 ```
 
@@ -53,11 +55,11 @@ with that name is many photos of one paper.
    2026-12-08: cheapest setup first, verify later) reads the name, questions, codes, marks and dates, and transcribes
    only pages OCR could not read. Every row names what read it (`modelId`: `apple-vision-ocr` or the model id), so a
    stronger model can re-read any paper later and show where they disagree.
-   The name written on the paper must be the child in the file name and not her sister; no name, another name, an
-   unreadable paper, or a reader failure → `Needs a look`. Newsletters carry no child's name and are accepted.
-   A paper with no name (a blank "Name" line, an online test) is parked with a note saying to move it into
+   The name written on the paper must be the child in the file name and not her sister; another name, an unclear
+   name, an unreadable paper, or a reader failure → `Needs a look`. A paper with no name (a blank "Name" line, an online
+   test, a newsletter) is filed for the child in the file name. An unclear one is parked with a note saying to move it into
    `Checked by parent` if it is hers; from there it is filed, and `document.ingested.childFrom` records
-   `parent_checked` (otherwise `name_on_paper`, or `file_name` for a newsletter). A paper in that folder that shows
+   `parent_checked` (otherwise `name_on_paper`, or `file_name` when there is no name on it). A paper in that folder that shows
    her sister's name is still parked.
 5. Backs up her chart (`~/SunnyData/backups/paper-sorter-<child>-<time>.db`, kept 30 days).
 6. Keeps the original by fingerprint in `~/SunnyData/documents/<child>/<sha256>.<ext>` (a photo folder keeps each photo

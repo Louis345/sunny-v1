@@ -25,7 +25,9 @@ export type IntakeOptions = Omit<SortOptions, "answered" | "source"> & {
   setTestDate: (childId: string, homeworkId: string, testDate: string, by: "paper" | "parent") => void;
   send: (text: string) => Promise<void>; link?: string | null;
 };
-type Start = { id: string; childId: string; subject: Subject; sourceFile: string; testDate: string | null; dateFrom: string | null; words: string[]; count: number; tries: number };
+type Start = { id: string; childId: string; subject: Subject; sourceFile: string; testDate: string | null; dateFrom: string | null; words: string[]; count: number; tries: number; unnamed?: boolean };
+/** The one thing that could be wrong and nothing on the page can show it, so the message says it. */
+const NO_NAME = "There is no name on it, so I went by the file name.";
 const FRESH_DAYS = 7, DATE_AHEAD_DAYS = 21, MAX_TRIES = 3;
 
 const log = (action: string, result: string, detail: string) => console.log(` 🎮 [paper-intake] [${action}] [${result}] ${detail}`);
@@ -91,7 +93,7 @@ export async function runPaperIntake(opts: IntakeOptions): Promise<{ results: So
       if (!result.ask) { tell(dataDir, now, `"${result.item}" needs a look: ${result.reason}`, true); continue; }
       const { why, text, paper, reading, childFrom } = result.ask;
       const base = { child: paper.child, item: result.parkedAt ?? null };
-      if (why === "child") ask(dataDir, now, result.parkedAt!, { ...base, kind: "child", text: `Whose paper is "${result.item}"? ${/no child's name/.test(text) ? "There is no name on it." : text}`,
+      if (why === "child") ask(dataDir, now, result.parkedAt!, { ...base, kind: "child", text: `Whose paper is "${result.item}"? ${reading.nameUnclear ? "I am not sure whose name is on it." : text}`,
         options: [...opts.children.map(id => ({ id, label: name(id) })), { id: "neither", label: "Neither" }], data: { paper, reading } });
       else ask(dataDir, now, `${result.parkedAt}|${text}`, { ...base, kind: "reading", text: `${name(paper.child)}'s paper "${result.item}": ${text === "only" ? "only one reader could read it. Is this right" : `which ${text} reading is right`}?`,
         options: [...reading.doubts![0]!.options.map((o, i) => ({ id: String(i), label: o.label })), { id: "neither", label: "None of these" }], data: { paper, reading, childFrom } });
@@ -102,6 +104,7 @@ export async function runPaperIntake(opts: IntakeOptions): Promise<{ results: So
     const paper = result.paper!, reading = result.reading!, child = paper.child, current = opts.homeworkNow(child);
     const what = `${name(child)}'s ${[paper.subject, paper.kind === "other" ? paper.label ?? "paper" : paper.kind].filter(Boolean).join(" ")}`;
     const lines: string[] = [];
+    const unnamed = paper.kind !== "newsletter" && result.rows?.[0]?.payload.childFrom === "file_name";
     // A date on any of her papers moves her current homework's test, unless a parent gave that date.
     if (paper.kind !== "test") for (const subject of ["math", "spelling"] as const) {
       const lane = current[subject], date = nextTest(reading.dates, subject, today);
@@ -126,14 +129,14 @@ export async function runPaperIntake(opts: IntakeOptions): Promise<{ results: So
       else if (daysFrom(paper.date, today) > FRESH_DAYS) lines.push("It is more than a week old, so no new board.");
       else {
         const date = findTestDate(result, subject, opts, today);
-        start = { id: result.documentId!, childId: child, subject, sourceFile: file, testDate: date?.date ?? null, dateFrom: date?.from ?? null, words, count: reading.questions.length, tries: 0 };
+        start = { id: result.documentId!, childId: child, subject, sourceFile: file, testDate: date?.date ?? null, dateFrom: date?.from ?? null, words, count: reading.questions.length, tries: 0, ...(unnamed ? { unnamed } : {}) };
       }
     }
-    if (!start) { tell(dataDir, now, [`${what} is filed.`, ...lines, ...(result.note ? [result.note] : [])].join(" ")); continue; }
+    if (!start) { tell(dataDir, now, [`${what} is filed.`, ...(unnamed ? [NO_NAME] : []), ...lines, ...(result.note ? [result.note] : [])].join(" ")); continue; }
     if (lines.length) tell(dataDir, now, lines.join(" "));
     const busy = current[start.subject], queued = starts.some(s => s.childId === child && s.subject === start!.subject);
     if (queued || (busy?.testDate && busy.testDate >= today)) ask(dataDir, now, start.id, { kind: "replace", child, item: result.keptAt ?? null,
-      text: `${what} came in, but she already has ${start.subject} homework${busy?.testDate ? ` for a test on ${nice(busy.testDate)}` : ""}. Switch her to the new one?`,
+      text: `${what} came in${unnamed ? " (no name on it; the file name says it is hers)" : ""}, but she already has ${start.subject} homework${busy?.testDate ? ` for a test on ${nice(busy.testDate)}` : ""}. Switch her to the new one?`,
       options: [{ id: "yes", label: "Switch" }, { id: "no", label: "Keep the current one" }], data: { start } });
     else queue(start);
   }
@@ -147,7 +150,7 @@ export async function runPaperIntake(opts: IntakeOptions): Promise<{ results: So
       starts = starts.filter(s => s.id !== start.id); save();
       log("start", "ok", `child=${start.childId} homework=${homeworkId}`);
       const size = start.subject === "spelling" ? `${start.words.length} words` : `${start.count} problems`;
-      tell(dataDir, now, `${what} is in: ${size}${start.testDate ? `, test ${nice(start.testDate)} (from ${start.dateFrom})` : ""}. Her board is on its way.`);
+      tell(dataDir, now, `${what} is in: ${size}${start.testDate ? `, test ${nice(start.testDate)} (from ${start.dateFrom})` : ""}. ${start.unnamed ? `${NO_NAME} ` : ""}Her board is on its way.`);
       if (!start.testDate) {
         const guess = opts.homeworkNow(start.childId)[start.subject]?.testDate;
         ask(dataDir, now, homeworkId, { kind: "test-date", child: start.childId, item: start.sourceFile, askDate: true, text: `When is ${name(start.childId)}'s ${start.subject} test? None of her papers say${guess ? `, so I am using ${nice(guess)}` : ""}.`,

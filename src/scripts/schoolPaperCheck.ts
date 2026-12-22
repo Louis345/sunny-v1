@@ -54,7 +54,10 @@ export function doubleCheckedReader(first: PaperReader, second: PaperReader, ref
     const result: PaperReading = { ...readings[0]!, modelId: readings[0]!.modelId, doubts: [] };
     const alone = readings.length === 1;
     if (!alone) {
-      result.nameOnPaper = shared(readings, whose)?.nameOnPaper ?? null;
+      const named = shared(readings, whose), own = input.paper.child.toLowerCase();
+      result.nameOnPaper = named?.nameOnPaper?.trim() || null;
+      // No name leaves it to the file name, so it must really be no name: not readers who differ, and nobody who saw her sister's.
+      if (!named || (!result.nameOnPaper && readings.some(r => whose(r).split("+").some(seen => seen.toLowerCase() !== own && input.childNames.includes(seen))))) result.nameUnclear = true;
       result.paperKind = shared(readings, r => r.paperKind ?? "unsure")?.paperKind ?? "unsure";
       result.paperSubject = shared(readings, r => r.paperSubject ?? "unsure")?.paperSubject ?? "unsure";
       const legible = shared(readings, r => String(r.readable)); if (legible) { result.readable = legible.readable; result.unreadableReason = legible.unreadableReason; }
