@@ -28,8 +28,9 @@ describe("bonusPhase", () => {
   it("asks for the day-0 checks first, once her skills are picked", () => {
     const picked: BonusState = { ...empty, skills: { taught: "rounding", control: "three-digit-subtraction", why: "w", pickedAt: now.toISOString() } };
     expect(bonusPhase(picked, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "rounding" });
-    const half: BonusState = { ...picked, checks: [{ skill: "rounding", checkpoint: "day0", right: 2, total: 10, takenAt: now.toISOString(), answers: [] }] };
-    expect(bonusPhase(half, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "three-digit-subtraction" });
+    // TUTOR-05: the untaught comparison is retired, so her day-0 check on the taught skill is the only one.
+    const done: BonusState = { ...picked, checks: [{ skill: "rounding", checkpoint: "day0", right: 2, total: 10, takenAt: now.toISOString(), answers: [] }] };
+    expect(bonusPhase(done, now).phase).toBe("needs-tutor");
   });
 
   it("builds the first bonus once both day-0 checks are in", () => {
@@ -106,11 +107,11 @@ describe("which skills her checks are on (BONUS-03)", () => {
     expect(bonusSkills(empty)).toBeNull();
   });
 
-  it("once picked, her day-0 checks are on the taught skill, then the comparison skill", () => {
+  it("once picked, her day-0 check is on the taught skill, and an old pick's comparison skill gets none (TUTOR-05)", () => {
     const state: BonusState = { ...empty, skills: picked };
     expect(bonusPhase(state, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "division-facts" });
-    const half: BonusState = { ...state, checks: [{ skill: "division-facts", checkpoint: "day0", right: 2, total: 10, takenAt: now.toISOString(), answers: [] }] };
-    expect(bonusPhase(half, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "elapsed-time" });
+    const done: BonusState = { ...state, checks: [{ skill: "division-facts", checkpoint: "day0", right: 2, total: 10, takenAt: now.toISOString(), answers: [] }] };
+    expect(bonusPhase(done, now).phase).toBe("needs-tutor");
   });
 
   it("never asks a check on a skill that was not picked", () => {
@@ -126,6 +127,6 @@ describe("which skills her checks are on (BONUS-03)", () => {
     const checksOnly: BonusState = { ...withCycle(now), cycle: null, plan: null };
     expect(bonusSkills(checksOnly)).toMatchObject({ taught: "rounding", control: "three-digit-subtraction" });
     const halfOld: BonusState = { ...empty, checks: [{ skill: "rounding", checkpoint: "day0", right: 2, total: 10, takenAt: now.toISOString(), answers: [] }] };
-    expect(bonusPhase(halfOld, now)).toMatchObject({ phase: "check", checkpoint: "day0", skill: "three-digit-subtraction" });
+    expect(bonusPhase(halfOld, now).phase).toBe("needs-tutor");
   });
 });

@@ -1,3 +1,15 @@
+## 2026-12-21 — A ready board hid behind the "building" screen after a subject switch (fixed: `fix/ready-board-opens`)
+
+A child finished a board in one subject and opened the other subject's door. That board had been ready for hours, but the
+kiosk showed "building" and never let her in. The page remembered one finished board for the whole kiosk, not per homework,
+and stopped asking the server for status because the board on screen was already built.
+- **Why a human caught it:** she was in front of it, three times.
+- **Why the logs did not:** they said `screen=waiting`, which is also true of a real build; nothing compared it with the
+  published board.
+- **Why the lab missed it:** every test finished a board and waited in the same subject.
+- **Invariant:** `web/src/tests/finishedBoardAcrossSubjects.test.tsx`: a finished board belongs to its own homework, and
+  while its screen is up something is always watching for the next board.
+
 ## 2026-12-21 — Found while building the big door's chains and the Planner's count (open; none fixed in that branch)
 
 Logged per Law 3; each is its own change.
@@ -20,6 +32,29 @@ Logged per Law 3; each is its own change.
   and links earned before the reload do not fall.
 - **The prize curtain cannot be loaded by the dev server.** `import()` of a file under `web/public` fails in Vite's dev
   mode (it works in the built app), for the tutor's curtain and the big door's alike.
+
+## 2026-12-21 — One child was never offered the 3D games in a subject (fixed: `feat/share-3d-games`)
+
+Each hand-built 3D game was offered only to the child it was first built for, so the other child's boards in that subject
+could never hold one. The owner replaced that rule: a game is tried for each child and discarded for her if it does not work.
+- **Why a human caught it:** he asked why one child's boards looked plainer. **Why the logs did not:** the menu line said
+  `games=none` as if that were normal. **Why the lab missed it:** the tests asserted the lock itself.
+- **Invariant:** `src/engine/sharedLibraryGames.test.ts`: the game travels; saved scores, name and verdicts never do.
+- **Open, not fixed here:** the recorded lines in a 3D game are one companion's voice whichever companion is on screen.
+
+## 2026-12-21 — Answers lost when a math game is quit partway (fixed)
+
+A math game saves its tries when it finishes or when the board closes it. Two ways out saved nothing: the session ending
+with the game still open (window closed, time up), and leaving it after the chart moved to another subject, where
+the save looked only at the selected subject and returned without a word.
+- **Who caught it:** the logs, twice (`answers_not_saved` parent alerts on two days). No person did, because the child sees
+  nothing wrong. The alert went only to a file nobody opens, so it waited more than a week.
+- **Why the lab missed it:** every lab child leaves by the game's own way back.
+- **Fix:** the save finds the week that owns the game. A session she ends saves its open games first. A dropped connection
+  waits two minutes, since the page reconnects with the game open and its completion resends every try; a server shutting
+  down saves every open game first. The alert no longer counts tries that are only waiting.
+- **Invariants:** `mathLeftEarly.test.ts`, `ws-handler.test.ts` "saves a game left open", `sessionScorecard.test.ts`.
+- **Still open:** after a power cut the tries in memory are gone; only saving each math try as it is typed closes that.
 
 ## 2026-12-20 — Found while building the companion swap (open; none fixed in that branch)
 
@@ -50,6 +85,18 @@ their own, so her companion is told the surface underneath:
 Next: each gets a kind in `web/src/utils/kioskScreenReport.ts` + `src/server/screenReport.ts`; the "renders => reports"
 checker in `web/src/tests/tutorScreenReport.test.tsx` shows how to prove it.
 Also next (plan step 3, not in this branch): board events still enter her history as child speech (`[board_event]`).
+
+## 2026-12-21 — A closed lid killed builds, and the one rebuild was spent asleep (fixed: `fix/recover-after-sleep`)
+
+A closed lid sleeps the kiosk Mac whatever `caffeinate` asks for (REL-05). Two games on a board died that way, and their one
+automatic rebuild ran in the few seconds the Mac wakes with the lid closed, so it died too and the games stayed dead.
+Unfinished work was picked up only at a server start, never at a wake.
+- **Why a human caught it:** he saw a board skip two games. **Why the logs did not:** they said a socket timed out, never
+  that the computer had slept. **Why the lab missed it:** no test ever let the wall clock jump.
+- **Invariant:** `src/engine/machineSleep.test.ts`, "slept through" in `src/engine/canonicalProgressionGenerator.test.ts`, and
+  "after the computer slept" in `src/server/blockedBoardRetryAtSessionStart.test.ts`.
+- **Open, not fixed here:** the first-board math worker runs in its own process and has no sleep watch; parent alerts reach a
+  phone only when `SUNNY_PARENT_ALERT_URL` is set.
 
 ## Merge gate for PR #59 (owner, 2026-11-12)
 
@@ -485,7 +532,7 @@ Rename or nickname a companion; more loot and reward variety; sound-it-out recor
 
 ## 2026-12-15 — out of scope for RETRY-01 (open)
 - **A Planner decision can stall with no block recorded.** A credit refusal (`provider_request_rejected`) or any error with an HTTP status is rethrown without a `block` row (`learningCycleRuntime.ts`, the `retryable` check in `advanceCanonicalCycleOnce`), so the board waits with nothing in its history saying why; RETRY-01's session-start retry cannot see it.
-- **The game-build call has no time limit.** A build that hangs holds its stop in `generating`; RETRY-01 does nothing while a stop is generating.
+- (Fixed 2026-12-21.) **The game-build call had no time limit.** A build that hung held its stop in `generating`; RETRY-01 does nothing while a stop is generating. The build and its repair now stop after 20 minutes (the longest normal build seen is under 15; there is no silence limit, since a long think is silent); the stop then fails like a dropped connection, rebuilds itself once, and the board publishes either way. Found by reading code, not by a person: the child only sees a board that never comes. Logs missed it because a hang writes no line; now `[game-builder] [build] [aborted]`. The lab missed it because its recorded builders always answer. Invariant: `gameBuilderSelfLook.test.ts` "never ends".
 - **Stop builds have no credit-empty handling.** A stop refused for an empty balance needs the owner's rebuild (S29) after credit returns.
 - **Parallel game builds** (to shorten the wait between boards) were raised with RETRY-01 and left out of it; not started.
 

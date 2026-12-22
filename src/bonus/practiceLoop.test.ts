@@ -8,8 +8,9 @@ import { registerBonusRoutes, type BonusRouteDeps } from "./bonusRoutes";
 import { BLIND_CHECKPOINTS, factKey, generateBlindCheck, type BlindCheckSkill } from "./blindCheck";
 import { bonusPhase, type BonusState, type CheckRecord } from "./bonusPhase";
 import { bonusDir, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
+import { startRetention } from "./retention";
 import { checkItems, masteryCheckpoint } from "./tutorDoor";
-import { loopBars, METER_BARS, SET_SIZE, testWait } from "./practiceLoop";
+import { BAR_RIGHT, loopBars, METER_BARS, SET_SIZE, testWait } from "./practiceLoop";
 
 /**
  * TUTOR-02 part 1 (docs/tickets/session-2026-12-19/TUTOR-02-practice-as-much-as-she-wants.md): the door stays open for
@@ -103,6 +104,129 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     return { deps, get, post, seed, state, view, clock, contextRoot, playSet, takeTest, rightAnswer };
   }
 
+  // Lab invariant (2026-12-21, a kiosk session): a child did several sets in a row with most answers wrong, every set lit a bar, and
+  // her test opened for the next day. A human caught it reading the log; the log said test=tomorrow and nothing looked
+  // wrong, and the lab only ever played sets with most answers right. A bar now means she is ready, not that she finished.
+  const lowSet = [0, 1, 2, 3, 4, 5, 6, 7]; // 8 wrong
+  const doneLesson = (bonusId: string, at: string) => ({ bonusId, builtAt: at, startedAt: at, finishedAt: at, costUsd: 1 });
+  const planDone = (childId: string): BonusState => ({
+    childId, skills: picked(), checks: [day0("rounding")],
+    cycle: { childId, taughtSkill: "rounding", plannedBonuses: 1, prizeId: "game:chess", startedAt: "2026-12-18T15:00:00.000Z", finished: [{ bonusId: "b1", finishedAt: "2026-12-18T16:00:00.000Z", score: { right: 3, total: 5 } }] },
+    plan: { plannedBonuses: 1, spacingDays: [0], why: "w", expectedScore: 7, decidedAt: "2026-12-19T15:00:00.000Z" },
+    bonuses: [doneLesson("b1", "2026-12-18T16:00:00.000Z")],
+  });
+
+  it(`a set lights a bar only at ${BAR_RIGHT} of ${SET_SIZE} right: four low sets light nothing and no test opens`, async () => {
+    const ctx = start();
+    ctx.seed(planDone("child-a"));
+    for (let n = 0; n < 4; n++) {
+      const done = await ctx.playSet("child-a", lowSet);
+      expect(done).toMatchObject({ finished: true, lit: false, meter: { filled: 1, total: 5, unlocked: false } }); // the lesson's bar only
+    }
+    expect(ctx.state("child-a").practice!.sets.map((row) => row.lit)).toEqual([false, false, false, false]);
+    expect(loopBars(ctx.state("child-a")).filled).toBe(1);
+    ctx.clock.now = new Date(NEXT_MORNING);
+    expect((await ctx.view("child-a")).kind).toBeUndefined(); // no test the next day
+  });
+
+  it(`${BAR_RIGHT} right lights a bar and ${BAR_RIGHT - 1} does not`, async () => {
+    const ctx = start();
+    ctx.seed(planDone("child-a"));
+    expect(await ctx.playSet("child-a", [0, 1, 2])).toMatchObject({ lit: true, meter: { filled: 2 } });
+    expect(await ctx.playSet("child-a", [0, 1, 2, 3])).toMatchObject({ lit: false, meter: { filled: 2 } });
+  });
+
+  it("two low sets in a row bring the tutor back with a lesson on what she missed, at most once a day", async () => {
+    const ctx = start();
+    ctx.seed(planDone("child-a"));
+    await ctx.playSet("child-a", lowSet);
+    expect((await ctx.view("child-a")).readyLesson ?? null).toBeNull(); // one low set is not a pattern
+    await ctx.playSet("child-a", lowSet);
+    const v = await ctx.view("child-a");
+    expect(v.readyLesson).toMatchObject({ bonusId: "b2" });
+    expect(v.practice).toBe(true); // practice is never blocked by a lesson
+    const asked = (ctx.deps.deliver as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
+    expect(asked).toMatchObject({ skill: "rounding", firstBonus: false });
+    expect(JSON.stringify(asked.folder)).toContain("999999"); // her wrong answers reach the tutor
+    // The same day, two more low sets: no second lesson (Law 2: one tutor call a day for this).
+    const lesson = await ctx.post("/api/bonus/child-a/finish", { bonusId: "b2", right: 1, total: 5 });
+    expect(lesson.status).toBe(200);
+    await ctx.playSet("child-a", lowSet);
+    await ctx.playSet("child-a", lowSet);
+    await ctx.view("child-a");
+    expect(ctx.deps.deliver).toHaveBeenCalledTimes(1);
+    expect(ctx.state("child-a").bonuses.map((row) => row.bonusId)).toEqual(["b1", "b2"]);
+  });
+
+  // #144 review (another company's reviewer): the rescue lesson, built after the plan was done, earned no bar and never
+  // reset her low sets, so the same two misses asked for a new paid lesson every day.
+  it("a finished rescue lesson lights its own bar and clears the low sets that asked for it", async () => {
+    const ctx = start();
+    ctx.seed(planDone("child-a"));
+    await ctx.playSet("child-a", lowSet);
+    await ctx.playSet("child-a", lowSet);
+    const v = await ctx.view("child-a");
+    expect(v.readyLesson).toMatchObject({ bonusId: "b2" });
+    const done = await ctx.post("/api/bonus/child-a/finish", { bonusId: "b2", right: 1, total: 5 });
+    expect(done.body.meter.filled).toBe(2); // b1 and the rescue
+    const state = ctx.state("child-a");
+    expect(state.cycle!.finished.map((row) => row.bonusId)).toEqual(["b1", "b2"]);
+    expect(state.bonuses.find((row) => row.bonusId === "b2")).toMatchObject({ rescue: true });
+    ctx.clock.now = new Date(NEXT_MORNING);
+    await ctx.view("child-a");
+    expect(ctx.deps.deliver).toHaveBeenCalledTimes(1); // no new low sets since the rescue: no new lesson
+  });
+
+  it("a rescue whose build fails is asked again on a later day, never twice the same day, even after a restart", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const deliver = vi.fn(async () => { throw new Error("tutor down"); });
+      const ctx = start({ deliver });
+      ctx.seed(planDone("child-a"));
+      await ctx.playSet("child-a", lowSet);
+      await ctx.playSet("child-a", lowSet);
+      const first = await ctx.view("child-a");
+      expect(first.practice).toBe(true); // a failed lesson never blocks practice
+      const calls = deliver.mock.calls.length;
+      expect(calls).toBeGreaterThan(0);
+      expect(ctx.state("child-a").noLesson ?? null).toBeNull(); // a failed rescue is not "no lesson this loop"
+      const again = start({ deliver, contextRoot: ctx.contextRoot } as Partial<BonusRouteDeps>); // a restart, the same evening
+      again.clock.now = ctx.clock.now;
+      await again.view("child-a");
+      expect(deliver.mock.calls.length).toBe(calls);
+      again.clock.now = new Date(NEXT_MORNING);
+      await again.view("child-a");
+      expect(deliver.mock.calls.length).toBeGreaterThan(calls);
+    } finally { err.mockRestore(); warn.mockRestore(); }
+  });
+
+  it("a bar means 7 of all 10 answers, review questions included", async () => {
+    const ctx = start();
+    const state = planDone("child-a");
+    ctx.seed({ ...state, retention: [{ ...startRetention({ runId: "r0", skill: "division-facts", passedAt: "2026-11-01T15:00:00.000Z" }), reviewDueAt: "2026-12-01T15:00:00.000Z" }] });
+    const opened = await ctx.post("/api/bonus/child-a/set");
+    expect(opened.status).toBe(200);
+    const review = ctx.state("child-a").practice!.open!.review!.at;
+    expect(review).toHaveLength(3);
+    const taughtWrong = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((i) => !review.includes(i)).slice(0, 2);
+    let current = opened.body.set;
+    let last: any = null;
+    for (let i = 0; i < SET_SIZE; i++) {
+      const wrong = review.includes(i) || taughtWrong.includes(i);
+      last = (await ctx.post("/api/bonus/child-a/set/answer", { setId: current.setId, itemId: current.item.id, response: wrong ? "999999" : ctx.rightAnswer("child-a") })).body;
+      if (!last.finished) current = last.set;
+    }
+    expect(last).toMatchObject({ finished: true, lit: false }); // 5 of 7 on the taught skill, 5 of 10 in all
+  });
+
+  it("sets saved before the rule that were low no longer count toward the test", () => {
+    const low = (n: number) => ({ setId: `s${n}`, skill: "rounding" as const, finishedAt: `2026-12-19T2${n}:00:00.000Z`, right: 2, total: 10, lit: true, last: { itemId: "x", correct: false } });
+    const state: BonusState = { ...planDone("child-a"), practice: { started: 4, sets: [low(1), low(2), low(3), low(4)], open: null, carry: [], prompts: {}, reused: 0 } } as BonusState;
+    expect(loopBars(state).filled).toBe(1); // the lesson's bar only
+    expect(testWait(state, new Date(NEXT_MORNING))).not.toBe("open");
+  });
+
   it("END TO END, two children: check or lesson, 5 sets, full meter, refused the same day, the test the next day", async () => {
     const ctx = start({ pickSkills: vi.fn(async () => ({ taught: "elapsed-time" as const, control: "three-digit-subtraction" as const, why: "next", usage: { inputTokens: 1, outputTokens: 1 } })) });
     // Child A: an old state file (no practice field), a running cycle with a plan of 5 and a ready lesson she has not started.
@@ -120,9 +244,11 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     expect(a).toMatchObject({ phase: "ready", bonusId: "b1", practice: true, readyLesson: { bonusId: "b1" }, meter: { filled: 0, total: 5, unlocked: false, wrapped: false }, door: { state: "glowing" } });
     const lesson = await ctx.post("/api/bonus/child-a/finish", { bonusId: "b1", right: 4, total: 5 });
     expect(lesson.body).toMatchObject({ before: { filled: 0, total: 5 }, meter: { filled: 1, total: 5 }, unlocked: false });
-    // B: her comparison check is still owed, yet practice is open and the meter shows 0 of 5 with no plan at all.
+    // B: her day-0 check is in and no lesson is planned yet; practice is open and the meter shows 0 of 5 with no plan at all.
+    // (TUTOR-05: an old pick's comparison skill is owed no check.)
     let b = await ctx.view("child-b");
-    expect(b).toMatchObject({ phase: "check", checkpoint: "day0", skill: "three-digit-subtraction", practice: true, meter: { filled: 0, total: 5 }, door: { state: "glowing" } });
+    expect(b).toMatchObject({ practice: true, meter: { filled: 0, total: 5 }, door: { state: "glowing" } });
+    expect(b.phase).not.toBe("check");
 
     for (const [childId, sets, from] of [["child-a", 4, 1], ["child-b", 5, 0]] as const) {
       for (let n = 1; n <= sets; n++) {
@@ -136,7 +262,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
       expect(full.kind).toBeUndefined();
     }
     expect(ctx.state("child-a").cycle!.finished).toHaveLength(1); // sets never enter the lessons' own list
-    expect(ctx.state("child-b").cycle).toBeNull();
+    expect(ctx.state("child-b").cycle?.finished ?? []).toHaveLength(0); // her first lesson may be built; sets never fill its list
 
     // The same local day (though already tomorrow in UTC): the test is refused for both.
     ctx.clock.now = new Date(LATER_SAME_NIGHT);
@@ -147,7 +273,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     }
     expect(ctx.deps.grantPrize).not.toHaveBeenCalled();
 
-    // The next local day: the test opens first for both (for B, ahead of her owed comparison check), and a pass wins the prize.
+    // The next local day: the test opens first for both, ahead of a ready lesson, and a pass wins the prize.
     ctx.clock.now = new Date(NEXT_MORNING);
     for (const childId of ["child-a", "child-b"]) {
       const due = await ctx.view(childId);
@@ -272,7 +398,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     ctx.seed({ ...childB(), checks: [] });
     expect((await ctx.view("child-b")).practice).toBe(false);
     expect((await ctx.post("/api/bonus/child-b/set")).status).toBe(409);
-    ctx.seed({ ...childB(), partial: { skill: "three-digit-subtraction", checkpoint: "day0", answers: [{ itemId: "three-digit-subtraction:day0:1", response: "1", answeredAt: EVENING }] } });
+    ctx.seed({ ...childB(), partial: { skill: "rounding", checkpoint: "mastery-1", answers: [{ itemId: "rounding:mastery-1:1", response: "1", answeredAt: EVENING }] } });
     expect((await ctx.view("child-b")).practice).toBe(false); // the check she left is finished first
     expect((await ctx.post("/api/bonus/child-b/set")).status).toBe(409);
     ctx.seed({ ...childB(), focus: { homeworkId: "hw-1", why: "test soon", setAt: EVENING, lessons: [] } as never });

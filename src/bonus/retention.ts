@@ -1,5 +1,5 @@
 import { RETENTION_CHECKPOINTS, type BlindCheckSkill, type CheckpointId, type RetentionCheckpoint } from "./blindCheck";
-import { runCheckpoint, prizeLocked, taken, withLessonsSetAside, type BonusState, type CheckRecord } from "./bonusPhase";
+import { runCheckpoint, taken, withLessonsSetAside, type BonusState, type CheckRecord } from "./bonusPhase";
 import { masteryPassed } from "./tutorDoor";
 
 /**
@@ -10,7 +10,8 @@ import { masteryPassed } from "./tutorDoor";
  * - Full checks 30 and 60 days after the pass. Both passed (the test's own pass rule) = mastered, and the reviews stop.
  * - One missed = a new round: reviews start again at 3 days, with new day-30 and day-60 checks counted from that miss,
  *   and the tutor may pick the skill again. She keeps her prize.
- * The comparison skill is checked 30 and 60 days after the pass as well; it never decides mastery.
+ * TUTOR-05: the untaught comparison skill is retired: a record from before keeps its name, but it is never checked again.
+ * A review that is due opens her door on its own when practice is closed (practiceLoop.ts), so a won prize never pauses it.
  */
 export const REVIEW_WAITS = [3, 7, 14] as const;
 export const REVIEW_SIZE = 3;
@@ -36,7 +37,8 @@ export type SkillRetention = {
   /** The run that passed. */
   runId: string;
   skill: BlindCheckSkill;
-  control: BlindCheckSkill;
+  /** The untaught comparison of a run before TUTOR-05 (history only). */
+  control?: BlindCheckSkill;
   passedAt: string;
   /** 1, plus one for each missed day-30 or day-60 check. */
   round: number;
@@ -53,11 +55,11 @@ export type SkillRetention = {
 
 const after = (at: string, days: number) => new Date(Date.parse(at) + days * DAY_MS).toISOString();
 
-export function startRetention(input: { runId: string; skill: BlindCheckSkill; control: BlindCheckSkill; passedAt: string }): SkillRetention {
+export function startRetention(input: { runId: string; skill: BlindCheckSkill; control?: BlindCheckSkill; passedAt: string }): SkillRetention {
   return { ...input, round: 1, from: input.passedAt, waitDays: REVIEW_WAITS[0], reviewDueAt: after(input.passedAt, REVIEW_WAITS[0]), reviews: [], status: "reviewing" };
 }
 
-/** Every day-30/60 check still to take, with when it is due: the passed skill's of its current round, and the comparison skill's from the pass. */
+/** Every day-30/60 check still to take, with when it is due: the passed skill's, of its current round. */
 function retentionChecks(state: BonusState): Array<{ at: number; checkpoint: CheckpointId; skill: BlindCheckSkill }> {
   const out: Array<{ at: number; checkpoint: CheckpointId; skill: BlindCheckSkill }> = [];
   for (const row of state.retention ?? []) {
@@ -66,9 +68,8 @@ function retentionChecks(state: BonusState): Array<{ at: number; checkpoint: Che
       const base = RETENTION_CHECKPOINTS.find((cp) => !taken(state, runCheckpoint(cp, row.runId, round), skill));
       if (base) out.push({ at: Date.parse(from) + RETENTION_DAYS[base] * DAY_MS, checkpoint: runCheckpoint(base, row.runId, round), skill });
     };
-    // TUTOR-04: with her prize won and no new one, a missed check starts no second round.
-    if (row.status === "reviewing" && !(row.round > 1 && prizeLocked(state))) next(row.skill, row.round, row.from);
-    if (row.control) next(row.control, 1, row.passedAt);
+    // TUTOR-05 review: a missed check starts its new round even with the prize won (contract 80 needs day-60 evidence).
+    if (row.status === "reviewing") next(row.skill, row.round, row.from);
   }
   return out.sort((a, b) => a.at - b.at);
 }
@@ -81,6 +82,12 @@ export function retentionDue(state: BonusState, now: Date): { checkpoint: Checkp
 
 export function nextRetentionAt(state: BonusState, now: Date): number | null {
   return retentionChecks(state).find((row) => row.at > now.getTime())?.at ?? null;
+}
+
+/** When her next review comes due (TUTOR-05: a sleeping door says so); null = none. */
+export function nextReviewAt(state: BonusState, now: Date): number | null {
+  const times = (state.retention ?? []).filter((row) => row.status === "reviewing").map((row) => Date.parse(row.reviewDueAt)).filter((t) => t > now.getTime());
+  return times.length ? Math.min(...times) : null;
 }
 
 /** The passed skill whose review is due, the most overdue first; null = none. One skill per set, so never more than 3 review questions. */
@@ -123,7 +130,8 @@ export function settleRetentionCheck(state: BonusState, record: CheckRecord, now
  * A file from before runs (TUTOR-01): one passed skill held the whole door. It becomes that skill's retention record, and
  * the door goes on to the next skill. Nothing is dropped; a file without `passed` is returned as it is.
  */
-export function upgradeBonusState(state: BonusState): BonusState {
+export function upgradeBonusState(input: BonusState): BonusState {
+  const state = retireStalePartial(input);
   const { passed, ...rest } = state as BonusState & { passed?: { skill: BlindCheckSkill; control: BlindCheckSkill; passedAt: string } | null };
   if (!passed) return passed === null ? rest : state;
   return {
@@ -131,4 +139,22 @@ export function upgradeBonusState(state: BonusState): BonusState {
     retention: [...(state.retention ?? []), startRetention({ runId: `r${state.run ?? 1}`, skill: passed.skill, control: passed.control, passedAt: passed.passedAt })],
     ...(state.practice ? { practice: { ...state.practice, sets: [], open: null, carry: [] } } : {}),
   };
+}
+
+/**
+ * TUTOR-05 review: a half-done check is set aside (logged, never graded) when the door will never ask it again (an old
+ * untaught comparison skill) or when its questions changed under it (clock checks before the fair questions saved no
+ * question with each answer, and their questions are written differently now).
+ */
+function retireStalePartial(state: BonusState): BonusState {
+  const partial = state.partial;
+  if (!partial) return state;
+  const taught = state.skills?.taught ?? state.cycle?.taughtSkill;
+  const controls = new Set([state.skills?.control, state.cycle?.controlSkill, ...(state.retention ?? []).map((r) => r.control)].filter(Boolean));
+  const retained = (state.retention ?? []).some((r) => r.skill === partial.skill);
+  const comparison = controls.has(partial.skill) && partial.skill !== taught && !retained && !state.focus;
+  const changed = partial.skill === "elapsed-time" && partial.answers.some((a) => !a.prompt);
+  if (!comparison && !changed) return state;
+  console.warn(` 🎮 [bonus] [check] [set-aside] child=${state.childId} ${partial.checkpoint} ${partial.skill} answers=${partial.answers.length} reason=${comparison ? "comparison-retired" : "questions-changed"}`);
+  return { ...state, partial: null };
 }

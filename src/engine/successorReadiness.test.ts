@@ -63,6 +63,15 @@ describe("successor readiness is executable availability, not a publication time
 // DONE-01 (human catch 2026-12-18): a child opened a subject whose only assignment was fully played and waiting for
 // graded work, and waited on a screen where nothing could come. Its door now locks on this one rule.
 describe("one rule for a finished assignment", () => {
+  // 2026-12-21 review catch: the waiting screen now always reads the status, so the played board must never be offered as new.
+  it("never calls a fully played board ready while the next decision is blocked, whatever kind of board it was", () => {
+    for (const kind of ["successor", "teaching"]) {
+      const cycle = { ...finished("blocked", kind) };
+      expect(successorPreparationStatus(cycle)?.phase).toBe("needs_attention");
+      cycle.nodes[0].state = "ready";
+      expect(successorPreparationStatus(cycle)?.phase).not.toBe("needs_attention");
+    }
+  });
   const finished = (lifecycle: string, kind = "successor") => ({ ...fixture(["ready"]), lifecycle,
     decisionHistory: [{ decisionId: "d9", fromLifecycle: "boss_evaluating", toLifecycle: lifecycle, createdAt: "2026-12-04T12:41:40Z" }],
     boards: [{ kind, boardId: "last", publishedAt: "2026-12-04T12:48:35Z", nodeIds: ["node-0"] }],

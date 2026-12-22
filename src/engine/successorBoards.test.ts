@@ -278,15 +278,19 @@ describe("successor boards (contract 21)", () => {
 
   // FREE-01 (owner 2026-12-15): a Quest or Boss may build on a game she played; another child's library game never
   // stands there (contract 64), and the Planner's build_from and repair are kept on the node as its lineage.
-  it("keeps the Planner's build_from and repair on a Quest, and refuses another child's library game there", async () => {
-    const rootDir = root();
-    await finishBaselineBoard(rootDir);
-    const quest = { ...instrument("lantern", "Lantern Rescue", ["q-1", "b-1"], "quest"), libraryGame: "opus-reina", buildFrom: "hw-old/p1", repairChange: "a harder level" };
-    const decided = await advanceCanonicalCycleFromEvidence({ childId: CHILD, homeworkId: HW, decide: async () => decision("generate_quest", { instruments: [questSuccessor.instruments[0]!, quest as never] }) }, { rootDir });
-    const node = decided.nodes.find(row => row.role === "quest")!;
-    expect(node).not.toHaveProperty("libraryGame");
-    expect(node).not.toHaveProperty("reusedFrom");
-    expect(node).toMatchObject({ buildFrom: "hw-old/p1", repairChange: "a harder level" });
+  it("keeps the Planner's build_from and repair on a Quest, or a shared library game whoever it was first built for", async () => {
+    const questFrom = async (extra: Record<string, unknown>) => {
+      const rootDir = root();
+      await finishBaselineBoard(rootDir);
+      const quest = { ...instrument("lantern", "Lantern Rescue", ["q-1", "b-1"], "quest"), ...extra };
+      const decided = await advanceCanonicalCycleFromEvidence({ childId: CHILD, homeworkId: HW, decide: async () => decision("generate_quest", { instruments: [questSuccessor.instruments[0]!, quest as never] }) }, { rootDir });
+      return decided.nodes.find(row => row.role === "quest")!;
+    };
+    const built = await questFrom({ buildFrom: "hw-old/p1", repairChange: "a harder level" });
+    expect(built).toMatchObject({ buildFrom: "hw-old/p1", repairChange: "a harder level" });
+    expect(built).not.toHaveProperty("libraryGame");
+    expect(built).not.toHaveProperty("reusedFrom");
+    expect((await questFrom({ libraryGame: "opus-reina" })).libraryGame).toBe("opus-reina");
   });
 
   it("test 6: an authorized Quest is visible and follows its authored warmup", async () => {

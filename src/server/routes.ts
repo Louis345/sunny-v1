@@ -198,6 +198,32 @@ export function resumeSuccessorBoards(options: { force?: boolean } = {}): void {
   }
 }
 
+/**
+ * The lid was closed and is open again (2026-12-21): tell the parent, once per board, when the sleep really cut her work
+ * off, then pick up outstanding work the way a start does. A decision or build still running is joined or left alone by
+ * its own lock, so nothing is asked or paid for twice.
+ */
+export async function recoverAfterSleep(report: SleepReport, resume: () => void = resumeSuccessorBoards): Promise<void> {
+  console.log(` 🎮 [kiosk] [wake-recovery] [start] slept_minutes=${report.minutes}`);
+  for (const childId of startupRecoveryChildIds()) {
+    for (const [subject, homeworkId] of Object.entries(chartCurrentHomeworkByDomain(childId) ?? {})) {
+      try {
+        const cycle = getLearningCycle(childId, homeworkId);
+        if (!cycle?.boards?.length) continue;
+        const cutOff = cycle.decisionHistory.some(row => ["block", "artifact_generation_attention_required", "not_ready_paid_retry_failed"].includes(row.eventType)
+          && row.reason.includes("provider_outcome_uncertain:") && Date.parse(row.createdAt) >= report.from.getTime());
+        if (!cutOff && !successorResumeAction(cycle)) continue;
+        await raiseParentAlert({ childId, kind: "kiosk_slept",
+          text: `The computer was asleep for about ${report.minutes} minutes while ${childId}'s next ${subject} board was being made. It is awake now and Sunny is picking the work up again. Keep the lid open until the board is ready.` },
+          { once: `slept:${homeworkId}:${cycle.boards.at(-1)!.boardId}` });
+      } catch (error) {
+        console.error(` 🎮 [kiosk] [wake-recovery] [skipped] child=${childId} homework=${homeworkId} reason=${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+  resume();
+}
+
 /** Her current homework's board picks up any stop whose build was cut off; an old homework is never rebuilt. */
 export function repairUnfinishedStopsAtStartup(childId: string, homeworkId: string, current: ReadonlySet<string> | undefined,
   repair: (input: { childId: string; homeworkId: string }) => Promise<void> = autoRepairNotReadyStops): boolean {
@@ -366,6 +392,7 @@ import {
 } from "../engine/returnedWorkPipeline";
 import type { ConfirmedReturnedWorkItem } from "../engine/longitudinalLearning";
 import { currentBoardInstance } from "../engine/learningBoardInstances";
+import type { SleepReport } from "../engine/machineSleep";
 import { pronounceForTts } from "./ttsPronunciation";
 
 type ChildName = Exclude<SessionChildName, "creator">;

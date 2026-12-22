@@ -162,9 +162,12 @@ export const schemas = {
     // The tutor's own record (INSPECT-01, owner 2026-12-21): the skill it picked to teach and the untaught comparison, each
     // code-written check it gave (blind, mastery or retention) and each practice answer. Checks are the neutral test of
     // whether she learned; practice answers are practice and never a check.
-    'tutor.skills_picked': z.strictObject({ runId: text, taught: text, control: text, why: text.nullable() }),
+    // TUTOR-05: control is null for every pick after the untaught comparison was retired (2026-12-21).
+    'tutor.skills_picked': z.strictObject({ runId: text, taught: text, control: text.nullable(), why: text.nullable() }),
     'tutor.check_taken': z.strictObject({ skill: text, checkpoint: text, runId: text, kind: z.enum(['blind', 'mastery', 'retention']),
-        right: z.number().int().min(0), total: z.number().int().min(0), nearRight: z.number().int().min(0).nullable(), farRight: z.number().int().min(0).nullable(), outcome: text.nullable() }),
+        right: z.number().int().min(0), total: z.number().int().min(0), nearRight: z.number().int().min(0).nullable(), farRight: z.number().int().min(0).nullable(), outcome: text.nullable(),
+        // TUTOR-05: questions the narrator read to her (only for a child whose chart asks for read-aloud).
+        readAloud: z.number().int().min(0).optional() }),
     'tutor.practice_answer': z.strictObject({ runId: text, setId: text, itemId: text, skill: text, reviewId: text.nullable(), transfer: text.nullable(),
         prompt: z.string().max(4096).nullable(), response: z.string().max(4096).nullable(), correct: z.boolean() }),
     // Replacement schema is validated against the target type inside the transaction.

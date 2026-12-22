@@ -554,6 +554,8 @@ export function isItemIntakeMathCycle(cycle: Pick<LearningCycleRecordV2, "domain
 export const CUT_OFF_STOP_REASON = "successor_node_failed:provider_outcome_uncertain:";
 /** A build request that never reached the provider (no network): nothing was paid (2026-12-02). */
 export const NOT_SENT_FAILURE = /: not_sent: /;
+/** Ends the reason of a rebuild the computer slept through (lid closed, 2026-12-21). */
+export const SLEPT_FAILURE = ": the computer was asleep";
 const NEVER_SENT_NOTE = "It was never sent (no network), so nothing was paid.";
 export const MAX_STOP_REBUILD_TRIES = 12;
 /** Rebuilds of a stop that failed without ever being sent: free, so they never use up its one paid rebuild. */
@@ -1515,7 +1517,7 @@ function prepareSuccessorBoard(
     // A game and mode from the menu is set up fresh for this step's words, the way the Teaching board sets it up.
     // A library game is served as it is: no menu setup and no built-in re-run behind it (owner, 2026-11-11).
     // Where a library game may stand is one rule (libraryGameForStep); a Quest or Boss may be new or familiar (FREE-01).
-    const libraryGame = libraryGameForStep(prescription.libraryGame, role, next.childId);
+    const libraryGame = libraryGameForStep(prescription.libraryGame, role);
     const encounterStop = role === "quest" || role === "boss";
     // FREE-01: new vs familiar on a Quest or Boss is recorded so the trial can split them.
     if (encounterStop) console.log(` 🎮 [learning-board] [encounter] [lineage] node=${nodeId} role=${role} from=${libraryGame ? `library:${libraryGame}` : prescription.buildFrom ? `build_from:${prescription.buildFrom}` : spelling?.activity?.type ?? spelling?.builtInActivityId ?? "new"}`);

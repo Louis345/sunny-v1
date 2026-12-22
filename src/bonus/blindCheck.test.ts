@@ -209,3 +209,30 @@ describe("the skill menu the tutor picks from (BONUS-03)", () => {
     expect(crossed).toBe(true);
   });
 });
+
+describe("TUTOR-05: a fair check spreads its answers", () => {
+  const children = Array.from({ length: 40 }, (_, i) => `child-${i}`);
+  it("an elapsed-time check of any checkpoint draws answers from the whole 10-55 minute range", () => {
+    for (const checkpoint of ["day0", "day7", "day14", "day30"] as const) {
+      const answers = new Set(children.flatMap((childId) => generateBlindCheck({ childId, skill: "elapsed-time", checkpoint }).items.map((item) => item.answer)));
+      expect(answers.size, checkpoint).toBeGreaterThanOrEqual(8);
+      for (const childId of children.slice(0, 10)) {
+        const one = new Set(generateBlindCheck({ childId, skill: "elapsed-time", checkpoint }).items.map((item) => item.answer));
+        expect(one.size, `${childId} ${checkpoint}`).toBeGreaterThanOrEqual(4);
+      }
+    }
+  });
+  it("some elapsed-time questions cross the hour", () => {
+    const items = children.flatMap((childId) => generateBlindCheck({ childId, skill: "elapsed-time", checkpoint: "day0" }).items);
+    const crossing = items.filter((item) => { const [a, b] = item.prompt.match(/\d+:\d\d/g)!; return a!.split(":")[0] !== b!.split(":")[0]; });
+    expect(crossing.length).toBeGreaterThan(items.length / 10);
+  });
+  it("every skill's check has at least 4 different answers", () => {
+    for (const skill of BLIND_CHECK_SKILLS) {
+      for (const childId of children.slice(0, 10)) {
+        const answers = new Set(generateBlindCheck({ childId, skill, checkpoint: "day0" }).items.map((item) => item.answer));
+        expect(answers.size, `${skill} ${childId}`).toBeGreaterThanOrEqual(4);
+      }
+    }
+  });
+});

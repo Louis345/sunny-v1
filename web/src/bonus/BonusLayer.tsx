@@ -23,6 +23,8 @@ const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [$
 /** Told to her companion only when it is so: she already owns the prize, so nothing new is promised. */
 const ownedFact = (data: { owned: boolean }): { owned?: true } => (data.owned ? { owned: true } : {});
 const POLL_MS = 4000;
+/** A sleeping door looks again by itself only when it wakes within this long; a later wake waits for her next visit. */
+const WAKE_LOOK_MAX_MS = 6 * 60 * 60 * 1000;
 /** How long her tap on the door may wait for an answer or the curtain (Law 2). */
 const ANSWER_LIMIT_MS = 8000;
 const MAX_POLLS = 150; // ten minutes of waiting for the tutor, then stop asking (Law 2)
@@ -205,6 +207,16 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     log("door", `[next] action=${action} check_done=${memory.check} lesson_done=${memory.lesson}`);
     if (action === "none") toDoor(); else setStage(action === "wait" ? "waiting" : action);
   }, [toDoor]);
+
+  // A sleeping door says when it wakes (a review, a check, tomorrow): look again then, if she is still in her hallway.
+  // Only a time still ahead sets the timer, so a door still asleep after its time never polls (Law 2).
+  useEffect(() => {
+    const at = view?.door?.state === "sleeping" && view.door.nextAt ? Date.parse(view.door.nextAt) : NaN;
+    const wait = at - Date.now();
+    if (!inHallway || !Number.isFinite(wait) || wait <= 0 || wait > WAKE_LOOK_MAX_MS) return;
+    const timer = setTimeout(() => { log("door", "[wake-look]"); void refresh(); }, wait + 250);
+    return () => clearTimeout(timer);
+  }, [view, inHallway, refresh]);
 
   // When she is waiting and the tutor has finished building, go on to what is ready.
   useEffect(() => {
@@ -499,6 +511,35 @@ function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; vi
   const [sending, setSending] = useState(false);
   const [sheet, setSheet] = useState<{ rows: SheetRow[]; result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null } | null>(null);
   const item = items[index];
+  // TUTOR-05: when her chart asks for it, the narrator (ElevenLabs, never a browser voice) reads each question to her.
+  const heard = useRef(new Set<string>());
+  const player = useRef<HTMLAudioElement | null>(null);
+  const readAloud = view.readAloud === true;
+  // Only the newest request may play (a late voice never reads an old question), nothing plays after she leaves, and a
+  // question counts as read to her only once the narrator finished it (TUTOR-05 review).
+  const latest = useRef(0);
+  const gone = useRef(false);
+  const hear = useCallback(async (id: string, text: string) => {
+    const ticket = ++latest.current;
+    player.current?.pause();
+    try {
+      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+      if (!res.ok) throw new Error(`say ${res.status}`);
+      const blob = await res.blob();
+      if (gone.current || ticket !== latest.current) return; // she left, or a newer question took the voice
+      const src = URL.createObjectURL(blob);
+      const audio = new Audio(src);
+      player.current = audio;
+      audio.addEventListener("ended", () => { URL.revokeObjectURL(src); if (ticket === latest.current && !gone.current) heard.current.add(id); });
+      await audio.play();
+    } catch (error) {
+      console.error(" 🎮 [bonus-layer] [read-aloud] [failed]", error);
+    }
+  }, [childId]);
+  useEffect(() => {
+    if (readAloud && item && !sheet) void hear(item.id, item.prompt);
+  }, [readAloud, item, sheet, hear]);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; latest.current += 1; player.current?.pause(); }; }, []);
   // How far along she is (a count only) and whether her sheet is up, for the screen report.
   useEffect(() => { onProgress(sheet ? "sheet" : { answered: done.current.size, total: items.length }); }, [index, sheet, items.length, onProgress]);
 
@@ -511,7 +552,7 @@ function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; vi
     try {
       const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/answer`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ checkpoint: view.checkpoint, skill: view.skill, itemId: item.id, response: answer }),
+        body: JSON.stringify({ checkpoint: view.checkpoint, skill: view.skill, itemId: item.id, response: answer, ...(readAloud ? { readAloud: heard.current.has(item.id) } : {}) }),
       });
       if (!res.ok) throw new Error(`answer ${res.status}`);
       const saved = (await res.json()) as { finished?: boolean; outcome?: unknown; unlocked?: unknown; sheet?: SheetRow[] };
@@ -530,7 +571,7 @@ function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; vi
     const next = later >= 0 ? later : nextOpen(items, done.current, 0);
     if (finished || next < 0) { onDone(result); return; }
     setIndex(next);
-  }, [answer, childId, index, item, items, onDone, sending, view]);
+  }, [answer, childId, index, item, items, onDone, readAloud, sending, view]);
 
   if (sheet) return <ScoreSheet rows={sheet.rows} onNext={() => onDone(sheet.result)} />;
   if (!item) return null;
@@ -542,6 +583,15 @@ function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; vi
           {items.map((row, i) => <span key={row.id} style={{ width: 18, height: 18, borderRadius: 9, background: i < index ? "#b6ff3b" : i === index ? "#ffd23f" : "rgba(255,255,255,.2)" }} />)}
         </div>
         <div style={{ fontSize: item.transfer === "far" ? 30 : 44, fontWeight: 800, lineHeight: 1.3, minHeight: 130 }}>{item.prompt}</div>
+        {readAloud && (
+          <button type="button" aria-label="Hear it" onClick={() => void hear(item.id, item.prompt)}
+            style={{ width: 76, height: 76, borderRadius: 38, border: "3px solid rgba(255,255,255,.7)", background: "rgba(255,255,255,.14)", cursor: "pointer", display: "inline-grid", placeItems: "center" }}>
+            <svg viewBox="0 0 48 48" width="42" height="42" aria-hidden="true">
+              <path d="M8 18 H16 L28 8 V40 L16 30 H8 Z" fill="#ffd23f" />
+              <path d="M34 16 Q40 24 34 32 M38 11 Q47 24 38 37" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
         <div style={{ margin: "18px auto", width: 260, height: 76, borderRadius: 18, background: "#fff", color: "#241332", fontSize: 48, fontWeight: 900, display: "grid", placeItems: "center" }}>{answer || " "}</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 90px)", gap: 10, justifyContent: "center" }}>
           {["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓"].map((k) => (

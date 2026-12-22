@@ -160,8 +160,8 @@ describe("pass and not yet", () => {
     expect(out.state.skills ?? null).toBeNull();
     expect(bonusSkills(out.state)).toBeNull(); // never back to the first experiment's skills
     expect(tutorMenu(out.state)).not.toContain("division-facts");
-    expect(tutorMenu(out.state)).not.toContain("elapsed-time"); // her comparison skill stays untaught
-    expect(tutorMenu(out.state)).toHaveLength(BLIND_CHECK_SKILLS.length - 2);
+    expect(tutorMenu(out.state)).toContain("elapsed-time"); // TUTOR-05: an old comparison skill can be taught
+    expect(tutorMenu(out.state)).toHaveLength(BLIND_CHECK_SKILLS.length - 1);
     expect(out.state.run).toBe(2);
   });
 });

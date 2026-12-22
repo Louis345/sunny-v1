@@ -2,7 +2,7 @@ import { BLIND_CHECKPOINTS, type BaseCheckpoint, type BlindCheckSkill, type Chec
 import type { BonusCycle } from "./bonusCycle";
 import { focusPhase, type BonusFocus, type PastFocus } from "./bonusFocus";
 import { testWait, type PracticeState } from "./practiceLoop";
-import { nextRetentionAt, retentionDue, type SkillRetention } from "./retention";
+import { nextRetentionAt, nextReviewAt, retentionDue, type SkillRetention } from "./retention";
 import { currentLoop, masteryCheckpoint, tutorMenu } from "./tutorDoor";
 
 /**
@@ -23,7 +23,8 @@ export type CheckRecord = {
   reusedFacts?: number;
   repeatedMissed?: number;
   /** prompt and transfer are kept from TUTOR-01 on, so a later check can avoid every item she has met. */
-  answers: { itemId: string; response: string; correct: boolean; answeredAt?: string; prompt?: string; transfer?: "near" | "far" }[];
+  /** readAloud (TUTOR-05): present only when her chart asks for read-aloud; true when the narrator read this question to her. */
+  answers: { itemId: string; response: string; correct: boolean; answeredAt?: string; prompt?: string; transfer?: "near" | "far"; readAloud?: boolean }[];
   /** Drill (near) and word-problem (far) parts, reported on their own (TUTOR-01). */
   nearRight?: number;
   nearTotal?: number;
@@ -35,7 +36,8 @@ export type CheckRecord = {
 export type PartialCheck = {
   skill: BlindCheckSkill;
   checkpoint: CheckpointId;
-  answers: { itemId: string; response: string; answeredAt: string }[];
+  /** prompt (TUTOR-05 review): the question as she saw it, saved with each answer so a later change of questions never regrades it. */
+  answers: { itemId: string; response: string; answeredAt: string; readAloud?: boolean; prompt?: string }[];
 };
 
 export type TutorPlan = {
@@ -53,6 +55,8 @@ export type BonusRecord = {
   startedAt: string | null;
   finishedAt: string | null;
   costUsd: number;
+  /** #144: a rescue lesson, asked after two low sets in a row; one more lesson in the plan. */
+  rescue?: boolean;
   /** TUTOR-02: she had not finished it when its loop's test was graded, so it is set aside: never offered again, and it lights no bar. */
   setAsideAt?: string;
   score?: { right: number; total: number };
@@ -65,7 +69,8 @@ export type TutorLoop = {
   /** TUTOR-02: the run this loop belongs to (absent in older files = the first run). */
   runId?: string;
   skill: BlindCheckSkill;
-  control: BlindCheckSkill;
+  /** The untaught comparison of runs before TUTOR-05; absent after. */
+  control?: BlindCheckSkill;
   loop: number;
   why: string;
   startedAt: string;
@@ -80,8 +85,11 @@ export type TutorLoop = {
   items: { position: number; transfer: "near" | "far"; correct: boolean }[];
 };
 
-/** BONUS-03: what the tutor picked from her chart before her first check; the cycle copies it when it starts. */
-export type SkillPick = { taught: BlindCheckSkill; control: BlindCheckSkill; why: string; pickedAt: string };
+/**
+ * BONUS-03: what the tutor picked from her chart before her first check; the cycle copies it when it starts. `control` is
+ * the untaught comparison of picks before TUTOR-05 (history only: it is never checked again, and the tutor may teach it).
+ */
+export type SkillPick = { taught: BlindCheckSkill; control?: BlindCheckSkill; why: string; pickedAt: string };
 
 export type BonusState = {
   childId: string;
@@ -91,6 +99,8 @@ export type BonusState = {
   checks: CheckRecord[];
   bonuses: BonusRecord[];
   partial?: PartialCheck | null;
+  /** #144: when the tutor was last asked for a rescue lesson (two low sets in a row); one ask a day, kept across restarts. */
+  rescueAskedAt?: string;
   blockedSessions?: number;
   /** BONUS-02: an urgent focus pauses the experiment above without touching it; absent or null = the experiment runs. */
   focus?: BonusFocus | null;
@@ -149,10 +159,13 @@ export const taken = (state: BonusState, checkpoint: CheckpointId, skill: BlindC
 /** The owner's first pick (2026-12-09). Only an experiment that started before BONUS-03 keeps it; it is never a fallback. */
 export const FIRST_EXPERIMENT_SKILLS = { taught: "rounding", control: "three-digit-subtraction" } as const satisfies { taught: BlindCheckSkill; control: BlindCheckSkill };
 
-/** Her two skills: the running cycle's, else the tutor's pick, else (checks taken before BONUS-03) the first pick; null = not picked. */
-export function bonusSkills(state: BonusState): { taught: BlindCheckSkill; control: BlindCheckSkill } | null {
-  if (state.cycle) return { taught: state.cycle.taughtSkill, control: state.cycle.controlSkill };
-  if (state.skills) return { taught: state.skills.taught, control: state.skills.control };
+export type RunSkills = { taught: BlindCheckSkill; control?: BlindCheckSkill };
+const withControl = (taught: BlindCheckSkill, control: BlindCheckSkill | undefined): RunSkills => (control ? { taught, control } : { taught });
+
+/** Her skill (and an old run's comparison): the running cycle's, else the tutor's pick, else (checks taken before BONUS-03) the first pick; null = not picked. */
+export function bonusSkills(state: BonusState): RunSkills | null {
+  if (state.cycle) return withControl(state.cycle.taughtSkill, state.cycle.controlSkill);
+  if (state.skills) return withControl(state.skills.taught, state.skills.control);
   // TUTOR-01: once a loop has closed or a run has ended, the skills are always the tutor's pick.
   if ((state.checks.length || state.partial) && !state.loops?.length && !state.retention?.length && !state.run) return { ...FIRST_EXPERIMENT_SKILLS };
   return null;
@@ -176,14 +189,16 @@ const teachingStart = (state: BonusState): number | null => {
   return firsts.length ? Math.min(...firsts) : null;
 };
 
-/** The blind checks of the run being taught, in order: the taught skill under this run's names, the comparison skill under the plain ones (it is the same skill in every run). */
+/**
+ * The blind checks of the run being taught, in order, on the taught skill under this run's names. TUTOR-05: the untaught
+ * comparison skill is retired, so it gets no more cold checks (a child was given a check on a skill the tutor could never
+ * teach); its checks already taken stay in her record.
+ */
 function blindChecks(state: BonusState): Array<{ base: (typeof BLIND_CHECKPOINTS)[number]; checkpoint: CheckpointId; skill: BlindCheckSkill }> {
   const skills = bonusSkills(state);
   if (!skills) return [];
-  return BLIND_CHECKPOINTS.flatMap((base) => [
-    { base, checkpoint: runCheckpoint(base, runId(state)), skill: skills.taught },
-    { base, checkpoint: base, skill: skills.control },
-  ]).filter((row) => !taken(state, row.checkpoint, row.skill));
+  return BLIND_CHECKPOINTS.map((base) => ({ base, checkpoint: runCheckpoint(base, runId(state)), skill: skills.taught }))
+    .filter((row) => !taken(state, row.checkpoint, row.skill));
 }
 
 function dueCheck(state: BonusState, now: Date): { checkpoint: CheckpointId; skill: BlindCheckSkill } | null {
@@ -214,9 +229,10 @@ export function bonusPhase(state: BonusState, now: Date): BonusPhase {
   const due = (firstCheck ? [test, blind, retention] : [test, retention, blind]).filter((row): row is NonNullable<typeof row> => row !== null);
   const leftPartway = due.find((row) => row.checkpoint === state.partial?.checkpoint && row.skill === state.partial.skill);
   // TUTOR-04: she has won and there is no new prize. Only the day-30/60 checks open the door, and no tutor call is made.
+  // TUTOR-05: a due review opens it too (practiceOpen), so the door says when the next one of either is.
   if (prizeLocked(state)) {
-    const next = nextRetentionAt(state, now);
-    return retention ?? (next ? { phase: "waiting", nextAt: new Date(next).toISOString() } : { phase: "complete" });
+    const times = [nextRetentionAt(state, now), nextReviewAt(state, now)].filter((t): t is number => typeof t === "number");
+    return retention ?? (times.length ? { phase: "waiting", nextAt: new Date(Math.min(...times)).toISOString() } : { phase: "complete" });
   }
   if (leftPartway) return leftPartway;
   // TUTOR-04: five stars, so she is done for today; the challenge opens at her next local midnight.
@@ -231,6 +247,8 @@ export function bonusPhase(state: BonusState, now: Date): BonusPhase {
   if (!state.cycle || !state.plan) return { phase: "needs-tutor" };
   const open = openLesson(state);
   if (open) return { phase: "ready", bonusId: open.bonusId };
+  // Two low sets in a row since her last lesson: the tutor comes back with a lesson on what she missed (once a day).
+  if (rescueDue(state, now)) return { phase: "needs-tutor" };
   // Every lesson of the tutor's plan is done: practice sets fill the rest of her meter.
   if (state.cycle.finished.length >= state.cycle.plannedBonuses) return { phase: "complete" };
   // The tutor's gap runs from the lesson she really finished, so a late lesson never bunches up with the next one.
@@ -243,4 +261,30 @@ export function bonusPhase(state: BonusState, now: Date): BonusPhase {
     : Date.parse(startedAt) + day(0) * DAY_MS;
   if (now.getTime() >= dueAt) return { phase: "needs-tutor" };
   return { phase: "waiting", nextAt: new Date(dueAt).toISOString() };
+}
+
+/**
+ * A bar means she is ready, not that she finished (human catch 2026-12-21: several sets with most answers wrong lit bars and
+ * opened her test). A practice set lights a bar only at BAR_RIGHT of every BAR_OF questions on the taught skill right.
+ */
+export const BAR_RIGHT = 7;
+const BAR_OF = 10;
+export function setLightsBar(row: { right: number; total: number; overall?: { right: number; total: number } }): boolean {
+  // All of her answers in the set count, review questions included (#144 review): 7 of 10 means 7 of 10.
+  const score = row.overall ?? row;
+  return score.total > 0 && score.right * BAR_OF >= BAR_RIGHT * score.total;
+}
+
+/** Two low sets in a row on the taught skill since her last finished lesson, and no lesson built today (Law 2 bound). */
+export function rescueDue(state: BonusState, now: Date): boolean {
+  const skills = bonusSkills(state);
+  if (!skills || !state.cycle) return false;
+  const finished = state.cycle.finished;
+  const since = Date.parse(finished.length ? finished[finished.length - 1]!.finishedAt : state.cycle.startedAt);
+  const sets = (state.practice?.sets ?? []).filter((row) => row.skill === skills.taught && !row.reviewOnly && Date.parse(row.finishedAt) > since);
+  const lastTwo = sets.slice(-2);
+  if (lastTwo.length < 2 || lastTwo.some(setLightsBar)) return false;
+  // Once a day, counting a rescue that was asked and failed (saved, so a restart does not ask again).
+  const today = (at: string) => new Date(at).toDateString() === now.toDateString();
+  return !(state.rescueAskedAt && today(state.rescueAskedAt)) && !state.bonuses.some((row) => today(row.builtAt));
 }

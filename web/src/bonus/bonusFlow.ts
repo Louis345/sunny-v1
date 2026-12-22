@@ -11,6 +11,8 @@ export type BonusView = {
   items?: { id: string; prompt: string; transfer: "near" | "far" }[];
   /** Items of the due check she already answered (saved one by one); she resumes at the first one not here. */
   answered?: string[];
+  /** TUTOR-05: her chart asks for read-aloud, so the narrator reads each question of this check to her. */
+  readAloud?: boolean;
   /** BONUS-02: this check is the code-made transfer check after an urgent lesson. */
   transferCheck?: boolean;
   /** A prize granted late whose unlock ceremony has not played yet. */

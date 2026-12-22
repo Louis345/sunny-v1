@@ -107,6 +107,7 @@ import type { ChildExperiencePacket } from "../../src/profiles/childExperiencePa
 import { homeworkAllLocked, SubjectDoorsGate, subjectDoorFlags, type ArrivalKind, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
 import { analyserLevel } from "./utils/subjectDoorEvents";
 import { useAdaptiveMathGenerationRefresh } from "./hooks/useAdaptiveMathGenerationRefresh";
+import { useFinishedBoard, watchForNextBoard } from "./hooks/useFinishedBoard";
 import { DiscoveryCompletionChapter } from "./components/DiscoveryCompletionChapter";
 import { LearningPreparationStatus } from "./components/LearningPreparationStatus";
 import { BoardBuildingWait, waitingDoorFacts } from "./components/AdventurePreparation/BoardBuildingWait";
@@ -885,13 +886,7 @@ function App() {
     plannerBoardRuntimeRequested &&
     (plannerBoardPacketState.loading || Boolean(plannerBoardPacket));
   const targetedBoardHeldForPreparation = shouldHoldTargetedBoardForPreparation(plannerBoardPacket);
-  // Held once seen: the next board can publish while she is still in a game, and she has not seen this screen yet.
-  const [finishedBoardId, setFinishedBoardId] = useState<string | null>(null);
-  const currentBoardId = plannerBoardPacket?.activeSessionPlan?.adventureBoard?.boardId ?? null;
-  const boardJustFinished = isBoardFinishedPacket(plannerBoardPacket);
-  useEffect(() => {
-    if (boardJustFinished && currentBoardId) setFinishedBoardId(prev => prev ?? currentBoardId);
-  }, [boardJustFinished, currentBoardId]);
+  const { finishedBoardId, clearFinishedBoard } = useFinishedBoard(plannerBoardPacket);
   // An earned call waits for a calm moment: never over a pending reveal, a board being built, or a Quest/Boss.
   const rewardCallHeld = rewardCallHeldReason(
     plannerBoardPacket?.childChart.learningCycle, finishedBoardId != null,
@@ -905,7 +900,7 @@ function App() {
   const generationProgress = useAdaptiveMathGenerationRefresh({
     childId: adventureChildId,
     homeworkId: plannerBoardPacket?.activeSessionPlan?.activeHomeworkId,
-    enabled: targetedMathGenerationPending && !parentPreviewActive && !homeworkSessionFinished,
+    enabled: watchForNextBoard(targetedMathGenerationPending, finishedBoardId) && !parentPreviewActive && !homeworkSessionFinished,
     intervalMs: resolvePreparationSurface(preparationSurfaceInput) ? 10_000 : undefined,
     onStatusChanged: refreshPlannerBoardPacket,
     keepPollingWhilePublished: hasUnbuiltActivity(plannerBoardPacket),
@@ -923,7 +918,7 @@ function App() {
     surface: preparationSurface, packet: plannerBoardPacket, childId: adventureChildId,
     homeworkId: plannerBoardPacket?.activeSessionPlan?.activeHomeworkId, finishedBoardId: plannerBoardLaunch ? null : finishedBoardId, status: generationProgress.status,
     finished: homeworkSessionFinished, checkNow: generationProgress.checkNow, onFinish: finishHomeworkSession, sendMessage,
-    onReveal: () => { if (finishedBoardId) { setFinishedBoardId(null); void refreshPlannerBoardPacket(); } },
+    onReveal: () => { if (finishedBoardId) { clearFinishedBoard(); void refreshPlannerBoardPacket(); } },
     onRefresh: () => { void refreshPlannerBoardPacket(); },
   });
   // While it is up, only the preparation UI and Elli's portrait show.

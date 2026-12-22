@@ -17,10 +17,12 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const SL = window.SunnyLibrary || { hasItems: false, items: [] };
+// Her own scores: a board bound before the bridge had saveKey keeps the first player's key.
+const saveKey = k => SL.saveKey?.('splitsecond.' + k) ?? 'splitsecond.' + k;
 const SE = (n, p) => { try { const s = window.SunnyEvidence; if (s && typeof s[n] === 'function') s[n](p || {}); } catch (e) { console.warn('evidence', e); } };
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('splitsecond.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('splitsecond.' + k, JSON.stringify(v)); } catch (e) {} }
+  get(k, d) { try { const v = localStorage.getItem(saveKey(k)); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(saveKey(k), JSON.stringify(v)); } catch (e) {} }
 };
 const arr = v => Array.isArray(v) ? v : [];
 const SAVE = { best: +store.get('best', 0) || 0, splits: arr(store.get('splits', [])), tier: +store.get('tier', 2) || 2, stickers: arr(store.get('stickers', [])), missed: arr(store.get('missed', [])), seen: store.get('seen', {}) || {}, runs: +store.get('runs', 0) || 0 };
