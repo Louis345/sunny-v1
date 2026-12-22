@@ -32,7 +32,7 @@ export function mergePageText(ocr: OcrResult | null, modelPages: Array<{ page: n
 }
 
 /** One OCR result for the whole paper: a PDF's pages, or one page per photo, numbered in order. A failure is logged and the model reads instead. */
-async function ocrPaper(files: string[]): Promise<OcrResult | null> {
+async function scanPaper(files: string[]): Promise<OcrResult | null> {
   const script = path.resolve(__dirname, "../../scripts/paper-sorter/ocr.js");
   const pages: OcrResult["pages"] = [];
   let engine = "apple-vision-ocr";
@@ -50,6 +50,13 @@ async function ocrPaper(files: string[]): Promise<OcrResult | null> {
     return null;
   }
 }
+/** Every reader of one paper shares one scan of it. */
+const scans = new Map<string, Promise<OcrResult | null>>();
+function ocrPaper(files: string[]): Promise<OcrResult | null> {
+  const key = files.join("\n"), scan = scans.get(key) ?? scanPaper(files);
+  scans.clear(); scans.set(key, scan);
+  return scan;
+}
 const MAX_EDGE = 1800;
 const nullable = (type: string, description?: string) => ({ type: [type, "null"], ...(description ? { description } : {}) });
 const MARK = ["right", "wrong", "partial", "unmarked"];
@@ -60,8 +67,11 @@ export const READ_PAPER_TOOL = strictTool({
   description: "Write down exactly what is on this school paper. Copy, do not guess: anything you cannot read is null.",
   input_schema: {
     type: "object", additionalProperties: false,
-    required: ["readable", "unreadableReason", "nameOnPaper", "teacher", "title", "paperDate", "pages", "questions", "score", "testDate", "accommodations", "dates"],
+    required: ["readable", "unreadableReason", "nameOnPaper", "teacher", "title", "paperDate", "pages", "questions", "score", "testDate", "accommodations", "dates", "paperKind", "paperSubject"],
     properties: {
+      paperKind: { type: "string", enum: ["homework", "test", "review", "newsletter", "report card", "conference", "iep", "other", "unsure"],
+        description: "What the page itself shows. homework: practice sheets and word lists to study. review: practice for a coming test. test: a test or quiz the child took and handed in." },
+      paperSubject: { type: "string", enum: ["math", "spelling", "reading", "writing", "unsure"], description: "What the page itself is about. Word study, phonics and spelling lists are spelling." },
       readable: { type: "boolean", description: "false only if the paper cannot be read at all (blank, blurred, wrong file)." },
       unreadableReason: nullable("string", "One short reason when readable is false."),
       nameOnPaper: nullable("string", "The student name exactly as handwritten or printed on the paper, or null if no student name is written. Never infer it from the file name."),
@@ -113,8 +123,8 @@ async function imageBlock(file: string, scratch: string): Promise<Anthropic.Imag
   return { type: "image", source: { type: "base64", media_type: media, data: fs.readFileSync(sendable).toString("base64") } };
 }
 
-export const readSchoolPaper: PaperReader = async ({ files, paper, childNames }) => {
-  const model = paperReaderModel();
+/** A second or third reader is shown only the paper: never the OCR text or what another model said. */
+export const schoolPaperReader = (model: string, alone = false): PaperReader => async ({ files, paper, childNames }) => {
   const ocr = await ocrPaper(files);
   const weak = ocr ? ocr.pages.filter(p => weakPage(p.text)).map(p => p.page) : null;
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-paper-read-"));
@@ -125,11 +135,12 @@ export const readSchoolPaper: PaperReader = async ({ files, paper, childNames })
       else content.push(await imageBlock(file, scratch));
     }
     content.push({ type: "text", text: [
-      `This is one school paper from a grade 3 student (${files.length} file${files.length === 1 ? "" : "s"}). The parent labelled it as ${paper.subject ?? ""} ${paper.kind} and scanned it on ${paper.date}; dates written without a year belong to the school year around that day.`,
+      `This is one school paper from a grade 3 student (${files.length} file${files.length === 1 ? "" : "s"}). ${alone ? "" : `The parent labelled it as ${[paper.subject, paper.open ? paper.label : paper.kind].filter(Boolean).join(" ") || "a school paper"}. `}It was scanned on ${paper.date}; dates written without a year belong to the school year around that day.`,
       `The students in this family are ${childNames.join(" and ")}. Report the student name written on the paper exactly as written; if none is written, say null. Do not use the parent's label to decide whose paper it is.`,
-      ocr ? `Text read from each page by OCR (it cannot see handwriting well or teacher marks; trust the images over it):\n${ocr.pages.map(p => `--- page ${p.page} ---\n${p.text}`).join("\n")}` : "",
+      ocr && !alone ? `Text read from each page by OCR (it cannot see handwriting well or teacher marks; trust the images over it):\n${ocr.pages.map(p => `--- page ${p.page} ---\n${p.text}`).join("\n")}` : "",
       !ocr ? "Transcribe every page in full in pages." : weak!.length ? `In pages, transcribe only page${weak!.length === 1 ? "" : "s"} ${weak!.join(", ")} (OCR could not read ${weak!.length === 1 ? "it" : "them"}); leave the rest out.` : "OCR read every page: return pages as an empty list.",
-      "For a spelling list or spelling practice sheet, list each spelling word once as its own question (prompt = the word).",
+      "For a spelling list or spelling practice sheet, list each spelling word once as its own question (prompt = the word, exactly as spelled); leave out words that only appear in directions or examples.",
+      "questions must hold every problem, item or word on every page, answered or blank; it is empty only for newsletters and report cards.",
       "List every question with its lesson and standard codes where the page shows them. Record teacher marks only where the teacher actually marked; give your own reading separately.",
       "Call record_school_paper once.",
     ].join("\n") });

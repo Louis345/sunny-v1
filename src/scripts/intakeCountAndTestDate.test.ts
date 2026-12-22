@@ -11,6 +11,7 @@ import { runItemsIntake } from "./itemsIntake";
 import { resolveAdaptiveMathDraftDir } from "../engine/adaptiveMathDiscovery";
 import { getLearningCycle } from "../engine/learningCycleRepository";
 import type { ToolLoopRequest } from "../engine/plannerToolLoop";
+import { setHomeworkTestDate } from "../profiles/homeworkTestDate";
 import { nextFriday } from "../engine/schoolTestObjective";
 import type { SpellingGameClient } from "../engine/spellingGameBuilder";
 vi.mock("../utils/generateStoryImage", () => ({ generateStoryImage: vi.fn() }));
@@ -73,11 +74,11 @@ function hint(id) { window.reportHint(id, "Count on"); }
 </script></body></html>`;
 const gameClient = { messages: { stream: () => ({ finalMessage: async () => ({ content: [{ type: "text", text: GAME }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: "end_turn" }) as never }) } } as unknown as SpellingGameClient;
 
-async function mathIntake(rootDir: string, requests: ToolLoopRequest[], testDate?: string) {
+async function mathIntake(rootDir: string, requests: ToolLoopRequest[], testDate?: string, testDateBy?: "paper") {
   const sourceFile = path.join(rootDir, "sums.txt");
   fs.writeFileSync(sourceFile, "Sums\n1. 15 - 8 = ___\n");
   const planned = testDate ?? nextFriday();
-  return runItemsIntake({ childId: "lab-child", sourceFile, rootDir, ...(testDate ? { testDate } : {}) }, { draw: plainDraw, gameClient, send: async (request, turn) => {
+  return runItemsIntake({ childId: "lab-child", sourceFile, rootDir, ...(testDate ? { testDate } : {}), ...(testDateBy ? { testDateBy } : {}) }, { draw: plainDraw, gameClient, send: async (request, turn) => {
     requests.push(request);
     return { id: `intake-${turn}`, type: "message", role: "assistant", model: request.model, stop_reason: "tool_use", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, content: [
       use("a", "record_items", { items: [{ id: "p1", problem: "15 - 8 =", page_number: 1, answer: { kind: "number", value: 7 } }], source_notes: [] }),
@@ -109,6 +110,17 @@ it("a date a parent gave is used as given and never called assumed", async () =>
   const lane = laneOf(rootDir, "math");
   expect(lane).toMatchObject({ homeworkId, testDate: "2030-04-10" });
   expect(lane.testDateSource).not.toBe("inferred_next_friday");
+});
+
+it("a date read from her school paper is used, and is never called a parent's", async () => {
+  const rootDir = lab("sunny-intake-count-math-paper-");
+  const requests: ToolLoopRequest[] = [];
+  const { homeworkId } = await mathIntake(rootDir, requests, "2030-04-10", "paper");
+  expect(openingOf(requests[0])).toContain("2030-04-10");
+  expect(openingOf(requests[0])).not.toContain("assumed");
+  expect(laneOf(rootDir, "math")).toMatchObject({ homeworkId, testDate: "2030-04-10", testDateSource: "extracted", testDateConfirmed: false });
+  setHomeworkTestDate("lab-child", homeworkId, "2030-04-11", "her school paper", { rootDir, by: "paper" });
+  expect(laneOf(rootDir, "math")).toMatchObject({ testDate: "2030-04-11", testDateSource: "extracted", testDateConfirmed: false });
 });
 
 it("an assumed date read back on a later intake of the same homework is still called assumed", async () => {

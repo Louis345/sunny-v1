@@ -65,7 +65,12 @@ describe("parsePaperName", () => {
     expect(parsePaperName("scan0001.pdf", CHILDREN)).toHaveProperty("error");
     expect(parsePaperName("2026-12-09 Cleo math homework.pdf", CHILDREN)).toHaveProperty("error");
     expect(parsePaperName("2026-13-40 Ada math homework.pdf", CHILDREN)).toHaveProperty("error");
-    expect(parsePaperName("2026-12-09 Ada math.pdf", CHILDREN)).toHaveProperty("error");
+    expect(parsePaperName("2026-12-09 Ada and Bea math.pdf", CHILDREN)).toHaveProperty("error");
+    // Owner 2026-12-21: real names leave out the kind, shout the child, or put words anywhere. The paper says the rest.
+    expect(parsePaperName("2026-12-09 ADA math .pdf", CHILDREN)).toMatchObject({ child: "ada", subject: "math", open: true });
+    expect(parsePaperName("2026-12-09 Bea chapter 6 review for test.pdf", CHILDREN)).toMatchObject({ child: "bea", kind: "review", subject: null });
+    expect(parsePaperName("2026-12-09 Ada math test review.pdf", CHILDREN)).toMatchObject({ kind: "review" });
+    expect(parsePaperName("Ada's word list.pdf", CHILDREN, false, "2026-12-10")).toMatchObject({ child: "ada", date: "2026-12-10", open: true });
     // Backfill only: some older library names have a subject and no kind.
     expect(parsePaperName("2026-11-20 Ada writing.pdf", CHILDREN, true)).toMatchObject({ subject: "writing", kind: "other" });
   });
@@ -118,6 +123,9 @@ it("finds the Sunny folder in Google Drive when it is there, otherwise the Deskt
   fs.mkdirSync(drive, { recursive: true });
   expect(resolveSunnyRoot({}, home)).toBe(drive);
   expect(resolveSunnyRoot({ SUNNY_PAPERS_ROOT: "/x/y" }, home)).toBe("/x/y");
+  // Owner 2026-12-21: the inbox the parent really shares sits at the top of the Drive.
+  fs.mkdirSync(path.join(path.dirname(drive), "Sunny Inbox"));
+  expect(resolveSunnyRoot({}, home)).toBe(path.dirname(drive));
 });
 
 it("files a homework paper: original kept by fingerprint, full text and per-question skill codes in her chart, library copy, inbox emptied, logs written", async () => {
@@ -328,6 +336,24 @@ it("a newsletter keeps its text and notes test dates as facts; a changed date is
   expect(fs.readFileSync(path.join(s.dataDir, "record-changes.log"), "utf8")).toMatch(/test date changed .*2026-12-11 -> 2026-12-12/);
   expect(fs.existsSync(path.join(s.sunny, "Sunny Library", "Bea", "School news", "2026-12-08 Bea newsletter.pdf"))).toBe(true);
   expect(fs.existsSync(path.join(s.chartDir, "ada.db"))).toBe(false);
+});
+
+it("an inbox at the top of a Drive keeps everything inside the shared folder, and never reads its own folders as papers", async () => {
+  const s = setup(), drive = path.join(root, "My Drive"), inbox = path.join(drive, "Sunny Inbox");
+  fs.mkdirSync(inbox, { recursive: true }); drop(inbox, "2026-12-09 Ada math homework.pdf"); drop(inbox, "scan0001.pdf");
+  const opts = { root: drive, dataDir: s.dataDir, chartDir: s.chartDir, children: CHILDREN, homeworkIncomingDir: s.incoming, reader: reader(reading()) };
+  await sortInbox(opts);
+  expect(fs.readdirSync(drive)).toEqual(["Sunny Inbox"]);
+  expect(fs.existsSync(path.join(inbox, "Sunny Library", "Ada", "Math", "2026-12-09 Ada math homework.pdf"))).toBe(true);
+  expect(await sortInbox({ ...opts, now: new Date(Date.now() + 600_000) })).toEqual([]);
+});
+
+it("readers nobody can reach leave the paper in the inbox for the next run", async () => {
+  const s = setup(); drop(s.inbox, "2026-12-09 Ada math homework.pdf");
+  const [result] = await sortInbox({ root: s.sunny, dataDir: s.dataDir, chartDir: s.chartDir, children: CHILDREN, homeworkIncomingDir: s.incoming,
+    reader: async () => { throw Object.assign(new Error("offline"), { retry: true }); } });
+  expect(result).toMatchObject({ outcome: "waiting" });
+  expect(fs.readdirSync(s.inbox)).toEqual(["2026-12-09 Ada math homework.pdf"]);
 });
 
 it("a folder of photos is one paper: each photo kept by fingerprint, the folder filed whole", async () => {

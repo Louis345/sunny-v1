@@ -4,10 +4,31 @@ A parent drops a scanned paper into `Sunny Inbox`; Sunny files it and keeps the 
 Code: `src/scripts/schoolPaperSorter.ts` (the sorter), `src/scripts/schoolPaperReader.ts` (the vision reader),
 tests: `src/scripts/schoolPaperSorter.test.ts`.
 
+## Automatic intake (owner, 2026-12-21)
+
+`src/scripts/schoolPaperIntake.ts` runs the sorter and then starts homework. It asks a parent only when it is unsure.
+
+- **Name:** any file name with one child's name in it. The page says what the name leaves out (subject, kind). No date means the scan day.
+- **Reading:** Haiku 5.5 (with the OCR text) and Sonnet 5.5 (the paper alone) read every paper; code compares the words, the
+  numbers in each problem, the test dates, the score and the name (`schoolPaperCheck.ts`). They differ, or one found nothing:
+  Opus 5.5 reads it alone, and two matching readings win. No match: nothing is filed until a parent picks a reading.
+  Models: `SUNNY_PAPER_READER_MODEL`, `SUNNY_PAPER_SECOND_MODEL`, `SUNNY_PAPER_REFEREE_MODEL`.
+- **Test date:** from that child's own papers, saved as `extracted`, never as a parent's. A newer paper moves it; a date a parent
+  gave is only changed by a parent. With none, the intake's guess (next Friday) stands and a parent is asked.
+- **Starting:** math and spelling homework and reviews scanned in the last 7 days start through the existing intakes, when the kiosk
+  has been quiet for 10 minutes. Not started: homework already loaded, the same word list again, graded tests, papers with
+  nothing to practise. A second paper while her test is still ahead asks first. Three failed tries, then it says so.
+- **Messages:** a text from Saori's Messages app to `SUNNY_PARENT_MESSAGE_TO`, with a link to the parent's page (`/papers`, home
+  network only, opened by the key in the link; `SUNNY_PAPERS_URL` overrides the address). After 20 papers in a row with no
+  reported mistake, receipts become one evening message; questions always go out at once and repeat daily until answered.
+- **State** (all in `~/SunnyData`): `paper-questions/`, `homework-starts.json`, `paper-outbox.json`, `paper-trust.json`, `paper-page.key`.
+
+First run on a full inbox: `npm run sunny:papers:sort -- --records-only` files everything and starts nothing.
+
 ## The folder
 
-`~/Desktop/Sunny/` by default. When Google Drive for Desktop is signed in and has `My Drive/Sunny`, that folder is
-used instead. `SUNNY_PAPERS_ROOT` overrides both.
+`~/Desktop/Sunny/` by default. When Google Drive for Desktop is signed in and has `Sunny Inbox` at the top of My Drive, that
+inbox is used and the other folders are made inside it; `My Drive/Sunny` works too. `SUNNY_PAPERS_ROOT` overrides both.
 
 ```
 Sunny/
@@ -53,9 +74,8 @@ with that name is many photos of one paper.
    - `school.date_noted` for each test or due date a paper announces. Dates are only ever added; when a date for the
      same thing changes, a line goes to `record-changes.log` and both dates stay in her record. Each newsletter is
      written only to the child named in its file name, so a date is never copied to her sister.
-7. Homework only: a copy goes to the existing intake's own inbox (`<context>/<child>/homework/incoming/`). The sorter
-   does not start the Planner (it costs money, and the owner asked to confirm each new homework first). Start it with
-   `npm run sunny:ingest:<subject> -- --child=<child> --file=<that file>`; the daily summary says it is waiting.
+7. Homework only: a copy goes to the existing intake's own inbox (`<context>/<child>/homework/incoming/`). `--records-only` stops
+   here; otherwise the automatic intake above starts it.
 8. Moves the paper into `Sunny Library/<Child>/<folder>/` under its canonical name. Nothing is ever deleted.
 9. Appends one line to `~/SunnyData/record-changes.log` and one plain-English line to
    `~/SunnyData/daily-summary/YYYY-MM-DD.txt`.
@@ -65,9 +85,9 @@ One bad paper never stops the run: it is parked and the next paper is filed. Log
 ## Running it
 
 ```bash
-npx tsx src/scripts/schoolPaperSorter.ts                       # sort the inbox once
-npx tsx src/scripts/schoolPaperSorter.ts --dry-run --out=r.json # read and report, write nothing
-npx tsx src/scripts/schoolPaperSorter.ts --library --dry-run --out=r.json [--only=<text>] [--notes=<notes.json>]
+npx tsx src/scripts/schoolPaperIntake.ts                       # sort the inbox once
+npx tsx src/scripts/schoolPaperIntake.ts --dry-run --out=r.json # read and report, write nothing
+npx tsx src/scripts/schoolPaperIntake.ts --library --dry-run --out=r.json [--only=<text>] [--notes=<notes.json>]
 ```
 
 `--library` is the backfill: it records the papers already in `Sunny Library`, in place, as records only (no move, no
