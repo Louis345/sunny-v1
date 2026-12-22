@@ -15,6 +15,8 @@ type TutorFact =
 type TutorEvent = Record<string, unknown>;
 
 const str = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : null;
+/** TUTOR-05: questions read to her, only when the event carries the count. */
+const readAloudOf = (event: Record<string, unknown>): { readAloud?: number } => { const n = count(event.readAloud); return n === null ? {} : { readAloud: n }; };
 const count = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 /** The run is in the check's own name ("retain30@r2"); a plain name is the first run's. */
 const runOfCheck = (checkpoint: string) => checkpoint.split("@")[1]?.split(".")[0] ?? "r1";
@@ -24,15 +26,17 @@ export function tutorFacts(event: TutorEvent): TutorFact[] {
   const skill = str(event.skill), checkpoint = str(event.checkpoint), right = count(event.right), total = count(event.total);
   switch (event.type) {
     case "skills_picked": {
-      const taught = str(event.taught), control = str(event.control);
-      return taught && control ? [{ type: "tutor.skills_picked", payload: { runId: str(event.runId) ?? "r1", taught, control, why: str(event.why) } }] : [];
+      // TUTOR-05: a pick after the comparison was retired has no control (null in her chart).
+      const taught = str(event.taught), control = str(event.control) ?? null;
+      return taught ? [{ type: "tutor.skills_picked", payload: { runId: str(event.runId) ?? "r1", taught, control, why: str(event.why) } }] : [];
     }
     case "check_taken":
     case "mastery_test_graded": {
       if (!skill || !checkpoint || right === null || total === null) return [];
       const mastery = event.type === "mastery_test_graded", retention = str(event.retention);
       return [{ type: "tutor.check_taken", payload: { skill, checkpoint, runId: str(event.runId) ?? runOfCheck(checkpoint), kind: mastery ? "mastery" : retention ? "retention" : "blind",
-        right, total, nearRight: count(event.nearRight), farRight: count(event.farRight), outcome: mastery ? str(event.outcome) : retention } }];
+        right, total, nearRight: count(event.nearRight), farRight: count(event.farRight), outcome: mastery ? str(event.outcome) : retention,
+        ...readAloudOf(event) } }];
     }
     case "practice_set_answer": {
       const setId = str(event.setId), itemId = str(event.itemId);

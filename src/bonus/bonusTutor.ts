@@ -38,49 +38,49 @@ export const SKILL_LABELS: Record<BlindCheckSkill, string> = {
   "elapsed-time": "finding how many minutes pass between two clock times, including across the hour",
 };
 
-/** BONUS-03: the owner's ask, "let the ai determine what she needs to learn". Pinned by a test. */
+/**
+ * BONUS-03: the owner's ask, "let the ai determine what she needs to learn". TUTOR-05 (owner, 2026-12-21): look at the
+ * whole child; a child who is behind closes a gap before anything new, a child who is solid moves ahead of her class. No
+ * untaught comparison skill: every skill can be taught. Pinned by a test.
+ */
 export const PICK_PROMPT = [
   "You are a tutor. This is your student.",
-  "Choose the one skill from the menu that she most needs to learn, from her record. You will teach it in a few bonus lessons over about a month.",
-  "Also choose a second skill from the menu that you will not teach. It is the untaught comparison: her blind checks on both skills show whether your teaching worked, so choose one she could also still improve on.",
-  "Write down why you chose them.",
+  "Look at her whole record: her school work done alone, her tutor checks and lessons, and her answers on her boards.",
+  "If she is behind on a skill her class has already taught, choose the one gap that most holds her back, before anything new.",
+  "If her foundations are solid, choose a skill that moves her ahead of her class.",
+  "Choose the one skill from the menu that she most needs next. You will teach it in bonus lessons, she practices it in sets written by code, and code checks on later days whether it lasted.",
+  "Write down why you chose it, from her record.",
 ].join("\n");
 
-/**
- * TUTOR-02: the same pick for her next skill, after a pass or after 3 not-yets. The comparison skill is already chosen and
- * stays, so only the skill to teach is asked for. Pinned by a test.
- */
-export const NEXT_PICK_PROMPT = [
-  "You are a tutor. This is your student.",
-  "Choose the one skill from the menu that she most needs to learn next, from her record. You will teach it in bonus lessons, and she also practices it in sets written by code.",
-  "The untaught comparison skill is already chosen and stays the same: {control}. It is not on the menu.",
-  "Write down why you chose it.",
-].join("\n");
+/** What the pick returns. A string, not yet trusted: the routes check it against the menu. */
+export type SkillPickDelivery = { taught: string; why: string; usage: { inputTokens: number; outputTokens: number } };
 
-/** What the pick returns. Strings, not yet trusted: the routes check both against their menus. */
-export type SkillPickDelivery = { taught: string; control: string; why: string; usage: { inputTokens: number; outputTokens: number } };
+/** TUTOR-05: what the tutor door itself has seen of her, beside her chart: each check, the skills she passed, and the games' own numbers. */
+export type TutorRecord = {
+  checks: Array<{ skill: string; checkpoint: string; right: number; total: number; notAnswered: number; takenAt: string }>;
+  passed: Array<{ skill: string; passedAt: string; status: string; reviewsRight: number; reviewsTotal: number }>;
+};
 
-export async function runSkillPick(input: { client: Anthropic; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[]; control?: BlindCheckSkill }): Promise<SkillPickDelivery> {
-  const enumOf = { type: "string", enum: [...input.menu] };
+export async function runSkillPick(input: { client: Anthropic; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[]; record?: TutorRecord }): Promise<SkillPickDelivery> {
   const tool: Anthropic.Messages.Tool = {
     name: "pick_skills",
-    description: input.control ? "Pick the skill you will teach next, from the menu." : "Pick the skill you will teach and the untaught comparison skill, from the menu.",
+    description: "Pick the skill you will teach next, from the menu.",
     input_schema: {
       type: "object",
       properties: {
-        taughtSkill: { ...enumOf, description: "The skill you will teach." },
-        ...(input.control ? {} : { controlSkill: { ...enumOf, description: "The comparison skill you will not teach." } }),
+        taughtSkill: { type: "string", enum: [...input.menu], description: "The skill you will teach." },
         why: { type: "string", description: "Why, from her record." },
       },
-      required: ["taughtSkill", ...(input.control ? [] : ["controlSkill"]), "why"],
+      required: ["taughtSkill", "why"],
       additionalProperties: false,
     } as Anthropic.Messages.Tool.InputSchema,
   };
   const { student } = tutorFolder({ chart: input.chart, skill: input.menu[0]!, day0: null, ownHistory: [] });
   const user = [
-    input.control ? NEXT_PICK_PROMPT.replace("{control}", `${input.control} (${SKILL_LABELS[input.control]})`) : PICK_PROMPT, "",
+    PICK_PROMPT, "",
     "Menu:", ...input.menu.map((skill) => `- ${skill}: ${SKILL_LABELS[skill]}`), "",
     "Her record (JSON):", JSON.stringify(student), "",
+    ...(input.record ? ["What the tutor door has seen of her (JSON):", JSON.stringify(input.record), ""] : []),
     "Answer with the pick_skills tool.",
   ].join("\n");
   const message = await requestPlannerMessage(input.client, {
@@ -92,10 +92,9 @@ export async function runSkillPick(input: { client: Anthropic; chart: Record<str
   }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized" });
   const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
   if (!block || block.type !== "tool_use") throw new Error(`bonus_skill_pick_no_answer stop=${message.stop_reason}`);
-  const raw = block.input as { taughtSkill?: unknown; controlSkill?: unknown; why?: unknown };
+  const raw = block.input as { taughtSkill?: unknown; why?: unknown };
   return {
     taught: String(raw.taughtSkill ?? ""),
-    control: input.control ?? String(raw.controlSkill ?? ""),
     why: String(raw.why ?? "").slice(0, 2000),
     usage: { inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0 },
   };

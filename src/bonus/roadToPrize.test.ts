@@ -45,17 +45,20 @@ describe("five stars: she is done for today", () => {
 });
 
 describe("after she wins: the door sleeps until there is a new prize", () => {
-  it("no practice, no new skill is picked (no paid call), and it rests until day 30", () => {
+  it("no practice, no new skill is picked (no paid call), and it rests until her first review (TUTOR-05), then day 30", () => {
     expect(prizeLocked(won())).toBe(true);
     expect(practiceOpen(won(), NEXT_MORNING)).toBe(false);
-    expect(bonusPhase(won(), NEXT_MORNING)).toEqual({ phase: "waiting", nextAt: new Date(EVENING.getTime() + 30 * DAY).toISOString() });
+    expect(bonusPhase(won(), NEXT_MORNING)).toEqual({ phase: "waiting", nextAt: new Date(EVENING.getTime() + 3 * DAY).toISOString() });
+    const reviewed = won();
+    reviewed.retention = [{ ...reviewed.retention![0]!, reviewDueAt: new Date(EVENING.getTime() + 60 * DAY).toISOString() }];
+    expect(bonusPhase(reviewed, NEXT_MORNING)).toEqual({ phase: "waiting", nextAt: new Date(EVENING.getTime() + 30 * DAY).toISOString() });
   });
-  it("the day-30 check still opens it; a missed one starts no second round while she has no new prize", () => {
+  it("the day-30 check still opens it; a missed one starts its new round of checks even with the prize won (TUTOR-05 review)", () => {
     expect(bonusPhase(won(), new Date(EVENING.getTime() + 30 * DAY))).toMatchObject({ phase: "check", kind: "retention" });
     const missed = won();
     missed.retention = [{ ...missed.retention![0]!, round: 2 }];
     missed.checks = [...missed.checks, ...(["retain30", "retain60"] as const).map((cp) => check(runCheckpoint(cp, "r1"), "three-digit-subtraction"))];
-    expect(bonusPhase(missed, new Date(EVENING.getTime() + 90 * DAY))).toEqual({ phase: "complete" });
+    expect(bonusPhase(missed, new Date(EVENING.getTime() + 90 * DAY))).toMatchObject({ phase: "check", kind: "retention", checkpoint: "retain30@r1.2" });
   });
   it("another prize in her collection does not lock it, and urgent homework help still opens", () => {
     expect(prizeLocked(won({ prizes: { "game:other": { grantedAt: "x", ceremonyAt: "x" } } }))).toBe(false);

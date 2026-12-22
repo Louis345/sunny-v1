@@ -12,6 +12,9 @@ import { buildContentInspection, renderContentInspection } from "../engine/conte
 import { resolveChildContextDir } from "../utils/contextRoot";
 import { readBonusEvents, readBonusState } from "../bonus/bonusStore";
 import { renderTutorDoorReport, tutorDoorReport } from "../bonus/tutorDoor";
+import { gameAudit } from "../bonus/gameAudit";
+import type { BonusState } from "../bonus/bonusPhase";
+import { latestMathAnswers } from "../chart/mathAnswers";
 
 /**
  * Does Sunny work? (contract 71). Read-only: her learning cycles and her chart in, a markdown (or --json) report out.
@@ -23,6 +26,11 @@ import { renderTutorDoorReport, tutorDoorReport } from "../bonus/tutorDoor";
  *   npm run sunny:report:value -- --child <id> --content [--json]   (INSPECT-01: each format and game, her missed items followed up, the tutor's checks)
  *   Add --from-backup <dir> to any of these to read a private backup folder instead of this machine's records (not --tutor-door).
  */
+/** TUTOR-05: the tutor-door report with its games column (her math games beside a later plain check of the same skill). */
+export function tutorDoorFor(state: BonusState, bonusEvents: Array<Record<string, unknown>>, cycles: LearningCycleRecordV2[], chartEvents: ChartEvent[]) {
+  return tutorDoorReport(state, bonusEvents, gameAudit({ cycles, answers: latestMathAnswers(chartEvents), checks: state.checks }));
+}
+
 export function readCycles(childId: string, rootDir?: string): LearningCycleRecordV2[] {
   const dir = path.join(resolveChildContextDir(childId, { rootDir }), "homework", "cycles");
   const files = (() => { try { return fs.readdirSync(dir).filter(name => name.endsWith(".json")).sort(); } catch { return []; } })();
@@ -86,8 +94,8 @@ if (require.main === module) {
     const cycles = backup ? backup.cycles : readCycles(childId);
     const chart = backup ? { events: backup.events, available: backup.events.length > 0 } : readChartEvents(childId);
     if (argv.includes("--tutor-door")) {
-      const report = tutorDoorReport(readBonusState(childId), readBonusEvents(childId));
-      console.error(` 🎮 [value-report] [tutor-door] [ok] child=${childId} loops=${report.loops.length} passed=${report.retention.length}`);
+      const report = tutorDoorFor(readBonusState(childId), readBonusEvents(childId), cycles, chart.events);
+      console.error(` 🎮 [value-report] [tutor-door] [ok] child=${childId} loops=${report.loops.length} passed=${report.retention.length} games=${report.games.length} chart=${chart.available}`);
       process.stdout.write(`${argv.includes("--json") ? JSON.stringify(report, null, 2) : renderTutorDoorReport(report)}\n`);
     } else if (argv.includes("--free-builder")) {
       const from = arg("from"), through = arg("through");
