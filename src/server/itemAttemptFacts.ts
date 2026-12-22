@@ -85,6 +85,16 @@ export function finishItemAttempts(childId: string, nodeId: string): void {
   finished.set(key, game);
 }
 
+/** The games she has answered in and not ended, with how many tries each holds in memory. */
+export function openTryCounts(childId: string): Map<string, number> {
+  const prefix = gameKey(childId, "");
+  return new Map([...items].filter(([key]) => key.startsWith(prefix))
+    .map(([key, game]) => [key.slice(prefix.length), [...game.values()].reduce((sum, state) => sum + state.answers.length, 0)] as const)
+    .filter(([, count]) => count > 0));
+}
+
+export const childrenWithOpenGames = (): string[] => [...new Set([...items.keys()].map(key => key.split("\u0000")[0]!))];
+
 /** Every try code saw on this game, per problem in order, taken once at completion (BUGS.md 2026-11-13). */
 export type ServerTry = { attemptedValue: string; hinted?: true; responseTime?: ResponseTime };
 /** TIMING-01: Sunny's server clock, never the game's: problem opened to her first try, then try to try. */

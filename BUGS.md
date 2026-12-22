@@ -42,6 +42,20 @@ could never hold one. The owner replaced that rule: a game is tried for each chi
 - **Invariant:** `src/engine/sharedLibraryGames.test.ts`: the game travels; saved scores, name and verdicts never do.
 - **Open, not fixed here:** the recorded lines in a 3D game are one companion's voice whichever companion is on screen.
 
+## 2026-12-21 — Answers lost when a math game is quit partway (fixed)
+
+A math game saves its tries when it finishes or when the board closes it. Two ways out saved nothing: the session ending
+with the game still open (window closed, time up), and leaving it after the chart moved to another subject, where
+the save looked only at the selected subject and returned without a word.
+- **Who caught it:** the logs, twice (`answers_not_saved` parent alerts on two days). No person did, because the child sees
+  nothing wrong. The alert went only to a file nobody opens, so it waited more than a week.
+- **Why the lab missed it:** every lab child leaves by the game's own way back.
+- **Fix:** the save finds the week that owns the game. A session she ends saves its open games first. A dropped connection
+  waits two minutes, since the page reconnects with the game open and its completion resends every try; a server shutting
+  down saves every open game first. The alert no longer counts tries that are only waiting.
+- **Invariants:** `mathLeftEarly.test.ts`, `ws-handler.test.ts` "saves a game left open", `sessionScorecard.test.ts`.
+- **Still open:** after a power cut the tries in memory are gone; only saving each math try as it is typed closes that.
+
 ## 2026-12-20 — Found while building the companion swap (open; none fixed in that branch)
 
 Logged per Law 3; each is its own change.

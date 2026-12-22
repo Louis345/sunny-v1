@@ -34,7 +34,7 @@ function scorecardFile(cycle: Pick<LearningCycleRecordV2, "childId" | "homeworkI
   return path.join(resolveChildContextDir(cycle.childId, { rootDir: opts.rootDir }), "homework", "scorecards", `${cycle.homeworkId.replace(/[^a-zA-Z0-9_.-]+/g, "_")}.ndjson`);
 }
 
-export function writeSessionScorecard(input: { childId: string; homeworkId?: string; sessionDir: string; onlyIfAnswered?: boolean; otherSubjectStops?: string[] }, opts: LearningCycleRepositoryOptions = {}): SessionScorecard | undefined {
+export function writeSessionScorecard(input: { childId: string; homeworkId?: string; sessionDir: string; onlyIfAnswered?: boolean; otherSubjectStops?: string[]; heldTries?: ReadonlyMap<string, number> }, opts: LearningCycleRepositoryOptions = {}): SessionScorecard | undefined {
   try {
     const metadata = JSON.parse(fs.readFileSync(path.join(input.sessionDir, "metadata.json"), "utf8")) as { sessionId?: string; startedAt?: string };
     const cycle = input.homeworkId ? getLearningCycle(input.childId, input.homeworkId, opts) : undefined;
@@ -71,7 +71,9 @@ export function writeSessionScorecard(input: { childId: string; homeworkId?: str
     };
     // Answers she gave in games against answers saved (2026-11-10: 37 given, 0 saved, and nothing compared them).
     // Every try is saved, retries included, and an answer saved as not scorable is saved, not lost.
-    if (card.answers.given > saved.length) void raiseParentAlert({ childId: input.childId, kind: "answers_not_saved",
+    // A math game's tries held while she may come back are waiting to be saved, not lost (2026-12-21). Spelling saves live.
+    const held = cycle.domain !== "math" ? 0 : [...input.heldTries ?? []].reduce((sum, [nodeId, count]) => sum + (stops.has(nodeId) ? count : 0), 0);
+    if (card.answers.given > saved.length + held) void raiseParentAlert({ childId: input.childId, kind: "answers_not_saved",
       text: `${card.answers.given} answers given in games but ${saved.length} saved (${card.answers.retries} of them retries) in session ${card.sessionId}.` }, { rootDir: opts.rootDir });
     const file = scorecardFile(cycle, opts);
     fs.mkdirSync(path.dirname(file), { recursive: true });

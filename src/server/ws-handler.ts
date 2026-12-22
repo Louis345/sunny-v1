@@ -16,6 +16,7 @@ import type { ChildName } from "./session-triggers";
 import { resolveSunnyRuntimeConfig } from "../shared/runtimeConfig";
 import { getChildChart } from "../profiles/childChart";
 import { setCompanionSpeechMuted } from "./companionItemHelp";
+import { saveOpenTriesNow, saveOpenTriesUnlessSheReturns } from "./openTriesAtSessionEnd";
 
 /** retryable: a retry can fix it (a provider or network failure while starting); the others need a grown-up (S7a). */
 function formatSessionStartError(message: string): { code: string; message: string; retryable: boolean } {
@@ -268,6 +269,7 @@ export function handleWsConnection(
 
       case "end_session": {
         if (!session) return;
+        saveOpenTriesNow(session.chartChildId, session.sessionId); // before the scorecard counts what was saved
         await session.end();
         session = null;
         audioGate = null;
@@ -469,6 +471,7 @@ export function handleWsConnection(
     console.log(`  📡 [${ts()}] WebSocket disconnected`);
     if (session) {
       await session.end().catch(console.error);
+      saveOpenTriesUnlessSheReturns(session.chartChildId, session.sessionId);
       session = null;
       audioGate = null;
     }

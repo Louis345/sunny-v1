@@ -241,7 +241,7 @@ export class SessionManager {
   private sessionStartTime = 0;
   private roundNumber = 0;
 
-  private readonly sessionId = randomUUID();
+  public readonly sessionId = randomUUID();
   private readonly rewardEngine = new RewardEngine();
   private readonly companionBridge = new ServerCompanionBridge();
   private readonly debugRecorder: SessionDebugRecorder;
