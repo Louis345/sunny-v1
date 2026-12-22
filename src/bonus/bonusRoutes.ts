@@ -10,7 +10,7 @@ import { closeLoop, currentLoop, cycleSkills, isMasteryCheckpoint, masteryMisses
 import { answerSet, openSet, practiceOpen, prizeMeter, setView, testWait } from "./practiceLoop";
 import { settleRetentionCheck } from "./retention";
 import { raiseParentAlert } from "../engine/sunnyHealth";
-import { PRIZE_ID, prizeLocked, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
+import { PRIZE_ID, prizeLocked, rescueDue, setLightsBar, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, lessonPath, readBonusEvents, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
 import { lessonContractProblems, practiceFacts, runSkillPick, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type SkillPickDelivery, type TutorAsk, type TutorDelivery, type TutorRecord } from "./bonusTutor";
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
@@ -135,7 +135,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
 
   /** Which ask a build or a not-ready belongs to: one urgent focus (BONUS-02), a skill pick, or the lessons of one loop. */
   const askKey = (state: BonusState) => (state.focus ? `focus:${state.focus.homeworkId}:${state.focus.setAt}`
-    : bonusSkills(state) ? `lesson:${runId(state)}:${currentLoop(state)}` : `pick:${runId(state)}`);
+    : bonusSkills(state) ? (rescueDue(state, deps.now()) ? `rescue:${runId(state)}:${deps.now().toDateString()}` : `lesson:${runId(state)}:${currentLoop(state)}`) : `pick:${runId(state)}`);
   const isNotReady = (childId: string, state: BonusState) => {
     const failed = notReady.get(childId);
     if (!failed || failed.key !== askKey(state)) return false;
@@ -177,6 +177,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (!focus && !skills) return pick(childId, chart);
     const taught = (skills ?? FIRST_EXPERIMENT_SKILLS).taught;
     let ask: TutorAsk;
+    let rescue = false;
     if (focus) {
       let cycle: unknown = null;
       try { cycle = deps.loadCycle?.(childId, focus.homeworkId) ?? null; }
@@ -190,6 +191,11 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
         practice: practiceThisRun(childId, state, taught),
       });
       ask = { skill: taught, folder, firstBonus };
+      if (rescueDue(state, deps.now())) {
+        rescue = true;
+        writeBonusState({ ...state, rescueAskedAt: deps.now().toISOString() }, root); // before the call: one ask a day, even if it fails
+        console.log(` 🎮 [bonus] [rescue] [asked] child=${childId} skill=${taught} two low sets in a row since her last lesson`);
+      }
     }
     let repairNotes: string[] | undefined;
     let callError: string | undefined;
@@ -226,9 +232,16 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
           plan: { plannedBonuses: planned, spacingDays, why: delivery.bet.why, expectedScore: delivery.bet.expectedScore, decidedAt: now },
         };
       }
+      // A rescue is one more lesson in the plan, right after the last one: it lights its own bar and the plan's next lesson keeps its gap.
+      if (rescue && next.cycle && next.plan) {
+        const at = next.cycle.finished.length;
+        const days = [...next.plan.spacingDays];
+        days.splice(at, 0, days[at - 1] ?? days[at] ?? 0);
+        next = { ...next, cycle: { ...next.cycle, plannedBonuses: next.cycle.plannedBonuses + 1 }, plan: { ...next.plan, plannedBonuses: next.plan.plannedBonuses + 1, spacingDays: days } };
+      }
       const bonusId = `b${next.bonuses.length + 1}`;
       writeLesson(childId, bonusId, delivery.lessonHtml, root);
-      next = { ...next, bonuses: [...next.bonuses, { bonusId, builtAt: now, startedAt: null, finishedAt: null, costUsd, bet: delivery.bet }] };
+      next = { ...next, bonuses: [...next.bonuses, { bonusId, builtAt: now, startedAt: null, finishedAt: null, costUsd, bet: delivery.bet, ...(rescue ? { rescue: true } : {}) }] };
       writeBonusState(next, root);
       appendBonusEvent(childId, { type: "bonus_built", bonusId, attempts: attempt, costUsd, bet: delivery.bet, ...(firstBonus ? { plan: next.plan } : {}) }, root);
       console.log(` 🎮 [bonus] [tutor] [ready] child=${childId} bonus=${bonusId}`);
@@ -587,7 +600,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       }
       const before = { ...meter, filled: out.lit ? meter.filled - 1 : meter.filled };
       if (out.changed) {
-        console.log(` 🎮 [practice] [set] [finished] child=${childId} set=${out.done.setId} right=${out.done.right}/${out.done.total} bar=${out.lit ? "lit" : meter.filled < meter.total ? "waits-for-lesson" : "meter-already-full"} meter=${meter.filled}/${meter.total} test=${testWait(out.state, deps.now()) ?? "meter-not-full"}`);
+        console.log(` 🎮 [practice] [set] [finished] child=${childId} set=${out.done.setId} right=${out.done.right}/${out.done.total} bar=${out.lit ? "lit" : !out.done.reviewOnly && !setLightsBar(out.done) ? "below-7-of-10" : meter.filled < meter.total ? "waits-for-lesson" : "meter-already-full"} meter=${meter.filled}/${meter.total} test=${testWait(out.state, deps.now()) ?? "meter-not-full"}`);
         try {
           appendBonusEvent(childId, { type: "practice_set_finished", provenance: "practice", source: "practice-set", runId: runId(state), setId: out.done.setId, skill: out.done.skill, right: out.done.right, total: out.done.total, lit: out.lit, meter }, root);
           if (out.review) {

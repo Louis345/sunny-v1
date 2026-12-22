@@ -55,6 +55,8 @@ export type BonusRecord = {
   startedAt: string | null;
   finishedAt: string | null;
   costUsd: number;
+  /** #144: a rescue lesson, asked after two low sets in a row; one more lesson in the plan. */
+  rescue?: boolean;
   /** TUTOR-02: she had not finished it when its loop's test was graded, so it is set aside: never offered again, and it lights no bar. */
   setAsideAt?: string;
   score?: { right: number; total: number };
@@ -95,6 +97,8 @@ export type BonusState = {
   checks: CheckRecord[];
   bonuses: BonusRecord[];
   partial?: PartialCheck | null;
+  /** #144: when the tutor was last asked for a rescue lesson (two low sets in a row); one ask a day, kept across restarts. */
+  rescueAskedAt?: string;
   blockedSessions?: number;
   /** BONUS-02: an urgent focus pauses the experiment above without touching it; absent or null = the experiment runs. */
   focus?: BonusFocus | null;
@@ -239,6 +243,8 @@ export function bonusPhase(state: BonusState, now: Date): BonusPhase {
   if (!state.cycle || !state.plan) return { phase: "needs-tutor" };
   const open = openLesson(state);
   if (open) return { phase: "ready", bonusId: open.bonusId };
+  // Two low sets in a row since her last lesson: the tutor comes back with a lesson on what she missed (once a day).
+  if (rescueDue(state, now)) return { phase: "needs-tutor" };
   // Every lesson of the tutor's plan is done: practice sets fill the rest of her meter.
   if (state.cycle.finished.length >= state.cycle.plannedBonuses) return { phase: "complete" };
   // The tutor's gap runs from the lesson she really finished, so a late lesson never bunches up with the next one.
@@ -251,4 +257,30 @@ export function bonusPhase(state: BonusState, now: Date): BonusPhase {
     : Date.parse(startedAt) + day(0) * DAY_MS;
   if (now.getTime() >= dueAt) return { phase: "needs-tutor" };
   return { phase: "waiting", nextAt: new Date(dueAt).toISOString() };
+}
+
+/**
+ * A bar means she is ready, not that she finished (human catch 2026-12-21: several sets with most answers wrong lit bars and
+ * opened her test). A practice set lights a bar only at BAR_RIGHT of every BAR_OF questions on the taught skill right.
+ */
+export const BAR_RIGHT = 7;
+const BAR_OF = 10;
+export function setLightsBar(row: { right: number; total: number; overall?: { right: number; total: number } }): boolean {
+  // All of her answers in the set count, review questions included (#144 review): 7 of 10 means 7 of 10.
+  const score = row.overall ?? row;
+  return score.total > 0 && score.right * BAR_OF >= BAR_RIGHT * score.total;
+}
+
+/** Two low sets in a row on the taught skill since her last finished lesson, and no lesson built today (Law 2 bound). */
+export function rescueDue(state: BonusState, now: Date): boolean {
+  const skills = bonusSkills(state);
+  if (!skills || !state.cycle) return false;
+  const finished = state.cycle.finished;
+  const since = Date.parse(finished.length ? finished[finished.length - 1]!.finishedAt : state.cycle.startedAt);
+  const sets = (state.practice?.sets ?? []).filter((row) => row.skill === skills.taught && !row.reviewOnly && Date.parse(row.finishedAt) > since);
+  const lastTwo = sets.slice(-2);
+  if (lastTwo.length < 2 || lastTwo.some(setLightsBar)) return false;
+  // Once a day, counting a rescue that was asked and failed (saved, so a restart does not ask again).
+  const today = (at: string) => new Date(at).toDateString() === now.toDateString();
+  return !(state.rescueAskedAt && today(state.rescueAskedAt)) && !state.bonuses.some((row) => today(row.builtAt));
 }
