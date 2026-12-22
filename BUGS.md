@@ -33,6 +33,15 @@ Logged per Law 3; each is its own change.
 - **The prize curtain cannot be loaded by the dev server.** `import()` of a file under `web/public` fails in Vite's dev
   mode (it works in the built app), for the tutor's curtain and the big door's alike.
 
+## 2026-12-21 — One child was never offered the 3D games in a subject (fixed: `feat/share-3d-games`)
+
+Each hand-built 3D game was offered only to the child it was first built for, so the other child's boards in that subject
+could never hold one. The owner replaced that rule: a game is tried for each child and discarded for her if it does not work.
+- **Why a human caught it:** he asked why one child's boards looked plainer. **Why the logs did not:** the menu line said
+  `games=none` as if that were normal. **Why the lab missed it:** the tests asserted the lock itself.
+- **Invariant:** `src/engine/sharedLibraryGames.test.ts`: the game travels; saved scores, name and verdicts never do.
+- **Open, not fixed here:** the recorded lines in a 3D game are one companion's voice whichever companion is on screen.
+
 ## 2026-12-20 — Found while building the companion swap (open; none fixed in that branch)
 
 Logged per Law 3; each is its own change.

@@ -65,6 +65,21 @@ export function gameTrackRecord(cycle: LearningCycleRecordV2, opts: Pick<Learnin
 
 export type ShelfGame = { ref: string; title: string; homeworkId: string; playedOn: string; answerForm: string; answers: number; right: number; firstTries: FirstTries; latestVerdict?: string };
 
+/** The shared 3D games that no longer work for this child: her tutor's latest verdict on each is retire, or a parent
+ * retired a stop that played it. Only her own cycles count; a later verdict of her tutor brings its own retirement back. */
+export function retiredLibraryGames(cycles: LearningCycleRecordV2[], childId: string, parentRetired: ReadonlySet<string> = new Set()): Set<string> {
+  const latest = new Map<string, { at: string; retired: boolean }>(), byParent = new Set<string>();
+  for (const cycle of cycles.filter(row => row.childId === childId)) {
+    const gameOf = new Map(cycle.nodes.flatMap(node => node.libraryGame ? [[node.nodeId, node.libraryGame] as const] : []));
+    for (const [nodeId, game] of gameOf) if (parentRetired.has(`${cycle.homeworkId}/${nodeId}`)) byParent.add(game);
+    for (const decision of cycle.decisionHistory ?? []) for (const note of decision.gameNotes ?? []) {
+      const game = gameOf.get(note.nodeId), at = decision.createdAt ?? "";
+      if (game && at >= (latest.get(game)?.at ?? "")) latest.set(game, { at, retired: normalizeGameVerdict(note.verdict) === "retire" });
+    }
+  }
+  return new Set([...byParent, ...[...latest].flatMap(([game, row]) => row.retired ? [game] : [])]);
+}
+
 /** Her shelf (contract 64): the games Sunny built for her that she played on her earlier homework in this subject,
  * as a view over her own cycles, never her twin's. A game the Planner's latest verdict retired, or a parent retired, is left off; code never retires one. Her finished Quest and Boss games join it (owner, 2026-12-07) and may
  * come back on any stop (FREE-01, owner 2026-12-15). Code lists; the Planner chooses. A game is named

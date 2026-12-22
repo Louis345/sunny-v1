@@ -1515,7 +1515,7 @@ function prepareSuccessorBoard(
     // A game and mode from the menu is set up fresh for this step's words, the way the Teaching board sets it up.
     // A library game is served as it is: no menu setup and no built-in re-run behind it (owner, 2026-11-11).
     // Where a library game may stand is one rule (libraryGameForStep); a Quest or Boss may be new or familiar (FREE-01).
-    const libraryGame = libraryGameForStep(prescription.libraryGame, role, next.childId);
+    const libraryGame = libraryGameForStep(prescription.libraryGame, role);
     const encounterStop = role === "quest" || role === "boss";
     // FREE-01: new vs familiar on a Quest or Boss is recorded so the trial can split them.
     if (encounterStop) console.log(` 🎮 [learning-board] [encounter] [lineage] node=${nodeId} role=${role} from=${libraryGame ? `library:${libraryGame}` : prescription.buildFrom ? `build_from:${prescription.buildFrom}` : spelling?.activity?.type ?? spelling?.builtInActivityId ?? "new"}`);
