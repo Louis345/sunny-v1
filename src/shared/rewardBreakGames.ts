@@ -14,3 +14,8 @@ export function rewardBreakGameChoices(ownedRewardIds: readonly string[] | undef
   const mine = games.filter(game => owned.has(game.rewardId));
   return (mine.length ? mine : games.filter(game => !game.prize)).map(({ rewardId: _rewardId, prize: _prize, ...game }) => game);
 }
+
+/** The reward game behind an id like "game:chess", for a companion who opens it when she asks; null for anything else. */
+export function ownedCallGame(rewardId: string): RewardBreakGame | null {
+  return rewardId.startsWith("game:") ? rewardBreakGameChoices([rewardId]).find((game) => `game:${game.gameId}` === rewardId) ?? null : null;
+}

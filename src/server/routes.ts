@@ -78,8 +78,6 @@ import {
   companionCareToView,
   purchaseCompanionStoreItem,
   awardHomeworkBonusCoins,
-  grantVideoCallTicket,
-  markVideoCallTicketOpened,
 } from "../engine/companionCareEngine";
 import {
   applyChoiceEventPreference,
@@ -380,7 +378,6 @@ import { recordBoardSeen } from "../chart/boardSeen";
 import { checkCompanionBodies } from "./companionBodyCheck";
 import {
   canonicalJourneyFrontier,
-  canonicalStopsLeft,
   assertJourneyChoiceAvailable,
   getLearningCycle,
   transitionLearningCycle,
@@ -867,6 +864,13 @@ export type SunnyRouteRuntime = {
   launchAdaptiveMathWorker?: (childId: string, homeworkId: string) => void;
 };
 
+/** What she owns, for the games her companion may open on a call; a call that belongs to no child owns nothing. */
+function ownedRewardsOnCall(talk: { childId: string; callSource?: string }): string[] {
+  if (talk.callSource !== "game_reward") return [];
+  try { return walletForChild(talk.childId).ownedRewardIds; }
+  catch (error) { console.warn(` 🎮 [showroom-talk] [owned-games] [unavailable] child=${talk.childId}`, error); return []; }
+}
+
 export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void {
   const launchTargetedWorker = runtime.launchAdaptiveMathWorker ?? launchAdaptiveMathWorker;
   setupKioskHealthRoutes(app);
@@ -1171,47 +1175,6 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       if(becameCompleted && !practiceContinuation && finalCycle.domain==='spelling' && finalCycle.lifecycle==='baseline_evaluating'){
         void (runtime.forecastSpelling??runOriginalSpellingForecast)(childId,homeworkId).catch(error=>console.error(' 🎮 [spelling-forecast] [checkpoint] [needs-attention]',error));
       }
-      let videoCallTicket: { homeworkId: string; earnedAt: string; bonusUrl?: string } | undefined;
-      if (becameCompleted && !practiceContinuation && boardFinishedForCall(finalCycle.lifecycle)) {
-        try {
-          const chart = getChildChart(childId);
-          const earnedAt = new Date().toISOString();
-          let bonusUrl: string | undefined;
-          const planPath = path.join(resolveChildContextDir(childId), "homework", "direct_experience_plan.json");
-          try {
-            const directPlan = JSON.parse(fs.readFileSync(planPath, "utf8")) as { bonusActivity?: { id?: string } };
-            const bonusId = directPlan.bonusActivity?.id?.trim();
-            const bonusFile = bonusId
-              ? path.join(resolveChildContextDir(childId), "homework", "games", homeworkId, `${bonusId}.html`)
-              : "";
-            if (bonusId && fs.existsSync(bonusFile)) {
-              bonusUrl = `/api/homework/game/${encodeURIComponent(childId)}/${encodeURIComponent(homeworkId)}/${encodeURIComponent(`${bonusId}.html`)}`;
-            }
-          } catch {
-            bonusUrl = undefined;
-          }
-          // Legacy cycles without board instances keep one call per list.
-          let boardId: string | undefined;
-          try { boardId = currentBoardInstance(finalCycle).boardId; } catch { boardId = undefined; }
-          const ticket = grantVideoCallTicket(chart.companionCare.plan, homeworkId, earnedAt, bonusUrl, boardId);
-          if (ticket.granted) {
-            saveCompanionCarePlan(chart, ticket.plan);
-            mirrorCompanionCareToLearningProfile(chart, ticket.plan);
-          }
-          const savedTicket = ticket.plan.economy.videoCallTickets?.find(
-            (entry) => (boardId ? entry.boardId === boardId : entry.homeworkId === homeworkId),
-          );
-          if (savedTicket) {
-            videoCallTicket = {
-              homeworkId,
-              earnedAt: savedTicket.earnedAt,
-              ...(savedTicket.bonusUrl ? { bonusUrl: savedTicket.bonusUrl } : {}),
-            };
-          }
-        } catch (error) {
-          console.error(` 🎮 [learning-cycle-route] [video-call-ticket] [deferred] ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
       const bossDrop = awardBossDropOnCompletion(finalCycle, nodeId);
       console.log(` 🎮 [learning-cycle-route] [completion] [saved] child=${childId} node=${nodeId} state=${nodeState} transitioned=${becameCompleted} lifecycle=${finalCycle.lifecycle} revision=${finalCycle.revision}`);
       if (becameCompleted && !practiceContinuation && ["baseline_evaluating", "quest_evaluating", "boss_evaluating"].includes(finalCycle.lifecycle)) {
@@ -1256,7 +1219,6 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         academicAccuracy: updated.evidence?.academic.find(item => item.evidenceId === `${sessionId}:${nodeId}:completion`)?.accuracy ?? null,
         ...(award?.ok ? { coinAward: { amount: 25, balance: award.balance } } : {}),
         ...(nodeChest ? { coinAward: { amount: nodeChest.chest.coins, balance: nodeChest.balance }, nodeChest: nodeChest.chest } : {}),
-        ...(videoCallTicket ? { videoCallTicket } : {}),
         ...(bossDrop ? { bossDrop } : {}),
         ...(creatureEncounter ? { creatureEncounter } : {}),
       });
@@ -1353,27 +1315,6 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       return res.json({ ok: true, minutesLeft: clock.minutesLeft, secondsLeft: clock.secondsLeft, secondsGranted: 60, coins: clock.coins, free: true });
     }
     return res.json(spendCallMinuteForChild(childId, receiptId));
-  });
-
-  app.post("/api/learning-cycle/reward/open", (req: Request, res: Response) => {
-    const childId = String(req.body?.childId ?? "").trim().toLowerCase();
-    const homeworkId = String(req.body?.homeworkId ?? "").trim();
-    if (!childId || !homeworkId) return res.status(400).json({ error: "childId and homeworkId required" });
-    if (!learningRouteShouldPersist()) return res.status(403).json({ error: "preview_read_only" });
-    try {
-      const chart = getChildChart(childId);
-      const openedAt = new Date().toISOString();
-      const result = markVideoCallTicketOpened(chart.companionCare.plan, homeworkId, openedAt);
-      if (!result.ok) return res.status(404).json({ error: "video_call_ticket_missing" });
-      if (!result.alreadyOpened) {
-        saveCompanionCarePlan(chart, result.plan);
-        mirrorCompanionCareToLearningProfile(chart, result.plan);
-      }
-      console.log(` 🎮 [reward-loop] [ticket-opened] child=${childId} homework=${homeworkId}`);
-      return res.json({ ok: true, alreadyOpened: result.alreadyOpened });
-    } catch (error: unknown) {
-      return res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
-    }
   });
 
   app.post("/api/learning-cycle/reward/bonus-complete", (req: Request, res: Response) => {
@@ -1558,16 +1499,12 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           message: "That assignment is no longer ready. Run homework ingestion before launching the board.",
         });
       }
-      // How close the FaceTime call is: stops left on this board (owner, 2026-11-07). Display only.
-      let stopsLeft: number | undefined;
-      try { stopsLeft = chart.learningCycle ? canonicalStopsLeft(chart.learningCycle) : undefined; }
-      catch (error) { console.warn(` 🎮 [AdventureBoard] [stops-left] [unavailable] child=${childId}`, error); }
       // Her subject doors, from the same chart lanes (owner, 2026-12-01); her board still opens if they cannot be read.
       let subjects: ReturnType<typeof subjectDoorsFromChart> = [];
       let surpriseRoom: ReturnType<typeof surpriseRoomFromChart> | undefined;
       try { subjects = subjectDoorsFromChart(chart); surpriseRoom = surpriseRoomFromChart(chart, subjects); }
       catch (error) { console.warn(` 🎮 [subject-door] [list] [unavailable] child=${childId}`, error); }
-      res.json({ ...buildChildExperiencePacket(chart), ...(stopsLeft !== undefined ? { boardProgress: { stopsLeft } } : {}), subjects, ...(surpriseRoom ? { surpriseRoom } : {}) });
+      res.json({ ...buildChildExperiencePacket(chart), subjects, ...(surpriseRoom ? { surpriseRoom } : {}) });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       res.status(500).json({ error: message });
@@ -2464,7 +2401,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       });
       const client = new Anthropic();
       // The final call list, counted by companionToolBudget.test.ts (owner: at most 5).
-      const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot });
+      const ownedRewardIds = ownedRewardsOnCall(talk);
+      const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot, ownedRewardIds });
       const followupGuard = { count: 0 };
       // The system prompt is static across a call (persona + room + memory);
       // caching it cuts Claude's time-to-first-token on every later turn.
@@ -2530,6 +2468,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       for (const block of activityToolUseBlocks) {
         const activity = createShowroomCompanionActivityRequest({
           childId: talk.childId,
+          ownedRewardIds,
           companionId: talk.companionId,
           rawInput: block.input,
         });
@@ -3055,7 +2994,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           visualSnapshot: talk.visualSnapshot,
         });
         const client = new Anthropic();
-        const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot });
+        const ownedRewardIds = ownedRewardsOnCall(talk);
+        const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot, ownedRewardIds });
         const followupGuard = { count: 0 };
         // The stable part is cached (tools + persona/rules); this turn's facts follow uncached.
         const cachedSystem = cacheableShowroomSystem(`${system}\n${companionAbilitiesLine(showroomTools.map(tool => tool.name))}`);
@@ -3134,6 +3074,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           .map((block) =>
             createShowroomCompanionActivityRequest({
               childId: talk.childId,
+              ownedRewardIds,
               companionId: talk.companionId,
               rawInput: block.input,
             }),

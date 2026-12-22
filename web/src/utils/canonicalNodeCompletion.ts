@@ -167,7 +167,6 @@ export async function postCanonicalNodeCompletion(input: CanonicalNodeCompletion
   nodeState?: string | null;
   outcome: CanonicalNodeCompletionInput["result"];
   coinAward?: { amount: number; balance: number };
-  videoCallTicket?: { homeworkId: string; earnedAt: string; bonusUrl?: string };
   bossDrop?: { tier: "common" | "rare" | "epic" | "legendary"; coins: number };
   nodeChest?: ServerNodeChest;
   creatureEncounter?: PendingCreatureEncounter;
@@ -192,7 +191,6 @@ export async function postCanonicalNodeCompletion(input: CanonicalNodeCompletion
     nodeState?: string | null;
     academicAccuracy?: number | null;
     coinAward?: { amount: number; balance: number };
-    videoCallTicket?: { homeworkId: string; earnedAt: string; bonusUrl?: string };
     bossDrop?: { tier: "common" | "rare" | "epic" | "legendary"; coins: number };
   nodeChest?: ServerNodeChest;
     creatureEncounter?: PendingCreatureEncounter;

@@ -12,6 +12,7 @@ import {
   resolveAllowedShowroomVoiceId,
   type ShowroomVoiceOption,
 } from "./companionShowroomVoice";
+import { REWARD_CATALOG } from "../shared/itemLedger";
 import type { CompanionCareMemory } from "../shared/companionCareTypes";
 import {
   COMPANION_ACTIVITY_IDS,
@@ -102,7 +103,7 @@ export type ShowroomCompanionActivityRequest = {
   source: "claude";
   childId: string;
   companionId: string;
-  activityId: ShowroomCompanionActivityId;
+  activityId: ShowroomCompanionActivityId | `game:${string}`;
   surface: ShowroomCompanionActivitySurface;
   reason: string;
   timestamp: number;
@@ -310,7 +311,13 @@ export function getShowroomCompanionActTools() {
   ];
 }
 
-export function getShowroomCompanionActivityTools() {
+/** The reward games she owns, as the activity ids her companion may open ("game:chess"). */
+export function ownedCallGames(ownedRewardIds: readonly string[] | undefined): Array<{ id: string; name: string }> {
+  return REWARD_CATALOG.filter((item) => item.kind === "game" && ownedRewardIds?.includes(item.id)).map(({ id, name }) => ({ id, name }));
+}
+
+export function getShowroomCompanionActivityTools(ownedRewardIds?: readonly string[]) {
+  const owned = ownedCallGames(ownedRewardIds);
   return [
     {
       name: "openCompanionActivity",
@@ -321,8 +328,8 @@ export function getShowroomCompanionActivityTools() {
         properties: {
           activityId: {
             type: "string",
-            enum: [...COMPANION_ACTIVITY_IDS],
-            description: `The companion activity to open. Available: ${COMPANION_ACTIVITY_IDS.join(", ")}.`,
+            enum: [...COMPANION_ACTIVITY_IDS as string[], ...owned.map((game) => game.id)],
+            description: `The companion activity to open. Available: ${COMPANION_ACTIVITY_IDS.join(", ")}.${owned.length ? ` Games she owns: ${owned.map((game) => `${game.id} (${game.name})`).join(", ")}.` : ""}`,
           },
           surface: {
             type: "string",
@@ -359,6 +366,8 @@ export function createShowroomCompanionActivityRequest(input: {
   childId: string;
   companionId: string;
   rawInput: unknown;
+  /** What she owns: a reward game opens only when it is hers. */
+  ownedRewardIds?: readonly string[];
   now?: number;
 }): ShowroomCompanionActivityRequest | null {
   if (!input.rawInput || typeof input.rawInput !== "object" || Array.isArray(input.rawInput)) {
@@ -367,7 +376,8 @@ export function createShowroomCompanionActivityRequest(input: {
   const raw = input.rawInput as Record<string, unknown>;
   const activityId = typeof raw.activityId === "string" ? raw.activityId.trim() : "";
   const surface = typeof raw.surface === "string" ? raw.surface.trim() : "";
-  if (!isCompanionActivityId(activityId) || !SHOWROOM_COMPANION_ACTIVITY_SURFACES.has(surface)) {
+  const known = isCompanionActivityId(activityId) || ownedCallGames(input.ownedRewardIds).some((game) => game.id === activityId);
+  if (!known || !SHOWROOM_COMPANION_ACTIVITY_SURFACES.has(surface)) {
     return null;
   }
   const reason =
@@ -378,7 +388,7 @@ export function createShowroomCompanionActivityRequest(input: {
     source: "claude",
     childId: input.childId,
     companionId: input.companionId,
-    activityId: activityId as ShowroomCompanionActivityId,
+    activityId: activityId as ShowroomCompanionActivityRequest["activityId"],
     surface: surface as ShowroomCompanionActivitySurface,
     reason,
     timestamp: input.now ?? Date.now(),

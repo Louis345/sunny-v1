@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { barFull, barLog, doorState, type BarSection, type SubjectDoor } from "../../../../src/shared/subjectDoor";
-import { DOOR_LOOK, doorArtUrl, prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
+import { barFull, barLog, doorState, type BarSection } from "../../../../src/shared/subjectDoor";
+import { DOOR_LOOK, doorArtUrl, prefersReducedMotion, type DoorDomain, type HallDoor } from "./subjectDoorArt";
 import type { SubjectHallwayScene } from "./subjectHallwayScene";
 import type { DoorChain } from "./doorChains";
 import { placePortal } from "./DoorPortal";
@@ -17,7 +17,7 @@ type Nonced = { domain: DoorDomain; nonce: number };
 export type HallwayGrand = { gems: DoorDomain[]; full: DoorDomain[]; open: boolean; finale: boolean; chains?: DoorChain[] };
 
 export type SubjectHallwayProps = {
-  doors: SubjectDoor[];
+  doors: HallDoor[];
   /** The grand door, when her one bar has a section. */
   grand?: HallwayGrand | null;
   companion: HallwayCompanion | null;
@@ -313,7 +313,7 @@ function FlatHallway(props: SubjectHallwayProps) {
   }, [opening?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   // With a grand door, the subject doors stand either side of it (approved mock).
   const left = grand ? doors.slice(0, Math.ceil(doors.length / 2)) : doors, right = grand ? doors.slice(Math.ceil(doors.length / 2)) : [];
-  const renderDoor = (door: SubjectDoor) => {
+  const renderDoor = (door: HallDoor) => {
     const look = DOOR_LOOK[door.domain];
     const state = doorState(door);
     const isOpening = opening?.domain === door.domain;

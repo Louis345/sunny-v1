@@ -14,7 +14,7 @@ import { ReturnedWorkPage } from "./components/ReturnedWorkPage";
 import { LearningReportPage } from "./components/LearningReportPage";
 import { announceKioskReady } from "./kioskReady";
 import { CompanionShowroomPage } from "./CompanionShowroomPage";
-import { isCompanionCallPath } from "./utils/rewardCallOffer";
+import { isCompanionCallPath } from "./utils/callPagePath";
 import { FaceOffPage } from "./FaceOffPage";
 
 const runtimeConfig = resolveSunnyRuntimeConfig(import.meta.env);

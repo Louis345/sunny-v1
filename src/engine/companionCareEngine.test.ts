@@ -4,8 +4,6 @@ import {
   applyCompanionFeedItem,
   purchaseCompanionStoreItem,
   awardHomeworkBonusCoins,
-  grantVideoCallTicket,
-  markVideoCallTicketOpened,
   createStarterCompanionCarePlan,
   getCompanionReadiness,
   grantNodeChest,
@@ -193,22 +191,6 @@ describe("companionCareEngine", () => {
     expect(result).toEqual({ ok: false, reason: "insufficient_funds", plan: before });
   });
 
-  it("grants and opens one video-call ticket per homework without duplication", () => {
-    const granted = grantVideoCallTicket(
-      plan(),
-      "hw-fractions",
-      "2026-05-03T12:00:00.000Z",
-      "/api/homework/game/reina/hw-fractions/bonus.html",
-    );
-    expect(granted.granted).toBe(true);
-    expect(granted.plan.economy.videoCallTickets?.[0]?.bonusUrl).toContain("bonus.html");
-    const duplicate = grantVideoCallTicket(granted.plan, "hw-fractions", "2026-05-03T12:01:00.000Z");
-    expect(duplicate.granted).toBe(false);
-    const opened = markVideoCallTicketOpened(duplicate.plan, "hw-fractions", "2026-05-03T12:02:00.000Z");
-    expect(opened.ok).toBe(true);
-    expect(opened.plan.economy.videoCallTickets?.[0]?.openedAt).toBe("2026-05-03T12:02:00.000Z");
-  });
-
   it("computes bounded bonus coins from server facts and cannot award twice", () => {
     const first = awardHomeworkBonusCoins(plan(), {
       homeworkId: "hw-fractions",
@@ -352,19 +334,11 @@ describe("spending coins", () => {
   });
 });
 
-// Owner, 2026-11-07: the call is earned at the end of a board and burns time; when time runs out she
+// Owner, 2026-11-07: a call burns saved time; when time runs out she
 // spends coins for more, so she wants to come back and earn again. The server owns the clock.
 describe("call clock", () => {
   const at = "2026-11-07T22:00:00.000Z";
-  const earned = () => grantVideoCallTicket(createStarterCompanionCarePlan({ childId: "demo-pashley", companionId: "elli" }), "hw-1", at).plan;
-
-  it("opening an earned call marks the ticket once and adds no free minutes", () => {
-    const opened = markVideoCallTicketOpened(earned(), "hw-1", at);
-    expect(opened.alreadyOpened).toBe(false);
-    expect(opened.plan.economy.callSeconds ?? 0).toBe(0);
-    const again = markVideoCallTicketOpened(opened.plan, "hw-1", at);
-    expect(again.alreadyOpened).toBe(true);
-  });
+  const earned = () => createStarterCompanionCarePlan({ childId: "demo-pashley", companionId: "elli" });
 
   it("spends one minute per receipt, once, and stops at zero", () => {
     const start = { ...earned(), economy: { ...earned().economy, callSeconds: 120 } };
@@ -417,33 +391,6 @@ describe("variable chests", () => {
     }
     expect(total / 4000).toBeGreaterThan(9);
     expect(total / 4000).toBeLessThan(15);
-  });
-});
-
-// Owner, 2026-11-07: "at the end of the board they can use FaceTime." Every completed board earns a call, not only
-// the first board of a list; opening a call uses the newest unopened ticket and adds its free minutes.
-describe("a call after every completed board", () => {
-  const at3 = "2026-11-08T13:00:00.000Z";
-  it("grants one ticket per board, never twice for the same board", () => {
-    let current = createStarterCompanionCarePlan({ childId: "demo-pashley", companionId: "elli" });
-    current = grantVideoCallTicket(current, "hw-1", at3, undefined, "hw-1:board:2").plan;
-    const again = grantVideoCallTicket(current, "hw-1", at3, undefined, "hw-1:board:2");
-    expect(again.granted).toBe(false);
-    const next = grantVideoCallTicket(again.plan, "hw-1", at3, undefined, "hw-1:board:3");
-    expect(next.granted).toBe(true);
-    expect(next.plan.economy.videoCallTickets?.map(ticket => ticket.boardId)).toEqual(["hw-1:board:2", "hw-1:board:3"]);
-  });
-
-  it("opens each board's call once, and the call time is only what her chests earned", () => {
-    let current = createStarterCompanionCarePlan({ childId: "demo-pashley", companionId: "elli" });
-    current = grantVideoCallTicket(current, "hw-1", at3, undefined, "hw-1:board:2").plan;
-    current = markVideoCallTicketOpened(current, "hw-1", at3).plan;
-    expect(current.economy.callSeconds ?? 0).toBe(0);
-    current = grantVideoCallTicket(current, "hw-1", at3, undefined, "hw-1:board:3").plan;
-    const second = markVideoCallTicketOpened(current, "hw-1", at3);
-    expect(second.alreadyOpened).toBe(false);
-    expect(second.plan.economy.callSeconds ?? 0).toBe(0);
-    expect(markVideoCallTicketOpened(second.plan, "hw-1", at3).alreadyOpened).toBe(true);
   });
 });
 

@@ -20,3 +20,10 @@ it("offers chess only once she owns it, as a full-screen game", async () => {
   expect(rewardBreakGameChoices(["game:asteroid"]).map(row => row.gameId)).not.toContain("chess");
   expect(rewardBreakGameChoices(["game:chess"])).toEqual([{ gameId: "chess", name: "Chess", icon: "♟️", file: "chess.html", fullScreen: true }]);
 });
+
+it("finds the game a companion opens by its id, and nothing for an id that is no game", async () => {
+  const { ownedCallGame } = await import("../shared/rewardBreakGames");
+  expect(ownedCallGame("game:chess")).toMatchObject({ gameId: "chess", fullScreen: true });
+  expect(ownedCallGame("game:nope")).toBeNull();
+  expect(ownedCallGame("tic_tac_toe")).toBeNull();
+});

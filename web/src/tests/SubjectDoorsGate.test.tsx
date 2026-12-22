@@ -33,11 +33,11 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const answer = (status: number, body: unknown) => fetchMock.mockResolvedValueOnce({ ok: status < 300, status, json: async () => body });
 
 describe("her subject doors on the kiosk", { timeout: 10_000 }, () => {
-  it("goes straight to her map when she has one subject", () => {
+  it("shows the hallway with one subject too: its door, and FaceTime", () => {
     gate([ready("spelling", true)]);
-    expect(screen.getByText("her map")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "spelling door" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "back to my doors" })).toBeNull();
+    expect(screen.queryByText("her map")).toBeNull();
+    expect(screen.getByRole("button", { name: "spelling door" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "facetime door" })).toBeTruthy();
   });
 
   it("shows the hallway when she has two subjects, and records the doors shown", () => {
@@ -51,7 +51,7 @@ describe("her subject doors on the kiosk", { timeout: 10_000 }, () => {
 
   it("a lane with no board at all is not a door", () => {
     gate([ready("spelling", true), { domain: "math", ready: false, building: false, testDate: null, current: false }]);
-    expect(screen.getByText("her map")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "math door" })).toBeNull();
   });
 
   it("tapping a ready door opens it through the server, then shows that subject's board", async () => {
@@ -102,8 +102,8 @@ describe("her subject doors on the kiosk", { timeout: 10_000 }, () => {
 });
 
 // The trip itself (timing, late and failed boards, sound, the board's arrival): doorJourney.test.tsx.
-it("with one subject there is no trip and nothing over her board", () => {
-  gate([ready("spelling", true)]);
+it("with no subject doors there is no hallway and nothing over what she sees", () => {
+  gate([]);
   expect(screen.getByText("her map")).toBeTruthy();
   expect(screen.queryByTestId("door-portal")).toBeNull();
 });
@@ -150,41 +150,30 @@ describe("one door state for every hallway", () => {
   });
 });
 
-// DONE-01 review: with her only subject locked, the house button on a waiting screen led to a hallway with nothing to open.
+// DONE-01 review: a waiting screen's house button must lead to a door she can open. FaceTime always is one (2026-12-22).
 describe("the house button needs a door she can open", () => {
-  it("is not drawn when every door is locked, and is drawn when one can open", async () => {
+  it("is drawn on a waiting screen even when every homework door is locked, and never with no doors", async () => {
     const { houseButtonDrawn, homeDoorVisible } = await import("../components/SubjectDoors/SubjectDoorsGate");
     const lockedMath: SubjectDoor = { domain: "math", ready: false, building: false, testDate: null, current: true, done: "waiting_for_graded_work" };
-    expect(houseButtonDrawn([lockedMath], false, true)).toBe(false);
-    expect(houseButtonDrawn([ready("spelling"), lockedMath], false, true)).toBe(true);
-    expect(homeDoorVisible([ready("spelling"), lockedMath], false)).toBe(true);
+    expect(houseButtonDrawn([lockedMath], false, true)).toBe(true);
+    expect(houseButtonDrawn([], false, true)).toBe(false);
+    expect(homeDoorVisible([lockedMath], false)).toBe(true);
+    expect(homeDoorVisible([lockedMath], true)).toBe(false);
   });
 });
 
 // TUTOR-01 lab invariant: a child whose homework doors were all locked had nothing to do, and the bonus could not reach
 // her. Logs said `[subject-door] [refused]`, which looks correct; nothing said this child had nothing at all to do.
-// With the tutor door on, her hallway always has a door she can open, even with one subject and that one locked.
-describe("the tutor door keeps her hallway open (TUTOR-01)", () => {
+// Her hallway always has a door she can open, even with one subject and that one locked.
+describe("one subject is a hallway", () => {
   const lockedMath: SubjectDoor = { domain: "math", ready: false, building: false, testDate: null, current: true, done: "waiting_for_graded_work" };
-  it("one locked subject plus the tutor door is a hallway (the bonus layer draws the door there; TutorDoor.test.tsx)", () => {
+  it("one locked subject still has a hallway, where the FaceTime door opens and her tutor door is drawn", () => {
     const onHallwayChange = vi.fn();
-    gate([lockedMath], { tutorDoor: true, onHallwayChange });
+    gate([lockedMath], { onHallwayChange });
     expect(screen.queryByText("her map")).toBeNull();
     expect(screen.getByRole("button", { name: "math door" }).getAttribute("data-state")).toBe("locked");
+    expect(screen.getByRole("button", { name: "facetime door" }).getAttribute("data-state")).toBe("ready");
     expect(onHallwayChange).toHaveBeenLastCalledWith(true);
-  });
-
-  it("the tutor door arriving after the gate drew her board (one subject) opens her hallway, before she chose anything", () => {
-    const view = gate([lockedMath]);
-    expect(screen.getByText("her map")).toBeTruthy();
-    view.rerender(
-      <SubjectDoorsGate childId="demo-child" subjects={[lockedMath]} inGame={false} completedStops={0} companion={null}
-        loadPacket={vi.fn(async () => ({ packet: {} as ChildExperiencePacket, apply: () => {} }))} sendEvent={vi.fn()} tutorDoor>
-        <div>her map</div>
-      </SubjectDoorsGate>,
-    );
-    expect(screen.queryByText("her map")).toBeNull();
-    expect(screen.getByRole("button", { name: "math door" })).toBeTruthy();
   });
 
   it("knows when every homework door is locked", async () => {
@@ -192,17 +181,5 @@ describe("the tutor door keeps her hallway open (TUTOR-01)", () => {
     expect(homeworkAllLocked([lockedMath])).toBe(true);
     expect(homeworkAllLocked([lockedMath, ready("spelling")])).toBe(false);
     expect(homeworkAllLocked([])).toBe(false);
-  });
-
-  it("one subject and no tutor door still goes straight to her map, as before", () => {
-    gate([ready("spelling", true)]);
-    expect(screen.getByText("her map")).toBeTruthy();
-  });
-
-  it("the tutor door counts as a door she can open for the house button and the home door", async () => {
-    const { houseButtonDrawn, homeDoorVisible } = await import("../components/SubjectDoors/SubjectDoorsGate");
-    expect(houseButtonDrawn([lockedMath], false, true, true)).toBe(true);
-    expect(homeDoorVisible([ready("spelling")], false, true)).toBe(true);
-    expect(homeDoorVisible([ready("spelling")], false, false)).toBe(false);
   });
 });

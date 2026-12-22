@@ -17,7 +17,7 @@ export function lockedWhy(done: DoorDone): string {
 }
 
 /** What a door looks like, for every hallway and record (DONE-01): open, still being built, or locked (all played). */
-export function doorState(door: SubjectDoor): "ready" | "building" | "locked" {
+export function doorState(door: Omit<SubjectDoor, "domain"> & { domain: string }): "ready" | "building" | "locked" {
   return door.ready ? "ready" : door.done ? "locked" : "building";
 }
 

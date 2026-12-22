@@ -59,8 +59,9 @@ describe("the loading screen always shows a way out to the hallway (row 1)", { t
     expect(screen.getByRole("button", { name: "math door" })).toBeTruthy();
   });
 
-  it.each(states)("with one subject: %s", (_name, waitStatus, blocked) => {
+  it.each(states)("with one subject: %s", async (_name, waitStatus, blocked) => {
     waitingGate([ready("spelling", true)], waitStatus, { blocked });
+    await enterWaiting();
     expect(screen.getByTestId("board-building-wait")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "back to my doors" }));
     expect(screen.queryByTestId("board-building-wait")).toBeNull();
@@ -71,16 +72,6 @@ describe("the loading screen always shows a way out to the hallway (row 1)", { t
     waitingGate([ready("spelling", true), ready("math")], status("board_generating"), { inGame: true });
     await enterWaiting();
     expect(screen.getByRole("button", { name: "back to my doors" })).toBeTruthy();
-  });
-
-  it("with one subject and no waiting screen there is still no hallway (unchanged)", () => {
-    render(
-      <SubjectDoorsGate childId="kid-a" subjects={[ready("spelling", true)]} inGame={false} completedStops={0} companion={null}
-        loadPacket={vi.fn(async () => ({ packet: {} as ChildExperiencePacket, apply: () => {} }))} sendEvent={vi.fn()}>
-        <div>her map</div>
-      </SubjectDoorsGate>,
-    );
-    expect(screen.queryByRole("button", { name: "back to my doors" })).toBeNull();
   });
 });
 

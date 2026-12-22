@@ -45,7 +45,6 @@ export type PostActivityEngagementOverlayProps = {
    * so a chest never arrives on a screen that is already closing. */
   holdFinish?: boolean;
   coinAward?: { amount: number; balance: number } | null;
-  onOpenVideoCall?: (() => void) | null;
   /** The chest she earned (owner, 2026-11-07): shown alone, center stage, before the summary. `finish` moves on. */
   treasure?: ((finish: () => void) => ReactNode) | null;
 };
@@ -73,7 +72,6 @@ export function PostActivityEngagementOverlay({
   onFinished,
   holdFinish = false,
   coinAward,
-  onOpenVideoCall,
   treasure,
 }: PostActivityEngagementOverlayProps) {
   const [treasureDone, setTreasureDone] = useState(false);
@@ -197,16 +195,6 @@ export function PostActivityEngagementOverlay({
               onClick={() => onAction("back_to_map")}
             >
               Back to map
-            </button>
-          ) : null}
-          {onOpenVideoCall ? (
-            <button
-              type="button"
-              className="bg-cyan-400 px-5 py-3 text-lg font-black text-slate-950 shadow-lg"
-              style={{ borderRadius: 8 }}
-              onClick={onOpenVideoCall}
-            >
-              Call Elli
             </button>
           ) : null}
           {canReplay ? (

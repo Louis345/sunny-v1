@@ -101,7 +101,7 @@ import {
 import { COMPANION_ACTIVITY_COMPONENTS } from "./companionActivities/registry";
 import { CallGamePlayer } from "./CallGamePlayer";
 import { CallGamesPanel } from "./CallGamesPanel";
-import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
+import { ownedCallGame, type RewardBreakGame } from "../../../src/shared/rewardBreakGames";
 import type {
   CompanionActivityBanter,
   CompanionActivityGameEvent,
@@ -506,7 +506,7 @@ type ShowroomCompanionActivityRequest = {
   source: "claude";
   childId: string;
   companionId: string;
-  activityId: ShowroomCompanionActivityId;
+  activityId: ShowroomCompanionActivityId | `game:${string}`;
   surface: "video_call_overlay";
   reason: string;
   timestamp: number;
@@ -4814,9 +4814,16 @@ export function CompanionShowroom({
       request: ShowroomCompanionActivityRequest,
       reason: "immediate" | "audio_ended",
     ) => {
-      setActiveVideoCallActivity(request.activityId);
-      setVideoCallLayout("play");
-      setVideoCallCompanionView("portrait");
+      // A game she owns, asked for by name (owner, 2026-12-22); the server already checked that it is hers.
+      const game = ownedCallGame(request.activityId);
+      if (game) {
+        openCallGames();
+        setCallGames(state => ({ ...state, playing: game }));
+      } else if (isCompanionActivityId(request.activityId)) {
+        setActiveVideoCallActivity(request.activityId);
+        setVideoCallLayout("play");
+        setVideoCallCompanionView("portrait");
+      }
       console.log(
         ` 🎮 [showroom-video-chat] openCompanionActivity activity=${request.activityId} reason=${request.reason} timing=${reason}`,
       );
@@ -4830,7 +4837,7 @@ export function CompanionShowroom({
         },
       });
     },
-    [emitShowroomVideoCallTrace],
+    [emitShowroomVideoCallTrace, openCallGames],
   );
 
   const flushQueuedVideoCallActivityRequest = useCallback(
@@ -5139,7 +5146,7 @@ export function CompanionShowroom({
             const nextActivityRequest = activityRequests.find(
               (request) =>
                 request.companionId === current.id &&
-                isCompanionActivityId(request.activityId) &&
+                (isCompanionActivityId(request.activityId) || ownedCallGame(request.activityId)) &&
                 request.surface === "video_call_overlay",
             );
             if (nextActivityRequest) {
@@ -5327,7 +5334,7 @@ export function CompanionShowroom({
         const nextActivityRequest = data.activityRequests?.find(
           (request) =>
             request.companionId === current.id &&
-            isCompanionActivityId(request.activityId) &&
+            (isCompanionActivityId(request.activityId) || ownedCallGame(request.activityId)) &&
             request.surface === "video_call_overlay",
         );
         if (nextActivityRequest) {

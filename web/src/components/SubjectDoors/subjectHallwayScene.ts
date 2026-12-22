@@ -15,10 +15,11 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { doorState, type SubjectDoor } from "../../../../src/shared/subjectDoor";
+import { doorState } from "../../../../src/shared/subjectDoor";
 import { loadCompanionVrm } from "../../utils/loadCompanionVrm";
 import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRetarget";
-import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind } from "./subjectDoorArt";
+import { PRICE_LIST } from "../../../../src/shared/itemLedger";
+import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind, type HallDoor } from "./subjectDoorArt";
 import type { BoardPortraitLook } from "../../lib/boardPortraitLook";
 import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin } from "../../lib/dressCompanion";
 import { HallwaySfx } from "./hallwaySfx";
@@ -27,7 +28,7 @@ import type { HallwayGrand } from "./SubjectHallway";
 import { DoorChainLinks } from "./doorChainLinks";
 
 export type HallwaySceneOptions = {
-  doors: SubjectDoor[];
+  doors: HallDoor[];
   companionUrl: string | null;
   reducedMotion: boolean;
   returningFrom: DoorDomain | null;
@@ -396,6 +397,13 @@ export class SubjectHallwayScene {
     const yTop = (yw: number) => H * (1 - yw / lh), px = W / lw;
     x.fillStyle = light; x.beginPath(); x.roundRect(W * 0.2, yTop(0.62), W * 0.6, 0.36 * px, 26); x.fill();
     x.strokeStyle = "rgba(255,255,255,.45)"; x.lineWidth = 8; x.stroke();
+    if (domain === "facetime" && img) {
+      // What it takes, on its plate: a coin and the price (the server charges from the same list).
+      const py = yTop(0.62) + 0.18 * px, r = 0.12 * px;
+      x.fillStyle = "#f2b51d"; x.beginPath(); x.arc(W * 0.37, py, r, 0, Math.PI * 2); x.fill();
+      x.fillStyle = "#ffd95a"; x.beginPath(); x.arc(W * 0.37, py, r * 0.72, 0, Math.PI * 2); x.fill();
+      x.fillStyle = "#fff"; x.font = `800 ${0.26 * px}px 'Arial Rounded MT Bold',system-ui,sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(String(PRICE_LIST.callMinutes5), W * 0.62, py + 0.01 * px);
+    }
     const cy = yTop(lh * 0.6), R = W * 0.42;
     if (!img) {
       x.fillStyle = light; x.beginPath(); x.roundRect(W * 0.2, cy - R * 0.8, W * 0.6, R * 1.6, 26); x.fill(); x.stroke();
@@ -411,7 +419,7 @@ export class SubjectHallwayScene {
     const t = this.tex(c); t.repeat.set(1 / lw, 1 / lh); t.offset.set(0.5, 0); return t;
   }
 
-  private buildDoor(door: SubjectDoor, x: number): void {
+  private buildDoor(door: HallDoor, x: number): void {
     const look = DOOR_LOOK[door.domain], w = look.w, h = look.h;
     const g = new THREE.Group(); g.position.set(x, 0, 0); this.scene.add(g);
     const twinkle = this.twinkleTex();
@@ -491,7 +499,7 @@ export class SubjectHallwayScene {
   /** Themed props beside each frame, on the side away from the middle, so the middle stays clear for her companion. */
   private addDoorLock(swing: THREE.Group, lw: number): void {
     const brass = std(0xffd23f, { metalness: 0.85, roughness: 0.3 });
-    const lock = new THREE.Group(); lock.position.set(lw / 2, 0.95, 0.2); swing.add(lock);
+    const lock = new THREE.Group(); lock.position.set(lw / 2, 0.42, 0.2); swing.add(lock);
     lock.add(shadowy(new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.28, 0.1, 3, 0.04), brass)));
     const shackle = shadowy(new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.028, 12, 24, Math.PI), std(0xd8dbe4, { metalness: 0.9, roughness: 0.25 })));
     shackle.position.y = 0.14; lock.add(shackle);
@@ -519,6 +527,14 @@ export class SubjectHallwayScene {
       let bx = edge + outward * 0.1 - 0.28;
       ([[0xff6b6b, 0.3, 0.07], [0x4d9de0, 0.26, 0.06], [0xffc83d, 0.33, 0.08], [0x3cc47c, 0.24, 0.06]] as const).forEach(([col, hh, ww]) => {
         const bk = shadowy(new THREE.Mesh(new RoundedBoxGeometry(ww, hh, 0.19, 2, 0.012), std(col, { roughness: 0.6 }))); bk.position.set(bx + ww / 2, 1.445 + hh / 2, 0.13); this.scene.add(bk); bx += ww + 0.012;
+      });
+    } else if (door.domain === "facetime") {
+      // Coins in the air beside it: what this door takes.
+      const gold = std(0xffcf3a, { metalness: 0.7, roughness: 0.3, emissive: 0x8a5a00, emissiveIntensity: 0.25 });
+      ([[0, 0.55, 0.16], [0.16, 1.05, 0.13], [-0.1, 1.5, 0.15]] as const).forEach(([dx, y, r], i) => {
+        const coin = new THREE.Group(); coin.position.set(edge + dx, y, 0.45); this.scene.add(coin);
+        const disc = shadowy(new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.04, 36), gold)); disc.rotation.x = Math.PI / 2; coin.add(disc);
+        this.bob(coin, 0.06, 1.4, i * 2, 0.9);
       });
     } else {
       const stool = new THREE.Group(); stool.position.set(right, 0, 0.45); this.scene.add(stool);

@@ -267,11 +267,11 @@ export function getCompanionCoreAnthropicTools() {
 }
 
 /** The final tool list a video call or showroom turn hands the model (both call routes, first request and follow-up). */
-export function showroomCallTools(input: { mode?: ShowroomTalkMode | string; visualSnapshot?: ShowroomVisualSnapshot }) {
+export function showroomCallTools(input: { mode?: ShowroomTalkMode | string; visualSnapshot?: ShowroomVisualSnapshot; ownedRewardIds?: readonly string[] }) {
   return [
     ...getShowroomCompanionActTools(),
     ...getCompanionCoreAnthropicTools(),
-    ...getShowroomCompanionActivityTools(),
+    ...getShowroomCompanionActivityTools(input.ownedRewardIds),
     ...getShowroomSelfLookTools({ mode: input.mode as ShowroomTalkMode, visualSnapshot: input.visualSnapshot }),
   ];
 }

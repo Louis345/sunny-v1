@@ -23,7 +23,6 @@ vi.mock("../profiles/childChart", async () => {
 vi.mock("../profiles/companionCarePlan", () => ({ saveCompanionCarePlan: vi.fn(), mirrorCompanionCareToLearningProfile: vi.fn() }));
 vi.mock("../engine/companionCareEngine", async original => ({
   ...await original<typeof import("../engine/companionCareEngine")>(),
-  grantVideoCallTicket: vi.fn(() => ({ granted: false, plan: { economy: { videoCallTickets: [] } } })),
 }));
 vi.mock("./currencyAward", () => ({ reconcileCompanionCareCurrencyAward: vi.fn(() => ({ ok: true, balance: 125 })) }));
 

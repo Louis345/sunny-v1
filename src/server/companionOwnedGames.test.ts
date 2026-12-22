@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { createShowroomCompanionActivityRequest, getShowroomCompanionActivityTools } from "./companionShowroomTalk";
+import { showroomCallTools } from "./companionCoreTools";
+
+// Owner, 2026-12-22: "FaceTime should be able to tell the companion, hey, queue up chess": a game she owns can be opened
+// by asking for it, not only from the Games button. A game she has not won cannot.
+const ask = (activityId: string, ownedRewardIds?: string[]) => createShowroomCompanionActivityRequest({
+  childId: "tester", companionId: "yukari", ownedRewardIds, now: 1,
+  rawInput: { activityId, surface: "video_call_overlay", reason: "she asked" },
+});
+const choices = (ownedRewardIds?: string[]) => getShowroomCompanionActivityTools(ownedRewardIds)[0].input_schema.properties.activityId.enum;
+
+describe("her companion opens a game she owns", () => {
+  it("offers the games she owns beside the companion games", () => {
+    expect(choices(["game:chess", "outfit:cat-ears"])).toEqual(["tic_tac_toe", "connect_four", "game:chess"]);
+    expect(choices([])).toEqual(["tic_tac_toe", "connect_four"]);
+    const tool = showroomCallTools({ mode: "video_call", ownedRewardIds: ["game:chess"] }).find((row) => row.name === "openCompanionActivity");
+    expect(JSON.stringify(tool)).toContain("Chess");
+  });
+
+  it("opens an owned game and refuses one she has not won", () => {
+    expect(ask("game:chess", ["game:chess"])?.activityId).toBe("game:chess");
+    expect(ask("game:chess", [])).toBeNull();
+    expect(ask("game:chess")).toBeNull();
+    expect(ask("tic_tac_toe", [])?.activityId).toBe("tic_tac_toe");
+  });
+});

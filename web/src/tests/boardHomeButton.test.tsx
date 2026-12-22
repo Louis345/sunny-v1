@@ -7,6 +7,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { chromium } from "playwright";
 import { CompanionVideoCallOverlay } from "../components/CompanionVideoCallOverlay";
+import { facetimeDoorUrl } from "../utils/callCompanion";
 
 /**
  * SES-1209-09 (human-caught on the kiosk, 2026-12-09): the board's earned call ticket opened the Neon FaceTime picker,
@@ -25,7 +26,6 @@ const modulePath = "../components/BoardHomeButton";
 const load = () => import(/* @vite-ignore */ modulePath).catch(() => null) as Promise<BoardReturnModule | null>;
 const here = dirname(fileURLToPath(import.meta.url));
 const showroomSrc = readFileSync(join(here, "../components/CompanionShowroom.tsx"), "utf8");
-const appSrc = readFileSync(join(here, "../App.tsx"), "utf8");
 const clockSrc = readFileSync(join(here, "../components/CallClock.tsx"), "utf8");
 
 describe("a child can always get from FaceTime back to her board", () => {
@@ -216,7 +216,7 @@ describe("a child can always get from FaceTime back to her board", () => {
     expect(showroomSrc).not.toMatch(/window\.location\.assign\(`\/\?child=\$\{encodeURIComponent\(earnedChildId\)\}`\)/);
   });
 
-  it("the board passes its kiosk token to the call page so the way back keeps it", () => {
-    expect(appSrc).toMatch(/callSource: "game_reward",[\s\S]{0,600}sunnyKioskToken/);
+  it("the FaceTime door passes the kiosk token to the call page so the way back keeps it", () => {
+    expect(facetimeDoorUrl("lab-juniper", "elli", "?child=lab-juniper&sunnyKioskToken=kiosk-1")).toContain("sunnyKioskToken=kiosk-1");
   });
 });

@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   createStarterCompanionCarePlan,
   grantNodeChest,
-  grantVideoCallTicket,
-  markVideoCallTicketOpened,
   purchaseWithCoins,
   spendCallMinute,
 } from "./companionCareEngine";
@@ -59,14 +57,6 @@ describe("call time is rolled loot in seconds", () => {
     expect(opened.chest.bonus).toBeUndefined();
     expect(opened.plan.economy.chestsSinceBonus).toBe(1);
     expect(opened.plan.economy.callSeconds).toBe(CALL_TIME_LOOT[0]!.seconds);
-  });
-
-  it("opening a board's call adds no free minutes, so time cannot pile up from board to board", () => {
-    const earned = grantVideoCallTicket(plan(), "hw-1", at, undefined, "hw-1:board:2").plan;
-    const opened = markVideoCallTicketOpened(earned, "hw-1", at);
-    expect(opened.ok).toBe(true);
-    expect(opened.plan.economy.callSeconds ?? 0).toBe(0);
-    expect(opened.plan.economy.callMinutes ?? 0).toBe(0);
   });
 
   it("the call meter pays in seconds: up to a minute per receipt, the remainder exactly, once per receipt", () => {
