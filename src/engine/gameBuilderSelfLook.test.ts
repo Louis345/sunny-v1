@@ -48,6 +48,8 @@ const FULL = page("html,body{margin:0;background:#111}#app{width:100vw;height:10
 const REVISED = page("html,body{margin:0;background:#111}#app{width:100vw;height:100vh;background:linear-gradient(#2a6,#164)}", "<!-- revised-by-look -->");
 const BROKEN_REVISION = REVISED.replace(/window\.openItem\(/g, "console.log(");
 const WORSE_REVISION = SMALL.replace('<div id="app">', '<div id="app"><!-- revised-by-look -->');
+/** A game that reports nothing, so code sends it back for its one repair. */
+const SCRIPTLESS = page("", "", "");
 /** A game that opens its first problem only after she taps Start. */
 const WITH_START = page("html,body{margin:0;background:#111}#app{width:100vw;height:100vh;background:linear-gradient(#2a6,#164)}#start{position:fixed;inset:30% 30%;font-size:64px}",
   '<button id="start">Start</button>', SCRIPT.replace("\nopen();", '\ndocument.getElementById("start").onclick = event => { event.target.remove(); open(); };'));
@@ -241,6 +243,23 @@ describe("GAME-01 review guards: the look never makes her game worse or her wait
     expect(f.logs.some(line => line.includes("[self-look] [kept-original]") && line.includes("timeout"))).toBe(true);
     expect(f.logs.some(line => line.includes("[self-look] [cost-uncertain]"))).toBe(true);
   });
+
+  // Found 2026-12-15, fixed 2026-12-21: only the look had a limit. A build or repair whose stream hung held its stop in
+  // "generating" for good, so the child's next board never arrived and nothing was logged or retried. No human or lab
+  // caught it: recorded builders always answer, and a hang writes no line. A hung build is now a failed stop that
+  // rebuilds itself once, and the board still publishes.
+  it.each([["build", { build: "never" as const }], ["repair", { build: SCRIPTLESS, repair: "never" as const }]])("aborts a %s that never ends, so it cannot hold her board", async (kind, replies) => {
+    const f = await built(replies, { layout: "off", look: "off", vars: { SUNNY_GAME_BUILD_TIMEOUT_MS: "50" } });
+    expect(new Set(f.aborted)).toEqual(new Set([kind]));
+    expect(f.aborted.length).toBeLessThanOrEqual(2); // the build and its one automatic rebuild
+    expect(f.node.notReadyReason).toMatch(/provider_outcome_uncertain.*timeout_after_50ms/);
+    expect(f.logs.some(line => line.includes("[game-builder] [build] [aborted]") && line.includes("timeout_after_50ms"))).toBe(true);
+  }, 20_000);
+
+  it("lets a build think in silence past the look's quiet limit", async () => {
+    const f = await built({ build: { delayMs: 400, text: FULL } }, { layout: "off", look: "off", vars: { SUNNY_GAME_LOOK_STALL_MS: "50" } });
+    expect([f.aborted, f.node.notReadyReason]).toEqual([[], undefined]);
+  }, 20_000);
 
   it("aborts a look whose stream goes quiet", async () => {
     const f = await built({ build: FULL, look: "never" }, { layout: "on", look: "on", vars: { SUNNY_GAME_LOOK_STALL_MS: "50" } });

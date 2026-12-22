@@ -485,7 +485,7 @@ Rename or nickname a companion; more loot and reward variety; sound-it-out recor
 
 ## 2026-12-15 — out of scope for RETRY-01 (open)
 - **A Planner decision can stall with no block recorded.** A credit refusal (`provider_request_rejected`) or any error with an HTTP status is rethrown without a `block` row (`learningCycleRuntime.ts`, the `retryable` check in `advanceCanonicalCycleOnce`), so the board waits with nothing in its history saying why; RETRY-01's session-start retry cannot see it.
-- **The game-build call has no time limit.** A build that hangs holds its stop in `generating`; RETRY-01 does nothing while a stop is generating.
+- (Fixed 2026-12-21.) **The game-build call had no time limit.** A build that hung held its stop in `generating`; RETRY-01 does nothing while a stop is generating. The build and its repair now stop after 20 minutes (the longest normal build seen is under 15; there is no silence limit, since a long think is silent); the stop then fails like a dropped connection, rebuilds itself once, and the board publishes either way. Found by reading code, not by a person: the child only sees a board that never comes. Logs missed it because a hang writes no line; now `[game-builder] [build] [aborted]`. The lab missed it because its recorded builders always answer. Invariant: `gameBuilderSelfLook.test.ts` "never ends".
 - **Stop builds have no credit-empty handling.** A stop refused for an empty balance needs the owner's rebuild (S29) after credit returns.
 - **Parallel game builds** (to shorten the wait between boards) were raised with RETRY-01 and left out of it; not started.
 

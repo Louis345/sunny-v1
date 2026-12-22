@@ -384,9 +384,12 @@ export function withSunnyContract(html: string): string {
   return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, match => `${match}${head}`) : `${head}${html}`;
 }
 
-type StreamBounds = { timeoutMs: number; stallMs: number };
+type StreamBounds = { timeoutMs: number; stallMs?: number };
+/** A game's build and its repair: past the longest normal build (under 15 minutes), so only a hung call meets it. No
+ * silence limit: a long think sends no stream event, so quiet does not mean hung (bonusTutor saw 265 s of it). */
+const buildBounds = (): StreamBounds => ({ timeoutMs: Number(process.env.SUNNY_GAME_BUILD_TIMEOUT_MS) || 20 * 60_000 });
 /** A bounded call: past `timeoutMs`, or with no stream event for `stallMs`, the stream is aborted (so it stops
- * generating and billing) and the call fails, so an optional step never holds a board longer than its bound. */
+ * generating and billing) and the call fails, so no step holds a board longer than its bound. */
 function boundedMessage(stream: ReturnType<SpellingGameClient["messages"]["stream"]>, bounds?: StreamBounds): Promise<Anthropic.Messages.Message> {
   if (!bounds) return stream.finalMessage();
   return new Promise((resolve, reject) => {
@@ -399,7 +402,7 @@ function boundedMessage(stream: ReturnType<SpellingGameClient["messages"]["strea
       reject(error);
     };
     const deadline = setTimeout(() => finish(new Error(`timeout_after_${bounds.timeoutMs}ms`)), bounds.timeoutMs);
-    const heard = () => { clearTimeout(quiet); quiet = setTimeout(() => finish(new Error(`stalled_no_stream_event_for_${bounds.stallMs}ms`)), bounds.stallMs); };
+    const heard = () => { if (!bounds.stallMs) return; clearTimeout(quiet); quiet = setTimeout(() => finish(new Error(`stalled_no_stream_event_for_${bounds.stallMs}ms`)), bounds.stallMs); };
     heard(); stream.on?.("streamEvent", heard);
     stream.finalMessage().then(message => finish(undefined, message), error => finish(error instanceof Error ? error : new Error(String(error))));
   });
@@ -460,13 +463,18 @@ export async function prepareGeneratedSpellingGame(input: {
   const params: Record<string, string> = cycle.domain === "spelling" ? { words: node.academicTarget.targets.join(","), nodeId: node.nodeId }
     : { itemBindings: JSON.stringify(mathItemBindings(node)), nodeId: node.nodeId };
   const check = (html: string) => gameLayoutCheck(html, { params, shotDir: path.join(input.draftDir, "game-look", sha256(html).slice(0, 16)) });
-  const first = await ask(client, input.draftDir, "generated-game-1", [{ role: "user", content: prompt }], model, usage);
+  const write = (stage: string, messages: Anthropic.Messages.MessageParam[]) => ask(client, input.draftDir, stage, messages, model, usage, buildBounds()).catch((error: unknown) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    if (/timeout_after_/.test(reason)) console.error(` 🎮 [game-builder] [build] [aborted] node=${node.nodeId} stage=${stage} reason=${reason}`);
+    throw error;
+  });
+  const first = await write("generated-game-1", [{ role: "user", content: prompt }]);
   let game = first, problems = gameProblems(first.html, cycle.domain);
   let layout: GameLayoutCheck = problems.length ? { problems: [], screenshots: [] } : await check(first.html);
   console.log(` 🎮 [spelling-game] [build] [received] node=${node.nodeId} model=${model} chars=${first.html.length} problems=${problems.length} covered=${layout.problems.length} stop=${first.stop}`);
   if (problems.length || layout.problems.length) {
     const feedback = `Sunny checked your game. It has these problems:\n${[...problems, ...layout.problems].map(row => `- ${row}`).join("\n")}\n\nFix them and keep everything else. Reply with only the whole fixed HTML document.`;
-    game = await ask(client, input.draftDir, "generated-game-2", [{ role: "user", content: prompt }, { role: "assistant", content: first.html || first.text || "(no game)" }, { role: "user", content: feedback }], model, usage);
+    game = await write("generated-game-2", [{ role: "user", content: prompt }, { role: "assistant", content: first.html || first.text || "(no game)" }, { role: "user", content: feedback }]);
     problems = gameProblems(game.html, cycle.domain);
     layout = problems.length ? { problems: [], screenshots: [] } : await check(game.html);
     console.log(` 🎮 [spelling-game] [repair] [${problems.length ? "still-broken" : "fixed"}] node=${node.nodeId} problems=${problems.length} covered=${layout.problems.length}`);
