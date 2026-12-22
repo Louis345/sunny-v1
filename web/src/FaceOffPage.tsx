@@ -3,11 +3,14 @@ import { BoardHomeButton } from "./components/BoardHomeButton";
 import { NeonPickerStage } from "./components/neon/NeonPickerStage";
 import { asContestant, boardUrlFromFaceOff, type FaceOffOffer } from "./components/arena/faceOffEntry";
 import type { Contestant } from "./components/arena/contract";
+import { sttChildName, useDeepgramVideoCallStt } from "./hooks/useDeepgramVideoCallStt";
+
+/** Longest the microphone waits for her question before she may type it. */
+const LISTEN_LIMIT_MS = 20_000;
 
 /**
  * The face-off behind the big door (companion swap): its own place, like the call page. She picks a challenger on the
- * turntable (picking her own companion means no face-off), judges the show in the Arena, and the server records her
- * verdict. Then she goes back to her board.
+ * turntable, judges the show in the Arena, and the server records her verdict. Then she goes back to her board.
  */
 const log = (action: string, result: string) => console.log(` 🎮 [face-off] [${action}] ${result}`);
 
@@ -34,7 +37,23 @@ export function FaceOffPage() {
       .catch((error: unknown) => { console.error(" 🎮 [face-off] [offer] [failed]", error); leave("offer_failed"); });
   }, [childId, leave]);
 
-  const everyone: Contestant[] = offer ? [offer.current, ...offer.challengers].map(asContestant) : [];
+  // Only challengers: her own companion is already in the battle, and the house is the way out.
+  const challengers: Contestant[] = offer ? offer.challengers.map((companion, i) => asContestant(companion, i + 1)) : [];
+  // Her question is heard on the call page's microphone, open only while she asks (the Arena's floor decides when).
+  const heard = useRef<{ resolve(text: string): void; reject(error: Error): void } | null>(null);
+  const { start: openMic, stop: closeMic } = useDeepgramVideoCallStt({ assistantAudioPlaying: false,
+    onFinalTranscript: (text) => heard.current?.resolve(text), onError: (message) => heard.current?.reject(new Error(message)) });
+  const listen = useCallback((signal: AbortSignal) => {
+    const asked = new Promise<string>((resolve, reject) => { heard.current = { resolve, reject }; });
+    const mine = heard.current, giveUp = (reason: string) => mine?.reject(new Error(reason));
+    const timer = setTimeout(() => giveUp("heard_nothing"), LISTEN_LIMIT_MS);
+    signal.addEventListener("abort", () => giveUp("her_turn_ended"), { once: true });
+    // It may still be opening when her turn ends: closed again as soon as it has opened.
+    openMic({ childName: sttChildName(childId), chartChildId: childId })
+      .then(() => { if (heard.current !== mine) closeMic(); })
+      .catch((error: unknown) => giveUp(error instanceof Error ? error.message : String(error)));
+    return asked.finally(() => { clearTimeout(timer); if (heard.current === mine) heard.current = null; closeMic(); });
+  }, [childId, openMic, closeMic]);
 
   const hold = useCallback((challenger: Contestant) => {
     if (!offer || started.current || !arenaHost.current) return;
@@ -43,7 +62,7 @@ export function FaceOffPage() {
     log("start", `child=${childId} current=${current.id} challenger=${challenger.id}`);
     import("./components/arena/arena")
       .then(({ runArenaShow }) => runArenaShow(arenaHost.current!, { childId, left: current, right: challenger, showId: "swap-tryout", skinId: "neon-night", captions,
-        onLeave: () => leave("house"), note: (text) => log("note", text) }))
+        listen, onLeave: () => leave("house"), note: (text) => log("note", text) }))
       .then(async (result) => {
         const winnerId = result.winner === "L" ? current.id : challenger.id;
         const response = await fetch(`/api/child-experience/${encodeURIComponent(childId)}/face-off`, { method: "POST", headers: { "Content-Type": "application/json" },
@@ -53,14 +72,14 @@ export function FaceOffPage() {
         leave(saved?.ok ? "verdict_recorded" : "verdict_not_recorded");
       })
       .catch((error: unknown) => { console.error(" 🎮 [face-off] [show] [failed]", error); leave("show_failed"); });
-  }, [offer, childId, captions, leave]);
+  }, [offer, childId, captions, leave, listen]);
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "#05010f" }} data-testid="face-off-page">
       {phase === "picking" && offer && (
         <>
-          <NeonPickerStage entries={everyone.map((companion) => ({ id: companion.id, name: companion.name, vrmUrl: companion.body }))} selectedIndex={index} onSelect={setIndex}
-            onCall={() => { const picked = everyone[index]; if (!picked || picked.id === offer.current.id) leave("kept_her_companion"); else hold(picked); }} paused={false} />
+          <NeonPickerStage action="battle" entries={challengers.map((companion) => ({ id: companion.id, name: companion.name, vrmUrl: companion.body }))} selectedIndex={index} onSelect={setIndex}
+            onCall={() => { const picked = challengers[index]; if (picked) hold(picked); }} paused={false} />
           <BoardHomeButton url={boardUrl} />
         </>
       )}

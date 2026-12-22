@@ -14,8 +14,8 @@ import { faceOffUrl, hallwayMayAskForFaceOff, type FaceOffOffer } from "../arena
 import { DoorPortal, placePortal, type PortalView } from "./DoorPortal";
 import { CALM_LAND_S, CROSSFADE_MS, LAND_S, TRIP_LIMIT_MS, type DoorClaim } from "./doorTrip";
 import { SubjectHallway, TestBar, hallwayDraws3D, type HallwayCompanion } from "./SubjectHallway";
-import { chainsGone, doorChains, rememberDoorChains } from "./doorChains";
-import { playCurtain } from "../../utils/prizeCurtain";
+import { BigDoorCard } from "./BigDoorCard";
+import { doorChains, rememberDoorChains } from "./doorChains";
 
 import { SUBJECT_DOOR_OPENED_EVENT } from "../../utils/subjectDoorEvents";
 
@@ -71,10 +71,6 @@ const surpriseAsked = new Set<string>();
 export const FINALE_MS = 3400;
 /** A beat in the hallway before a full bar asks for its surprise, so she sees her bar first. */
 const BAR_BEAT_MS = 900;
-/** Her big door's look at the prize: the clip behind the tutor's curtain, and how long its load may take. */
-const DOOR_PRIZE = { clip: "/door-prize/arena", poster: "/door-prize/arena-poster.jpg", loadMs: 8000 };
-/** Children who have watched the door's prize on this kiosk: the big curtain show plays once, then the stage at once. */
-const prizeLooked = new Set<string>();
 /** Longest a link fall may hold the door's opening: each link's beat, and a margin. Then the door goes on regardless. */
 const LINK_BEAT_MS = 300, LINKS_MARGIN_MS = 4000;
 /** The doorway's view goes from over the board (the same picture, so only the buttons fade in) ; the landing's sparkles need a
@@ -530,21 +526,17 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     const timer = setTimeout(() => { console.warn(` 🎮 [subject-door] [links] [not-reported] child=${childId} links=${links}`); linksFell(false); }, links * LINK_BEAT_MS + LINKS_MARGIN_MS);
     return () => clearTimeout(timer);
   }, [linksOwed, showHallway, onWay, chains, childId, linksFell]);
-  // A tap on her locked big door: what is behind it, on the tutor's prize curtain, with a bar for each chain gone.
-  const looking = useRef(false);
-  const lookAtPrize = useCallback(() => {
-    if (looking.current || roomRef.current.open) return;
-    looking.current = true;
+  // A tap on her chained big door: it stays shut, and a card says what is behind it and what is left on each chain.
+  const [locked, setLocked] = useState<typeof chains | null>(null);
+  const lookAtLocked = useCallback(() => {
+    if (roomRef.current.open) return;
     const now = chainsRef.current.map((chain) => (linksDoneRef.current === visitRef.current ? { ...chain, left: chain.left - chain.drop, drop: 0 } : chain));
-    const meter = chainsGone(now);
-    console.log(` 🎮 [subject-door] [prize-look] [play] child=${childId} chains=${meter.gone}/${meter.total}`);
-    sendRef.current({ action: "prize_look", left: now.map((chain) => `${chain.domain}:${chain.left}`).join(",") });
-    playCurtain({ prizeName: "face-off", prizeIcon: "", road: null, mode: "reveal", quick: prizeLooked.has(childId), wrapped: false, owned: false,
-      previewVideo: [{ src: `${DOOR_PRIZE.clip}.webm`, type: "video/webm" }, { src: `${DOOR_PRIZE.clip}.mp4`, type: "video/mp4" }], poster: DOOR_PRIZE.poster,
-      filled: meter.gone, total: Math.max(1, meter.total) }, DOOR_PRIZE.loadMs)
-      .then(() => { prizeLooked.add(childId); })
-      .catch((error: unknown) => console.error(` 🎮 [subject-door] [prize-look] [failed] child=${childId}`, error))
-      .finally(() => { looking.current = false; });
+    const left = now.filter((chain) => chain.left > 0);
+    if (!left.length) return; // every link earned: the door is about to open by itself
+    const what = now.map((chain) => `${chain.domain}:${chain.left}`).join(",");
+    console.log(` 🎮 [subject-door] [big-door] [locked] child=${childId} left=${what}`);
+    sendRef.current({ action: "prize_look", left: what });
+    setLocked(left);
   }, [childId]);
 
   // The bar is full (the server says ready): after a beat for her bar to sparkle, ask once for the surprise room.
@@ -576,14 +568,14 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
   const battleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (battleTimer.current) clearTimeout(battleTimer.current); }, []);
   const tapGrand = useCallback(() => {
-    if (!battle) { lookAtPrize(); return; }
+    if (!battle) { lookAtLocked(); return; }
     if (!mayAsk || battleTimer.current) return;
     console.log(` 🎮 [subject-door] [face-off] [entering] child=${childId}`);
     setBattle("opening");
     battleTimer.current = setTimeout(() => window.location.assign(faceOffUrl(childId, window.location.search)), roomRef.current.open || prefersReducedMotion() ? 0 : FINALE_MS);
-  }, [battle, mayAsk, childId, lookAtPrize]);
+  }, [battle, mayAsk, childId, lookAtLocked]);
   // The 3D hallway is drawn once per visit, so a door it was drawn without (or with chains on) needs a fresh drawing.
-  const redrawn = battle !== null && (!sections.length || chains.some((chain) => chain.left > 0));
+  const redrawn = battle !== null;
 
   // One tree for hallway, trip and board, so the doorway's view is the same element from the open door to her board.
   return (
@@ -595,7 +587,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
           <SubjectHallway
             key={`${visit}${redrawn ? ":battle" : ""}`}
             doors={hallDoors}
-            grand={sections.length || battle ? { gems: sections.map((section) => section.domain), full: sections.filter((section) => section.full).map((section) => section.domain), open: room.open || (flat && battle === "opening"), finale: room.finale || (battle === "opening" && !room.open), chains: battle ? [] : chains } : null}
+            grand={sections.length || battle ? { gems: sections.map((section) => section.domain), full: sections.filter((section) => section.full).map((section) => section.domain), open: room.open || (flat && battle === "opening"), finale: room.finale || (battle === "opening" && !room.open), ready: battle !== null && !room.open, chains: battle ? [] : chains } : null}
             companion={companion}
             opening={opening}
             tripReady={tripReady !== null}
@@ -623,6 +615,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
       {pricing && !onWay ? <FaceTimeCard childId={childId} onPaid={openFaceTime} onClose={leavePrice}
         onLook={(clock) => sendRef.current({ action: "facetime_look", coins: clock.coins, price: clock.price })}
         onShort={(clock) => sendRef.current({ action: "facetime_short", coins: clock.coins, price: clock.price })} /> : null}
+      {locked && !battle && !onWay ? <BigDoorCard chains={locked} onClose={() => setLocked(null)} onPick={(domain) => { setLocked(null); tapDoor(domain); }} /> : null}
       {flat ? <TestBar childId={childId} sections={sections} away={onWay} /> : null}
       {room.chest ? (
         <div data-testid="surprise-chest" className="fixed inset-0 z-40 grid place-items-center" style={{ background: "rgba(40,20,70,.45)" }}>

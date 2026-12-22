@@ -13,7 +13,7 @@ import { noteVoiceUsage } from "./usageLedger";
  * What a companion is handed for one moment of a face-off, and her own line for it (companion swap). Code hands her
  * true facts; the words are hers (Organic first). Nothing here is a line to say or a feeling to have.
  */
-export type FaceOffMoment = "opening" | "why" | "teach" | "language" | "answer" | "won" | "lost";
+export type FaceOffMoment = "opening" | "why" | "teach" | "language" | "invite" | "answer" | "won" | "lost";
 export type TeachItem = { subject: string; title: string; target: string };
 export type FaceOffLineContext = {
   role: "current" | "challenger"; opponentName: string;
@@ -41,7 +41,9 @@ export function faceOffFacts(moment: FaceOffMoment, context: FaceOffLineContext)
       return name ? `${setting} This round is in ${name}: speak to her in ${name}, in natural spoken ${name} a nine-year-old would enjoy.${context.speaksAtHome ? ` She speaks ${name} and hears it at home, so she notices mistakes.` : ""}` : null;
     }
     case "answer":
-      return context.question?.trim() ? `${setting} This round is her own question. She asked you: ${quoted(context.question)}` : null;
+      return context.question?.trim() ? `${setting} This is the last round: Who knows her best? She asks questions about herself and gives a star to the one who knew her better. She asked: ${quoted(context.question)} What you know about her is above. If the answer is not there, you do not know it, and she will notice a made-up answer.` : null;
+    case "invite":
+      return `${setting} The last round is starting: Who knows her best? She may ask up to three questions about herself, like what she loves or what she is good at. You both answer, and each time she gives a star to the one who knew her better. She taps the microphone and asks. She does not read this anywhere: you are the one who tells her how it works.`;
     case "won":
     case "lost": {
       const stars = context.stars ?? { mine: 0, theirs: 0 }, score = `She gave you ${starWord(stars.mine)} and ${opponentName} ${stars.theirs}.`;

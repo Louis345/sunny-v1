@@ -70,7 +70,7 @@ export function FaceTimeCard({ childId, onPaid, onClose, onShort, onLook }: {
   const price = clock?.price ?? 0, has = clock?.coins ?? 0, waiting = state === "loading" || state === "paying" || state === "paid";
   return (
     <div data-testid="facetime-card" data-state={state} role="dialog" aria-label="FaceTime" className="ft-back" onClick={(event) => { if (event.target === event.currentTarget && !busy.current && state !== "paid") onClose(); }}>
-      <style>{CSS}</style>
+      <style>{DOOR_CARD_CSS}</style>
       <div key={shake} className={`ft-card${shake ? " ft-shake" : ""}`}>
         <button type="button" aria-label="Close" className="ft-x" disabled={state === "paying" || state === "paid"} onClick={onClose}>✕</button>
         <img src={doorArtUrl("facetime")} alt="" draggable={false} className="ft-phone" />
@@ -95,7 +95,8 @@ export function FaceTimeCard({ childId, onPaid, onClose, onShort, onLook }: {
 const Coin = () => <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#f2b51d" /><circle cx="20" cy="20" r="13" fill="#ffd95a" /><path d="M20 11 L22.7 17 L29 17.6 L24.2 21.8 L25.7 28 L20 24.7 L14.3 28 L15.8 21.8 L11 17.6 L17.3 17Z" fill="#e09a10" /></svg>;
 const Clockface = () => <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#2f7df0" /><circle cx="20" cy="20" r="13" fill="#fff" /><path d="M20 11 V20 L26 24" stroke="#20284a" strokeWidth="3.4" strokeLinecap="round" fill="none" /></svg>;
 
-const CSS = `
+/** How a door's card looks: the FaceTime door's price and the big door's chains. */
+export const DOOR_CARD_CSS = `
 .ft-back{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(20,24,60,.5);animation:ft-in .2s ease-out;touch-action:manipulation}
 .ft-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:2.4vmin;padding:4vmin 7vmin 4.5vmin;border-radius:5vmin;background:linear-gradient(165deg,#ffffff,#dcecff);box-shadow:0 3vmin 8vmin rgba(10,20,60,.45);font:900 5vmin/1 'Arial Rounded MT Bold','Baloo 2',Nunito,system-ui,sans-serif;color:#20284a;animation:ft-pop .32s cubic-bezier(.3,1.5,.5,1)}
 .ft-phone{height:24vmin;width:auto}

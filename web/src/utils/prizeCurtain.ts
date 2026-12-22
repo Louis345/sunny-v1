@@ -1,6 +1,5 @@
 /**
- * The prize curtain (a static file in web/public, loaded at runtime): the tutor door's road to its prize, and her big
- * door's look at what is behind it. One load, shared; a failed one is tried again next time.
+ * The prize curtain (a static file in web/public, loaded at runtime): the tutor door's road to its prize. One load, shared; a failed one is tried again next time.
  */
 type RevealApi = { play: (data: unknown) => Promise<unknown>; destroy: () => void };
 const CURTAIN_URL: string = "/bonus/curtain/prize-reveal.js";

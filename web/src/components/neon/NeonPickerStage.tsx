@@ -19,6 +19,8 @@ import { createNeonQuality, neonTurntableLayout, stepNeonQuality } from "./neonP
 
 export type NeonPickerEntry = { id: string; name: string; vrmUrl: string };
 export type NeonPickerStageProps = {
+  /** What the big button does, as its picture: call her (default), or take her into the face-off. */
+  action?: "call" | "battle";
   entries: ReadonlyArray<NeonPickerEntry>;
   selectedIndex: number;
   /** Fires when a turn settles on a companion. */
@@ -656,7 +658,7 @@ const arrowStyle = (side: "left" | "right"): CSSProperties => ({
   animation: `neon-picker-pulse 2.4s ease-in-out ${side === "left" ? "0s" : "0.6s"} infinite`,
 });
 
-export function NeonPickerStage({ entries, selectedIndex, onSelect, onCall, paused }: NeonPickerStageProps) {
+export function NeonPickerStage({ entries, selectedIndex, onSelect, onCall, paused, action = "call" }: NeonPickerStageProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const glowRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<Engine | null>(null);
@@ -736,7 +738,7 @@ export function NeonPickerStage({ entries, selectedIndex, onSelect, onCall, paus
         {current && (
           <button
             type="button"
-            aria-label={`Call ${current.name}`}
+            aria-label={`${action === "battle" ? "Battle with" : "Call"} ${current.name}`}
             className="neon-picker-anim"
             onPointerDown={stop}
             onPointerUp={stop}
@@ -749,10 +751,12 @@ export function NeonPickerStage({ entries, selectedIndex, onSelect, onCall, paus
               transform: "translateX(-50%)", animation: "neon-picker-breathe 2.4s ease-in-out infinite",
             }}
           >
-            <svg width="38" height="22" viewBox="0 0 38 22" aria-hidden>
-              <rect x="0" y="1" width="26" height="20" rx="5" fill="#ffe14d" />
-              <path d="M28 11 L38 4 L38 18 Z" fill="#ffe14d" />
-            </svg>
+            {action === "battle" ? <span aria-hidden style={{ fontSize: 32, lineHeight: 1 }}>⚔️</span> : (
+              <svg width="38" height="22" viewBox="0 0 38 22" aria-hidden>
+                <rect x="0" y="1" width="26" height="20" rx="5" fill="#ffe14d" />
+                <path d="M28 11 L38 4 L38 18 Z" fill="#ffe14d" />
+              </svg>
+            )}
             {current.name}
           </button>
         )}

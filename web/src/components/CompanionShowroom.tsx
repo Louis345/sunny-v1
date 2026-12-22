@@ -43,7 +43,7 @@ import {
   streamCompanionTalk,
 } from "../utils/companionTalkStream";
 import { createCallTurnFloor } from "../utils/callTurnFloor";
-import { useDeepgramVideoCallStt } from "../hooks/useDeepgramVideoCallStt";
+import { sttChildName, useDeepgramVideoCallStt } from "../hooks/useDeepgramVideoCallStt";
 import {
   buildCompanionVideoTraceUrl,
   createCompanionVideoCallTraceId,
@@ -1705,10 +1705,6 @@ export function resolveShowroomChildDisplayName(
   if (childId === "ila") return "Ila";
   if (childId === "reina") return "Reina";
   return undefined;
-}
-
-function resolveShowroomVideoCallSttChildName(childId: string): "Ila" | "Reina" {
-  return childId === "reina" ? "Reina" : "Ila";
 }
 
 export function shouldAttachVideoSnapshotForQuestion(question: string): boolean {
@@ -5888,7 +5884,7 @@ export function CompanionShowroom({
     }
     void videoCallStt
       .start({
-        childName: resolveShowroomVideoCallSttChildName(talkChildId),
+        childName: sttChildName(talkChildId),
         chartChildId: talkChildId === "showroom" ? "ila" : talkChildId,
       })
       .catch((err: unknown) => {

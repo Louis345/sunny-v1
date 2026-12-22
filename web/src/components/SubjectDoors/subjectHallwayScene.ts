@@ -112,7 +112,7 @@ type Gem = { gg: THREE.Group; ringMat: THREE.MeshStandardMaterial; discMat: THRE
 type Grand = {
   g: THREE.Group; leaves: Array<{ hinge: THREE.Group; side: number; ang: { x: number; v: number } }>; lock: THREE.Group; shackle: THREE.Group;
   gems: Partial<Record<DoorDomain, Gem>>; leak: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; raysMat: THREE.ShaderMaterial;
-  gift: THREE.Group; lidPivot: THREE.Group; prize: THREE.Group; lockT: number; lockGone: boolean; open: boolean; wiggleT: number; giftT: number;
+  gift: THREE.Group; lidPivot: THREE.Group; prize: THREE.Group; lockT: number; lockGone: boolean; open: boolean; ajar: number; wiggleT: number; giftT: number;
 };
 type Burst = { p: THREE.Points; g: THREE.BufferGeometry; m: THREE.PointsMaterial; pos: Float32Array; vel: THREE.Vector3[]; age: number; life: number };
 
@@ -296,7 +296,7 @@ export class SubjectHallwayScene {
     this.finale = true;
     console.log(" 🎮 [subject-door] [hallway-3d] [finale] [start]");
     if (this.opts.reducedMotion) { grand.lockGone = true; grand.lock.visible = false; grand.open = true; grand.giftT = 3; this.sfx.fanfare(); return; }
-    grand.lockT = 0; this.cheer(); this.sfx.rattle();
+    grand.lockT = 0; this.cheer(); if (!grand.lockGone) this.sfx.rattle();
     this.later(0.6, () => this.sfx.whoosh());
     this.later(1.3, () => { grand.open = true; this.sfx.creak(); this.sfx.fanfare(); });
     this.later(1.6, () => { this.startConfetti(); this.burst(new V3(0, 2.6, 0.6), 0xffd23f, 120, 3.2, 1.6); this.burst(new V3(0, 2.6, 0.6), 0xff8fb8, 70, 2.6, 1.4); });
@@ -639,11 +639,13 @@ export class SubjectHallwayScene {
     const smile = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.016, 8, 24, Math.PI), std(0xa2475a)); smile.rotation.z = Math.PI; smile.position.set(0, -0.06, 0.135); prize.add(smile);
     const hit = new THREE.Mesh(new THREE.BoxGeometry(GW + 0.6, GH + 0.6, 0.5), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     hit.position.set(0, (GH + 0.6) / 2, 0.2); hit.userData.grand = true; g.add(hit); this.hits.push(hit);
-    this.grand = { g, leaves, lock, shackle, gems, leak, raysMat, gift, lidPivot, prize, lockT: -1, lockGone: false, open: false, wiggleT: -1, giftT: -1 };
+    this.grand = { g, leaves, lock, shackle, gems, leak, raysMat, gift, lidPivot, prize, lockT: -1, lockGone: false, open: false, ajar: 0, wiggleT: -1, giftT: -1 };
     // Her chains (doorChains.ts): a link for each right answer still needed. An open door has none.
     if (!grand.open && grand.chains?.length) {
       this.chains = new DoorChainLinks(g, grand.chains, { burst: (at, color, count, speed, life) => this.burst(at, color, count, speed, life), clink: (step) => this.sfx.clink(step), chainFall: () => { this.sfx.chainFall(); this.cheer(); } });
     }
+    // A battle waits: no lock, the doors stand ajar with the light coming through, and her tap opens them.
+    if (grand.ready && !grand.open) { this.grand.lockGone = true; lock.visible = false; this.grand.ajar = 0.32; }
     // Already opened today: the room stands open, the present open, no ceremony.
     if (grand.open) { this.grand.lockGone = true; lock.visible = false; this.grand.open = true; this.grand.giftT = 3; leaves.forEach((leaf) => { leaf.ang.x = 1.5; }); this.finale = true; }
   }
@@ -790,7 +792,7 @@ export class SubjectHallwayScene {
     if (!domain) { this.opts.onDoorPress(null); return; }
     // The grand door is locked until today's surprise: a tap rattles the lock.
     if (domain === "grand") {
-      if (this.grand && !this.grand.open) { if (!this.opts.reducedMotion) { this.grand.wiggleT = 0; this.sfx.rattle(); if (this.companion) this.companion.happy = 0.6; } }
+      if (this.grand && !this.grand.open && !this.grand.lockGone) { if (!this.opts.reducedMotion) { this.grand.wiggleT = 0; this.sfx.rattle(); if (this.companion) this.companion.happy = 0.6; } }
       this.opts.onGrandTap?.();
       return;
     }
@@ -923,8 +925,8 @@ export class SubjectHallwayScene {
         if (q >= 1) { grand.lockGone = true; grand.lock.visible = false; }
       }
     }
-    for (const leaf of grand.leaves) { for (let r = dt, n = 0; r > 1e-6 && n < 16; r -= 1 / 60, n++) this.spring(leaf.ang, grand.open ? 1.5 : 0, Math.min(r, 1 / 60), 26, 9); leaf.hinge.rotation.y = leaf.side * leaf.ang.x; }
-    grand.raysMat.uniforms.t.value = RM ? 0 : now; grand.raysMat.uniforms.k.value = 0.35 + (grand.open ? 0.25 : 0);
+    for (const leaf of grand.leaves) { for (let r = dt, n = 0; r > 1e-6 && n < 16; r -= 1 / 60, n++) this.spring(leaf.ang, grand.open ? 1.5 : grand.ajar, Math.min(r, 1 / 60), 26, 9); leaf.hinge.rotation.y = leaf.side * leaf.ang.x; }
+    grand.raysMat.uniforms.t.value = RM ? 0 : now; grand.raysMat.uniforms.k.value = 0.35 + (grand.open || grand.ajar ? 0.25 : 0);
     if (grand.giftT >= 0) {
       grand.giftT += dt; const t = grand.giftT;
       grand.gift.rotation.z = t < 1.0 && !RM ? Math.sin(t * 24) * 0.06 * (1 - t) : 0;

@@ -3,37 +3,12 @@
   "name": "The face-off",
   "events": [
     "why-pick-me",
-    {
-      "slot": "planner",
-      "event": "teach-me"
-    },
-    {
-      "slot": "her",
-      "from": [
-        "japanese",
-        "dance-off",
-        "swim-race"
-      ]
-    },
-    {
-      "slot": "mystery",
-      "from": [
-        "japanese",
-        "dance-off",
-        "swim-race"
-      ]
-    },
-    "her-question",
-    {
-      "slot": "her",
-      "from": [
-        "japanese",
-        "dance-off",
-        "swim-race"
-      ]
-    }
+    { "slot": "planner", "event": "teach-me" },
+    { "slot": "her", "from": ["japanese", "dance-off", "swim-race"] },
+    { "slot": "mystery", "from": ["japanese", "dance-off", "swim-race"] }
   ],
-  "starsToWin": 3,
+  "finale": "who-knows-me",
+  "questions": 3,
   "opening": true,
   "closing": true
 }

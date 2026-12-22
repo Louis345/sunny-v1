@@ -12,20 +12,20 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { loadCompanionVrm } from "../../utils/loadCompanionVrm";
 import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRetarget";
-import { resolveShowSlot, runEvent, type ArenaApi, type ArenaEvent, type ArenaShow, type ArenaSkin, type Contestant, type RoundMoment, type ShowResult, type SideId } from "./contract";
+import { createArenaFloor } from "./arenaFloor";
+import { askHer } from "./herQuestion";
+import { playShow, type ArenaApi, type ArenaEvent, type ArenaShow, type ArenaSkin, type Contestant, type RoundMoment, type ShowResult, type SideId } from "./contract";
 import { faceOffLine, playLine, type Line } from "./voices";
 
 const found = <T extends { id: string }>(modules: Record<string, unknown>) => new Map(Object.values(modules).map((value) => [(value as T).id, value as T]));
 export const EVENTS = found<ArenaEvent>(import.meta.glob("./events/*.json", { eager: true, import: "default" }));
 export const SHOWS = found<ArenaShow>(import.meta.glob("./shows/*.json", { eager: true, import: "default" }));
 export const SKINS = found<ArenaSkin>(import.meta.glob("./skins/*.json", { eager: true, import: "default" }));
-type SpeechRecognitionLike = { lang: string; interimResults: boolean; start(): void;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onerror: (() => void) | null; onend: (() => void) | null };
 const log = (action: string, result: string) => console.log(` 🎮 [arena] [${action}] ${result}`);
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const easeOutBack = (x: number) => 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2);
 
-type Actor = { who: Contestant; vrm: VRM; mixer: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; current: string; mouth: number; happy: number; yaw: number; v0: boolean };
+type Actor = { who: Contestant; vrm: VRM; mixer: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; current: string; mouth: number; happy: number; yaw: number; facing: number; v0: boolean };
 const CLIPS = ["idle_stand", "talking", "surprise_jump", "defeated", "wave", "dance_victory"];
 
 async function loadActor(who: Contestant): Promise<Actor> {
@@ -33,7 +33,7 @@ async function loadActor(who: Contestant): Promise<Actor> {
   vrm.scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) { mesh.castShadow = true; mesh.frustumCulled = false; } });
   const mixer = new THREE.AnimationMixer(vrm.scene);
   const v0 = String((vrm as unknown as { meta?: { metaVersion?: string } }).meta?.metaVersion ?? "").startsWith("0");
-  const actor: Actor = { who, vrm, mixer, actions: {}, current: "idle_stand", mouth: 0, happy: 0, yaw: 0, v0 };
+  const actor: Actor = { who, vrm, mixer, actions: {}, current: "idle_stand", mouth: 0, happy: 0, yaw: 0, facing: 0, v0 };
   mixer.addEventListener("finished", (ev) => { if (ev.action !== actor.actions.idle_stand) play(actor, "idle_stand", 0.45); });
   for (const name of new Set([...CLIPS, who.dance])) {
     try {
@@ -64,7 +64,7 @@ const HUD = `
 .ar-side.L{left:27%}.ar-side.R{left:73%}
 .ar-side b{display:inline-block;font-size:2.5vmin;background:rgba(10,6,24,.72);padding:.4vmin 1.6vmin;border-radius:2vmin}
 .ar-side.won b:before{content:"👑 "}
-.ar-stars{font-size:4.4vmin;letter-spacing:.2vmin;color:rgba(255,255,255,.45);text-shadow:0 .3vmin .8vmin rgba(0,0,0,.6)}
+.ar-stars{font-size:3.6vmin;white-space:nowrap;color:rgba(255,255,255,.45);text-shadow:0 .3vmin .8vmin rgba(0,0,0,.6)}
 .ar-stars i{font-style:normal;display:inline-block;transition:transform .4s,color .4s}.ar-stars i.on{color:#ffd23f;transform:scale(1.25)}
 .ar-give{display:none;margin:1vmin auto 0;width:11vmin;height:11vmin;border-radius:50%;border:.7vmin solid #fff;background:#ffd23f;font-size:5.5vmin;cursor:pointer;box-shadow:0 1vmin 3vmin rgba(0,0,0,.45);animation:ar-bob 1.4s ease-in-out infinite}
 .ar.judging .ar-give{display:block}
@@ -73,7 +73,7 @@ const HUD = `
 .ar-cap:empty{display:none}.ar-cap b{color:#ffd23f}
 .ar-ask{position:absolute;left:50%;top:62vh;transform:translateX(-50%);display:none;gap:1vmin}
 .ar-ask.on{display:flex}.ar-ask input{display:none;width:44vmin;font-size:2.4vmin;padding:1.2vmin 1.6vmin;border-radius:2vmin;border:0}
-.ar-ask.typed input{display:block}
+.ar-ask.typed input{display:block}.ar-ask .ar-done{background:#fff7e0}
 .ar-ask button{width:13vmin;height:13vmin;border-radius:50%;border:.7vmin solid #fff;background:#ffd23f;font-size:6.5vmin;cursor:pointer;box-shadow:0 1vmin 3vmin rgba(0,0,0,.45)}
 .ar-ask.hearing button{background:#ff7aa8;animation:ar-bob .7s ease-in-out infinite}
 .ar-home{position:absolute;left:2vmin;top:2vmin;width:9vmin;height:9vmin;border-radius:50%;border:.5vmin solid #fff;background:rgba(10,6,24,.6);font-size:4.6vmin;cursor:pointer}
@@ -91,7 +91,7 @@ const HUD = `
   <div class="ar-judge"><div class="ar-hat"></div><span>🙂</span><video autoplay muted playsinline></video></div>
   <div class="ar-cap"></div>
   <div class="ar-cards"></div>
-  <div class="ar-ask"><input aria-label="Her question"><button aria-label="Ask your question">🎤</button></div>
+  <div class="ar-ask"><input aria-label="Her question"><button class="ar-mic" aria-label="Ask your question">🎤</button><button class="ar-done" aria-label="No more questions">✓</button></div>
   <button class="ar-home" aria-label="Back to my board">🏠</button>
 </div>`;
 
@@ -99,6 +99,8 @@ export type ArenaOptions = {
   childId: string; left: Contestant; right: Contestant; showId: string; skinId: string;
   /** Words on screen for a grown-up watching (what was said, the round's name). Her own screen has none. */
   captions?: boolean;
+  /** Hears one thing she says, on the call page's microphone. Rejects when it cannot hear her; the signal closes it. */
+  listen(signal: AbortSignal): Promise<string>;
   /** She tapped the house: leave without a result. */
   onLeave(): void;
   note(text: string): void;
@@ -183,7 +185,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   options.note("The Arena: loading both companions.");
   const [actorL, actorR] = await Promise.all([loadActor(options.left), loadActor(options.right)]);
   const actors: Record<SideId, Actor> = { L: actorL, R: actorR };
-  (["L", "R"] as SideId[]).forEach((side) => { const a = actors[side]; a.vrm.scene.position.copy(spots[side]).setY(0.25); a.yaw = side === "L" ? 0.28 : -0.28; a.vrm.scene.scale.setScalar(0.001); scene.add(a.vrm.scene); });
+  (["L", "R"] as SideId[]).forEach((side) => { const a = actors[side]; a.vrm.scene.position.copy(spots[side]).setY(0.25); a.yaw = a.facing = side === "L" ? 0.28 : -0.28; a.vrm.scene.scale.setScalar(0.001); scene.add(a.vrm.scene); });
   const tweens: Array<{ t: number; dur: number; fn: (q: number) => void; done: () => void }> = [];
   const tween = (dur: number, fn: (q: number) => void) => new Promise<void>((done) => { tweens.push({ t: 0, dur, fn, done }); });
   const wait = (seconds: number) => tween(seconds, () => {});
@@ -205,6 +207,10 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     await tween(1.6, (q) => { place((1 - easeOutBack(q)) * 2.2); g.rotation.y = (1 - q) * 9; });
     await tween(2.4, () => place(0)); await rain;
   };
+  // One voice at a time: a companion's line and the child's question all go through this floor. Whoever is not talking
+  // turns to the one who is; the light is on the one who has the floor.
+  const talkFloor = createArenaFloor();
+  talkFloor.onChange((holder) => { actors.L.facing = holder === "R" ? 0.95 : 0.28; actors.R.facing = holder === "L" ? -0.95 : -0.28; });
   let disposed = false, last = performance.now(), lastFrameAt = performance.now(), nod = 0;
   const dummy = new THREE.Object3D();
   const frameStep = () => {
@@ -214,13 +220,14 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     if (renderer.domElement.width !== Math.round(w * ratio) || renderer.domElement.height !== Math.round(h * ratio)) { renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
     for (let i = tweens.length - 1; i >= 0; i--) { const tw = tweens[i]; tw.t += dt; const q = Math.min(1, tw.t / tw.dur); tw.fn(q); if (q >= 1) { tweens.splice(i, 1); tw.done(); } }
     for (const a of Object.values(actors)) {
+      a.yaw += (a.facing - a.yaw) * Math.min(1, dt * 5);
       a.vrm.scene.rotation.y = a.yaw + (a.v0 ? Math.PI : 0); a.mixer.update(dt); a.happy = Math.max(0, a.happy - dt * 0.25);
       a.vrm.expressionManager?.setValue("happy", a.mouth > 0.02 ? 0 : Math.min(0.85, a.happy)); a.vrm.expressionManager?.setValue("aa", Math.min(0.8, a.mouth * 2.4)); a.vrm.update(dt);
     }
     crowdAt.forEach((c, i) => { dummy.position.set(c.x, 0.5 + Math.abs(Math.sin(t * 1.6 + c.ph)) * 0.12, c.z); dummy.rotation.z = Math.sin(t * 1.1 + c.ph) * 0.12; dummy.updateMatrix(); crowd.setMatrixAt(i, dummy.matrix); });
     crowd.instanceMatrix.needsUpdate = true;
     nod = Math.max(0, nod - dt); judges.forEach((g, i) => { g.children[1].position.y = 1.14 - Math.max(0, Math.sin((nod * 6) + i)) * 0.05 * Math.min(1, nod); });
-    cones.forEach((cone, i) => { cone.material.opacity = 0.03 + 0.012 * Math.sin(t * 2 + i * 2); });
+    cones.forEach((cone, i) => { cone.material.opacity = (talkFloor.holder() === (i ? "R" : "L") ? 0.13 : 0.03) + 0.012 * Math.sin(t * 2 + i * 2); });
     ring.scale.setScalar(1 + 0.01 * Math.sin(t * 3));
     for (let i = bursts.length - 1; i >= 0; i--) {
       const b = bursts[i]; b.age += dt; const p = b.points.geometry.getAttribute("position") as THREE.BufferAttribute;
@@ -238,9 +245,8 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   const hiddenTimer = setInterval(() => { if (performance.now() - lastFrameAt > 200) frameStep(); }, 50); // a hidden tab draws no frames
 
   // ------------------------------------------------------------ her judge seat and the stars
-  const stars: Record<SideId, number> = { L: 0, R: 0 };
   const sideEl = (side: SideId) => el(`.ar-side.${side}`);
-  (["L", "R"] as SideId[]).forEach((side) => { sideEl(side).querySelector("b")!.textContent = actors[side].who.name; sideEl(side).querySelector(".ar-stars")!.innerHTML = "<i>★</i>".repeat(5); });
+  (["L", "R"] as SideId[]).forEach((side) => { sideEl(side).querySelector("b")!.textContent = actors[side].who.name; sideEl(side).querySelector(".ar-stars")!.innerHTML = "<i>★</i>".repeat(show.events.length + show.questions); });
   el<HTMLButtonElement>(".ar-home").onclick = () => options.onLeave();
   const caption = (who: string, text: string) => { const cap = el(".ar-cap"); cap.textContent = ""; if (!text || !options.captions) return; if (who) { const b = document.createElement("b"); b.textContent = `${who}: `; cap.appendChild(b); } cap.appendChild(document.createTextNode(text)); };
   navigator.mediaDevices?.getUserMedia({ video: { width: 320, height: 320 } })
@@ -257,34 +263,18 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     faceOffLine(options.childId, { companionId: actors[side].who.id, opponentId: actors[other(side)].who.id, moment, ...extra });
   const speak = async (side: SideId, spoken: Line | null) => {
     if (!spoken) return;
-    const a = actors[side]; caption(a.who.name, spoken.text); play(a, "talking");
-    await playLine(spoken, (level) => { a.mouth = level; }); play(a, "idle_stand");
+    await talkFloor.take(side, async () => {
+      const a = actors[side]; caption(a.who.name, spoken.text); play(a, "talking");
+      await playLine(spoken, (level) => { a.mouth = level; }); play(a, "idle_stand");
+    });
   };
-  /** Her own question: spoken when the browser can hear her, typed otherwise. Empty when she asked nothing. */
-  const hearQuestion = () => new Promise<string>((resolve) => {
-    const box = el(".ar-ask"), input = box.querySelector("input")!, button = box.querySelector("button")!;
-    const done = (question: string) => { box.classList.remove("on", "hearing", "typed"); resolve(question.trim().slice(0, 300)); };
-    const Recognition = (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition
-      ?? (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition;
-    box.classList.add("on");
-    const typed = () => { box.classList.add("typed"); input.value = ""; input.focus(); button.onclick = () => done(input.value); input.onkeydown = (event) => { if (event.key === "Enter") done(input.value); }; };
-    if (!Recognition) { log("her-question", "no speech recognition in this browser: typed"); typed(); return; }
-    button.onclick = () => {
-      const hearing = new Recognition(); hearing.lang = "en-US"; hearing.interimResults = false;
-      let heard = false; box.classList.add("hearing");
-      hearing.onresult = (event) => { heard = true; done(event.results[0]?.[0]?.transcript ?? ""); };
-      hearing.onerror = () => { if (!heard) { box.classList.remove("hearing"); log("her-question", "could not hear her: typed"); typed(); } };
-      hearing.onend = () => { if (!heard) box.classList.remove("hearing"); };
-      try { hearing.start(); } catch (error) { console.warn(" 🎮 [arena] [her-question] [start-failed]", error); typed(); }
-    };
-  });
   const api: ArenaApi = {
     sayBoth: async (first, moment: RoundMoment, extra) => {
-      const order: SideId[] = [first, other(first)]; caption("", "…");
-      const lines = await Promise.all(order.map((side) => lineFor(side, moment, extra)));
-      if (!lines[0] && !lines[1]) return false;
-      await speak(order[0], lines[0]); await sleep(400); await speak(order[1], lines[1]);
-      return true;
+      caption("", "…");
+      // Both think at once; the first speaks as soon as she is ready, the second when the floor is hers.
+      const one = lineFor(first, moment, extra), two = lineFor(other(first), moment, extra);
+      await speak(first, await one); await sleep(400); await speak(other(first), await two);
+      return Boolean(await one || await two);
     },
     act: (side, clip) => { const a = actors[side]; a.happy = 1; play(a, clip === "dance" ? a.who.dance : clip); },
     show: (url, seconds) => new Promise<SideId | null>((resolve) => {
@@ -295,7 +285,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
       const timeout = setTimeout(() => finish(null), (seconds + 20) * 1000); // a page that never reports: she judges instead
       window.addEventListener("message", onMessage); iframe.src = `${url}?${query}`; iframe.style.display = "block";
     }),
-    ask: hearQuestion,
+    ask: () => talkFloor.take("her", () => askHer(el(".ar-ask"), options.listen)),
     wait,
   };
 
@@ -310,7 +300,6 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     play(actors.L, "defeated"); await wait(0.9); await speak("L", first); await speak("R", second);
   }
   // Who chooses each round: the show (fixed), her (picture cards), chance (mystery), or the Planner (what it is about).
-  const used = new Set<string>();
   const pickCard = (pool: ArenaEvent[]) => new Promise<ArenaEvent>((resolve) => {
     const cards = el(".ar-cards"); cards.textContent = ""; drawScreen("👆", "");
     for (const event of pool) {
@@ -325,23 +314,22 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     for (let spin = 0; spin < 9; spin++) { drawScreen(pool[spin % pool.length].icon, ""); await wait(0.12 + spin * 0.035); } // bounded spin (Law 2)
     return pool[Math.floor(Math.random() * pool.length)];
   };
-  let played = 0;
-  for (let i = 0; i < show.events.length && Math.max(stars.L, stars.R) < show.starsToWin; i++) {
-    const resolved = await resolveShowSlot(show.events[i], EVENTS, used, { her: pickCard, chance: drawMystery });
-    if (!resolved) continue;
-    const event = resolved.event; used.add(event.id);
-    log("event", `start id=${event.id} kind=${event.kind} chosenBy=${resolved.chosenBy}`);
-    drawScreen(event.icon, event.name); await wait(1.2);
-    const decided = await runEvent(event, api, played);
-    caption("", "");
-    if (decided === "skip") { log("event", `skipped id=${event.id} reason=could_not_be_held`); continue; }
-    played += 1; options.note(`Round ${played}: ${event.name}, chosen by ${resolved.chosenBy}. (${event.serves})`);
-    const winner = decided ?? await judge();
-    stars[winner] += 1; sideEl(winner).querySelectorAll(".ar-stars i").forEach((star, index) => star.classList.toggle("on", index < stars[winner]));
-    api.act(winner, "surprise_jump"); burst(spots[winner].clone().setY(1.4), 0xffd23f, 120); nod = 2;
-    log("event", `done id=${event.id} star=${winner} decidedBy=${decided ? "page" : "her"} stars=${stars.L}-${stars.R}`);
-    await wait(1.6);
-  }
+  const stars = await playShow(show, EVENTS, {
+    api, judge, pick: { her: pickCard, chance: drawMystery },
+    begin: async (event, chosenBy, left) => {
+      log("event", `start id=${event.id} kind=${event.kind} chosenBy=${chosenBy}`);
+      options.note(`${event.name}, chosen by ${chosenBy}. (${event.serves})`);
+      drawScreen(left ? `${event.icon}${"❓".repeat(left)}` : event.icon, event.name); await wait(1.2);
+    },
+    skipped: (event) => { caption("", ""); log("event", `skipped id=${event.id} reason=could_not_be_held`); },
+    star: async (winner, now, event, decidedBy) => {
+      caption("", ""); sideEl(winner).querySelectorAll(".ar-stars i").forEach((star, index) => star.classList.toggle("on", index < now[winner]));
+      api.act(winner, "surprise_jump"); burst(spots[winner].clone().setY(1.4), 0xffd23f, 120); nod = 2;
+      log("event", `done id=${event.id} star=${winner} decidedBy=${decidedBy} stars=${now.L}-${now.R}`);
+      await wait(1.6);
+    },
+    finale: async () => { drawScreen("💛", ""); await fireworks(4); await speak("L", await lineFor("L", "invite")); },
+  });
   // A tie is hers to break: she gives one last star.
   if (stars.L === stars.R) { drawScreen("⭐", ""); const last = await judge(); stars[last] += 1; sideEl(last).querySelectorAll(".ar-stars i").forEach((star, index) => star.classList.toggle("on", index < stars[last])); }
   const winner: SideId = stars.L > stars.R ? "L" : "R", loser = other(winner);

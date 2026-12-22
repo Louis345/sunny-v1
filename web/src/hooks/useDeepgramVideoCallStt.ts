@@ -63,6 +63,9 @@ function getVideoCallSttErrorMessage(err: unknown): {
   };
 }
 
+/** The name the voice session starts under for this child. */
+export const sttChildName = (childId: string): StartVideoCallSttInput["childName"] => (childId === "reina" ? "Reina" : "Ila");
+
 export function useDeepgramVideoCallStt(
   input: UseDeepgramVideoCallSttInput,
 ): DeepgramVideoCallSttHandle {

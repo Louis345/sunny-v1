@@ -1,0 +1,1 @@
+{ "id": "who-knows-me", "kind": "talk", "icon": "💛", "name": "Who knows me best?", "serves": "relationship: she asks about herself and sees which companion knows her", "moment": "answer", "asksHer": true }

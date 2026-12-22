@@ -43,4 +43,5 @@ export async function playLine(spoken: Line, mouth: (level: number) => void): Pr
   try { await audio.play(); await Promise.race([ended, sleep(guess * 2 + 4000)]); }
   catch (error) { console.warn(" 🎮 [arena] [voice] [not-played] the browser blocked sound; holding for the line's length", error); await sleep(guess); }
   clearInterval(timer); mouth(0);
+  audio.pause(); // her turn is over: nothing of her line may run on under the next voice
 }

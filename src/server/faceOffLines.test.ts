@@ -35,6 +35,16 @@ describe("the facts a companion is handed in a face-off", () => {
     expect(faceOffFacts("answer", base)).toBeNull();
   });
 
+  it("answer: it is the round about her, and what the companion does not know she must not make up", () => {
+    const text = facts("answer", { question: "What is my favourite colour?" });
+    expect(text).toMatch(/who knows her best/i);
+    expect(text).toMatch(/do not know it/i);
+  });
+
+  it("invite: she is told how the last round works, so a child who does not read knows what to do", () => {
+    expect(facts("invite")).toMatch(/questions about herself/i);
+  });
+
   it("the result: the stars, who is her companion now, and that it is not forever", () => {
     const lost = facts("lost");
     expect(lost).toMatch(/1 star/); expect(lost).toMatch(/Hikari 3/);
@@ -45,7 +55,7 @@ describe("the facts a companion is handed in a face-off", () => {
   });
 
   it("never hands her a line to say or a feeling to have", () => {
-    for (const moment of ["opening", "why", "won", "lost"] as const) expect(facts(moment)).not.toMatch(/say ["“]|you feel|be sad|sorry|plead|beg\b|demot|fired/i);
+    for (const moment of ["opening", "why", "invite", "won", "lost"] as const) expect(facts(moment)).not.toMatch(/say ["“]|you feel|be sad|sorry|plead|beg\b|demot|fired/i);
   });
 });
 

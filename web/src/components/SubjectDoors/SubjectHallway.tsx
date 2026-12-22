@@ -13,8 +13,8 @@ import { postChartWearing } from "../../lib/wardrobeWallet";
 export type HallwayCompanion = { name: string; vrmUrl: string | null; companionId?: string; childId?: string };
 type Nonced = { domain: DoorDomain; nonce: number };
 /** The grand door: one gem per section of her one bar (REPS-01), lit when that section is full; open once today's surprise
- * room opened; finale while it opens. chains: a link for each right answer still needed (the 3D hallway draws them). */
-export type HallwayGrand = { gems: DoorDomain[]; full: DoorDomain[]; open: boolean; finale: boolean; chains?: DoorChain[] };
+ * room opened; finale while it opens; ready: a battle waits, so it wears no lock and stands ajar for her tap. chains: a link for each right answer still needed (the 3D hallway draws them). */
+export type HallwayGrand = { gems: DoorDomain[]; full: DoorDomain[]; open: boolean; finale: boolean; ready?: boolean; chains?: DoorChain[] };
 
 export type SubjectHallwayProps = {
   doors: HallDoor[];
@@ -346,11 +346,11 @@ function FlatHallway(props: SubjectHallwayProps) {
       <div className="sd-row">
         {left.map(renderDoor)}
         {grand ? (
-          <div data-testid="grand-door" data-open={String(grand.open)} className={`sd-grand${grand.open ? " sd-gopen" : ""}${grand.finale ? " sd-finale" : ""}`}
-            onClick={() => { if (!grand.open) { setWiggle((n) => n + 1); if (!reduced) sfx.current?.rattle(); } props.onGrandTap?.(); }}>
+          <div data-testid="grand-door" data-open={String(grand.open)} data-ready={String(Boolean(grand.ready))} className={`sd-grand${grand.open ? " sd-gopen" : grand.ready ? " sd-gajar" : ""}${grand.finale ? " sd-finale" : ""}`}
+            onClick={() => { if (!grand.open && !grand.ready) { setWiggle((n) => n + 1); if (!reduced) sfx.current?.rattle(); } props.onGrandTap?.(); }}>
             <span className="sd-room"><span className="sd-present"><span className="sd-lid" /><span className="sd-prize">★</span></span></span>
             <span className="sd-gleaf sd-gleft" /><span className="sd-gleaf sd-gright" />
-            <span key={wiggle} className={`sd-lock${wiggle ? " sd-wobble" : ""}`} />
+            {grand.ready ? null : <span key={wiggle} data-testid="grand-lock" className={`sd-lock${wiggle ? " sd-wobble" : ""}`} />}
             <span className="sd-gems">
               {grand.gems.map((domain, k) => (
                 <span key={domain} data-testid={`gem-${domain}`} data-lit={String(grand.full.includes(domain))} className="sd-gem" style={{ ["--k" as string]: k, ["--n" as string]: grand.gems.length }}>
@@ -396,7 +396,7 @@ const FLAT_CSS = `
 .sd-gopen .sd-lid{transform:rotate(-70deg)}.sd-gopen .sd-prize{transform:translate(-50%,-120%) scale(1);opacity:1}
 .sd-gleaf{position:absolute;top:5%;bottom:0;width:45%;background:#6b3fc9;box-shadow:inset 0 0 0 .8vmin #f2c440;transition:transform 1s cubic-bezier(.3,1.2,.5,1) 1.2s}
 .sd-gleft{left:5%;border-radius:13vmin 0 0 0;transform-origin:left center}.sd-gright{right:5%;border-radius:0 13vmin 0 0;transform-origin:right center}
-.sd-grand{perspective:900px}.sd-gopen .sd-gleft{transform:rotateY(-105deg)}.sd-gopen .sd-gright{transform:rotateY(105deg)}
+.sd-grand{perspective:900px}.sd-gopen .sd-gleft{transform:rotateY(-105deg)}.sd-gopen .sd-gright{transform:rotateY(105deg)}.sd-gajar .sd-gleft{transform:rotateY(-24deg)}.sd-gajar .sd-gright{transform:rotateY(24deg)}
 .sd-lock{position:absolute;left:50%;top:48%;width:6vmin;height:5vmin;margin-left:-3vmin;border-radius:1vmin;background:#ffd23f;box-shadow:0 -2.2vmin 0 -1vmin #d8dbe4;transition:transform 1s ease-in .3s,opacity .4s 1.1s}
 .sd-gopen .sd-lock{transform:translate(5vmin,-40vmin) rotate(140deg) scale(.5);opacity:0}
 .sd-gems{position:absolute;inset:0;pointer-events:none}

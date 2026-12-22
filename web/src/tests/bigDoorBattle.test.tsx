@@ -31,7 +31,10 @@ describe("her big door when a battle is waiting", () => {
     await new Promise((resolve) => setTimeout(resolve, 1600));
     expect(assign).not.toHaveBeenCalled(); // never pulled in: the door is hers to open
     expect(sent.some((event) => event.action === "battle_ready")).toBe(true);
-    fireEvent.click(big); fireEvent.click(big);
+    // A door she can open wears no lock and no chains.
+    expect(screen.getByTestId("grand-door").getAttribute("data-ready")).toBe("true");
+    expect(screen.queryByTestId("grand-lock")).toBeNull();
+    fireEvent.click(screen.getByTestId("grand-door")); fireEvent.click(screen.getByTestId("grand-door"));
     await waitFor(() => expect(screen.getByTestId("grand-door").getAttribute("data-open")).toBe("true"));
     await waitFor(() => expect(assign).toHaveBeenCalledTimes(1), { timeout: 5000 });
     expect(String(assign.mock.calls[0][0])).toContain("/face-off?child=battle-a");

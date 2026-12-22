@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { resolveShowSlot, runEvent, type ArenaApi, type ArenaEvent, type ArenaShow } from "../components/arena/contract";
+import { playShow, resolveShowSlot, runEvent, type ArenaApi, type ArenaEvent, type ArenaShow } from "../components/arena/contract";
 import { asContestant, boardUrlFromFaceOff, faceOffUrl, hallwayMayAskForFaceOff } from "../components/arena/faceOffEntry";
 
 /**
@@ -71,6 +71,38 @@ describe("who chooses each round", () => {
   });
 });
 
+// 2026-12-22: the show stopped at three stars, so a child's battle ended before the round where she asks her own
+// question. The log showed a finished show; nothing said a round was never reached. The last round is hers, always.
+describe("the last round is her questions about herself", () => {
+  const show: ArenaShow = { id: "s", name: "S", events: ["why-pick-me", { slot: "planner", event: "teach-me" }, { slot: "her", from: ["japanese", "dance-off"] }, { slot: "mystery", from: ["japanese", "dance-off"] }], finale: "who-knows-me", questions: 3, opening: false, closing: false };
+  const pick = { her: async (pool: ArenaEvent[]) => pool[0], chance: async (pool: ArenaEvent[]) => pool[0] };
+  const stage = (over: Partial<ArenaApi> = {}, judge = vi.fn(async () => "L" as const)) => {
+    const begun: string[] = [], arena = api(over);
+    return { begun, arena, judge, hooks: { api: arena, pick, judge, begin: async (event: ArenaEvent) => { begun.push(event.id); }, star: vi.fn(async () => {}), skipped: vi.fn(), finale: vi.fn(async () => {}) } };
+  };
+
+  it("is reached even when one companion already has every star, and she asks three questions", async () => {
+    const run = stage();
+    expect(await playShow(show, events, run.hooks)).toEqual({ L: 7, R: 0 });
+    expect(run.begun.slice(4)).toEqual(["who-knows-me", "who-knows-me", "who-knows-me"]);
+    expect(run.arena.ask).toHaveBeenCalledTimes(3);
+    expect(run.hooks.finale).toHaveBeenCalledTimes(1);
+  });
+
+  it("can still turn the battle around", async () => {
+    let stars = 0;
+    const run = stage({}, vi.fn(async () => (++stars <= 3 ? "L" : "R") as "L"));
+    expect(await playShow(show, events, run.hooks)).toEqual({ L: 3, R: 4 });
+  });
+
+  it("ends when she has no more to ask", async () => {
+    const ask = vi.fn(async () => "").mockResolvedValueOnce("What is my favourite animal?");
+    const run = stage({ ask });
+    expect(await playShow(show, events, run.hooks)).toEqual({ L: 5, R: 0 });
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("the data files", () => {
   it("every round says what it is for, and a page round stays inside the Arena's own pages", () => {
     expect(events.size).toBeGreaterThan(0);
@@ -86,7 +118,8 @@ describe("the data files", () => {
       const named = show.events.flatMap((slot) => (typeof slot === "string" ? [slot] : slot.slot === "planner" ? [slot.event] : slot.from));
       for (const id of named) expect(events.has(id), `${show.id}: ${id}`).toBe(true);
       expect(named.some((id) => events.get(id)?.serves.startsWith("learning")), show.id).toBe(true);
-      expect(show.starsToWin).toBeGreaterThan(0);
+      expect(events.get(show.finale), show.id).toMatchObject({ kind: "talk", asksHer: true });
+      expect((show.events.length + show.questions) % 2, `${show.id}: an odd number of stars never ties`).toBe(1);
     }
   });
 });
