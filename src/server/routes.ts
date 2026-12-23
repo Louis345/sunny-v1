@@ -1,3 +1,4 @@
+import { CALL_REPLY_MAX_TOKENS, callEffort } from "../shared/voiceEffort";
 import { companionAbilitiesLine } from "./companionTurnTaking";
 import { noteVoiceUsage } from "./usageLedger";
 import { holdCompletion, raiseParentAlert } from "../engine/sunnyHealth";
@@ -26,6 +27,7 @@ import fs from "fs";
 import path from "path";
 import { spawn } from "child_process";
 import { companionForSession, type ChildName as SessionChildName } from "../companions/loader";
+import { companionCardForChild, recordCallForChild } from "./companionCard";
 import { readChildrenConfig } from "../profiles/childrenConfig";
 import { faceOffOffer, recordFaceOff } from "./faceOff";
 import { faceOffChartContext, faceOffLine, type FaceOffMoment } from "./faceOffLines";
@@ -2087,29 +2089,26 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       return res.status(400).json({ error: "bad_child_id" });
     }
     try {
-      const chart = getChildChart(childId);
-      const companionId = chart.companion.config.companionId;
-      let voiceId = "";
-      let name = chart.companion.displayName;
-      try {
-        const definition = CompanionRegistry.getById(companionId);
-        voiceId = definition.voiceId;
-        name = name || definition.name;
-      } catch (error: unknown) {
-        console.warn(
-          ` 🎮 [companion] [current] [no-registry-voice] child=${childId} companion=${companionId} reason=${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-      // The companion card carries what she wears (owner, 2026-11-25), so every 3D room dresses her the same way.
-      const wearing = chart.companionCare.plan.inventory.wearing?.[companionId] ?? null;
-      const body = { companionId, name, vrmUrl: chart.companion.config.vrmUrl, voiceId, wearing };
-      console.log(` 🎮 [companion] [current] [ok] child=${childId} companion=${companionId} vrm=${body.vrmUrl} outfit=${wearing?.outfitItemId ?? "own"} accessory=${wearing?.accessoryItemId ?? "none"}`);
-      return res.json(body);
+      return res.json(companionCardForChild(childId));
     } catch (error: unknown) {
       console.warn(
         ` 🎮 [companion] [current] [unknown-child] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`,
       );
       return res.status(404).json({ error: "unknown_child" });
+    }
+  });
+
+  // The call writes who she is calling on her chart; every game then reads the card above (owner, 2026-12-23).
+  app.post("/api/companion/call/:childId", (req: Request, res: Response) => {
+    const childId = String(req.params.childId ?? "").trim().toLowerCase();
+    const companionId = typeof req.body?.companionId === "string" ? req.body.companionId.trim().toLowerCase() : "";
+    if (!childId || !companionId || typeof req.body?.open !== "boolean") return res.status(400).json({ ok: false, error: "call_request_invalid" });
+    try {
+      const ok = recordCallForChild(childId, companionId, req.body.open);
+      return res.status(ok ? 200 : 409).json({ ok });
+    } catch (error: unknown) {
+      console.warn(` 🎮 [companion] [call] [failed] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`);
+      return res.status(404).json({ ok: false, error: "unknown_child" });
     }
   });
 
@@ -2281,7 +2280,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       });
       const message = await new Anthropic().messages.create({
         model: COMPANION_TALK_SONNET_MODEL,
-        max_tokens: 160,
+        max_tokens: CALL_REPLY_MAX_TOKENS,
+        ...callEffort(COMPANION_TALK_SONNET_MODEL),
         system: cacheableShowroomSystem(system),
         messages: [{ role: "user", content: buildCallMomentTurn({ moment, recentLines: resolveRecentCallLines(req.body?.recentLines) }) }],
       });
@@ -2431,11 +2431,12 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         : COMPANION_TALK_SONNET_MODEL;
       // Game beats need one short line + one gesture call; a tight cap bounds
       // tail latency on fast-model turns.
-      const talkMaxTokens = talk.activityReaction ? 120 : 180;
+      const talkMaxTokens = talk.activityReaction ? 120 : CALL_REPLY_MAX_TOKENS;
       const claudeStartedAt = Date.now();
       const msg = await client.messages.create({
         model: talkModel,
         max_tokens: talkMaxTokens,
+        ...callEffort(talkModel),
         system: cachedSystem,
         messages: messages as Anthropic.MessageParam[],
         tools: showroomTools,
@@ -2575,7 +2576,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         const toolFollowupStartedAt = Date.now();
         const afterTool = await client.messages.create({
           model: talkModel,
-          max_tokens: 160,
+          max_tokens: CALL_REPLY_MAX_TOKENS,
+          ...callEffort(talkModel),
           system: cachedSystem,
           messages: [
             ...(messages as Anthropic.MessageParam[]),
@@ -3017,7 +3019,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         const talkModel = talk.activityReaction
           ? process.env.SUNNY_COMPANION_GAME_MODEL || GAME_GRADE_HAIKU_MODEL
           : COMPANION_TALK_SONNET_MODEL;
-        const talkMaxTokens = talk.activityReaction ? 120 : 180;
+        const talkMaxTokens = talk.activityReaction ? 120 : CALL_REPLY_MAX_TOKENS;
 
         sse("meta", {
           ok: true,
@@ -3033,6 +3035,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         const messageStream = client.messages.stream({
           model: talkModel,
           max_tokens: talkMaxTokens,
+          ...callEffort(talkModel),
           system: cachedSystem,
           messages: messages as Anthropic.MessageParam[],
           tools: showroomTools,
@@ -3135,7 +3138,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           const toolFollowupStartedAt = Date.now();
           const afterTool = await client.messages.create({
             model: talkModel,
-            max_tokens: 160,
+            max_tokens: CALL_REPLY_MAX_TOKENS,
+            ...callEffort(talkModel),
             system: cachedSystem,
             messages: [
               ...(messages as Anthropic.MessageParam[]),
@@ -3258,6 +3262,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         const selfLook = selfLookRequested(msg.content);
         if (selfLook) console.log(` 🎮 [self-look] [requested] child=${talk.childId} companion=${talk.companionId}`);
         if (talk.visualSnapshot?.reason === SELF_LOOK_SNAPSHOT_REASON) console.log(` 🎮 [self-look] [answered] child=${talk.childId} companion=${talk.companionId} claudeMs=${latencySpans.claudeMs ?? "n/a"} totalMs=${latencySpans.requestToResponseMs ?? "n/a"}`);
+        // Why the reply ended: "max_tokens" with no words is a child left waiting for nothing (2026-12-23).
+        console.log(` 🎮 [companion-talk-stream] [reply] [${spokenText ? "spoken" : "silent"}] child=${talk.childId} stop=${msg.stop_reason ?? "unknown"} tokens=${usage?.output_tokens ?? 0} tools=${msg.content.filter(block => block.type === "tool_use").length} limit=${talkMaxTokens} effort=${callEffort(talkModel).output_config?.effort ?? "none"}`);
         noteCompanionVoiceOk(talk.childId);
         console.log(
           ` 🎮 [companion-talk-stream] completed child=${talk.childId} companion=${talk.companionId} firstToken=${latencySpans.firstTokenMs ?? "n/a"}ms firstAudio=${latencySpans.firstAudioMs ?? "n/a"}ms total=${latencySpans.requestToResponseMs}ms`,

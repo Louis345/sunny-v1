@@ -1,10 +1,33 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CompanionVideoCallOverlay } from "../components/CompanionVideoCallOverlay";
 
 describe("CompanionVideoCallOverlay", () => {
+  // Owner, 2026-12-23: "make it more obvious, because kids are impatient". A picture, never words, over her own picture.
+  it.each(["call", "play"] as const)("shows a big thought bubble the moment she starts to think, without words (%s view)", async (layout) => {
+    const show = (talkPhase: "listening" | "thinking" | "speaking") => (
+      <CompanionVideoCallOverlay open companionName="Elli" phase="live" cameraState="live" talkPhase={talkPhase} responseText="" error={null} question=""
+        layout={layout} activitySlot={layout === "play" ? <div>game</div> : undefined}
+        statusCopy={{ heading: "Video Chat with Elli", status: "Camera live", helperText: "Elli is here." }} primaryBackground="#5b3ee0" portrait={<div />}
+        onAskVoice={vi.fn()} onQuestionChange={vi.fn()} onSubmitQuestion={vi.fn()} onLook={vi.fn()} onStartCamera={vi.fn()} onStopCamera={vi.fn()} onEnd={vi.fn()} />
+    );
+    const view = render(show("listening"));
+    expect(screen.queryByTestId("call-thought-bubble")).toBeNull();
+    view.rerender(show("thinking"));
+    expect(screen.getByTestId("call-thought-bubble")).toBeInTheDocument();
+    expect(screen.getByTestId("call-thought-bubble").textContent).toBe("");
+    expect(screen.queryByLabelText("Video chat caption")).toBeNull();
+    view.rerender(show("speaking"));
+    await waitFor(() => expect(screen.queryByTestId("call-thought-bubble")).toBeNull());
+  });
+
+  it("never shows or remembers 'is thinking' as something she said when a reply comes back empty", () => {
+    const source = readFileSync(resolve(__dirname, "../components/CompanionShowroom.tsx"), "utf8");
+    expect(source).not.toContain("is thinking.`");
+  });
+
   it("can offer shopping as an optional destination without replacing the call", () => {
     const onGoShopping = vi.fn();
 

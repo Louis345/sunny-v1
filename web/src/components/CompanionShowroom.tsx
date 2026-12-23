@@ -78,6 +78,7 @@ import { postChartWearing, type ServerWallet } from "../lib/wardrobeWallet";
 import { callCompanionLook, createSelfLookGuard, noteTryOn, portraitSnapshot, type PortraitSnapshot } from "../lib/callSelfLook";
 import { fittedCallLook, loadCallStartLook } from "../lib/callStartLook";
 import { callCompanionIndex, callPortraitLook } from "../utils/callCompanion";
+import { useCallOnChart } from "../utils/callOnChart";
 import { createCallOpeningCache, writeCallMoment, type WrittenCallLine } from "../utils/callMoment";
 import { ClosetStore, type ClosetEvent, type ClosetFacts } from "./closet/ClosetStore";
 import { WardrobeCompatibilityLab } from "./WardrobeCompatibilityLab";
@@ -3856,6 +3857,7 @@ export function CompanionShowroom({
   // The accessory is checked for fit like the outfit (BUGS.md 2026-11-08).
   const effectiveWardrobeAccessoryId: WardrobeAccessoryId = dressingLook.accessoryId;
   // The call's portrait wears what she bought (BUGS.md 2026-11-08).
+  useCallOnChart(showroomVideoChatOpen, talkChildId, current?.id);
   const callLook = callPortraitLook({ shopEnabled: Boolean(earnedCallWallet), current, dressable: wardrobeStoreEntry,
     dressableFailed: Boolean(wardrobeStoreEntry && failedPortraitModels.includes(wardrobeStoreEntry.companionConfig?.vrmUrl ?? wardrobeStoreEntry.vrmUrl)),
     outfitId: effectiveWardrobeOutfitId, accessoryId: effectiveWardrobeAccessoryId, materialVariant: effectiveWardrobeOutfitMaterialVariant });
@@ -5104,8 +5106,7 @@ export function CompanionShowroom({
             }
             const data = stream.data;
             const responseText =
-              (typeof data.text === "string" && data.text.trim()) ||
-              `${current.name} is thinking.`;
+              typeof data.text === "string" ? data.text.trim() : "";
             lastVideoCallResponseRef.current = responseText;
             noteCallLine("companion", responseText);
             if (data.selfLook && talkMode === "video_call" && !options?.selfLookSnapshot && selfLookGuardRef.current.allow(traceTurnId ?? question)) {
@@ -5302,7 +5303,7 @@ export function CompanionShowroom({
         console.log(
           ` 🎮 [showroom-talk] response_received companion=${current.id} mode=${talkMode} latencyMs=${Math.round(performance.now() - talkStartMs)}`,
         );
-        const responseText = data.text?.trim() || `${current.name} is thinking.`;
+        const responseText = data.text?.trim() ?? "";
         lastVideoCallResponseRef.current = responseText;
         noteCallLine("companion", responseText);
         if (data.selfLook && talkMode === "video_call" && !options?.selfLookSnapshot && selfLookGuardRef.current.allow(traceTurnId ?? question)) {
@@ -8052,7 +8053,7 @@ export function CompanionShowroom({
 	        }
 	        activitySlot={
           callGames.playing ? (
-            <CallGamePlayer game={callGames.playing} childId={talkChildId} companionName={current?.name ?? "Sunny"}
+            <CallGamePlayer game={callGames.playing} childId={talkChildId} companionName={current?.name ?? "Sunny"} talkPhase={showroomTalkPhase}
               childName={resolveShowroomChildDisplayName(childName, talkChildId) ?? "friend"}
               onBack={() => setCallGames(state => ({ ...state, playing: null }))} onFinished={closeCallGames} />
           ) : callGames.open ? (

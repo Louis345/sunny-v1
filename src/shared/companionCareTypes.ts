@@ -159,6 +159,8 @@ export interface CompanionCarePlan {
   /** The pace this companion chose for her own talking with this child (0.7-1.2; Reina, 2026-11-25: "speaking too
    * fast"). Starts every later game and session; absent means normal pace. */
   speechPace?: number;
+  /** Who she is on a call with now (owner, 2026-12-23). Absent when no call is open. */
+  calling?: { companionId: string; at: string };
   state: CompanionCareState;
   // Memory is not here (Part 5b, 12/16): every companion's memory of her is in her chart (src/chart/companionMemory.ts).
   // The care plan holds coins, vitals, inventory and pets only.

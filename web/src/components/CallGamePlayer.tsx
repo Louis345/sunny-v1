@@ -20,8 +20,10 @@ function sendGamePlay(childId: string, body: Record<string, unknown>): void {
  * A full-screen game (owner, 2026-12-09: chess, with the companion in 3D at the table) covers the whole call, and when
  * it reports its game finished, the call comes back by itself after her end screen.
  */
-export function CallGamePlayer({ game, childId, childName, companionName, onBack, onFinished, backLabel = "Back to games", from = "call" }: {
+export function CallGamePlayer({ game, childId, childName, companionName, talkPhase, onBack, onFinished, backLabel = "Back to games", from = "call" }: {
   game: RewardBreakGame; childId: string; childName: string; companionName: string; onBack: () => void; onFinished?: () => void;
+  /** Whether her companion is thinking or talking now. Who that is comes from her chart, never from here. */
+  talkPhase?: "idle" | "listening" | "thinking" | "speaking";
   /** Where she is playing it, for her record: a game in a call, or the prize she won (TUTOR-04). */
   from?: "call" | "prize";
   /** Where its way out goes: her games in a call, her doors when she plays a prize she just won (TUTOR-04). */
@@ -65,6 +67,10 @@ export function CallGamePlayer({ game, childId, childName, companionName, onBack
     window.addEventListener("message", onMessage);
     return () => { window.removeEventListener("message", onMessage); if (timer) clearTimeout(timer); };
   }, [game.fullScreen, game.gameId, childId, onFinished]);
+  // A full-screen game hides the call, so the companion at the table shows the thinking and the talking.
+  useEffect(() => {
+    if (game.fullScreen && talkPhase) frameRef.current?.contentWindow?.postMessage({ type: "companion_phase", phase: talkPhase }, "*");
+  }, [game.fullScreen, talkPhase]);
   const player = (
     <div style={game.fullScreen
       ? { position: "fixed", inset: 0, zIndex: 1000, display: "flex", flexDirection: "column", background: "#ffe3ef" }

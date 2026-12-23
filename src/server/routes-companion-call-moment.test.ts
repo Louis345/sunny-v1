@@ -73,6 +73,8 @@ describe("POST /api/companions/:companionId/call-moment", () => {
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({ ok: true, moment: "opening", text: "Mochi sat on my drawing again. Look at this paw print!" });
     expect(anthropicState.createCalls).toHaveLength(1);
+    // Her opening came back empty on 2026-12-23: the same word limit, spent on thinking.
+    expect(anthropicState.createCalls[0]).toMatchObject({ max_tokens: 400, output_config: { effort: "low" } });
     const prompt = sentPrompt();
     expect(prompt).toContain("You are Elli");
     expect(prompt).toMatch(/call just connected/i);

@@ -124,3 +124,17 @@ describe("every game she plays here is recorded", () => {
     expect(sent().map(row => row.endedBy)).toEqual(["left"]);
   });
 });
+
+// Owner, 2026-12-23: chess covers the call, so it hides her picture and the call's thought bubble. The game shows
+// her thinking and talking. Who she is has one source: the child's chart.
+it("tells a full-screen game when she thinks and talks, and never who she is", () => {
+  const show = (talkPhase: "listening" | "thinking" | "speaking") => <CallGamePlayer game={CHESS} childId="demo-child" childName="Kid" companionName="Melty" talkPhase={talkPhase} onBack={vi.fn()} />;
+  const view = render(show("listening"));
+  const frame = screen.getByTitle("Chess") as HTMLIFrameElement;
+  expect(frame.getAttribute("src")).toBe("/games/chess.html?child=demo-child");
+  const post = vi.spyOn(frame.contentWindow!, "postMessage");
+  view.rerender(show("thinking"));
+  expect(post).toHaveBeenLastCalledWith({ type: "companion_phase", phase: "thinking" }, "*");
+  view.rerender(show("speaking"));
+  expect(post).toHaveBeenLastCalledWith({ type: "companion_phase", phase: "speaking" }, "*");
+});
