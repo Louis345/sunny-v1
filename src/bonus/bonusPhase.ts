@@ -4,6 +4,7 @@ import { focusPhase, type BonusFocus, type PastFocus } from "./bonusFocus";
 import { testWait, type PracticeState } from "./practiceLoop";
 import { nextRetentionAt, nextReviewAt, retentionDue, type SkillRetention } from "./retention";
 import { currentLoop, masteryCheckpoint, tutorMenu } from "./tutorDoor";
+import type { Intervention } from "./classroomLesson";
 
 /**
  * What the bonus shows her right now (bonus-node ticket). Pure: state + clock in, one phase out.
@@ -62,6 +63,10 @@ export type BonusRecord = {
   score?: { right: number; total: number };
   /** The tutor's own bet for this bonus: its plan, why, and expected score. */
   bet?: { plan: string; why: string; expectedScore: number };
+  /** TUTOR-02 part 3: a Classroom lesson (a checked script the engine page plays); absent = the tutor's own page. */
+  kind?: "classroom";
+  /** Its page broke while she played it: set aside with it, so it lights no bar. */
+  brokenAt?: string;
 };
 
 /** TUTOR-01: one loop on one skill, closed by its mastery test (passed, or not yet). */
@@ -125,6 +130,10 @@ export type BonusState = {
   shows?: Record<string, string>;
   /** The owner opened one challenge on the day her meter filled (openChallengeEarly.ts). It fits only that meter: fullAt names it. */
   earlyTest?: { fullAt: string; at: string; by: "owner" };
+  /** TUTOR-02 part 3: one record per Classroom lesson (an intervention), oldest first (classroomLesson.ts). */
+  interventions?: Intervention[];
+  /** TUTOR-02 part 3: no Classroom lesson (any more) in this loop, so the tutor's usual page takes its place. */
+  noClassroom?: { runId: string; loop: number; reason: "script-unusable" | "broke-in-play"; at: string } | null;
 };
 
 export type BonusPhase =

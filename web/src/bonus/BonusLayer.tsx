@@ -4,7 +4,7 @@ import { CallGamePlayer } from "../components/CallGamePlayer";
 import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
 import type { TutorScreen } from "../utils/kioskScreenReport";
 import { loadCurtain, playCurtain as playSharedCurtain } from "../utils/prizeCurtain";
-import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForToday, doorAction, lessonOf, masteryCurtain, practiceAnswer, prizeGame, shouldPlayPrizeCeremony, tutorDoorLook, type BonusView, type SessionDone } from "./bonusFlow";
+import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForToday, doorAction, LESSON_WATCH, lessonBeat, lessonBroken, lessonOf, masteryCurtain, practiceAnswer, prizeGame, shouldPlayPrizeCeremony, tutorDoorLook, type BonusView, type LessonPulse, type SessionDone } from "./bonusFlow";
 
 /**
  * The tutor door (TUTOR-01, docs/tickets/session-2026-12-19/TUTOR-01-the-tutor-door.md): a third door in her hallway,
@@ -121,6 +121,9 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
   useEffect(() => { if (stage !== "check") setCheckProgress(null); }, [stage]);
   const [question, setQuestion] = useState<PracticeQuestion | null>(null);
   useEffect(() => { if (stage !== "practice") setQuestion(null); }, [stage]);
+  // The line or question a Classroom lesson shows right now (never an answer), for her companion's screen record.
+  const [lessonLine, setLessonLine] = useState("");
+  useEffect(() => { if (stage !== "lesson") setLessonLine(""); }, [stage]);
 
   const refresh = useCallback(async (): Promise<BonusView | null> => {
     try {
@@ -327,6 +330,22 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     if (after === "check") setStage("check"); else toDoor();
   }, [childId, hold, view, lesson, refresh, onCompanion, remember, showCurtain, toDoor]);
 
+  // Her Classroom lesson's page broke while she played it (TUTOR-02 part 3): logged, recorded, and she is back in her
+  // hallway with her door, never left on a dead screen. The tutor's usual lesson is built in its place.
+  const brokenLesson = useCallback(async (reason: string) => {
+    if (!lesson) return;
+    console.error(` 🎮 [bonus-layer] [lesson] [broken] bonus=${lesson.bonusId} reason=${reason}`);
+    try {
+      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/lesson-broken`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: lesson.bonusId, reason }) });
+      if (!res.ok) throw new Error(`lesson-broken ${res.status}`);
+    } catch (error) {
+      console.error(" 🎮 [bonus-layer] [lesson] [broken-record-failed]", error);
+    }
+    await refresh();
+    log("lesson", "broken; back to her door");
+    if (hold()) toDoor();
+  }, [childId, hold, lesson, refresh, toDoor]);
+
   // Renders => reports (12/19 lab invariant): the stage on screen goes up to the kiosk's one screen report, from the same
   // conditions that draw it below. A check sends only its progress, never its questions, her answers or the sheet.
   // A practice set is not a check: it sends the question on her screen (never its answer), so her companion can help.
@@ -337,7 +356,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     : prizeOn ? { stage: "prize" }
     : checkOpen ? (checkProgress === "sheet" ? { stage: "score_sheet" } : { stage: "check", ...(checkProgress ?? { answered: view.answered?.length ?? 0, total: view.items?.length ?? 0 }) })
     : stage === "waiting" ? { stage: "waiting" }
-    : stage === "lesson" && lesson ? { stage: "lesson" }
+    : stage === "lesson" && lesson ? { stage: "lesson", ...(lessonLine ? { question: lessonLine } : {}) }
     : stage === "practice" ? { stage: "practice", ...(question ?? {}) }
     : inHallway && stage === "door" && look ? { stage: "door", door: look } : null;
   const shownKey = JSON.stringify(shown);
@@ -367,7 +386,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
       ) : null}
       {stage === "waiting" ? <><MakingBonus /><WayOut onLeave={leave} /></> : null}
       {stage === "lesson" && lesson ? (
-        <><BonusLesson childId={childId} bonusId={lesson.bonusId} url={lesson.lessonUrl} onComplete={(r, t) => void finishLesson(r, t)} /><WayOut onLeave={leave} /></>
+        <><BonusLesson childId={childId} bonusId={lesson.bonusId} url={lesson.lessonUrl} classroom={lesson.kind === "classroom"} onComplete={(r, t) => void finishLesson(r, t)} onLine={setLessonLine} onBroken={(reason) => void brokenLesson(reason)} /><WayOut onLeave={leave} /></>
       ) : null}
       {stage === "practice" ? (
         <><PracticeSet childId={childId} onQuestion={setQuestion} onDone={(result) => void finishSet(result)} onClosed={leave} /><WayOut onLeave={leave} /></>
@@ -655,8 +674,16 @@ function MakingBonus() {
   );
 }
 
-function BonusLesson({ childId, bonusId, url, onComplete }: { childId: string; bonusId: string; url: string; onComplete: (right: number, total: number) => void }) {
+/**
+ * A tutor lesson in its sandboxed frame. A Classroom lesson (TUTOR-02 part 3) also tells the door what step it is on:
+ * the line on her screen goes to her companion's screen record, and a page that says it broke, never starts, goes quiet
+ * or sticks on one step is reported broken once (lessonBroken), so she is never left on a dead screen.
+ */
+function BonusLesson({ childId, bonusId, url, classroom, onComplete, onLine, onBroken }: { childId: string; bonusId: string; url: string; classroom: boolean; onComplete: (right: number, total: number) => void; onLine: (line: string) => void; onBroken: (reason: string) => void }) {
   const done = useRef(false);
+  // The latest callbacks, so a new line on her screen never restarts the lesson's listeners or cuts off its voice.
+  const on = useRef({ onComplete, onLine, onBroken });
+  on.current = { onComplete, onLine, onBroken };
   const frame = useRef<HTMLIFrameElement>(null);
   const speech = useRef<Promise<void>>(Promise.resolve());
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -690,10 +717,24 @@ function BonusLesson({ childId, bonusId, url, onComplete }: { childId: string; b
         }
       });
     };
+    let pulse: LessonPulse = { openedAt: Date.now(), lastBeatAt: null, calls: -1, movedAt: Date.now(), waiting: false };
+    const broke = (reason: string) => {
+      if (done.current) return;
+      done.current = true;
+      audio.current?.pause();
+      on.current.onBroken(reason);
+    };
+    const watch = classroom ? setInterval(() => { const reason = lessonBroken(pulse, Date.now()); if (reason) broke(reason); }, LESSON_WATCH.everyMs) : null;
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) return;
-      const data = event.data as { type?: string; id?: unknown; text?: unknown; right?: unknown; total?: unknown } | null;
+      const data = event.data as { type?: string; id?: unknown; text?: unknown; right?: unknown; total?: unknown; calls?: unknown; waiting?: unknown; line?: unknown; reason?: unknown } | null;
       if (data?.type === "bonus_say" && typeof data.text === "string") { say(data.id, data.text); return; }
+      if (classroom && data?.type === "bonus_progress") {
+        pulse = lessonBeat(pulse, { calls: Number(data.calls) || 0, waiting: data.waiting === true }, Date.now());
+        on.current.onLine(typeof data.line === "string" ? data.line.replace(/\s+/g, " ").trim().slice(0, 300) : "");
+        return;
+      }
+      if (classroom && data?.type === "bonus_broken") { broke(String(data.reason ?? "page_reported").slice(0, 200)); return; }
       const practice = practiceAnswer(data, bonusId);
       if (practice) {
         // Saved as practice from the bonus tutor (BONUS-02), never as a check.
@@ -705,11 +746,11 @@ function BonusLesson({ childId, bonusId, url, onComplete }: { childId: string; b
       done.current = true;
       log("lesson", `complete ${String(data.right)}/${String(data.total)}`);
       audio.current?.pause();
-      onComplete(Number(data.right) || 0, Number(data.total) || 0);
+      on.current.onComplete(Number(data.right) || 0, Number(data.total) || 0);
     };
     window.addEventListener("message", onMessage);
-    return () => { left = true; window.removeEventListener("message", onMessage); audio.current?.pause(); };
-  }, [bonusId, childId, onComplete]);
+    return () => { left = true; if (watch) clearInterval(watch); window.removeEventListener("message", onMessage); audio.current?.pause(); };
+  }, [bonusId, childId, classroom]);
   return (
     <iframe ref={frame} title="Bonus" src={url} sandbox="allow-scripts"
       style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0, zIndex: 300, background: "#fff" }} />

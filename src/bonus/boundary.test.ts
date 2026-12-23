@@ -15,6 +15,7 @@ const ALLOWED = new Set([
   "web/src/tests/BonusWayOut.test.tsx",
   "web/src/tests/TutorDoor.test.tsx",
   "web/src/tests/PracticeLoop.test.tsx",
+  "web/src/tests/ClassroomDoorLesson.test.tsx",
   "web/src/tests/tutorScreenReport.test.tsx",
   "web/src/tests/RoadToPrize.test.tsx",
   "web/src/tests/CheckReadAloud.test.tsx",

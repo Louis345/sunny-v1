@@ -2,6 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { requestPlannerMessage } from "../engine/plannerTransport";
 import type { BlindCheckSkill } from "./blindCheck";
 import type { UrgentBrief } from "./bonusFocus";
+import { CLASSROOM_CONTRACT, type ClassroomScript, type InterventionFacts } from "./classroomLesson";
 
 /**
  * The bonus tutor: a second opinion on Opus 5.5 (bonus-node ticket). It gets one neutral goal and her whole
@@ -116,6 +117,7 @@ export const MASTERY_FACTS = [
   "- The test is 10 new items on this skill written by code, 6 drill and 4 word problems. You do not see them before she takes it.",
   "- She passes with at least 8 of 10, including at least 3 of the 4 word problems.",
   "- If it is not yet a pass, her bars reset, the prize stays in sight, and you plan again. You get each question she missed with the answer she gave (yourMasteryTests); code does not show her those questions again. In that new meter, practice sets light 4 of the 5 bars and one bar waits for a finished lesson of yours. After 3 plans on one skill you pick a different skill.",
+  "- After a not-yet, a lesson of yours can run in the Classroom: her companion teaches it at a chalkboard, from a script of yours (the technical facts below say whether this lesson is one). Each Classroom lesson leaves a record (yourClassroomLessons): what she missed, what you wrote was behind it, how you taught it, the test before and the next test after, the practice sets and other lessons between those two tests, and, once that run is passed, her checks 30 and 60 days after the pass. \"unknown\" means not observed yet. A better score after a lesson is a sign, not proof: the practice in between can help too.",
   "- After a pass, you pick her next skill and a new meter starts. The passed skill comes back as 3 review questions inside her practice sets after about 3, 7 and 14 days, and code checks it in full 30 and 60 days after the pass. Passing both marks it mastered; a miss starts its reviews again, and it is back on your menu.",
 ].join("\n");
 
@@ -197,13 +199,14 @@ export function practiceFacts(skill: BlindCheckSkill, rows: PracticeRow[]): Prac
   };
 }
 
-export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[]; masteryTests?: MasteryMiss[]; practice?: PracticeFacts | null }) {
+export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[]; masteryTests?: MasteryMiss[]; practice?: PracticeFacts | null; classroomLessons?: InterventionFacts }) {
   const student: Record<string, unknown> = {};
   for (const key of CHART_KEYS) if (input.chart[key] !== undefined) student[key] = trimmed(withoutPlannerThinking(input.chart[key]));
   let folder = {
     student, skill: input.skill, day0: input.day0, yourOwnPastBonuses: input.ownHistory,
     ...(input.masteryTests?.length ? { yourMasteryTests: input.masteryTests } : {}),
     ...(input.practice ? { herPracticeSetsThisRun: input.practice } : {}),
+    ...(input.classroomLessons?.length ? { yourClassroomLessons: input.classroomLessons } : {}),
   };
   // Biggest record parts go first if the folder is still over budget; her identity, voice and notes stay.
   for (const key of ["learningCycle", "learningHistory", "learningProfile", "factBank", "attention"] as const) {
@@ -235,11 +238,14 @@ export function lessonContractProblems(html: string): string[] {
 export type TutorDelivery = {
   plan?: { plannedBonuses: number; spacingDays: number[] };
   bet: { plan: string; why: string; expectedScore: number };
-  lessonHtml: string;
+  /** The tutor's page; absent when a Classroom script was asked for. */
+  lessonHtml?: string;
+  /** TUTOR-02 part 3: the Classroom script, as delivered. Not yet trusted: the routes check it (classroomScriptProblems). */
+  classroom?: ClassroomScript;
   usage: { inputTokens: number; outputTokens: number };
 };
 
-function deliverTool(firstBonus: boolean, urgent: boolean): Anthropic.Messages.Tool {
+function deliverTool(firstBonus: boolean, urgent: boolean, classroom: boolean): Anthropic.Messages.Tool {
   const bet = {
     type: "object",
     properties: {
@@ -263,14 +269,23 @@ function deliverTool(firstBonus: boolean, urgent: boolean): Anthropic.Messages.T
   };
   return {
     name: "deliver_bonus",
-    description: "Deliver this bonus: your bet, the lesson page" + (firstBonus ? ", and your plan for the whole cycle." : "."),
+    description: `Deliver this bonus: your bet, the ${classroom ? "Classroom lesson" : "lesson page"}` + (firstBonus ? ", and your plan for the whole cycle." : "."),
     input_schema: {
       type: "object",
       properties: {
         ...(firstBonus ? { cyclePlan: plan } : {}), bet,
-        lessonHtml: { type: "string", description: "The complete HTML page." },
+        ...(classroom ? { classroomLesson: {
+          type: "object",
+          properties: {
+            cause: { type: "string", description: "What you think is behind her misses." },
+            approach: { type: "string", description: "How this lesson teaches it." },
+            steps: { type: "array", items: { type: "array" }, description: "The Classroom steps, in order." },
+          },
+          required: ["cause", "approach", "steps"],
+          additionalProperties: false,
+        } } : { lessonHtml: { type: "string", description: "The complete HTML page." } }),
       },
-      required: [...(firstBonus ? ["cyclePlan"] : []), "bet", "lessonHtml"],
+      required: [...(firstBonus ? ["cyclePlan"] : []), "bet", classroom ? "classroomLesson" : "lessonHtml"],
       additionalProperties: false,
     } as Anthropic.Messages.Tool.InputSchema,
   };
@@ -278,18 +293,20 @@ function deliverTool(firstBonus: boolean, urgent: boolean): Anthropic.Messages.T
 
 /** What the tutor is asked: the experiment's skill with her folder, or (BONUS-02) an urgent homework brief. */
 export type TutorAsk = { firstBonus: boolean; repairNotes?: string[] } & (
-  | { skill: BlindCheckSkill; folder: ReturnType<typeof tutorFolder>; urgent?: undefined }
-  | { urgent: UrgentBrief; skill?: undefined; folder?: undefined }
+  /** classroom (TUTOR-02 part 3): her last test on this run was a not-yet, so the lesson is a Classroom script, not a page. */
+  | { skill: BlindCheckSkill; folder: ReturnType<typeof tutorFolder>; urgent?: undefined; classroom?: boolean }
+  | { urgent: UrgentBrief; skill?: undefined; folder?: undefined; classroom?: undefined }
 );
 
 export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise<TutorDelivery> {
-  const tool = deliverTool(input.firstBonus, Boolean(input.urgent));
+  const classroom = Boolean(input.classroom);
+  const tool = deliverTool(input.firstBonus, Boolean(input.urgent), classroom);
   const ask = input.urgent
     ? [URGENT_PROMPT, "", URGENT_CONTRACT, "", "Her current homework record (JSON):", JSON.stringify(input.urgent)]
-    : [tutorPrompt(SKILL_LABELS[input.skill]), "", MASTERY_FACTS, "", LESSON_CONTRACT, "", "Her record (JSON):", JSON.stringify(input.folder)];
+    : [tutorPrompt(SKILL_LABELS[input.skill]), "", MASTERY_FACTS, "", classroom ? CLASSROOM_CONTRACT : LESSON_CONTRACT, "", "Her record (JSON):", JSON.stringify(input.folder)];
   const user = [
     ...ask,
-    ...(input.repairNotes?.length ? ["", "Your last page could not run because: " + input.repairNotes.join("; ")] : []),
+    ...(input.repairNotes?.length ? ["", (classroom ? "Your last Classroom script was not accepted because: " : "Your last page could not run because: ") + input.repairNotes.join("; ")] : []),
     "",
     "Deliver this bonus with the deliver_bonus tool.",
   ].join("\n");
@@ -302,8 +319,8 @@ export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise
   }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized" });
   const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
   if (!block || block.type !== "tool_use") throw new Error(`bonus_tutor_no_delivery stop=${message.stop_reason}`);
-  const raw = block.input as { cyclePlan?: { plannedBonuses: number; spacingDays: number[] }; bet: TutorDelivery["bet"]; lessonHtml: string };
-  if (typeof raw.lessonHtml !== "string" || !raw.bet) throw new Error("bonus_tutor_delivery_incomplete");
+  const raw = block.input as { cyclePlan?: { plannedBonuses: number; spacingDays: number[] }; bet: TutorDelivery["bet"]; lessonHtml?: string; classroomLesson?: ClassroomScript };
+  if (!raw.bet || (classroom ? !raw.classroomLesson : typeof raw.lessonHtml !== "string")) throw new Error("bonus_tutor_delivery_incomplete");
   if (input.firstBonus) {
     const plan = raw.cyclePlan;
     if (!plan || !Number.isInteger(plan.plannedBonuses) || plan.plannedBonuses < 1 || plan.plannedBonuses > 6) throw new Error("bonus_tutor_bad_cycle_plan");
@@ -311,7 +328,7 @@ export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise
   return {
     ...(raw.cyclePlan ? { plan: raw.cyclePlan } : {}),
     bet: raw.bet,
-    lessonHtml: raw.lessonHtml,
+    ...(classroom ? { classroom: raw.classroomLesson! } : { lessonHtml: raw.lessonHtml! }),
     usage: { inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0 },
   };
 }

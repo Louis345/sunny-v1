@@ -63,6 +63,23 @@ export function writeLesson(childId: string, bonusId: string, html: string, cont
   fs.writeFileSync(file, html);
 }
 
+/** A Classroom lesson is kept as its checked script; the page is built from it and the current engine when she opens it. */
+export function classroomScriptPath(childId: string, bonusId: string, contextRoot?: string): string {
+  return lessonPath(childId, bonusId, contextRoot).replace(/\.html$/, ".classroom.json");
+}
+
+export function writeClassroomScript(childId: string, bonusId: string, script: { steps: unknown[] }, contextRoot?: string): void {
+  const file = classroomScriptPath(childId, bonusId, contextRoot);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ steps: script.steps })}\n`);
+}
+
+export function readClassroomScript(childId: string, bonusId: string, contextRoot?: string): { steps: unknown[] } {
+  const script = JSON.parse(fs.readFileSync(classroomScriptPath(childId, bonusId, contextRoot), "utf8")) as { steps?: unknown };
+  if (!Array.isArray(script.steps) || !script.steps.length) throw new Error(`classroom_script_empty ${bonusId}`);
+  return { steps: script.steps };
+}
+
 // Her earlier tutor history into her chart, once (INSPECT-01 step 2):  npx tsx src/bonus/bonusStore.ts --backfill-chart <childId>
 if (require.main === module && process.argv[2] === "--backfill-chart" && process.argv[3]) {
   const childId = process.argv[3].toLowerCase();
