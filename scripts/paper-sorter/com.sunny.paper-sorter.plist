@@ -8,6 +8,7 @@
   <key>WatchPaths</key><array><string>HOME_DIR/Desktop/Sunny/Sunny Inbox</string><string>HOME_DIR/SunnyData/paper-questions</string></array>
   <key>StartInterval</key><integer>300</integer>
   <key>RunAtLoad</key><true/>
+  <key>MaterializeDatalessFiles</key><true/>
   <key>ThrottleInterval</key><integer>60</integer>
   <key>StandardOutPath</key><string>HOME_DIR/SunnyData/paper-sorter-logs/launchd.log</string>
   <key>StandardErrorPath</key><string>HOME_DIR/SunnyData/paper-sorter-logs/launchd.log</string>

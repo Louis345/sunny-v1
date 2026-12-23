@@ -142,7 +142,7 @@ function paperFiles(item: string): string[] {
   if (!fs.statSync(item).isDirectory()) return [item];
   return fs.readdirSync(item).filter(n => !n.startsWith(".") && PAPER_EXTENSIONS.has(path.extname(n).toLowerCase())).sort().map(n => path.join(item, n));
 }
-/** What a file is by its first bytes, for a scan saved without its ending. */
+/** What a file is by its first bytes, for a scan saved without its ending. Throws when it cannot be opened. */
 function endingOf(file: string): string | null {
   const head = Buffer.alloc(12), fd = fs.openSync(file, "r");
   try { fs.readSync(fd, head, 0, 12, 0); } finally { fs.closeSync(fd); }
@@ -424,11 +424,16 @@ export async function sortInbox(opts: SortOptions): Promise<SortResult[]> {
     let name = path.basename(item);
     const settled = opts.answered?.find(a => a.item === item);
     if (!settled && now.getTime() - newestChange(item) < SETTLE_MS) { log("wait", "copying", `item=${JSON.stringify(name)}`); continue; }
-    if (source === "inbox" && !opts.dryRun && !settled && fs.statSync(item).isFile() && !PAPER_EXTENSIONS.has(path.extname(name).toLowerCase())) {
-      try {
-        const ending = endingOf(item);
-        if (ending) { item = moveInto(item, path.dirname(item), `${name.trim()}${ending}`); log("ending", "added", `item=${JSON.stringify(name)} now=${JSON.stringify(path.basename(item))}`); name = path.basename(item); }
-      } catch (error) { console.error(` 🎮 [paper-sorter] [ending] [failed] item=${JSON.stringify(name)} reason=${error instanceof Error ? error.message : String(error)}`); }
+    if (source === "inbox" && !opts.dryRun && !settled) try {
+      // Opening a cloud paper downloads it. Not here yet (offline, or refused): it waits in the inbox and the next run tries again.
+      const [ending] = paperFiles(item).map(endingOf);
+      if (ending && fs.statSync(item).isFile() && !PAPER_EXTENSIONS.has(path.extname(name).toLowerCase())) {
+        item = moveInto(item, path.dirname(item), `${name.trim()}${ending}`);
+        log("ending", "added", `item=${JSON.stringify(name)} now=${JSON.stringify(path.basename(item))}`); name = path.basename(item);
+      }
+    } catch (error) {
+      console.error(` 🎮 [paper-sorter] [open] [failed] item=${JSON.stringify(name)} reason=${error instanceof Error ? error.message : String(error)}`);
+      if (firstTries(opts, `open:${name}`)) { log("wait", "not-downloaded", `item=${JSON.stringify(name)}`); results.push({ item: name, outcome: "waiting" }); continue; }
     }
     const park = (reason: string, child?: string, ask?: PaperAsk): void => {
       log("needs-a-look", source === "inbox" && !opts.dryRun ? "moved" : "reported", `item=${JSON.stringify(name)} reason=${JSON.stringify(reason)}`);

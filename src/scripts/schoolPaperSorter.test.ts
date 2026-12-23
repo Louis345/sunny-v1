@@ -412,6 +412,20 @@ it("a scan whose name lost its ending is read as what it is; a file that is not 
   expect(fs.existsSync(path.join(s.sunny, "Sunny Library", "Ada", "Math", "2026-12-09 Ada math homework.pdf"))).toBe(true);
 });
 
+// 2026-12-23, first scheduled run: macOS would not download Google Drive papers for a background job, and both were set aside.
+it("a paper that cannot be opened yet stays in the inbox and is filed once it can be; the scheduled job may download cloud files", async () => {
+  const s = setup();
+  drop(s.inbox, "2026-12-09 Ada math homework.pdf");
+  const file = path.join(s.inbox, "2026-12-09 Ada math homework.pdf");
+  const opts = { root: s.sunny, dataDir: s.dataDir, chartDir: s.chartDir, children: CHILDREN, homeworkIncomingDir: s.incoming, reader: reader(reading()) };
+  fs.chmodSync(file, 0o000);
+  expect(await sortInbox(opts)).toMatchObject([{ outcome: "waiting" }]);
+  expect(fs.existsSync(file)).toBe(true);
+  fs.chmodSync(file, 0o600);
+  expect(await sortInbox(opts)).toMatchObject([{ outcome: "filed", child: "ada" }]);
+  expect(fs.readFileSync("scripts/paper-sorter/com.sunny.paper-sorter.plist", "utf8")).toMatch(/<key>MaterializeDatalessFiles<\/key><true\/>/);
+});
+
 it("a paper still being copied in (changed in the last minute) waits for the next run", async () => {
   const s = setup();
   fs.writeFileSync(path.join(s.inbox, "2026-12-09 Ada math homework.pdf"), "%PDF fresh");
