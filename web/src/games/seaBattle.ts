@@ -9,7 +9,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { loadBody, play as playMove } from "../components/arena/bodies";
 import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin, planCompanionLook } from "../lib/dressCompanion";
 import { playSynth } from "../utils/gameSfx";
-import { cells, fits, H, herPick, layFleet, SHIPS, W, type Shot, type Spot } from "./seaBattleRules";
+import { cells, fits, H, herPick, layFleet, seaFacts, SHIPS, W, type Shot, type Spot } from "./seaBattleRules";
 
 const q = new URLSearchParams(location.search), childId = (q.get("child") ?? q.get("childId") ?? "").trim().toLowerCase(), IN_FRAME = window.parent !== window;
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -133,9 +133,18 @@ function report(won: boolean) {
 }
 /** On a call the call page says whether her companion is thinking or talking; the one at the table shows it. */
 addEventListener("message", (e: MessageEvent) => { if (e.source !== window.parent || e.data?.type !== "companion_phase") return; const now = String(e.data.phase); if (now === "thinking") say("💭", 6); if (now === "speaking") { bubbleTill = 0; if (her.current === "idle_stand") act("talking", true); } else if (her.current === "talking") act("idle_stand"); });
-function start() { [...mine, ...hers].forEach((s) => S.remove(s.body)); fires.splice(0).forEach((f) => S.remove(f.g)); marks.forEach((m) => S.remove(m)); marks = []; shot.mine.clear(); shot.hers.clear(); mine = fleet("mine"); hers = fleet("hers"); cover(); drawHud(true); phase = "place"; view = "set"; Object.assign(played, { at: Date.now(), lastTap: Date.now(), idle: false, shots: 0, hits: 0, idleEvents: 0 }); go.visible = mix.visible = true; again.visible = false; mood = "happy"; moodK = 0.3; act("wave"); say("👋", 2.2); log("[round] [ready] ships=4 sea=7x5"); }
+/** On a call her companion is told what both players can see, each time it changes: counts and the last shot, never a square. */
+let last: Parameters<typeof seaFacts>[0]["last"], won: boolean | undefined;
+function tell() {
+  const send = (window as never as { GameBridge?: { reportState?: (progress: string, extras: object) => void } }).GameBridge?.reportState;
+  if (!send) { console.warn(" 🎮 [sea-battle] [facts] [not-told] reason=no_contract"); return; }
+  const count = (side: Side, ships: Ship[]) => ({ shots: shot[side].size, hits: [...shot[side].values()].filter((s) => s === "hit").length, sunk: ships.filter((s) => s.hits === s.n).length });
+  const atHers = count("hers", hers), atMine = count("mine", mine);
+  send("Sea battle: " + phase, { companionFacts: seaFacts({ phase, won, atHers, atMine, last }) });
+}
+function start() { last = won = undefined; [...mine, ...hers].forEach((s) => S.remove(s.body)); fires.splice(0).forEach((f) => S.remove(f.g)); marks.forEach((m) => S.remove(m)); marks = []; shot.mine.clear(); shot.hers.clear(); mine = fleet("mine"); hers = fleet("hers"); cover(); drawHud(true); phase = "place"; view = "set"; Object.assign(played, { at: Date.now(), lastTap: Date.now(), idle: false, shots: 0, hits: 0, idleEvents: 0 }); go.visible = mix.visible = true; again.visible = false; mood = "happy"; moodK = 0.3; act("wave"); say("👋", 2.2); log("[round] [ready] ships=4 sea=7x5"); tell(); }
 function begin() { sound("go"); go.visible = mix.visible = false; drawHud(); myTurn(); }
-function myTurn() { phase = "mine"; view = "aim"; act("idle_stand"); }
+function myTurn() { phase = "mine"; view = "aim"; act("idle_stand"); tell(); }
 async function fire(side: Side, c: number, r: number): Promise<"hit" | "miss" | "sunk"> {
   const from = (side === "hers" ? mine : hers).filter((s) => s.hits < s.n)[0], a = side === "hers" ? from.body.position.clone().setY(Y + 0.22) : V(rnd(-0.5, 0.5), Y + 0.3, -1.95), b = at(side, c, r, Y + 0.05), ballM = mesh(BALL, mat(0x22242e, { metalness: 0.6, roughness: 0.25 }), a.x, a.y, a.z); ballM.scale.setScalar(0.055); sound("fire"); burst("smoke", a, 8, 0.5, 0.5, 0.05, 0.5, 0.2);
   await tween(0.95, (k) => { ballM.position.lerpVectors(a, b, k); ballM.position.y += Math.sin(Math.PI * k) * 0.95; if (Math.random() < 0.5) burst("cloud", ballM.position, 1, 0.03, 0.03, 0.022, 0.4, 0); }); S.remove(ballM);
@@ -147,18 +156,19 @@ async function fire(side: Side, c: number, r: number): Promise<"hit" | "miss" | 
   await tween(1.3, (k) => { const e = k * k * (3 - 2 * k); ship.body.rotation.set(ship.v ? e * 0.35 : 0, 0, ship.v ? 0 : e * 0.35); ship.body.position.y = Y - e * 0.09; const ic = icons[side][n]; ic.rotation.z = -e * 0.9; ic.scale.setScalar(0.088 * (1 - e * 0.35)); if (Math.random() < 0.4) burst("water", ship.body.position, 2, 0.4, 0.8, 0.025, 0.6); });
   fade(icons[side][n]); for (let i = fires.length - 1; i >= 0; i--) if (fires[i].ship === ship) { S.remove(fires[i].g); fires.splice(i, 1); } log(`[shot] [sunk] at=${side} size=${ship.n}`); return "sunk";
 }
+const sizeAt = (f: Ship[], c: number, r: number) => f.find((s) => cells(s).some(([x, y]) => x === c && y === r))?.n;
 async function shoot(c: number, r: number) {
-  if (phase !== "mine" || shot.hers.has(`${c},${r}`)) return; phase = "busy"; aim.visible = false; const res = await fire("hers", c, r); played.shots++; if (res !== "miss") played.hits++;
+  if (phase !== "mine" || shot.hers.has(`${c},${r}`)) return; phase = "busy"; aim.visible = false; const res = await fire("hers", c, r); played.shots++; if (res !== "miss") played.hits++; last = { by: "child", result: res, size: sizeAt(hers, c, r) }; tell();
   if (res === "miss") { act("silly_laugh"); say("😜"); mood = "happy"; moodK = 0.8; } else { act("surprise_jump"); say(res === "sunk" ? "😭" : "😱"); mood = "surprised"; moodK = 0.8; }
   await wait(res === "miss" ? 1.35 : 1.2); if (!afloat(hers)) return over(true); if (res !== "miss") return myTurn(); return herTurn();
 }
 async function herTurn() {
-  phase = "hers"; view = "mine";
-  for (let guard = 0; guard < 40; guard++) { act("think", true); say("🤔", 1.5); mood = "relaxed"; moodK = 0.5; await wait(1.5); const done = new Set(mine.filter((s) => s.hits === s.n).flatMap((s) => cells(s).map(([c, r]) => `${c},${r}`))); const [c, r] = herPick(shot.mine, done), res = await fire("mine", c, r);
+  phase = "hers"; view = "mine"; tell();
+  for (let guard = 0; guard < 40; guard++) { act("think", true); say("🤔", 1.5); mood = "relaxed"; moodK = 0.5; await wait(1.5); const done = new Set(mine.filter((s) => s.hits === s.n).flatMap((s) => cells(s).map(([c, r]) => `${c},${r}`))); const [c, r] = herPick(shot.mine, done), res = await fire("mine", c, r); last = { by: "you", result: res, size: sizeAt(mine, c, r) }; tell();
     if (res === "miss") { act("shrug"); say("😅"); await wait(1.35); return myTurn(); } act(res === "sunk" ? "dance_victory" : "silly_laugh"); say(res === "sunk" ? "🎉" : "😎"); mood = "happy"; moodK = 0.9; await wait(res === "sunk" ? 1.9 : 1.3); if (!afloat(mine)) return over(false); }
   throw new Error("her turn never ended");
 }
-async function over(won: boolean) { phase = "over"; view = "end"; hud.visible = false; sound(won ? "win" : "lose"); act(won ? "defeated" : "dance_victory", !won); say(won ? "🏆" : "🥳", 4); mood = "happy"; moodK = 0.8; log(`[round] [over] winner=${won ? "child" : "companion"}`); report(won); for (let i = 0; i < 7; i++) { burst("party", V(rnd(-1, 1), 2.4, -1.8 + rnd(-0.3, 0.6)), 24, 1.1, 1.2, 0.035, 2.2, 1.4); await wait(0.35); } if (!IN_FRAME) again.visible = true; }
+async function over(childWon: boolean) { won = childWon; phase = "over"; tell(); view = "end"; hud.visible = false; sound(won ? "win" : "lose"); act(won ? "defeated" : "dance_victory", !won); say(won ? "🏆" : "🥳", 4); mood = "happy"; moodK = 0.8; log(`[round] [over] winner=${won ? "child" : "companion"}`); report(won); for (let i = 0; i < 7; i++) { burst("party", V(rnd(-1, 1), 2.4, -1.8 + rnd(-0.3, 0.6)), 24, 1.1, 1.2, 0.035, 2.2, 1.4); await wait(0.35); } if (!IN_FRAME) again.visible = true; }
 
 // ---------- touch ----------
 const ray = new THREE.Raycaster(), plane = new THREE.Plane(V(0, 1, 0), -Y - 0.08); let drag: { s: Ship; from: { c: number; r: number; v: boolean }; moved: boolean; off: THREE.Vector3 } | null = null;

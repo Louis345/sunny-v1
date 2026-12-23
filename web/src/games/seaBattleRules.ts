@@ -32,3 +32,18 @@ export function herPick(seen: ReadonlyMap<string, Shot>, sunk: ReadonlySet<strin
   for (let c = 0; c < W; c++) for (let r = 0; r < H; r++) if (open(c, r)) all.push([c, r]);
   return one(all);
 }
+
+export type SeaCount = { shots: number; hits: number; sunk: number };
+/** What her companion is told on a call: only what both players can see. It is handed counts, so it cannot say where a ship is. */
+export function seaFacts(sea: { phase: "place" | "mine" | "hers" | "busy" | "over"; won?: boolean; atHers: SeaCount; atMine: SeaCount; last?: { by: "child" | "you"; result: Shot | "sunk"; size?: number } }): string[] {
+  if (sea.phase === "place") return ["The child is placing her four ships. No shots yet.", "You cannot see where the child's ships are."];
+  const passed = sea.phase === "hers" && sea.last?.by === "you" && sea.last.result === "miss"; // the ball is still falling, but the turn has moved
+  const many = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`, { last } = sea;
+  return [
+    ...(sea.phase === "over" ? [sea.won ? "The round is over. The child won." : "The round is over. You won."] : sea.phase === "mine" || passed ? ["It is the child's turn to fire at your ships."] : sea.phase === "hers" ? ["It is your turn; the game fires for you."] : []),
+    ...(last ? [`Last shot: ${last.by === "child" ? "the child" : "you"} ${last.result === "miss" ? "missed" : last.result === "hit" ? `hit one of ${last.by === "child" ? "your" : "the child's"} ships` : `sank ${last.by === "child" ? "your" : "the child's"} ship of ${last.size} squares`}.`] : []),
+    `The child has fired ${many(sea.atHers.shots, "shot")} at your ships: ${many(sea.atHers.hits, "hit")}, ${sea.atHers.sunk} of your 4 ships sunk.`,
+    `You have fired ${many(sea.atMine.shots, "shot")} at the child's ships: ${many(sea.atMine.hits, "hit")}, ${sea.atMine.sunk} of the child's 4 ships sunk.`,
+    "A hit fires again. You cannot see where the child's ships are.",
+  ];
+}

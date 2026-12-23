@@ -100,7 +100,7 @@ import {
   CrystalSpotlight,
 } from "./CrystalAtelierChrome";
 import { COMPANION_ACTIVITY_COMPONENTS } from "./companionActivities/registry";
-import { CallGamePlayer } from "./CallGamePlayer";
+import { CallGamePlayer, type CallGameFacts } from "./CallGamePlayer";
 import { CallGamesPanel } from "./CallGamesPanel";
 import { ownedCallGame, type RewardBreakGame } from "../../../src/shared/rewardBreakGames";
 import type {
@@ -1465,6 +1465,7 @@ export function createShowroomTalkPayload(args: {
   visualSnapshot?: ShowroomVideoSnapshotPayload;
   lastVisualSummary?: string;
   closetFacts?: ClosetFacts;
+  callGame?: CallGameFacts;
   shoppingEvent?: ShowroomShoppingEvent;
   callClockEvent?: CallClockMoment;
 }): {
@@ -1485,6 +1486,7 @@ export function createShowroomTalkPayload(args: {
   visualSnapshot?: ShowroomVideoSnapshotPayload;
   lastVisualSummary?: string;
   closetFacts?: ClosetFacts;
+  callGame?: CallGameFacts;
   shoppingEvent?: ShowroomShoppingEvent;
   callClockEvent?: CallClockMoment;
 } {
@@ -3679,6 +3681,9 @@ export function CompanionShowroom({
   const videoChatContinuousListenRef = useRef(false);
   /** The closet screen's facts, attached to every call turn while the closet is open (wardrobe PR 2). */
   const closetFactsRef = useRef<ClosetFacts | null>(null);
+  /** The game on the call right now, in its own facts, attached to every call turn while it is open. */
+  const callGameRef = useRef<CallGameFacts | null>(null);
+  const handleCallGameFacts = useCallback((game: CallGameFacts | null) => { callGameRef.current = game; }, []);
   const videoChatNoSpeechRetryCountRef = useRef(0);
   const videoChatHandsFreeRearmRef = useRef<((reason: string, delayMs?: number) => void) | null>(
     null,
@@ -5043,6 +5048,7 @@ export function CompanionShowroom({
             (options?.closetEvent?.facts ?? closetFactsRef.current) && {
               closetFacts: options?.closetEvent?.facts ?? closetFactsRef.current ?? undefined,
             }),
+          ...(talkMode === "video_call" && callGameRef.current && { callGame: callGameRef.current }),
           ...(talkMode === "video_call" && options?.closetEvent?.shoppingEvent && { shoppingEvent: options.closetEvent.shoppingEvent }),
           ...(talkMode === "video_call" &&
             Object.keys(activeVideoCallContext.rewardContext).length > 0 && {
@@ -8053,7 +8059,7 @@ export function CompanionShowroom({
 	        }
 	        activitySlot={
           callGames.playing ? (
-            <CallGamePlayer game={callGames.playing} childId={talkChildId} companionName={current?.name ?? "Sunny"} talkPhase={showroomTalkPhase}
+            <CallGamePlayer game={callGames.playing} childId={talkChildId} companionName={current?.name ?? "Sunny"} talkPhase={showroomTalkPhase} onFacts={handleCallGameFacts}
               childName={resolveShowroomChildDisplayName(childName, talkChildId) ?? "friend"}
               onBack={() => setCallGames(state => ({ ...state, playing: null }))} onFinished={closeCallGames} />
           ) : callGames.open ? (

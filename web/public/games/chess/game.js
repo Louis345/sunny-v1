@@ -7,6 +7,7 @@ import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { VRMLoaderPlugin } from "@pixiv/three-vrm";
 import { Chess } from "chess.js";
+import { chessFacts } from "./facts.js"; // what her companion is told about the board on a call
 import { LINES, COACH, clipPath, COMPANION_SETS } from "./lines.js"; // every spoken line, each with a pre-recorded ElevenLabs clip
 
 const params = new URLSearchParams(location.search);
@@ -728,6 +729,8 @@ function stateExtras() {
     boardState: chess.fen(), turn: humanTurn() ? "child" : "companion", inCheck: chess.isCheck(), score: materialOf("w") - materialOf("b"),
     activeDuration_ms: vitals.startedAt ? Date.now() - vitals.startedAt : 0, idleEvents: vitals.idleEvents, reengagements: vitals.reengagements,
     frustrationSignals: vitals.frustrationSignals.slice(-6), flowSignals: vitals.flowSignals.slice(-6),
+    companionFacts: chessFacts(chess, { mode: state.mode, human: state.human, playing: state.playing, level: state.level,
+      ...(state.study ? { lesson: { name: STUDY[state.study.li].name, board: state.study.bi + 1, boards: STUDY[state.study.li].boards.length } } : {}) }),
   };
 }
 function progressText() {

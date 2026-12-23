@@ -2,6 +2,9 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
 
+/** The game open on the call and what it says about itself, for her companion. */
+export type CallGameFacts = { name: string; fullScreen: boolean; facts: string[] };
+
 /** A finished full-screen game shows its own end screen for this long, then the call comes back. */
 const FINISHED_RETURN_MS = 7000;
 
@@ -20,8 +23,10 @@ function sendGamePlay(childId: string, body: Record<string, unknown>): void {
  * A full-screen game (owner, 2026-12-09: chess, with the companion in 3D at the table) covers the whole call, and when
  * it reports its game finished, the call comes back by itself after her end screen.
  */
-export function CallGamePlayer({ game, childId, childName, companionName, talkPhase, onBack, onFinished, backLabel = "Back to games", from = "call" }: {
+export function CallGamePlayer({ game, childId, childName, companionName, talkPhase, onBack, onFinished, onFacts, backLabel = "Back to games", from = "call" }: {
   game: RewardBreakGame; childId: string; childName: string; companionName: string; onBack: () => void; onFinished?: () => void;
+  /** The game's own facts each time it reports, so her companion sees the game; null once it closes. */
+  onFacts?: (game: CallGameFacts | null) => void;
   /** Whether her companion is thinking or talking now. Who that is comes from her chart, never from here. */
   talkPhase?: "idle" | "listening" | "thinking" | "speaking";
   /** Where she is playing it, for her record: a game in a call, or the prize she won (TUTOR-04). */
@@ -49,6 +54,19 @@ export function CallGamePlayer({ game, childId, childName, companionName, talkPh
     window.addEventListener("message", onMessage);
     return () => { window.removeEventListener("message", onMessage); record.current("left"); };
   }, []);
+  useEffect(() => {
+    if (!onFacts) return;
+    const tell = (facts: string[]) => onFacts({ name: game.name, fullScreen: Boolean(game.fullScreen), facts });
+    tell([]);
+    const onMessage = (event: MessageEvent) => {
+      if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
+      const data = event.data as { type?: string; payload?: { companionFacts?: unknown } } | null;
+      const facts = data?.type === "game_state_update" ? data.payload?.companionFacts : null;
+      if (Array.isArray(facts)) tell(facts.filter((fact): fact is string => typeof fact === "string"));
+    };
+    window.addEventListener("message", onMessage);
+    return () => { window.removeEventListener("message", onMessage); onFacts(null); };
+  }, [game.name, game.fullScreen, onFacts]);
   const start = (frame: HTMLIFrameElement) => {
     play.current = { startedAt: new Date().toISOString(), sent: false };
     frame.contentWindow?.postMessage({ type: "start", childName, companionName, config: {} }, "*");

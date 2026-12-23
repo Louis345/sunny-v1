@@ -2365,6 +2365,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           conversationIntent: talk.conversationIntent,
           shoppingEvent: talk.shoppingEvent,
           closetFacts: talk.closetFacts,
+          callGame: talk.callGame,
           visualSnapshot: talk.visualSnapshot,
           visionRequested: Boolean(talk.visualSnapshot),
         },
@@ -2406,6 +2407,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         conversationIntent: talk.conversationIntent,
         shoppingEvent: talk.shoppingEvent,
         closetFacts: talk.closetFacts,
+        callGame: talk.callGame,
         callClock: talk.callClockEvent ? showroomCallClockFacts(talk.childId, talk.callClockEvent) : undefined,
         companionMemory,
       });
@@ -2998,7 +3000,9 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           // The streaming call used to drop these, so the store never reached her in calls (2026-12-06).
           shoppingEvent: talk.shoppingEvent,
           closetFacts: talk.closetFacts,
+          callGame: talk.callGame,
         });
+        if (talk.callGame) console.log(` 🎮 [call-game] [facts] [told] companion=${talk.companionId} game=${talk.callGame.name} facts=${talk.callGame.facts.length} ${JSON.stringify(talk.callGame.facts.slice(0, 3))}`);
         if (talk.closetFacts) {
           const facts = talk.closetFacts;
           console.log(
