@@ -142,6 +142,15 @@ function paperFiles(item: string): string[] {
   if (!fs.statSync(item).isDirectory()) return [item];
   return fs.readdirSync(item).filter(n => !n.startsWith(".") && PAPER_EXTENSIONS.has(path.extname(n).toLowerCase())).sort().map(n => path.join(item, n));
 }
+/** What a file is by its first bytes, for a scan saved without its ending. */
+function endingOf(file: string): string | null {
+  const head = Buffer.alloc(12), fd = fs.openSync(file, "r");
+  try { fs.readSync(fd, head, 0, 12, 0); } finally { fs.closeSync(fd); }
+  if (head.toString("latin1", 0, 4) === "%PDF") return ".pdf";
+  if (head[0] === 0xff && head[1] === 0xd8) return ".jpg";
+  if (head.toString("latin1", 1, 4) === "PNG") return ".png";
+  return /^ftyp(heic|heix|mif1)$/.test(head.toString("latin1", 4, 12)) ? ".heic" : null;
+}
 function newestChange(item: string): number {
   const stat = fs.statSync(item);
   if (!stat.isDirectory()) return stat.mtimeMs;
@@ -411,10 +420,16 @@ export async function sortInbox(opts: SortOptions): Promise<SortResult[]> {
     }
   }
   const backedUp = new Set<string>();
-  for (const item of items.filter(i => !opts.only || path.basename(i).includes(opts.only))) {
-    const name = path.basename(item);
+  for (let item of items.filter(i => !opts.only || path.basename(i).includes(opts.only))) {
+    let name = path.basename(item);
     const settled = opts.answered?.find(a => a.item === item);
     if (!settled && now.getTime() - newestChange(item) < SETTLE_MS) { log("wait", "copying", `item=${JSON.stringify(name)}`); continue; }
+    if (source === "inbox" && !opts.dryRun && !settled && fs.statSync(item).isFile() && !PAPER_EXTENSIONS.has(path.extname(name).toLowerCase())) {
+      try {
+        const ending = endingOf(item);
+        if (ending) { item = moveInto(item, path.dirname(item), `${name.trim()}${ending}`); log("ending", "added", `item=${JSON.stringify(name)} now=${JSON.stringify(path.basename(item))}`); name = path.basename(item); }
+      } catch (error) { console.error(` 🎮 [paper-sorter] [ending] [failed] item=${JSON.stringify(name)} reason=${error instanceof Error ? error.message : String(error)}`); }
+    }
     const park = (reason: string, child?: string, ask?: PaperAsk): void => {
       log("needs-a-look", source === "inbox" && !opts.dryRun ? "moved" : "reported", `item=${JSON.stringify(name)} reason=${JSON.stringify(reason)}`);
       results.push({ item: name, outcome: "needs-a-look", reason, ...(child ? { child } : {}), ...(ask ? { ask } : {}) });
