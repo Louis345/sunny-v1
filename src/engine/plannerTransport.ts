@@ -1,7 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 
 // These documented model capabilities replace transport checks at each caller.
-const adaptiveModels = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-1']);
+const adaptiveModels = new Set(['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-1']);
 export function plannerTransportPolicy(model: string, maxTokens: number, timeout = 300000) {
   const deadline = Number(process.env.SUNNY_PLANNER_TIMEOUT_MS ?? timeout);
   if (!Number.isSafeInteger(deadline) || deadline < 1000 || deadline > 600000) throw Error('planner_timeout_invalid');
