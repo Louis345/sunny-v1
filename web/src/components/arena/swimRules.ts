@@ -40,3 +40,22 @@ export function refereeFor<T extends { id: string }>(everyone: readonly T[], swi
   const free = everyone.filter((companion) => !swimming.includes(companion.id));
   return free[Math.min(free.length - 1, Math.floor(random() * free.length))] ?? null;
 }
+
+/** 0 to 1: how full the ring around her button is. A cheer counts when it is full. */
+export const cheerReady = (lane: Lane): number => (lane.boost <= NEXT_CHEER_AT ? 1 : Math.max(0, (1 - lane.boost) / (1 - NEXT_CHEER_AT)));
+
+/**
+ * Before the race she tries each cheer once (owner, 2026-12-23: "don't make me think"): a hand points at a button until
+ * she taps it or a few seconds have passed, then at the other one. That is the whole explanation; nothing is written.
+ */
+const WAITS = 5;
+export type Practice = { tried: Record<SideId, boolean>; pointsAt: SideId | null; waited: number };
+export const newPractice = (): Practice => ({ tried: { L: false, R: false }, pointsAt: "L", waited: 0 });
+export function practiceTap(practice: Practice, side: SideId): void {
+  if (practice.tried[side]) return;
+  practice.tried[side] = true; practice.waited = 0; practice.pointsAt = !practice.tried.L ? "L" : !practice.tried.R ? "R" : null;
+}
+export function practiceStep(practice: Practice, dt: number): void {
+  practice.waited += dt;
+  if (practice.pointsAt && practice.waited >= WAITS) practiceTap(practice, practice.pointsAt);
+}

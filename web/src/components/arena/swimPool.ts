@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
 import type { SideId } from "./contract";
-import { cheer, newRace, POOL_LENGTH, raceStep, type Race } from "./swimRules";
+import type { Body } from "./bodies";
+import { cheer, cheerReady, newPractice, newRace, POOL_LENGTH, practiceStep, practiceTap, raceStep, type Race } from "./swimRules";
 import type { PoolSound } from "./poolSound";
 
 /**
@@ -9,15 +10,19 @@ import type { PoolSound } from "./poolSound";
  * a cheer button for each, and a referee on the side. The rules are in swimRules.ts; this file only shows them.
  * It borrows the two companions from the Arena and hands them back exactly as they were (`close`).
  */
-export type Body = { id: string; vrm: VRM; v0: boolean };
 export type SwimRace = { frame(dt: number): void; done: Promise<SideId | null>; race: Race; close(): void };
 const SIDES = ["L", "R"] as const, LEN = POOL_LENGTH + 0.75, LANE_Z = { L: -1.25, R: 1.15 }, GEAR = { L: 0xff8a1f, R: 0xff2f92 }, BUTTON = { L: "#ffb547", R: "#ff7ab8" };
-const COUNT = [0.9, 1.7, 2.5], GO_AT = 3.3, AFTER_FINISH = 5.2;
+const COUNT = [0.9, 1.7, 2.5], GO_AT = 3.3, AFTER_FINISH = 7;
 const PRONE = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)));
 const STYLE = `<style>
 .ar.racing .ar-side,.ar.racing .ar-judge,.ar.racing .ar-cap{display:none}
 .sw button{position:absolute;bottom:3vh;width:21vmin;height:21vmin;border-radius:50%;border:.9vmin solid #fff;padding:0;cursor:pointer;box-shadow:0 1vmin 3vmin rgba(0,0,0,.45);transition:transform .15s,filter .15s;touch-action:manipulation}
-.sw button:not(.wait){animation:ar-bob .8s ease-in-out infinite}.sw button.wait{transform:scale(.84);filter:saturate(.45) brightness(.8)}
+.sw button{border:0;padding:1.5vmin;background:conic-gradient(#fff calc(var(--full,1)*360deg),rgba(5,15,40,.55) 0)}
+.sw button:not(.wait){animation:ar-bob .8s ease-in-out infinite}.sw button.wait{transform:scale(.84)}.sw button.wait canvas{filter:saturate(.4) brightness(.75)}
+.sw button.early{animation:sw-no .25s linear}@keyframes sw-no{25%{transform:scale(.84) translateX(-1.4vmin)}75%{transform:scale(.84) translateX(1.4vmin)}}
+.sw-hand{position:absolute;bottom:-2vmin;font-size:15vmin;line-height:1;pointer-events:none;z-index:2;filter:drop-shadow(0 1vmin 1.4vmin rgba(0,0,0,.5));animation:sw-tap .9s ease-in-out infinite}.sw-hand.L{left:calc(4vw + 9vmin)}.sw-hand.R{right:calc(4vw + 3vmin)}
+@keyframes sw-tap{0%,100%{transform:translateY(5vmin) scale(1.1)}50%{transform:translateY(0) scale(.92)}}
+.sw-fly{position:absolute;font-size:7vmin;line-height:1;pointer-events:none;transform:translate(-50%,-50%)}
 .sw button canvas{width:100%;height:100%;border-radius:50%;display:block}.sw button span{position:absolute;right:-3vmin;top:-3vmin;font-size:8vmin}
 .sw .L{left:4vw}.sw .R{right:4vw}.sw.over button{display:none}
 .sw-bar{position:absolute;top:11.5vmin;left:20vw;right:20vw;height:2.6vmin;border-radius:3vmin;background:rgba(5,15,40,.6);border:.4vmin solid #fff}
@@ -66,7 +71,18 @@ export function borrow(body: Body, scene: THREE.Scene, origin: "hips" | "feet") 
   vrm.humanoid?.resetNormalizedPose(); vrm.humanoid?.update(); group.updateMatrixWorld(true);
   const hips = boneAt(vrm, "hips")?.at.y ?? 0.9; if (origin === "hips") root.position.y = -hips;
   group.updateMatrixWorld(true); vrm.springBoneManager?.reset();
-  return { group, scale: hips / 0.9, giveBack: () => { root.position.copy(was.p); root.rotation.copy(was.turn); root.scale.copy(was.s); root.visible = was.visible; bones.forEach(({ node, p, q }) => { node.position.copy(p); node.quaternion.copy(q); }); if (parent) parent.add(root); else root.removeFromParent(); vrm.springBoneManager?.reset(); } };
+  return { group, hips, scale: hips / 0.9, giveBack: () => { root.position.copy(was.p); root.rotation.copy(was.turn); root.scale.copy(was.s); root.visible = was.visible; bones.forEach(({ node, p, q }) => { node.position.copy(p); node.quaternion.copy(q); }); if (parent) parent.add(root); else root.removeFromParent(); vrm.springBoneManager?.reset(); } };
+}
+
+/** Her own movements while she is not swimming. `play` keeps repeating one; `stop` leaves her free for the stroke. */
+function mover({ vrm, clips }: Body) {
+  const mixer = new THREE.AnimationMixer(vrm.scene); let now: THREE.AnimationAction | null = null, name = "";
+  return {
+    play(next: string) { if (next === name) return; name = next; const clip = clips[next] ?? clips.idle_stand; if (!clip) return; const action = mixer.clipAction(clip).reset().setLoop(THREE.LoopRepeat, Infinity).play(); if (now && now !== action) now.crossFadeTo(action, 0.25, false); now = action; },
+    stop() { if (!name) return; mixer.stopAllAction(); now = null; name = ""; },
+    step: (dt: number) => { mixer.update(dt); },
+    end() { mixer.stopAllAction(); mixer.uncacheRoot(vrm.scene); },
+  };
 }
 
 const WAVE = "float h(vec2 p){return .045*sin(p.x*1.7+t*1.6)+.03*sin(p.y*3.1-t*1.9+p.x)+.02*sin(p.x*4.3+p.y*2.2+t*2.7);}";
@@ -111,9 +127,9 @@ export function openSwimRace(host: { root: HTMLElement; renderer: THREE.WebGLRen
   // ------------------------------------------------------------ the swimmers and the referee
   const swimmers = Object.fromEntries(SIDES.map((side, i) => {
     const held = borrow(bodies[side], scene, "hips"), undress = dressForSwimming(bodies[side], GEAR[side]);
-    return [side, { body: bodies[side], ...held, undress, stroke: i * 2.2, standing: 1, touched: false }];
-  })) as Record<SideId, ReturnType<typeof borrow> & { body: Body; undress(): void; stroke: number; standing: number; touched: boolean }>;
-  const judge = referee ? { body: referee, ...borrow(referee, scene, "feet"), up: { left: 0, right: 0 } } : null, flags: Partial<Record<"left" | "right", THREE.MeshStandardMaterial>> = {};
+    return [side, { body: bodies[side], ...held, undress, moves: mover(bodies[side]), stroke: i * 2.2, standing: 1, touched: false, leap: 0 }];
+  })) as Record<SideId, ReturnType<typeof borrow> & { body: Body; undress(): void; moves: ReturnType<typeof mover>; stroke: number; standing: number; touched: boolean; leap: number }>;
+  const judge = referee ? { body: referee, ...borrow(referee, scene, "feet"), moves: mover(referee), up: { left: 0, right: 0 } } : null, flags: Partial<Record<"left" | "right", THREE.MeshStandardMaterial>> = {};
   if (judge) {
     // A referee's black cap, and a flag in each hand that takes the winner's colour.
     const head = boneAt(judge.body.vrm, "head"), top = new THREE.Box3().setFromObject(judge.body.vrm.scene).max.y;
@@ -132,16 +148,21 @@ export function openSwimRace(host: { root: HTMLElement; renderer: THREE.WebGLRen
     }
     judge.group.position.set(1.7, 0.25, -3.25);
   }
+  // The winner is lifted out of the water on a golden raft, so all of her is seen celebrating.
+  const raft = new THREE.Group(); raft.add(new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.72, 0.16, 48), solid(0xffd23f, 0.35))); const rim = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.07, 12, 48).rotateX(Math.PI / 2), solid(0xffffff, 0.5)); rim.position.y = 0.06; raft.add(rim); raft.position.y = -3; scene.add(raft);
   function swim(side: SideId, t: number, dt: number): void {
     const s = swimmers[side], { body } = s, lane = race.lanes[side], z = LANE_Z[side], y = waveAt(lane.x, z, t), won = race.winner === side || (race.over && !race.winner);
     if (lane.x >= POOL_LENGTH && !s.touched) { s.touched = true; splash(lane.x + 1, 0.1, z, 70, 3); sound.cue("splash"); sound.cue("touch"); }
-    const swimming = t >= GO_AT && !s.touched; s.standing += ((swimming ? 0 : 1) - s.standing) * Math.min(1, dt * (swimming ? 7 : 4.5));
-    if (!swimming) { // in the water, facing her: waiting for the start, or done
-      const cheers = s.touched && won, up = cheers ? 0.14 + Math.abs(Math.sin(t * 5)) * 0.1 : -0.1;
-      s.group.quaternion.slerpQuaternions(PRONE, new THREE.Quaternion(), s.standing); s.group.position.set(lane.x - (s.touched ? 0.5 * s.standing : 0), y + up * s.scale * s.standing, z);
-      for (const [arm, out] of [["left", 1], ["right", -1]] as const) { aim(body, arm, cheers ? new THREE.Vector3(out * 0.5, 1, 0.1) : new THREE.Vector3(out, -0.25 + 0.12 * Math.sin(t * 3 + out), 0.45)); setBone(body, `${arm}UpperLeg`, rot(0)); setBone(body, `${arm}LowerLeg`, rot(0)); setBone(body, `${arm}Foot`, rot(0)); }
-      setBone(body, "neck", rot(0)); setBone(body, "head", rot(0)); body.vrm.expressionManager?.setValue("happy", cheers ? 0.9 : 0.35); body.vrm.update(dt); return;
+    const swimming = clock >= GO_AT && !s.touched; s.standing += ((swimming ? 0 : 1) - s.standing) * Math.min(1, dt * (swimming ? 7 : 4.5));
+    if (!swimming) { // standing: waiting for the start, or done
+      const lifted = s.touched && race.winner === side ? s.standing : 0; s.leap = Math.max(0, s.leap - dt * 1.6);
+      s.moves.play(lifted ? s.body.win ?? "idle_stand" : s.touched || s.leap > 0 ? "wave" : "idle_stand"); s.moves.step(dt);
+      const x = lane.x - (s.touched ? 0.5 * s.standing : 0), inWater = y - 0.1 * s.scale * s.standing + Math.sin(s.leap * Math.PI) * 0.55;
+      s.group.quaternion.slerpQuaternions(PRONE, new THREE.Quaternion(), s.standing); s.group.position.set(x, inWater + (0.16 + y + s.hips - inWater) * lifted, z);
+      if (race.winner === side && s.touched) raft.position.set(x, y + 0.08 - 1.6 * (1 - s.standing), z);
+      body.vrm.expressionManager?.setValue("happy", won || s.leap > 0 ? 0.9 : 0.35); body.vrm.update(dt); return;
     }
+    s.moves.stop();
     const before = s.stroke; s.stroke += dt * (4.2 + lane.boost * 3); const th0 = s.stroke;
     s.group.quaternion.copy(PRONE).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.sin(th0) * 0.42)).slerp(new THREE.Quaternion(), s.standing > 0.02 ? s.standing : 0); s.group.position.set(lane.x, y - 0.02, z);
     for (const [arm, out, off] of [["left", 1, 0], ["right", -1, Math.PI]] as const) {
@@ -158,13 +179,14 @@ export function openSwimRace(host: { root: HTMLElement; renderer: THREE.WebGLRen
     if (!judge) return;
     if (Math.max(race.lanes.L.x, race.lanes.R.x) > POOL_LENGTH / 2) judge.group.position.x = LEN - 3.3; // off screen by then: she is at the finish when they get there
     // One arm up before the start, down on "go"; at the end the winner's flag, or both when it is too close to call.
-    const winner = race.over ? race.winner : null, both = race.over && !winner, want = { left: both || Boolean(winner) ? 1 : 0, right: both || (t > 0.5 && t < GO_AT) ? 1 : 0 };
+    const winner = race.over ? race.winner : null, both = race.over && !winner, want = { left: both || Boolean(winner) ? 1 : 0, right: both || (clock > 0.3 && clock < GO_AT) ? 1 : 0 };
     flags.left?.color.setHex(winner ? GEAR[winner] : race.over ? GEAR.L : 0xffffff); flags.left?.emissive.copy(flags.left.color); flags.right?.color.setHex(both ? GEAR.R : 0xffffff); flags.right?.emissive.copy(flags.right.color);
+    judge.moves.play("idle_stand"); judge.moves.step(dt);
     for (const arm of ["left", "right"] as const) {
       judge.up[arm] += (want[arm] - judge.up[arm]) * Math.min(1, dt * 9); const out = arm === "left" ? 1 : -1, q = judge.up[arm], angle = -1.25 + q * 2.6 + (q > 0.6 && race.over ? Math.sin(t * 7) * 0.12 : 0);
       aim(judge.body, arm, new THREE.Vector3(out * Math.max(0.12, Math.cos(angle)), Math.sin(angle), 0.12));
     }
-    setBone(judge.body, "spine", rot(0.02 * Math.sin(t * 1.8))); judge.body.vrm.expressionManager?.setValue("happy", race.over ? 0.8 : 0.3); judge.body.vrm.update(dt);
+    judge.body.vrm.expressionManager?.setValue("happy", race.over ? 0.8 : 0.3); judge.body.vrm.update(dt);
   }
 
   // ------------------------------------------------------------ her buttons: a face, never a name
@@ -181,31 +203,52 @@ export function openSwimRace(host: { root: HTMLElement; renderer: THREE.WebGLRen
     canvas.getContext("2d")?.drawImage(renderer.domElement, (renderer.domElement.width - size) / 2, (renderer.domElement.height - size) / 2, size, size, 0, 0, 220, 220);
     return canvas;
   };
+  // Her cheer flies from the button to the one she cheered for: that is how the two are seen to belong together.
+  const fly = (side: SideId) => {
+    const from = buttons[side].getBoundingClientRect(), box = root.getBoundingClientRect(), to = new THREE.Vector3(race.lanes[side].x, 0.35, LANE_Z[side]).project(camera);
+    const x0 = from.left - box.left + from.width / 2, y0 = from.top - box.top + from.height / 2, x1 = ((to.x + 1) / 2) * box.width, y1 = ((1 - to.y) / 2) * box.height;
+    ["⭐", "💛", "⭐"].forEach((sign, i) => {
+      const star = document.createElement("span"); star.className = "sw-fly"; star.textContent = sign; star.style.left = `${x0}px`; star.style.top = `${y0}px`; hud.append(star);
+      const gone = () => star.remove(); if (!star.animate) { gone(); return; }
+      const trip = star.animate([{ transform: "translate(-50%,-50%) scale(.6)" }, { transform: `translate(calc(-50% + ${x1 - x0}px),calc(-50% + ${y1 - y0}px)) scale(1.1)` }], { duration: 420, delay: i * 70, easing: "cubic-bezier(.3,.1,.5,1)", fill: "both" });
+      trip.onfinish = gone; trip.oncancel = gone;
+    });
+  };
+  const practice = newPractice(), hand = document.createElement("div"); hand.className = "sw-hand L"; hand.textContent = "👆"; hud.append(hand);
   for (const side of SIDES) {
     const face = portrait(side), small = document.createElement("canvas"); small.width = small.height = 220; small.getContext("2d")?.drawImage(face, 0, 0); small.className = side; faces[side] = small; bar.append(small);
     const button = document.createElement("button"), horn = document.createElement("span"); horn.textContent = "📣"; button.className = `${side} wait`; button.setAttribute("aria-label", side === "L" ? "Cheer for the left one" : "Cheer for the right one"); button.append(face, horn);
-    button.onpointerdown = () => { if (clock < GO_AT || !cheer(race, side)) return; sound.cue("cheer"); sound.cue("burst"); splash(race.lanes[side].x - 0.9, 0.1, LANE_Z[side], 40, 2.4); };
+    button.onpointerdown = () => {
+      const trying = practice.pointsAt !== null;
+      if (trying) { practiceTap(practice, side); swimmers[side].leap = 1; }
+      else if (clock < GO_AT || !cheer(race, side)) { button.classList.remove("early"); void button.offsetWidth; button.classList.add("early"); return; } // not yet: it shakes its head
+      sound.cue("cheer"); sound.cue("burst"); splash(race.lanes[side].x - (trying ? 0 : 0.9), 0.1, LANE_Z[side], 40, 2.4); fly(side);
+    };
     buttons[side] = button; hud.append(button);
   }
+  lights.style.visibility = "hidden";
   for (const side of SIDES) { const s = swimmers[side]; s.group.quaternion.identity(); s.group.position.set(0, -0.1 * s.scale, LANE_Z[side]); } // at the start, with her hair at rest
   scene.updateMatrixWorld(true); for (const one of [swimmers.L, swimmers.R, judge]) one?.body.vrm.springBoneManager?.reset();
   root.append(hud); root.classList.add("racing");
 
   // ------------------------------------------------------------ each frame
-  let clock = 0, overFor = 0, lit = 0, beat = 0, looking = 1.2, finish = 0, whistled = false, settle: (winner: SideId | null) => void = () => {};
+  let pointing: SideId | null = "L", tide = 0, clock = 0, overFor = 0, lit = 0, beat = 0, looking = 1.2, finish = 0, whistled = false, settle: (winner: SideId | null) => void = () => {};
   const done = new Promise<SideId | null>((resolve) => { settle = resolve; });
   const draw = () => {
-    const t = clock, canvas = renderer.domElement, aspect = canvas.width / Math.max(1, canvas.height); if (Math.abs(camera.aspect - aspect) > 1e-3) { camera.aspect = aspect; camera.updateProjectionMatrix(); }
+    const t = tide, canvas = renderer.domElement, aspect = canvas.width / Math.max(1, canvas.height); if (Math.abs(camera.aspect - aspect) > 1e-3) { camera.aspect = aspect; camera.updateProjectionMatrix(); }
     for (const { rope, z } of ropes) { for (let i = 0; i < FLOATS; i++) { const x = i * 0.175 - 0.7; dummy.position.set(x, waveAt(x, z, t) + 0.02, z); dummy.updateMatrix(); rope.setMatrixAt(i, dummy.matrix); } rope.instanceMatrix.needsUpdate = true; }
     const lively = race.over ? 0.3 : 0.12 + 0.12 * (Math.max(race.lanes.L.x, race.lanes.R.x) / POOL_LENGTH);
     for (let i = 0; i < 160; i++) { const row = Math.floor(i / 40); dummy.position.set((i % 40) * 0.98 - 7 + (row % 2) * 0.4, 1 + row * 0.55 + Math.abs(Math.sin(t * 4 + i * 1.7)) * lively, -5.4 - row); dummy.updateMatrix(); crowd.setMatrixAt(i, dummy.matrix); } crowd.instanceMatrix.needsUpdate = true;
     camera.position.set(looking + 2.5 * (1 - finish), 1.75 - 0.35 * finish, 4.5 + 1.4 * finish); camera.lookAt(looking + 0.05, 0.3 + 0.45 * finish, -0.4);
-    water.uniforms.t.value = t; water.uniforms.foam.value = Math.min(1, Math.max(0, t - GO_AT)); water.uniforms.a.value.set(race.lanes.L.x, LANE_Z.L); water.uniforms.b.value.set(race.lanes.R.x, LANE_Z.R);
-    for (const side of SIDES) { faces[side].style.left = `${(race.lanes[side].x / POOL_LENGTH) * 100}%`; buttons[side].classList.toggle("wait", t < GO_AT || race.lanes[side].boost > 0.2); }
+    water.uniforms.t.value = t; water.uniforms.foam.value = Math.min(1, Math.max(0, clock - GO_AT)); water.uniforms.a.value.set(race.lanes.L.x, LANE_Z.L); water.uniforms.b.value.set(race.lanes.R.x, LANE_Z.R);
+    for (const side of SIDES) { faces[side].style.left = `${(race.lanes[side].x / POOL_LENGTH) * 100}%`; const full = practice.pointsAt ? (practice.pointsAt === side ? 1 : 0) : clock < GO_AT ? 0 : cheerReady(race.lanes[side]); buttons[side].classList.toggle("wait", full < 1); buttons[side].style.setProperty("--full", String(full)); }
     renderer.render(scene, camera);
   };
   const frame = (dt: number) => {
-    clock += dt; const t = clock;
+    tide += dt; practiceStep(practice, dt);
+    if (practice.pointsAt !== pointing) { pointing = practice.pointsAt; hand.className = `sw-hand ${practice.pointsAt ?? ""}`; if (!practice.pointsAt) { hand.remove(); lights.style.visibility = "visible"; } }
+    if (!practice.pointsAt) clock += dt; // the start lights wait until she has tried both
+    const t = clock;
     while (lit < COUNT.length && t >= COUNT[lit]) { lights.children[lit].classList.add("on"); sound.cue("ready"); lit += 1; }
     if (t >= GO_AT) {
       if (!whistled) { whistled = true; lights.classList.add("go"); sound.cue("go"); for (const side of SIDES) splash(0.6, 0.1, LANE_Z[side], 60, 2.6); sound.cue("splash"); }
@@ -217,12 +260,12 @@ export function openSwimRace(host: { root: HTMLElement; renderer: THREE.WebGLRen
       if (race.over) { overFor += dt; if (overFor > AFTER_FINISH) settle(race.winner); }
     }
     const middle = Math.max(1.0, Math.min(LEN - 1.8, (race.lanes.L.x + race.lanes.R.x) / 2 + 0.3)); looking += ((race.over ? LEN - 1.9 : middle) - looking) * Math.min(1, dt * 5); finish += ((race.over ? 1 : 0) - finish) * Math.min(1, dt * 3);
-    for (const side of SIDES) swim(side, t, dt); officiate(t, dt);
+    for (const side of SIDES) swim(side, tide, dt); officiate(tide, dt);
     for (let k = 0; k < DROPS * 3; k += 3) { if (at[k + 1] < -0.1) { at[k + 1] = -9; continue; } going[k + 1] -= dt * 6; at[k] += going[k] * dt; at[k + 1] += going[k + 1] * dt; at[k + 2] += going[k + 2] * dt; } dropShape.attributes.position.needsUpdate = true;
     draw();
   };
   const close = () => {
-    sound.stop(); hud.remove(); root.classList.remove("racing"); for (const side of SIDES) { swimmers[side].undress(); swimmers[side].giveBack(); } judge?.group.removeFromParent();
+    sound.stop(); hud.remove(); root.classList.remove("racing"); judge?.moves.end(); for (const side of SIDES) { swimmers[side].moves.end(); swimmers[side].undress(); swimmers[side].giveBack(); } judge?.group.removeFromParent();
     scene.traverse((object) => { const mesh = object as THREE.Mesh; if (!mesh.isMesh && !(object as THREE.Points).isPoints) return; mesh.geometry.dispose(); for (const material of [mesh.material].flat()) { (material as THREE.MeshBasicMaterial).map?.dispose(); material.dispose(); } });
   };
   return { frame, done, race, close };

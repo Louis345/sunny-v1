@@ -38,6 +38,8 @@ export function verdictBody(who: { offerId: string | null; currentId: string; ch
 const COLORS = [0xffb347, 0xb08cff, 0xff8fb8, 0x6fe0ff, 0x9be564, 0xffd23f, 0xff7a59, 0x8a63e6, 0x3fb2a4];
 /** Each companion's own dance. One who has none listed celebrates with the victory dance. */
 const DANCES: Record<string, string> = { elli: "silly_dancing", matilda: "salsa_dancing", hikari: "salsa_dancing", melty: "hip_hop_dancing", tene: "hip_hop_dancing_2", yukari: "silly_dancing", towa: "salsa_dancing", princess: "hip_hop_dancing_2", doozy: "hip_hop_dancing" };
+/** How each one celebrates a win. Watch a movement before naming it here: some files are copies under a wrong name, and the breakdance is for trousers. */
+const WINS: Record<string, string> = { elli: "silly_dancing", matilda: "salsa_dancing", yukari: "blow_a_kiss", hikari: "silly_dancing", towa: "hip_hop_dancing", tene: "hip_hop_dancing_2", melty: "hip_hop_dancing_2", princess: "salsa_dancing", doozy: "dance_victory" };
 /** A companion as the Arena needs her: the server says who she is and her body; her stage colour and dance are looks. */
 export const asContestant = (companion: OfferContestant, index: number): Contestant =>
-  ({ ...companion, color: COLORS[index % COLORS.length], dance: DANCES[companion.id] ?? "dance_victory" });
+  ({ ...companion, color: COLORS[index % COLORS.length], dance: DANCES[companion.id] ?? "salsa_dancing", win: WINS[companion.id] ?? "salsa_dancing" });

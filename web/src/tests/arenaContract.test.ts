@@ -179,6 +179,6 @@ describe("getting to the face-off and back", () => {
 
   it("gives every companion a stage colour and a dance", () => {
     expect(asContestant({ id: "elli", name: "Elli", body: "/companions/sample.vrm" }, 0)).toMatchObject({ dance: "silly_dancing" });
-    expect(asContestant({ id: "someone-new", name: "New", body: "/x.vrm" }, 9).dance).toBe("dance_victory");
+    expect(asContestant({ id: "someone-new", name: "New", body: "/x.vrm" }, 9).dance).toBe("salsa_dancing");
   });
 });

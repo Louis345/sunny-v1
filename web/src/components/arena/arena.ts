@@ -10,13 +10,12 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { loadCompanionVrm } from "../../utils/loadCompanionVrm";
-import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRetarget";
+import { loadBody, type Body } from "./bodies";
 import { createArenaFloor } from "./arenaFloor";
 import { askHer } from "./herQuestion";
 import { playShow, type ArenaApi, type ArenaEvent, type ArenaShow, type ArenaSkin, type Contestant, type RoundMoment, type RoundRecord, type ShowResult, type SideId } from "./contract";
 import { livePoolSound } from "./poolSound";
-import { openSwimRace, type Body, type SwimRace } from "./swimPool";
+import { openSwimRace, type SwimRace } from "./swimPool";
 import { refereeFor } from "./swimRules";
 import { faceOffLine, playLine, type Line } from "./voices";
 
@@ -28,27 +27,14 @@ const log = (action: string, result: string) => console.log(` 🎮 [arena] [${ac
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const easeOutBack = (x: number) => 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2);
 
-type Actor = { who: Contestant; vrm: VRM; mixer: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; current: string; mouth: number; happy: number; yaw: number; facing: number; v0: boolean };
-const CLIPS = ["idle_stand", "talking", "surprise_jump", "defeated", "wave", "dance_victory"];
-
-async function loadBody(who: { id: string; body: string }): Promise<Body> {
-  const vrm = await loadCompanionVrm(who.body, { webgpu: false });
-  vrm.scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) { mesh.castShadow = true; mesh.frustumCulled = false; } });
-  return { id: who.id, vrm, v0: String((vrm as unknown as { meta?: { metaVersion?: string } }).meta?.metaVersion ?? "").startsWith("0") };
-}
+type Actor = { who: Contestant; body: Body; vrm: VRM; mixer: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; current: string; mouth: number; happy: number; yaw: number; facing: number; v0: boolean };
+const CLIPS = ["idle_stand", "talking", "defeated", "wave"];
 
 async function loadActor(who: Contestant): Promise<Actor> {
-  const { vrm, v0 } = await loadBody(who), mixer = new THREE.AnimationMixer(vrm.scene);
-  const actor: Actor = { who, vrm, mixer, actions: {}, current: "idle_stand", mouth: 0, happy: 0, yaw: 0, facing: 0, v0 };
+  const body = await loadBody(who, [...CLIPS, who.dance, who.win]), { vrm, v0 } = body, mixer = new THREE.AnimationMixer(vrm.scene);
+  const actor: Actor = { who, body, vrm, mixer, actions: {}, current: "idle_stand", mouth: 0, happy: 0, yaw: 0, facing: 0, v0 };
   mixer.addEventListener("finished", (ev) => { if (ev.action !== actor.actions.idle_stand) play(actor, "idle_stand", 0.45); });
-  for (const name of new Set([...CLIPS, who.dance])) {
-    try {
-      const root = await loadMixamoFbxRoot(`/animations/${name}.fbx`);
-      const raw = root.animations.find((clip) => clip.tracks.length > 0);
-      const clip = raw ? retargetMixamoClipToVrm(raw, root, vrm) : null;
-      if (clip) { clip.name = name; actor.actions[name] = mixer.clipAction(clip); }
-    } catch (error) { console.warn(` 🎮 [arena] [clip] [failed] name=${name}`, error); }
-  }
+  for (const [name, clip] of Object.entries(body.clips)) actor.actions[name] = mixer.clipAction(clip);
   actor.actions.idle_stand?.play();
   return actor;
 }
@@ -210,7 +196,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     const a = actors[side], head = a.vrm.humanoid?.getRawBoneNode("head"), at = new THREE.Vector3(), top = new THREE.Box3().setFromObject(a.vrm.scene).max.y;
     // How far her head reaches above its bone: a small face and a big one both wear it on top.
     const above0 = head ? Math.min(0.9, Math.max(0.16, top - head.getWorldPosition(at).y)) : 0;
-    play(a, "dance_victory"); a.happy = 1; scene.add(g);
+    play(a, a.who.win); a.happy = 1; scene.add(g);
     const rain = fireworks(12);
     const place = (above: number) => { if (head) head.getWorldPosition(at); else at.copy(spots[side]).setY(top); g.position.set(at.x, at.y + above0 + above, at.z); };
     await tween(1.6, (q) => { place((1 - easeOutBack(q)) * 2.2); g.rotation.y = (1 - q) * 9; });
@@ -287,8 +273,8 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     race: async () => {
       // The referee is loaded only now, and a race without one is still a race.
       const drawn = refereeFor(options.everyone, [options.left.id, options.right.id]);
-      const referee = drawn && await loadBody(drawn).catch((error: unknown) => { console.warn(` 🎮 [arena] [referee] [not-loaded] id=${drawn.id}`, error); return null; });
-      const held = openSwimRace({ root, renderer, bodies: { L: { id: options.left.id, vrm: actors.L.vrm, v0: actors.L.v0 }, R: { id: options.right.id, vrm: actors.R.vrm, v0: actors.R.v0 } }, referee, sound: livePoolSound() });
+      const referee = drawn && await loadBody(drawn, ["idle_stand"]).catch((error: unknown) => { console.warn(` 🎮 [arena] [referee] [not-loaded] id=${drawn.id}`, error); return null; });
+      const held = openSwimRace({ root, renderer, bodies: { L: actors.L.body, R: actors.R.body }, referee, sound: livePoolSound() });
       log("swim", `start referee=${referee?.id ?? "none"}`); pool = held;
       try { return await held.done; } finally {
         pool = null; held.close(); if (referee) VRMUtils.deepDispose(referee.vrm.scene);
@@ -303,7 +289,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   log("show", `start show=${show.id} skin=${skin.id} slots=${show.events.length} left=${options.left.id} right=${options.right.id}`);
   for (const side of ["L", "R"] as SideId[]) { const a = actors[side]; burst(spots[side].clone().setY(1.3), a.who.color, 110); a.happy = 1; play(a, "wave"); await tween(0.6, (q) => a.vrm.scene.scale.setScalar(Math.max(0.001, easeOutBack(q)))); }
   // The big entrance: names on the screen, then fireworks over the crowd while they strike a pose.
-  drawScreen("", `${options.left.name}  ⚡  ${options.right.name}`); await fireworks(6); play(actors.L, "surprise_jump"); play(actors.R, "surprise_jump"); await wait(1.2);
+  drawScreen("", `${options.left.name}  ⚡  ${options.right.name}`); await fireworks(6); for (const a of [actors.L, actors.R]) play(a, a.who.win); await wait(1.2);
   if (show.opening) {
     options.note("Before it starts, each one speaks for herself.");
     const [first, second] = await Promise.all([lineFor("L", "opening"), lineFor("R", "opening")]);
@@ -339,7 +325,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     },
     star: async (winner, now, event, decidedBy) => {
       caption("", ""); sideEl(winner).querySelectorAll(".ar-stars i").forEach((star, index) => star.classList.toggle("on", index < now[winner]));
-      api.act(winner, "surprise_jump"); burst(spots[winner].clone().setY(1.4), 0xffd23f, 120); nod = 2;
+      api.act(winner, actors[winner].who.win); burst(spots[winner].clone().setY(1.4), 0xffd23f, 120); nod = 2;
       log("event", `done id=${event.id} star=${winner} decidedBy=${decidedBy} stars=${now.L}-${now.R}`);
       await wait(1.6);
     },
@@ -362,7 +348,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     // She becomes light and goes to be with the other companions for now.
     burst(spots[loser].clone().setY(1.3), actors[loser].who.color, 160);
     await tween(0.6, (q) => actors[loser].vrm.scene.scale.setScalar(Math.max(0.001, 1 - q))); actors[loser].vrm.scene.visible = false;
-    play(actors[winner], "dance_victory"); actors[winner].happy = 1; await speak(winner, won);
+    play(actors[winner], actors[winner].who.win); actors[winner].happy = 1; await speak(winner, won);
   }
   // The crowning: a gold crown comes down onto the winner while the fireworks go off.
   await crown(winner);
