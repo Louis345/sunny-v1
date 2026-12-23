@@ -256,12 +256,8 @@ describe("LearningDecisionContext", () => {
     expect(context.homework?.topic).toBe("erosion");
     expect(context.homework?.urgency).toBe("high");
     expect(context.memory.dueWords).toEqual(["erosion"]);
-    expect(context.diagnostics.strongPatterns[0]?.errorType).toBe("spelling:vowel_omission");
-    expect(context.diagnostics.questThreshold.unlocked).toBe(true);
     expect(context.algorithmFeeds.map((feed) => feed.id)).toEqual([
       "spaced-repetition",
-      "error-pattern-detector",
-      "quest-threshold",
       "activity-affinity",
       "attention-vitals",
       "calibration-journal",
@@ -287,9 +283,7 @@ describe("LearningDecisionContext", () => {
       now: new Date("2026-07-10T12:00:00.000Z"),
     });
 
-    expect(context.diagnostics.questThreshold.totalSessions).toBe(0);
-    expect(context.diagnostics.questThreshold.unlocked).toBe(false);
-    expect(context.diagnostics.questThreshold.reason).toBe("needs_more_sessions");
+    expect(context.chart.childId).toBe(childId);
   });
 
   it("uses measured attention model instead of treating demographics.attentionSpan as static truth", () => {

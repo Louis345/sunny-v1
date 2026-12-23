@@ -32,8 +32,6 @@ import { childIdFromSessionName } from "../shared/childRegistry";
 import { readPersistedTodaysPlan } from "../agents/psychologist/today-plan";
 import { getBondContextInjection } from "./bondProtocol";
 import { sunnyPreviewBlocksPersistence } from "../utils/runtimeMode";
-import { defaultDomainClassifiers } from "./error-signals/domainClassifierRegistry";
-import { extractErrorSignal } from "./error-signals/extractor";
 import { resolveAttentionModel } from "./attentionModel";
 import { resolveChildContextDir } from "../utils/contextRoot";
 
@@ -425,18 +423,6 @@ function todayIso(): string {
 }
 
 export function recordAttempt(childId: string, attempt: AttemptInput): AttemptResult {
-  const errorSignal =
-    attempt.errorSignal ??
-    (!attempt.correct && attempt.attemptedValue
-      ? extractErrorSignal({
-          target: attempt.word,
-          attempt: attempt.attemptedValue,
-          domain: attempt.domain,
-        }, defaultDomainClassifiers) ?? undefined
-      : undefined);
-  const normalizedAttempt: AttemptInput = errorSignal
-    ? { ...attempt, errorSignal }
-    : attempt;
   const profile = readLearningProfile(childId);
   const sm2Params = profile?.algorithmParams.sm2 ?? {
     defaultEasinessFactor: 2.5,
@@ -448,38 +434,35 @@ export function recordAttempt(childId: string, attempt: AttemptInput): AttemptRe
 
   const preview = sunnyPreviewBlocksPersistence();
 
-  ensureWordInBank(childId, normalizedAttempt.word, normalizedAttempt.domain, "session");
+  ensureWordInBank(childId, attempt.word, attempt.domain, "session");
 
   const bank = readWordBank(childId);
-  const entry = bank.words.find((w) => w.word === normalizedAttempt.word);
-  const previousTrack = entry?.tracks[normalizedAttempt.domain];
+  const entry = bank.words.find((w) => w.word === attempt.word);
+  const previousTrack = entry?.tracks[attempt.domain];
   const currentTrack = previousTrack ?? createFreshSM2Track(new Date().toISOString().slice(0, 10));
 
-  const quality = computeQualityFromAttempt(normalizedAttempt);
+  const quality = computeQualityFromAttempt(attempt);
   const updatedTrack = computeSM2(currentTrack, quality, sm2Params);
   const snap: AttemptSnapshot = {
     date: new Date().toISOString().slice(0, 10),
     quality,
-    scaffoldLevel: normalizedAttempt.scaffoldLevel,
-    correct: normalizedAttempt.correct,
+    scaffoldLevel: attempt.scaffoldLevel,
+    correct: attempt.correct,
   };
-  if (normalizedAttempt.attemptedValue) {
-    snap.attemptedValue = normalizedAttempt.attemptedValue;
-  }
-  if (normalizedAttempt.errorSignal) {
-    snap.errorSignal = normalizedAttempt.errorSignal;
+  if (attempt.attemptedValue) {
+    snap.attemptedValue = attempt.attemptedValue;
   }
   updatedTrack.history = [...updatedTrack.history, snap];
 
   if (entry) {
-    entry.tracks[normalizedAttempt.domain] = updatedTrack;
+    entry.tracks[attempt.domain] = updatedTrack;
     writeWordBank(childId, bank);
   }
 
   if (preview) {
     const difficultySignal = assessDifficulty({
       recentAttempts: [
-        { correct: normalizedAttempt.correct, timestamp: new Date().toISOString() },
+        { correct: attempt.correct, timestamp: new Date().toISOString() },
       ],
       params: profile?.algorithmParams.difficulty ?? {
         targetAccuracy: 0.7,
@@ -494,11 +477,11 @@ export function recordAttempt(childId: string, attempt: AttemptInput): AttemptRe
 
   const state = sessionStates.get(childId);
   if (state) {
-    state.attempts.push(normalizedAttempt);
-    state.rewardState.wordsThisSession.push(normalizedAttempt.word);
+    state.attempts.push(attempt);
+    state.rewardState.wordsThisSession.push(attempt.word);
     state.rewardState.totalAttempts++;
 
-    if (normalizedAttempt.correct) {
+    if (attempt.correct) {
       state.rewardState.correctStreak++;
       state.rewardState.totalCorrect++;
     } else {
@@ -506,11 +489,11 @@ export function recordAttempt(childId: string, attempt: AttemptInput): AttemptRe
     }
 
     if (previousTrack?.mastered && !updatedTrack.mastered) {
-      state.wordsRegressed.push(normalizedAttempt.word);
+      state.wordsRegressed.push(attempt.word);
     }
   }
 
-  const allAttempts = state?.attempts ?? [normalizedAttempt];
+  const allAttempts = state?.attempts ?? [attempt];
   const difficultySignal = assessDifficulty({
     recentAttempts: allAttempts.map((a) => ({
       correct: a.correct,
@@ -530,7 +513,7 @@ export function recordAttempt(childId: string, attempt: AttemptInput): AttemptRe
   }
 
   const rewards = state
-    ? evaluateRewards(normalizedAttempt.word, updatedTrack, previousTrack, state.rewardState, profile!)
+    ? evaluateRewards(attempt.word, updatedTrack, previousTrack, state.rewardState, profile!)
     : [];
 
   if (state) {

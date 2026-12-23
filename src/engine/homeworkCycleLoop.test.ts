@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { ErrorSignal } from "../algorithms/types";
 import type { HomeworkCycle } from "../context/schemas/homeworkCycle";
 import {
   buildBossTheory,
@@ -24,74 +23,11 @@ function cycle(overrides: Partial<HomeworkCycle> = {}): HomeworkCycle {
   };
 }
 
-const endingConfusion: ErrorSignal = {
-  errorType: "ending_confusion",
-  frequency: 4,
-  consistency: 0.5,
-  confidence: 0.82,
-  sessionCount: 2,
-  lastSeen: "2026-05-01T12:00:00.000Z",
-  exampleTargets: ["faster", "slower"],
-  positions: [4, 5],
-  domain: "spelling",
-};
-
 describe("homework cycle loop", () => {
-  it("writes a pre-quest theory from detected patterns and homework words", () => {
-    const theory = buildPreQuestTheory({
-      cycle: cycle(),
-      patterns: [endingConfusion],
-      nowIso: "2026-05-01T12:00:00.000Z",
-    });
-
-    expect(theory.stage).toBe("pre_quest");
-    expect(theory.predictedPattern).toBe("ending_confusion");
-    expect(theory.predictedRiskWords).toEqual(["faster", "slower"]);
-    expect(theory.intervention).toContain("suffix");
-    expect(theory.markdown).toContain("## Prediction");
-    expect(theory.markdown).toContain("ending_confusion");
-  });
-
-  it("never diagnoses a math assignment with a spelling pattern", () => {
-    // Reina's real ledger recorded "The child is most likely struggling with
-    // spelling:ending_confusion" against a multiplication worksheet, because the
-    // only registered classifier is spelling's and nothing filtered by domain.
-    const theory = buildPreQuestTheory({
-      cycle: cycle({
-        homeworkId: "hw-math-a179d2a0",
-        subject: "math",
-        wordList: ["5 x 2", "5 x 5", "10 x 4"],
-      }),
-      patterns: [endingConfusion],
-      nowIso: "2026-05-01T12:00:00.000Z",
-    });
-
-    expect(theory.predictedPattern).toBe("content_fit_gap");
-    expect(theory.hypothesis).not.toContain("ending_confusion");
-    expect(theory.markdown).not.toContain("ending_confusion");
-    expect(theory.evidence).toEqual(["No confirmed diagnostic pattern yet."]);
-  });
-
-  it("still uses an in-domain pattern when one exists", () => {
-    const mathPattern: ErrorSignal = {
-      ...endingConfusion,
-      errorType: "equal_groups_miscount",
-      domain: "math",
-      exampleTargets: ["5 x 2"],
-    };
-    const theory = buildPreQuestTheory({
-      cycle: cycle({ subject: "math", wordList: ["5 x 2", "5 x 5"] }),
-      patterns: [endingConfusion, mathPattern],
-      nowIso: "2026-05-01T12:00:00.000Z",
-    });
-
-    expect(theory.predictedPattern).toBe("equal_groups_miscount");
-  });
 
   it("uses a content-fit theory when no confirmed pattern exists yet", () => {
     const theory = buildPreQuestTheory({
       cycle: cycle({ subject: "math", wordList: ["place value"] }),
-      patterns: [],
       nowIso: "2026-05-01T12:00:00.000Z",
     });
 
@@ -132,7 +68,6 @@ describe("homework cycle loop", () => {
       cycle: cycle({
         theory: buildPreQuestTheory({
           cycle: cycle(),
-          patterns: [endingConfusion],
           nowIso: "2026-05-01T12:00:00.000Z",
         }),
       }),
@@ -158,7 +93,6 @@ describe("homework cycle loop", () => {
   it("builds a boss theory from a failed quest measurement", () => {
     const pre = buildPreQuestTheory({
       cycle: cycle(),
-      patterns: [endingConfusion],
       nowIso: "2026-05-01T12:00:00.000Z",
     });
     const measurement = evaluateNodeIntervention({
@@ -172,7 +106,6 @@ describe("homework cycle loop", () => {
     const boss = buildBossTheory({
       previousTheory: pre,
       measurement,
-      patterns: [endingConfusion],
       subject: "spelling_test",
       nowIso: "2026-05-01T13:01:00.000Z",
     });

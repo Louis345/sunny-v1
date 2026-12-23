@@ -125,16 +125,6 @@ export type PsychologistChartPacket = {
     dueWords: string[];
   };
   diagnostics: {
-    strongPatterns: Array<{
-      id?: string;
-      type?: string;
-      summary?: string;
-      confidence?: number;
-    }>;
-    questThreshold: {
-      unlocked: boolean;
-      reason: string;
-    };
     calibrationSummary: string[];
     algorithmFeeds: Array<{
       id: string;
@@ -611,16 +601,6 @@ export function buildPsychologistChartPacket(input: ExperiencePlannerInput): Psy
       dueWords: targetWords(input),
     },
     diagnostics: {
-      strongPatterns: input.learningContext.diagnostics.strongPatterns.slice(0, 12).map((pattern) => ({
-        id: "id" in pattern ? String(pattern.id) : undefined,
-        type: "type" in pattern ? String(pattern.type) : undefined,
-        summary: "summary" in pattern ? String(pattern.summary) : undefined,
-        confidence: "confidence" in pattern && typeof pattern.confidence === "number" ? pattern.confidence : undefined,
-      })),
-      questThreshold: {
-        unlocked: input.learningContext.diagnostics.questThreshold.unlocked,
-        reason: input.learningContext.diagnostics.questThreshold.reason,
-      },
       calibrationSummary: input.calibrationSummary,
       algorithmFeeds: input.learningContext.algorithmFeeds,
     },

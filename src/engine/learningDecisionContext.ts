@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import type { ErrorSignal, QuestThreshold, WordEntry } from "../algorithms/types";
+import type { WordEntry } from "../algorithms/types";
 import type {
   AIContentCatalogItem,
   ActivityModelEntry,
@@ -13,8 +13,6 @@ import type {
   HomeworkCalibrationEntry,
   HomeworkCycle,
 } from "../context/schemas/homeworkCycle";
-import { evaluateQuestThreshold } from "./error-signals/questThreshold";
-import { scanChildErrorPatterns } from "./error-signals/patternDetector";
 import { resolveAttentionModel, type ResolvedAttentionModel } from "./attentionModel";
 import { getChildChart, type ChildChart } from "../profiles/childChart";
 import {
@@ -378,8 +376,6 @@ export type LearningDecisionContext = {
     dueWords: string[];
   };
   diagnostics: {
-    strongPatterns: ErrorSignal[];
-    questThreshold: QuestThreshold;
     calibrationJournal: LearningCalibrationEntry[];
   };
   contentCatalog: {
@@ -694,11 +690,6 @@ export function buildLearningDecisionContext(
   const cycles = readCycles(rootDir, childId);
   const cycle = currentCycle(profile, cycles);
   const pending = chart.homework.pending;
-  const patternResult = scanChildErrorPatterns(childId, { rootDir, now });
-  const questThreshold = evaluateQuestThreshold({
-    totalSessions: profile.sessionStats?.totalSessions ?? 0,
-    patterns: patternResult.patterns,
-  });
   const due = daysUntil(pending?.testDate, now);
   const homework = pending
     ? {
@@ -738,15 +729,11 @@ export function buildLearningDecisionContext(
       dueWords: dueWords(rootDir, childId, today(opts)),
     },
     diagnostics: {
-      strongPatterns: patternResult.patterns,
-      questThreshold,
       calibrationJournal,
     },
     contentCatalog: contentCatalogBuckets(chart.contentCatalog.items),
     algorithmFeeds: [
       { id: "spaced-repetition", status: "ready", summary: "Due words loaded from word_bank.json." },
-      { id: "error-pattern-detector", status: patternResult.patterns.length ? "ready" : "empty", summary: `${patternResult.patterns.length} strong pattern(s).` },
-      { id: "quest-threshold", status: questThreshold.unlocked ? "ready" : "empty", summary: questThreshold.reason },
       { id: "activity-affinity", status: Object.keys(profile.activityModel ?? {}).length ? "ready" : "empty", summary: "Child activity response model from profile." },
       { id: "attention-vitals", status: attention.status === "measured" ? "ready" : "empty", summary: `${attention.label} attention window from ${attention.source} (${Math.round(attention.confidence * 100)}% confidence).` },
       { id: "calibration-journal", status: calibrationJournal.length ? "ready" : "empty", summary: `${calibrationJournal.length} graded reality check(s).` },

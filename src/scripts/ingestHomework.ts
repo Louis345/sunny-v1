@@ -17,7 +17,6 @@ import { createFreshSM2Track } from "../context/schemas/wordBank";
 import { generateContentFingerprint, generateHomeworkId } from "../context/schemas/homeworkCycle";
 import type { HomeworkCycle, HomeworkTestDateSource } from "../context/schemas/homeworkCycle";
 import { runPsychologistSync } from "../agents/psychologist/sync";
-import { scanChildErrorPatterns } from "../engine/error-signals/patternDetector";
 import { buildPreQuestTheory } from "../engine/homeworkCycleLoop";
 import {
   buildHomeworkCarePlan,
@@ -2020,11 +2019,7 @@ export async function applyPlannedHomeworkIngest(args: PlannedHomeworkIngestArgs
     testDateConfirmed,
     returnTag,
   });
-  const patternResult = scanChildErrorPatterns(args.childId);
-  const theory = buildPreQuestTheory({
-    cycle: cycleStub,
-    patterns: patternResult.patterns,
-  });
+  const theory = buildPreQuestTheory({ cycle: cycleStub });
   cycleStub.assumptions = theory.markdown;
   cycleStub.theory = theory;
   fs.writeFileSync(path.join(cyclesDir, `${homeworkId}.json`), JSON.stringify(cycleStub, null, 2), "utf8");
@@ -2527,11 +2522,7 @@ async function runIngestHomeworkInternal(
     testDateConfirmed,
     returnTag,
   });
-  const patternResult = scanChildErrorPatterns(childId);
-  const theory = buildPreQuestTheory({
-    cycle: cycleStub,
-    patterns: patternResult.patterns,
-  });
+  const theory = buildPreQuestTheory({ cycle: cycleStub });
   cycleStub.assumptions = theory.markdown;
   cycleStub.theory = theory;
   console.log(`🔁 Cycle evidence captured → canonical cycle pending planner decision`);
