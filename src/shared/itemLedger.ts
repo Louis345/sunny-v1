@@ -50,6 +50,7 @@ export const LEDGER_ITEMS: readonly LedgerItem[] = [
   { id: "game:space-frogger", kind: "game", name: "Space Frogger", icon: "🐸", rarity: "epic", gameId: "space-frogger" },
   { id: "game:space-invaders", kind: "game", name: "Space Invaders", icon: "👾", rarity: "legendary", gameId: "space-invaders" },
   { id: "game:chess", kind: "game", name: "Chess", icon: "♟️", rarity: "legendary", gameId: "chess", prize: true, fullScreen: true },
+  { id: "game:sea-battle", kind: "game", name: "Sea Battle", icon: "⚓", rarity: "legendary", gameId: "sea-battle", prize: true, fullScreen: true },
   { id: "outfit:cat-ears", kind: "outfit", name: "Cat Ears", icon: "🐱", rarity: "common", wardrobeItemId: "cat-ears", price: 40 },
   { id: "outfit:royal-crown", kind: "outfit", name: "Royal Crown", icon: "👑", rarity: "common", wardrobeItemId: "royal-crown", price: 50 },
   { id: "outfit:star-halo", kind: "outfit", name: "Star Halo", icon: "✨", rarity: "rare", wardrobeItemId: "star-halo", price: 60 },

@@ -45,7 +45,7 @@ describe("the check right after a Classroom lesson", () => {
   });
 
   it("has no check for a skill with no different-way questions yet, instead of a pretend one", () => {
-    expect(proofCheck({ childId: "kid", skill: "rounding", lessonId: "b1", seen: new Set() })).toBeNull();
+    expect(proofCheck({ childId: "kid", skill: "elapsed-time", lessonId: "b1", seen: new Set() })).toBeNull();
   });
 });
 
@@ -117,5 +117,21 @@ describe("is the Classroom worth keeping?", () => {
     expect(text).toContain("9/10");
     expect(text).toContain("It worked");
     expect(text).toContain("Too early to say");
+  });
+});
+
+describe("rounding, asked a different way", () => {
+  it("six new questions, three of them different, with the right answers and none she has met", () => {
+    for (let n = 0; n < 200; n++) {
+      const items = proofCheck({ childId: `kid-${n}`, skill: "rounding", lessonId: "b1", seen: new Set() })!;
+      expect(items.map((i) => i.way)).toEqual(["same", "different", "same", "different", "same", "different"]);
+      expect(new Set(items.map((i) => i.prompt)).size).toBe(6);
+      const [smallest, half, moved] = items.filter((i) => i.way === "different").map((i) => ({ ...i, numbers: i.prompt.match(/\d+/g)!.map(Number) }));
+      const toTen = (x: number) => Math.floor((x + 5) / 10) * 10;
+      expect(toTen(smallest!.answer)).toBe(smallest!.numbers[0]);
+      expect(toTen(smallest!.answer - 1)).not.toBe(smallest!.numbers[0]);
+      expect(half!.answer * 2).toBe(half!.numbers[0]! + half!.numbers[1]!);
+      expect(Math.abs(toTen(moved!.numbers[0]!) - moved!.numbers[0]!)).toBe(moved!.answer);
+    }
   });
 });

@@ -278,7 +278,7 @@ describe("the intervention record (one per Classroom lesson)", () => {
       bonusId: "b1", runId: "r1", loop: 2, skill: "rounding", builtAt: "2026-01-06T16:00:00.000Z", status: "ready",
       misses: [{ question: "Round 45 to the nearest ten.", herAnswer: "40", kind: "drill" }],
       cause: "Rounds down every time.", approach: "Number line.",
-      testBefore: { checkpoint: "mastery-1", right: 5, total: 10, wordRight: 1, wordTotal: 4 },
+      testBefore: { checkpoint: "mastery-1", right: 5, total: 10, wordRight: 1, wordTotal: 4 }, version: 1, costUsd: 0,
     });
   });
 

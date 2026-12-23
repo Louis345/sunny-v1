@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, practiceAnswer, shouldPlayPrizeCeremony, starAction } from "../bonus/bonusFlow";
+import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doorAction, practiceAnswer, shouldPlayPrizeCeremony, starAction } from "../bonus/bonusFlow";
 
 const prize = { id: "game:chess", name: "Chess", previewVideo: "/bonus/curtain/prize/chess-demo.webm", poster: "/bonus/curtain/prize/chess-poster.jpg" };
 
@@ -24,6 +24,18 @@ describe("bonus flow", () => {
   it("keeps only digits", () => {
     expect(cleanAnswer(" $1,200 ")).toBe("1200");
     expect(cleanAnswer("abc")).toBe("");
+  });
+});
+
+describe("the six questions right after a Classroom lesson", () => {
+  const six = { enabled: true, phase: "check" as const, lessonCheck: true, checkpoint: "after-b1", skill: "rounding", items: [] };
+  it("come straight after the lesson, and an empty box is never an answer", () => {
+    expect(afterLessonStage(six)).toBe("check");
+    expect(canSubmitAnswer(six, " ")).toBe(false);
+    expect(canSubmitAnswer(six, "0")).toBe(true);
+  });
+  it("open even if she already took a check this session: they judge the lesson, not her day", () => {
+    expect(doorAction({ ...six, items: [{ id: "a", prompt: "p" }] } as never, { check: true } as never)).toBe("check");
   });
 });
 

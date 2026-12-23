@@ -28,7 +28,7 @@ function mountControls(keys: string): void {
 
 // CHESS-01: chess has no keyboard controls at all; she taps the board itself (a pointer event on the canvas), so
 // arrow keys on screen would be noise. It must still answer a tap, which this checks instead.
-const TAP_NATIVE: Record<string, string> = { chess: "public/games/chess/game.js" };
+const TAP_NATIVE: Record<string, string> = { chess: "public/games/chess/game.js", "sea-battle": "src/games/seaBattle.ts" };
 
 it("every reward game loads the shared tap controls", () => {
   for (const [gameId, game] of Object.entries(REWARD_GAMES)) {

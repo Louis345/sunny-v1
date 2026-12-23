@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bonusPhase, PRIZE_ID, prizeLocked, runCheckpoint, type BonusState, type CheckRecord } from "./bonusPhase";
+import { bonusPhase, PRIZES, prizeLocked, runCheckpoint, type BonusState, type CheckRecord } from "./bonusPhase";
 import { practiceOpen, testWait, type FinishedSet } from "./practiceLoop";
 import { startRetention } from "./retention";
 import { closeLoop } from "./tutorDoor";
@@ -26,7 +26,7 @@ const withBars = (bars: number): BonusState => ({
 });
 const won = (extra: Partial<BonusState> = {}): BonusState => ({
   childId: "child-a", skills: null, cycle: null, plan: null, bonuses: [], checks: [check("day0", "rounding")], run: 2,
-  prizes: { [PRIZE_ID]: { grantedAt: EVENING.toISOString(), ceremonyAt: EVENING.toISOString() } },
+  prizes: Object.fromEntries(PRIZES.map((id) => [id, { grantedAt: EVENING.toISOString(), ceremonyAt: EVENING.toISOString() }])),
   retention: [startRetention({ runId: "r1", skill: "rounding", control: "three-digit-subtraction", passedAt: EVENING.toISOString() })], ...extra,
 } as BonusState);
 

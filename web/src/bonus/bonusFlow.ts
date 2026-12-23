@@ -18,6 +18,10 @@ export type BonusView = {
   /** A prize granted late whose unlock ceremony has not played yet. */
   prizeCeremony?: boolean;
   prizeCeremonyId?: string;
+  /** The prize that late unlock is for; view.prize is already the next one. */
+  ceremonyPrize?: BonusView["prize"];
+  /** The six questions right after a Classroom lesson: they judge the lesson, and come before any practice. */
+  lessonCheck?: boolean;
   bonusId?: string;
   lessonUrl?: string;
   /** unlocked: she already owns this prize (it is won only by passing its test). wrapped (TUTOR-02): the meter is full and her test opens on a later day; the stage shows the prize wrapped. */
@@ -58,7 +62,7 @@ export function doorAction(view: BonusView | null, done: SessionDone): "check" |
   if (view.urgent) return done.check || done.lesson ? "none" : starAction(view);
   const leftPartway = view.phase === "check" && (view.answered?.length ?? 0) > 0;
   // Her challenge is the one thing left on a full road, so it never waits for another session (TUTOR-04).
-  if (view.phase === "check" && (leftPartway || !done.check || view.kind === "mastery")) return "check";
+  if (view.phase === "check" && (leftPartway || !done.check || view.kind === "mastery" || view.lessonCheck)) return "check";
   if (lessonOf(view) && !done.lesson) return "lesson";
   if (view.practice) return "practice";
   return view.phase === "building" ? "wait" : "none";
@@ -139,8 +143,8 @@ export function starAction(view: BonusView | null): "check" | "wait" | "lesson" 
 
 /** After a lesson's curtains (BONUS-02): straight into the transfer check when one is due, else the bonus rests. */
 export function afterLessonStage(view: BonusView | null): "check" | "hidden" {
-  // Only the urgent transfer check: an experiment check due after a lesson still waits for her next session.
-  return view?.enabled && view.phase === "check" && view.transferCheck && view.items ? "check" : "hidden";
+  // Only the checks that judge the lesson (urgent transfer, or the six questions): any other check waits for her next session.
+  return view?.enabled && view.phase === "check" && (view.transferCheck || view.lessonCheck) && view.items ? "check" : "hidden";
 }
 
 /** A prize granted late (its game was installed after her meter filled) plays its unlock once, on her board. */
@@ -150,7 +154,7 @@ export function shouldPlayPrizeCeremony(view: BonusView | null, at: { onBoard: b
 
 /** On the transfer check an empty ✓ is ignored (her first real try is the one that counts); the blind check is unchanged. */
 export function canSubmitAnswer(view: BonusView | null, answer: string): boolean {
-  return !(view?.transferCheck && !answer.trim());
+  return !((view?.transferCheck || view?.lessonCheck) && !answer.trim());
 }
 
 /** A lesson's bonus_answer message, as the practice record the server saves (BONUS-02); anything else is null. */

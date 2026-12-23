@@ -61,9 +61,27 @@ function twoParts(rand: Rand): Asked {
   return { prompt: `One rug is ${a} feet long and ${side} feet wide. Another rug is ${b} feet long and ${side} feet wide. How many square feet do the two rugs cover together?`, answer: a * side + b * side };
 }
 
-/** The skill asked in another way: the same idea, but multiplying the first two numbers in the question does not solve all three. */
+function smallestThatRounds(rand: Rand): Asked {
+  const ten = rand(12, 98) * 10;
+  return { prompt: `Rounded to the nearest ten, a number becomes ${ten}. What is the smallest whole number it could be?`, answer: ten - 5 };
+}
+
+function halfway(rand: Rand): Asked {
+  const low = rand(2, 9) * 100 + rand(0, 8) * 10;
+  return { prompt: `What number is exactly halfway between ${low} and ${low + 10}?`, answer: low + 5 };
+}
+
+function howFarItMoves(rand: Rand): Asked {
+  const ten = rand(12, 98) * 10;
+  const up = rand(0, 1) === 1;
+  const by = rand(1, 4);
+  return { prompt: `Round ${up ? ten - by : ten + by} to the nearest ten. How far did the number move?`, answer: by };
+}
+
+/** The skill asked in another way: the same idea, but the trick she can remember (multiply the two numbers, copy the tens) does not solve all three. */
 const DIFFERENT_WAYS: Partial<Record<BlindCheckSkill, ((rand: Rand) => Asked)[]>> = {
   "area-of-rectangles": [tileRows, missingSide, twoParts],
+  rounding: [smallestThatRounds, halfway, howFarItMoves],
 };
 
 /** A small seeded generator, so a check she left partway has the same questions after a restart. */

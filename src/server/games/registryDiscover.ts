@@ -59,6 +59,7 @@ export const GAME_META: Record<string, GameMetaEntry> = {
     defaultConfig: { duration_seconds: 180, level: 1 },
   },
   chess: { type: "reward", voiceEnabled: true },
+  "sea-battle": { type: "reward", voiceEnabled: true },
   asteroid: {
     type: "reward",
     voiceEnabled: true,

@@ -62,6 +62,8 @@ type Props = {
   onScreen?: (screen: TutorScreen | null) => void;
 };
 
+/** What the server says when a check ends; prize = the one a passed test won. */
+type CheckResult = { outcome?: unknown; unlocked?: unknown; owned?: unknown; prize?: BonusView["prize"] };
 type CheckProgress = { answered: number; total: number } | "sheet";
 
 export function BonusLayer({ childId, childName = "friend", companionName = "Sunny", sessionId = null, inHallway, doorAway = false, doorClaim, homeworkLocked = false, onCompanion, onDoorChange, onScreen }: Props) {
@@ -170,7 +172,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     if (claim.current) { log("prize", `[held] ${claim.current} door first`); return; } // it plays when she is next in her hallway
     claim.current = "tutor";
     ceremonyPlaying.current = true;
-    const data = curtainData({ ...view, meter: view.meter ? { ...view.meter, unlocked: true } : view.meter }, "unlock");
+    const data = curtainData({ ...view, prize: view.ceremonyPrize ?? view.prize, meter: view.meter ? { ...view.meter, unlocked: true } : view.meter }, "unlock");
     log("prize", `late-unlock ${view.prizeCeremonyId ?? ""}`);
     onCompanion({ moment: "unlock", prize: data.prizeName, filled: data.filled, total: data.total });
     void showCurtain(data)
@@ -269,7 +271,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
   // the stage shows: the win only when the server says the prize was granted (TUTOR-02); the cheer (every bar lit, no
   // lock opening) for a pass that wins no new prize; the prize with empty bars on not yet. Never a score. A pass does not
   // use up her one check: the door goes straight on to her next skill, whose first check opens its practice.
-  const afterCheck = useCallback(async (result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null) => {
+  const afterCheck = useCallback(async (result: CheckResult | null) => {
     const outcome = masteryCurtain(result?.outcome, result?.unlocked);
     const passed = outcome === "unlock" || outcome === "cheer";
     remember({ check: !passed });
@@ -278,12 +280,14 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     if (outcome && next) {
       const total = next.meter?.total || 3;
       const meter = passed ? { filled: total, total, unlocked: outcome === "cheer" && result?.owned === true } : next.meter;
-      const data = { ...curtainData({ ...next, meter }, outcome, true, "challenge"), home: true }; // what follows is her doors (or, on the win, Play)
+      // The prize she just won: by now the server's view is already on to the next one.
+      const prize = (passed && result?.prize) || next.prize;
+      const data = { ...curtainData({ ...next, prize, meter }, outcome, true, "challenge"), home: true }; // what follows is her doors (or, on the win, Play)
       log("mastery", `[${String(result?.outcome)}] granted=${result?.unlocked === true} owned=${data.owned} stage=${data.mode}`);
       setStage("curtain");
       onCompanion({ moment: outcome === "unlock" ? "unlock" : outcome === "cheer" ? "passed" : "not-yet", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
       await showCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [mastery] [curtain-failed]", error));
-      if (outcome === "unlock" && playPrize(next.prize?.id)) return; // she plays it at once
+      if (outcome === "unlock" && playPrize(prize?.id)) return; // she plays it at once
     }
     log("door", `[check-done] ${passed ? "mastery test passed" : outcome ? "mastery test finished; one check per session" : "check finished; one check per session"}`);
     toDoor();
@@ -522,13 +526,13 @@ function PracticeSet({ childId, onQuestion, onDone, onClosed }: { childId: strin
   );
 }
 
-function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; view: BonusView; onProgress: (progress: CheckProgress) => void; onDone: (result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null) => void }) {
+function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; view: BonusView; onProgress: (progress: CheckProgress) => void; onDone: (result: CheckResult | null) => void }) {
   const items = view.items ?? [];
   const done = useRef(new Set(view.answered ?? []));
   const [index, setIndex] = useState(() => Math.max(0, nextOpen(items, done.current, 0)));
   const [answer, setAnswer] = useState("");
   const [sending, setSending] = useState(false);
-  const [sheet, setSheet] = useState<{ rows: SheetRow[]; result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null } | null>(null);
+  const [sheet, setSheet] = useState<{ rows: SheetRow[]; result: CheckResult | null } | null>(null);
   const item = items[index];
   // TUTOR-05: when her chart asks for it, the narrator (ElevenLabs, never a browser voice) reads each question to her.
   const heard = useRef(new Set<string>());
@@ -567,7 +571,7 @@ function BlindCheck({ childId, view, onProgress, onDone }: { childId: string; vi
     if (!item || sending || !canSubmitAnswer(view, answer)) return;
     setSending(true);
     let finished = false;
-    let result: { outcome?: unknown; unlocked?: unknown; owned?: unknown } | null = null;
+    let result: CheckResult | null = null;
     try {
       const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/answer`, {
         method: "POST", headers: { "content-type": "application/json" },

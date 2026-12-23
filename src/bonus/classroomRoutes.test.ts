@@ -154,6 +154,13 @@ describe("the Classroom lesson after a not-yet (TUTOR-02 part 3), at the routes"
     expect(finished.body).toMatchObject({ before: { filled: 4 }, meter: { filled: 5, wrapped: true } });
     expect(ctx.state().interventions![0]).toMatchObject({ status: "finished", ownScore: { right: 2, total: 2 } });
 
+    // The six questions right after the lesson come next, before any practice or test (owner, 2026-12-23).
+    expect(await ctx.view()).toMatchObject({ phase: "check", lessonCheck: true, checkpoint: "after-b1", practice: false });
+    expect((await ctx.post("/api/bonus/child-a/set")).status).toBe(409);
+    for (const item of ctx.state().interventions![0]!.proof!.items) {
+      expect((await ctx.post("/api/bonus/child-a/answer", { checkpoint: "after-b1", skill: "rounding", itemId: item.id, response: String(item.answer) })).status).toBe(200);
+    }
+
     // The next test on the skill fills the record by id and score, with what happened in between.
     ctx.clock.now = day(1);
     expect((await ctx.take(true)).outcome).toBe("passed");

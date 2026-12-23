@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BLIND_CHECKPOINTS, generateBlindCheck } from "./blindCheck";
-import { bonusPhase, PRIZE_ID, type BonusState, type CheckRecord } from "./bonusPhase";
+import { bonusPhase, PRIZES, type BonusState, type CheckRecord } from "./bonusPhase";
 import { gameAudit, gameSkillOf } from "./gameAudit";
 import { openSet, practiceOpen } from "./practiceLoop";
 import { retentionDue, startRetention, upgradeBonusState } from "./retention";
@@ -19,7 +19,7 @@ const check = (skill: CheckRecord["skill"], checkpoint: CheckRecord["checkpoint"
 const won = (extra: Partial<BonusState> = {}): BonusState => ({
   childId: "child-b", skills: null, cycle: null, plan: null, bonuses: [], run: 2,
   checks: [check("elapsed-time", "day0", 2), check("elapsed-time", "mastery-1", 10, PASS.toISOString())],
-  prizes: { [PRIZE_ID]: { grantedAt: PASS.toISOString(), ceremonyAt: PASS.toISOString() } },
+  prizes: Object.fromEntries(PRIZES.map((id) => [id, { grantedAt: PASS.toISOString(), ceremonyAt: PASS.toISOString() }])),
   retention: [startRetention({ runId: "r1", skill: "elapsed-time", passedAt: PASS.toISOString() })],
   loops: [{ runId: "r1", skill: "elapsed-time", loop: 1, why: "w", startedAt: at(-5).toISOString(), endedAt: PASS.toISOString(), outcome: "passed", test: { checkpoint: "mastery-1", right: 10, total: 10, nearRight: 6, nearTotal: 6, farRight: 4, farTotal: 4 }, bets: [], items: [] }] as unknown as BonusState["loops"],
   ...extra,

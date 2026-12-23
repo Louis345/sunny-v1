@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bonusPhase, bonusSkills, PRIZE_ID, type BonusState, type CheckRecord } from "./bonusPhase";
+import { bonusPhase, bonusSkills, PRIZES, type BonusState, type CheckRecord } from "./bonusPhase";
 import { answerSet, openSet, practiceOpen } from "./practiceLoop";
 import { retentionDue, startRetention } from "./retention";
 import { checkPrompts, closeLoop, renderTutorDoorReport, tutorDoorReport, tutorMenu, withPick } from "./tutorDoor";
@@ -21,7 +21,7 @@ const check = (skill: CheckRecord["skill"], checkpoint: CheckRecord["checkpoint"
 const teaching = (): BonusState => ({
   childId: "child-a",
   skills: { taught: "rounding", control: "three-digit-subtraction", why: "w", pickedAt: at(-10).toISOString() },
-  cycle: { childId: "child-a", taughtSkill: "rounding", controlSkill: "three-digit-subtraction", plannedBonuses: 3, prizeId: PRIZE_ID, startedAt: at(-10).toISOString(), finished: [{ bonusId: "b1", finishedAt: at(-10).toISOString(), score: { right: 1, total: 4 } }] },
+  cycle: { childId: "child-a", taughtSkill: "rounding", controlSkill: "three-digit-subtraction", plannedBonuses: 3, prizeId: PRIZES[0], startedAt: at(-10).toISOString(), finished: [{ bonusId: "b1", finishedAt: at(-10).toISOString(), score: { right: 1, total: 4 } }] },
   plan: { plannedBonuses: 3, spacingDays: [0, 30, 60], why: "w", expectedScore: 5, decidedAt: at(-10).toISOString() },
   checks: [check("rounding", "day0"), check("three-digit-subtraction", "day0")],
   bonuses: [{ bonusId: "b1", builtAt: at(-10).toISOString(), startedAt: at(-10).toISOString(), finishedAt: at(-10).toISOString(), costUsd: 1 }],
@@ -30,7 +30,7 @@ const teaching = (): BonusState => ({
 const won = (extra: Partial<BonusState> = {}): BonusState => ({
   childId: "child-b", skills: null, cycle: null, plan: null, bonuses: [], run: 2,
   checks: [check("elapsed-time", "day0"), check("area-of-rectangles", "day0", 0), check("elapsed-time", "mastery-1", 10, PASS.toISOString())],
-  prizes: { [PRIZE_ID]: { grantedAt: PASS.toISOString(), ceremonyAt: PASS.toISOString() } },
+  prizes: Object.fromEntries(PRIZES.map((id) => [id, { grantedAt: PASS.toISOString(), ceremonyAt: PASS.toISOString() }])),
   retention: [startRetention({ runId: "r1", skill: "elapsed-time", control: "area-of-rectangles", passedAt: PASS.toISOString() })],
   ...extra,
 });

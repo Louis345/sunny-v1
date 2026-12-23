@@ -281,9 +281,9 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
       expect(due.items).toHaveLength(10);
       const result = await ctx.takeTest(childId, due);
       expect(result.body).toMatchObject({ finished: true, outcome: "passed", unlocked: true });
-      // After the pass (TUTOR-04): the prize is won, so the door sleeps and practice is closed until there is a new one.
+      // After the pass: the prize is won and her road starts again toward the next one (2026-12-23), with a new skill.
       const after = await ctx.view(childId);
-      expect(after).toMatchObject({ practice: false, meter: { filled: 0, total: 5, unlocked: true, wrapped: false }, door: { state: "sleeping" } });
+      expect(after).toMatchObject({ prize: { id: "game:sea-battle" }, meter: { filled: 0, total: 5, unlocked: false, wrapped: false } });
       expect((await ctx.post(`/api/bonus/${childId}/set`)).status).toBe(409);
     }
     expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1 + 1);

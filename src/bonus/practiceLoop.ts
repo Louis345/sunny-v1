@@ -2,6 +2,7 @@ import { BLIND_CHECKPOINTS, generateBlindCheck, gradeBlindAnswer, practiceDraft,
 import { bonusSkills, openLesson, prizeLocked, runCheckpoint, runId, taken, type BonusState, setLightsBar } from "./bonusPhase";
 export { BAR_RIGHT } from "./bonusPhase";
 import { REVIEW_PLACES, REVIEW_TYPES, retentionDue, reviewDue, settleReview, type ReviewRow } from "./retention";
+import { lessonCheckOpen } from "./classroomLesson";
 import { checkPrompts, currentLoop, missedPrompts, notYets } from "./tutorDoor";
 
 /**
@@ -118,7 +119,8 @@ export function practiceOpen(state: BonusState, now?: Date): boolean {
 function ordinaryPracticeOpen(state: BonusState, now?: Date): boolean {
   const skills = bonusSkills(state);
   if (prizeLocked(state) || loopBars(state, now).filled >= METER_BARS) return false;
-  return Boolean(skills && !state.focus && !state.partial && taken(state, runCheckpoint("day0", runId(state)), skills.taught));
+  // The six questions after a Classroom lesson come first: practice in between would hide whether the lesson taught it.
+  return Boolean(skills && !state.focus && !state.partial && !lessonCheckOpen(state) && taken(state, runCheckpoint("day0", runId(state)), skills.taught));
 }
 
 /**
@@ -140,7 +142,7 @@ export function reviewVisit(state: BonusState, now?: Date): boolean {
 }
 
 /** Everything a practice question on this skill avoids: her checks on it, all earlier practice, and (first run) the day 0/7/14/30 pools still to come. */
-function metPrompts(state: BonusState, skill: BlindCheckSkill): Set<string> {
+export function metPrompts(state: BonusState, skill: BlindCheckSkill): Set<string> {
   const met = new Set<string>([...(practiceOf(state).prompts[skill] ?? []), ...checkPrompts(state, skill)]);
   if (runId(state) === "r1" && skill === bonusSkills(state)?.taught) {
     for (const checkpoint of BLIND_CHECKPOINTS) for (const item of generateBlindCheck({ childId: state.childId, skill, checkpoint }).items) met.add(item.prompt);

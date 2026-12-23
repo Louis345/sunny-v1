@@ -117,7 +117,7 @@ export const MASTERY_FACTS = [
   "- The test is 10 new items on this skill written by code, 6 drill and 4 word problems. You do not see them before she takes it.",
   "- She passes with at least 8 of 10, including at least 3 of the 4 word problems.",
   "- If it is not yet a pass, her bars reset, the prize stays in sight, and you plan again. You get each question she missed with the answer she gave (yourMasteryTests); code does not show her those questions again. In that new meter, practice sets light 4 of the 5 bars and one bar waits for a finished lesson of yours. After 3 plans on one skill you pick a different skill.",
-  "- After a not-yet, a lesson of yours can run in the Classroom: her companion teaches it at a chalkboard, from a script of yours (the technical facts below say whether this lesson is one). Each Classroom lesson leaves a record (yourClassroomLessons): what she missed, what you wrote was behind it, how you taught it, the test before and the next test after, the practice sets and other lessons between those two tests, and, once that run is passed, her checks 30 and 60 days after the pass. \"unknown\" means not observed yet. A better score after a lesson is a sign, not proof: the practice in between can help too.",
+  "- After a very low first check, or a not-yet, a lesson of yours can run in the Classroom: her companion stands at a chalkboard and a narrator reads your script (the technical facts below say whether this lesson is one). Each Classroom lesson leaves a record (yourClassroomLessons): what she missed, what you wrote was behind it, how you taught it, the test before, 6 questions right after it (3 asked the way her checks ask, 3 in a different way) and what they say about the lesson, the next test after, the practice sets and other lessons between those two tests, and, once that run is passed, her checks 30 and 60 days after the pass. \"unknown\" means not observed yet. A better score after a lesson is a sign, not proof: the practice in between can help too.",
   "- After a pass, you pick her next skill and a new meter starts. The passed skill comes back as 3 review questions inside her practice sets after about 3, 7 and 14 days, and code checks it in full 30 and 60 days after the pass. Passing both marks it mastered; a miss starts its reviews again, and it is back on your menu.",
 ].join("\n");
 
@@ -171,7 +171,7 @@ function trimmed(value: unknown): unknown {
 }
 
 export type Day0Summary = { right: number; total: number; nearRight: number; nearTotal: number; farRight: number; farTotal: number };
-export type OwnBonusHistory = { bonusId: string; bet: { plan: string; why: string; expectedScore: number }; finished: boolean; ownScore?: { right: number; total: number } };
+export type OwnBonusHistory = { bonusId: string; bet?: { plan: string; why: string; expectedScore: number }; finished: boolean; ownScore?: { right: number; total: number } };
 
 const CHART_KEYS = ["identity", "demographics", "childVoice", "teachingNotes", "learningProfile", "learningHistory", "factBank", "attention", "latestAttentionVitals", "learningCycle"] as const;
 const FOLDER_BUDGET = 70000;
