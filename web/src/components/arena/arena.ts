@@ -104,6 +104,8 @@ export type ArenaOptions = {
   /** She tapped the house: leave without a result. */
   onLeave(): void;
   note(text: string): void;
+  /** Her stars have decided it: called once, before the closing words and the crown, so leaving then loses nothing. */
+  decided(result: ShowResult): void;
   /** One step of the show for the kiosk's own log. */
   step(step: string, fields?: Record<string, string | number | boolean | undefined>): void;
 };
@@ -344,9 +346,13 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   sideEl(winner).classList.add("won"); drawScreen("👑", actors[winner].who.name);
   burst(spots[winner].clone().setY(1.6), 0xffd23f, 200); burst(spots[winner].clone().setY(1.6), 0xffffff, 120);
   options.note(`${actors[winner].who.name} won ${stars[winner]} to ${stars[loser]}.`);
-  if (show.closing) {
-    const [lost, won] = await Promise.all([
-      lineFor(loser, "lost", { stars: { mine: stars[loser], theirs: stars[winner] } }), lineFor(winner, "won", { stars: { mine: stars[winner], theirs: stars[loser] } })]);
+  const result: ShowResult = { winner, stars, rounds, seconds: Math.round((performance.now() - showFrom) / 1000) };
+  // Their closing words are asked for first: once the verdict is saved, the server says who her companion is anew.
+  const closing = show.closing ? await Promise.all([
+      lineFor(loser, "lost", { stars: { mine: stars[loser], theirs: stars[winner] } }), lineFor(winner, "won", { stars: { mine: stars[winner], theirs: stars[loser] } })]) : null;
+  options.decided(result);
+  if (closing) {
+    const [lost, won] = closing;
     await speak(loser, lost); play(actors[loser], "wave"); await wait(1.4);
     // She becomes light and goes to be with the other companions for now.
     burst(spots[loser].clone().setY(1.3), actors[loser].who.color, 160);
@@ -361,5 +367,5 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   disposed = true; clearInterval(hiddenTimer); renderer.setAnimationLoop(null);
   (el<HTMLVideoElement>(".ar-judge video").srcObject as MediaStream | null)?.getTracks().forEach((track) => track.stop());
   renderer.dispose(); composer.dispose();
-  return { winner, stars, rounds, seconds: Math.round((performance.now() - showFrom) / 1000) };
+  return result;
 }

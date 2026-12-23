@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BoardHomeButton } from "./components/BoardHomeButton";
 import { NeonPickerStage } from "./components/neon/NeonPickerStage";
 import { asContestant, boardUrlFromFaceOff, verdictBody, type FaceOffOffer } from "./components/arena/faceOffEntry";
-import type { Contestant } from "./components/arena/contract";
+import type { Contestant, ShowResult } from "./components/arena/contract";
 import { sttChildName, useDeepgramVideoCallStt } from "./hooks/useDeepgramVideoCallStt";
 
 /** Longest the microphone waits for her question before she may type it. */
@@ -31,7 +31,10 @@ export function FaceOffPage() {
     fetch(`/api/child-experience/${encodeURIComponent(childId)}/face-off/step`, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step: name, ...fields }) })
       .catch((error: unknown) => console.warn(` 🎮 [face-off] [step] [not-sent] step=${name}`, error));
   }, [childId]);
-  const leave = useCallback((why: string) => { log("leave", `child=${childId} why=${why}`); step("left", { why, round: lastRound.current }); window.location.assign(boardUrl); }, [boardUrl, childId, step]);
+  const gone = useRef(false);
+  const left = useCallback((why: string) => { if (gone.current) return; gone.current = true; step("left", { why, round: lastRound.current }); }, [step]);
+  useEffect(() => { const closed = () => left("page_closed"); window.addEventListener("pagehide", closed); return () => window.removeEventListener("pagehide", closed); }, [left]);
+  const leave = useCallback((why: string) => { log("leave", `child=${childId} why=${why}`); left(why); window.location.assign(boardUrl); }, [boardUrl, childId, left]);
 
   useEffect(() => {
     if (!childId) { leave("no_child"); return; }
@@ -68,17 +71,27 @@ export function FaceOffPage() {
     started.current = true; setPhase("arena");
     const current = asContestant(offer.current, 0);
     log("start", `child=${childId} current=${current.id} challenger=${challenger.id}`); step("started", { current: current.id, challenger: challenger.id });
+    // Saved the moment her stars decide it. The same verdict sent twice is one record, so a failed save is tried once more at the end.
+    const save = async (result: ShowResult): Promise<boolean> => {
+      const verdict = verdictBody({ offerId: offer.offerId, currentId: current.id, challengerId: challenger.id }, result);
+      try {
+        const response = await fetch(`/api/child-experience/${encodeURIComponent(childId)}/face-off`, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(verdict) });
+        const saved = await response.json().catch(() => null) as { ok?: boolean; changed?: boolean; reason?: string } | null;
+        log("result", `child=${childId} winner=${verdict.winnerId} saved=${Boolean(saved?.ok)} changed=${Boolean(saved?.changed)} reason=${saved?.reason ?? "none"}`);
+        return Boolean(saved?.ok);
+      } catch (error) { console.error(" 🎮 [face-off] [result] [not-sent]", error); return false; }
+    };
+    let saving: Promise<boolean> | null = null;
+    const decided = (result: ShowResult) => {
+      step("crowned", { winner: result.winner === "L" ? current.id : challenger.id, stars: `${result.stars.L}-${result.stars.R}`, seconds: result.seconds });
+      saving = save(result);
+    };
     import("./components/arena/arena")
       .then(({ runArenaShow }) => runArenaShow(arenaHost.current!, { childId, left: current, right: challenger, showId: "swap-tryout", skinId: "neon-night", captions,
-        listen, step, onLeave: () => leave("house"), note: (text) => log("note", text) }))
+        listen, step, decided, onLeave: () => leave("house"), note: (text) => log("note", text) }))
       .then(async (result) => {
-        const verdict = verdictBody({ offerId: offer.offerId, currentId: current.id, challengerId: challenger.id }, result), winnerId = verdict.winnerId;
-        step("crowned", { winner: winnerId, stars: `${verdict.stars.current}-${verdict.stars.challenger}`, seconds: verdict.seconds });
-        const response = await fetch(`/api/child-experience/${encodeURIComponent(childId)}/face-off`, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(verdict) });
-        const saved = await response.json().catch(() => null) as { ok?: boolean; changed?: boolean; reason?: string } | null;
-        log("result", `child=${childId} winner=${winnerId} saved=${Boolean(saved?.ok)} changed=${Boolean(saved?.changed)} reason=${saved?.reason ?? "none"}`);
-        leave(saved?.ok ? "verdict_recorded" : "verdict_not_recorded");
+        const saved = (saving && await saving) || await save(result);
+        leave(saved ? "verdict_recorded" : "verdict_not_recorded");
       })
       .catch((error: unknown) => { console.error(" 🎮 [face-off] [show] [failed]", error); step("failed", { why: error instanceof Error ? error.message : "unknown" }); leave("show_failed"); });
   }, [offer, childId, captions, leave, listen, step]);
