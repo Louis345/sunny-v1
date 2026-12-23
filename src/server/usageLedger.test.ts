@@ -27,6 +27,7 @@ it("prices a call from the dated table and never guesses an unknown model", () =
   expect(claudeCostUsd("claude-sonnet-4-5", usage(1_000_000, 100_000, 1_000_000, 1_000_000))).toBeCloseTo(3 + 1.5 + 0.3 + 3.75, 6);
   expect(claudeCostUsd("claude-sonnet-4-5-20250929", usage(1_000_000, 0))).toBeCloseTo(3, 6);
   expect(claudeCostUsd("claude-opus-5-5", usage(0, 0, 1_000_000))).toBeCloseTo(0.2, 6);
+  expect(claudeCostUsd("claude-opus-5-6", usage(1_000_000, 100_000, 1_000_000, 1_000_000))).toBeCloseTo(4 + 2 + 0.2 + 5, 6);
   expect(claudeCostUsd("claude-imaginary-9", usage(10, 10))).toBeNull();
   expect(AI_PRICE_TABLE_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });

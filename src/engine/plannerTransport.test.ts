@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import {expect,it,vi} from 'vitest';
 import {requestPlannerMessage,readPlannerToolReceipt,plannerTransportPolicy} from './plannerTransport';
 const params={model:'claude-opus-5-5',max_tokens:6000,messages:[{role:'user' as const,content:'fixture'}],tools:[{name:'submit',input_schema:{type:'object' as const}}],tool_choice:{type:'tool' as const,name:'submit'}};
-it.each(['claude-opus-5-5','claude-sonnet-5-5','claude-fable-5-1'])('streams %s with an explicit reasoning budget and no automatic retry',async(model)=>{
+it.each(['claude-opus-5-6','claude-opus-5-5','claude-sonnet-5-5','claude-fable-5-1'])('streams %s with an explicit reasoning budget and no automatic retry',async(model)=>{
  const message={stop_reason:'tool_use',content:[{type:'tool_use',name:'submit',input:{ok:true}}]};
  const finalMessage=vi.fn(async()=>message),stream=vi.fn((_args:unknown,_options?:unknown)=>({finalMessage})),create=vi.fn();
  expect(await requestPlannerMessage({messages:{stream,create}} as never,{...params,model})).toBe(message);

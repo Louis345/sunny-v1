@@ -1,4 +1,5 @@
 import {describe,it,expect,vi,afterEach} from 'vitest';
+import type Anthropic from '@anthropic-ai/sdk';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import * as canvas from './adventureBoardCanvas';
 // The Creator placed portals without seeing their size, and code rejected the overlap.
@@ -83,7 +84,6 @@ describe('the map artist can see its work',()=>{
   const result=await run();
   expect((canvas as any).renderBoardPreview).toHaveBeenCalledTimes(2);
   expect(stream).toHaveBeenCalledTimes(3);
-  expect(requests(stream)[2].tool_choice).toEqual({type:'tool',name:'submit_board'});
   expect(positionsOf(result.plan.boardDefinition)).toEqual(placed);
  });
 
@@ -165,10 +165,28 @@ describe('the map artist can see its work',()=>{
   const {stream,run}=design(call=>call<3?['preview_board',{whatISee:'Looking.',...composition}]:['submit_board',{whatISee:'One last nudge.',pattern:'two-lane fork',rationale:'Done.',portals:[{id:'end',...moved}]}]);
   const result=await run();
   const last=requests(stream)[2];
-  expect(last.tools).toHaveLength(1);
-  expect(last.tools[0].name).toBe('submit_board');
-  expect(last.tools[0].input_schema.properties).not.toHaveProperty('composition');
+  const told=JSON.stringify(last.messages.at(-1));
+  expect(told).toContain('This was your last look');expect(told).toContain('name only what changes');
   expect(result.plan.boardDefinition!.portals.find(portal=>portal.id==='end')!.position).toEqual(moved);
+ });
+
+ // 2026-12-23 model comparison: the last turn offered a different tool list, and Claude Opus 5.6 answers
+ // a changed list with a 400 because its earlier thinking is bound to the first one. The map lost its last touch.
+ it('offers the same tools on every turn, so a model that thinks between turns can finish its map',async()=>{
+  const {stream,run}=design(call=>call<3?['preview_board',{whatISee:'Looking.',...composition}]:['submit_board',{whatISee:'Ready.',pattern:'two-lane fork',rationale:'Done.'}]);
+  await run();
+  const sent=requests(stream).map(request=>request.tools as Anthropic.Messages.Tool[]);
+  expect(sent).toHaveLength(3);
+  expect(sent[1]).toEqual(sent[0]);expect(sent[2]).toEqual(sent[0]);
+ });
+
+ it('draws with Claude Opus 5.6 unless told otherwise, and lets it choose its tool',async()=>{
+  vi.stubEnv('SUNNY_ARCHITECT_MODEL',undefined);
+  try{
+   const {stream,run}=design([['submit_board',{whatISee:'Placed.',...composition,rationale:'Once.'}]]);
+   await run();
+   expect(requests(stream)[0]).toMatchObject({model:'claude-opus-5-6',tool_choice:{type:'auto'}});
+  }finally{vi.unstubAllEnvs();}
  });
 
  // 2026-10-14: each artist call read about 40,000 tokens, mostly the teacher's full plan and
