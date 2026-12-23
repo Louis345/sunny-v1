@@ -14,7 +14,7 @@ import { loadCompanionVrm } from "../../utils/loadCompanionVrm";
 import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRetarget";
 import { createArenaFloor } from "./arenaFloor";
 import { askHer } from "./herQuestion";
-import { playShow, type ArenaApi, type ArenaEvent, type ArenaShow, type ArenaSkin, type Contestant, type RoundMoment, type ShowResult, type SideId } from "./contract";
+import { playShow, type ArenaApi, type ArenaEvent, type ArenaShow, type ArenaSkin, type Contestant, type RoundMoment, type RoundRecord, type ShowResult, type SideId } from "./contract";
 import { faceOffLine, playLine, type Line } from "./voices";
 
 const found = <T extends { id: string }>(modules: Record<string, unknown>) => new Map(Object.values(modules).map((value) => [(value as T).id, value as T]));
@@ -104,6 +104,8 @@ export type ArenaOptions = {
   /** She tapped the house: leave without a result. */
   onLeave(): void;
   note(text: string): void;
+  /** One step of the show for the kiosk's own log. */
+  step(step: string, fields?: Record<string, string | number | boolean | undefined>): void;
 };
 
 export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Promise<ShowResult> {
@@ -211,7 +213,8 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   // turns to the one who is; the light is on the one who has the floor.
   const talkFloor = createArenaFloor();
   talkFloor.onChange((holder) => { actors.L.facing = holder === "R" ? 0.95 : 0.28; actors.R.facing = holder === "L" ? -0.95 : -0.28; });
-  let disposed = false, last = performance.now(), lastFrameAt = performance.now(), nod = 0;
+  let disposed = false, last = performance.now(), lastFrameAt = performance.now(), nod = 0, frames = 0, askedHow: string | undefined;
+  const rounds: RoundRecord[] = [], showFrom = performance.now(); let roundFrom = showFrom;
   const dummy = new THREE.Object3D();
   const frameStep = () => {
     if (disposed) return;
@@ -239,7 +242,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
       const a = corners[0].clone().project(camera), b = corners[1].clone().project(camera);
       Object.assign(iframe.style, { left: `${((a.x + 1) / 2) * w}px`, top: `${((1 - a.y) / 2) * h}px`, width: `${((b.x - a.x) / 2) * w}px`, height: `${((a.y - b.y) / 2) * h}px` });
     }
-    composer.render();
+    composer.render(); frames += 1;
   };
   renderer.setAnimationLoop(frameStep);
   const hiddenTimer = setInterval(() => { if (performance.now() - lastFrameAt > 200) frameStep(); }, 50); // a hidden tab draws no frames
@@ -285,7 +288,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
       const timeout = setTimeout(() => finish(null), (seconds + 20) * 1000); // a page that never reports: she judges instead
       window.addEventListener("message", onMessage); iframe.src = `${url}?${query}`; iframe.style.display = "block";
     }),
-    ask: () => talkFloor.take("her", () => askHer(el(".ar-ask"), options.listen)),
+    ask: () => talkFloor.take("her", () => askHer(el(".ar-ask"), options.listen, (how) => { askedHow = how; })),
     wait,
   };
 
@@ -317,11 +320,16 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   const stars = await playShow(show, EVENTS, {
     api, judge, pick: { her: pickCard, chance: drawMystery },
     begin: async (event, chosenBy) => {
-      log("event", `start id=${event.id} kind=${event.kind} chosenBy=${chosenBy}`);
+      log("event", `start id=${event.id} kind=${event.kind} chosenBy=${chosenBy}`); options.step("picked", { round: event.id, chosenBy });
+      frames = 0; roundFrom = performance.now(); askedHow = undefined;
       options.note(`${event.name}, chosen by ${chosenBy}. (${event.serves})`);
       drawScreen(event.id === show.finale ? `${event.icon}❓` : event.icon, event.name); await wait(1.2);
     },
-    skipped: (event) => { caption("", ""); log("event", `skipped id=${event.id} reason=could_not_be_held`); },
+    ended: (round) => {
+      rounds.push(round); caption("", "");
+      if (!round.held) log("event", `skipped id=${round.id} reason=could_not_be_held`);
+      options.step("round", { id: round.id, chosenBy: round.chosenBy, held: round.held, star: round.star && actors[round.star].who.id, decidedBy: round.decidedBy, seconds: round.seconds, fps: frames / Math.max(1, (performance.now() - roundFrom) / 1000), asked: askedHow });
+    },
     star: async (winner, now, event, decidedBy) => {
       caption("", ""); sideEl(winner).querySelectorAll(".ar-stars i").forEach((star, index) => star.classList.toggle("on", index < now[winner]));
       api.act(winner, "surprise_jump"); burst(spots[winner].clone().setY(1.4), 0xffd23f, 120); nod = 2;
@@ -331,7 +339,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     finale: async () => { drawScreen("💛", ""); await fireworks(4); await speak("L", await lineFor("L", "invite")); },
   });
   // A tie is hers to break: she gives one last star.
-  if (stars.L === stars.R) { drawScreen("⭐", ""); const last = await judge(); stars[last] += 1; sideEl(last).querySelectorAll(".ar-stars i").forEach((star, index) => star.classList.toggle("on", index < stars[last])); }
+  if (stars.L === stars.R) { drawScreen("⭐", ""); const last = await judge(); stars[last] += 1; rounds.push({ id: "tie-break", chosenBy: "the show", held: true, star: last, decidedBy: "her", seconds: 0 }); sideEl(last).querySelectorAll(".ar-stars i").forEach((star, index) => star.classList.toggle("on", index < stars[last])); }
   const winner: SideId = stars.L > stars.R ? "L" : "R", loser = other(winner);
   sideEl(winner).classList.add("won"); drawScreen("👑", actors[winner].who.name);
   burst(spots[winner].clone().setY(1.6), 0xffd23f, 200); burst(spots[winner].clone().setY(1.6), 0xffffff, 120);
@@ -353,5 +361,5 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   disposed = true; clearInterval(hiddenTimer); renderer.setAnimationLoop(null);
   (el<HTMLVideoElement>(".ar-judge video").srcObject as MediaStream | null)?.getTracks().forEach((track) => track.stop());
   renderer.dispose(); composer.dispose();
-  return { winner, stars };
+  return { winner, stars, rounds, seconds: Math.round((performance.now() - showFrom) / 1000) };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { playShow, resolveShowSlot, runEvent, type ArenaApi, type ArenaEvent, type ArenaShow } from "../components/arena/contract";
-import { asContestant, boardUrlFromFaceOff, faceOffUrl, hallwayMayAskForFaceOff } from "../components/arena/faceOffEntry";
+import { asContestant, boardUrlFromFaceOff, faceOffUrl, hallwayMayAskForFaceOff, verdictBody } from "../components/arena/faceOffEntry";
 
 /**
  * The Arena's contract (companion swap). A round can only act through ArenaApi, and rounds, shows and looks are data
@@ -81,7 +81,7 @@ describe("every round, then her questions, until five stars", () => {
     const begun: string[] = [], arena = api({ show: vi.fn(async () => null), ...over }); let given = 0;
     const judge = vi.fn(async () => (stars[given++] ?? "L") as "L" | "R");
     const pick = { her: vi.fn(async (pool: ArenaEvent[]) => pool[0]), chance: vi.fn(async (pool: ArenaEvent[]) => pool[0]) };
-    return { begun, arena, judge, pick, hooks: { api: arena, pick, judge, begin: async (event: ArenaEvent) => { begun.push(event.id); }, star: vi.fn(async () => {}), skipped: vi.fn(), finale: vi.fn(async () => {}) } };
+    return { begun, arena, judge, pick, hooks: { api: arena, pick, judge, begin: async (event: ArenaEvent) => { begun.push(event.id); }, star: vi.fn(async () => {}), ended: vi.fn(), finale: vi.fn(async () => {}) } };
   };
 
   it("plays all five rounds once, then asks until one has five", async () => {
@@ -111,6 +111,24 @@ describe("every round, then her questions, until five stars", () => {
   it("ends when she has no more to ask", async () => {
     const run = stage("LLRLRR", { ask: vi.fn(async () => "").mockResolvedValueOnce("What do I love?") });
     expect(await playShow(show, events, run.hooks)).toEqual({ L: 3, R: 3 });
+  });
+
+  // 2026-12-22: only the final stars were kept, so nobody could see afterwards which round won it or what she asked.
+  it("every round is reported once, with who chose it, who got the star and her own question", async () => {
+    const run = stage("LRLRLRR", { ask: vi.fn(async () => "").mockResolvedValueOnce("What do I love?") });
+    await playShow(show, events, run.hooks);
+    const ended = vi.mocked(run.hooks.ended).mock.calls.map(([round]) => round);
+    expect(ended).toHaveLength(7);
+    expect(ended[0]).toMatchObject({ id: "why-pick-me", chosenBy: "the show", held: true, star: "L", decidedBy: "her", seconds: expect.any(Number) });
+    expect(ended[2]).toMatchObject({ chosenBy: "her" });
+    expect(ended[5]).toMatchObject({ id: "who-knows-me", question: "What do I love?", star: "R" });
+    expect(ended[6]).toMatchObject({ id: "who-knows-me", held: false });
+    expect(ended[6]).not.toHaveProperty("star");
+  });
+
+  it("the saved result names the companions, not the sides", () => {
+    expect(verdictBody({ offerId: "o", currentId: "elli", challengerId: "hikari" }, { winner: "R", stars: { L: 1, R: 5 }, seconds: 300, rounds: [{ id: "swim-race", chosenBy: "her", held: true, star: "R", decidedBy: "page", seconds: 20 }, { id: "teach-me", chosenBy: "the Planner", held: false, seconds: 3 }] }))
+      .toEqual({ offerId: "o", challengerId: "hikari", winnerId: "hikari", stars: { current: 1, challenger: 5 }, seconds: 300, rounds: [{ id: "swim-race", chosenBy: "her", held: true, star: "challenger", decidedBy: "page", seconds: 20 }, { id: "teach-me", chosenBy: "the Planner", held: false, seconds: 3 }] });
   });
 
   it("never asks forever, even when no answer brings a star", async () => {

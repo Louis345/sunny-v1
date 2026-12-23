@@ -29,6 +29,7 @@ import { companionForSession, type ChildName as SessionChildName } from "../comp
 import { readChildrenConfig } from "../profiles/childrenConfig";
 import { faceOffOffer, recordFaceOff } from "./faceOff";
 import { faceOffChartContext, faceOffLine, type FaceOffMoment } from "./faceOffLines";
+import { faceOffRounds, faceOffStepLine, keepFaceOffLine, summarizeFaceOffForBoth } from "./faceOffMemory";
 import { generateStoryImage } from "../utils/generateStoryImage";
 import { generateStoryVideo } from "../utils/generateStoryVideo";
 import { buildProfile } from "../profiles/buildProfile";
@@ -1572,6 +1573,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         ...(fromChart.teach && { teach: fromChart.teach }), ...(language && { language, speaksAtHome: fromChart.languages.includes(language) }),
         ...(typeof body.question === "string" && { question: body.question }),
         ...(stars && { stars: { mine: Number(stars.mine) || 0, theirs: Number(stars.theirs) || 0 } }) } });
+      keepFaceOffLine({ childId, companionId, offerId: offer.offerId ?? "none", moment, text: line.text, ...(typeof body.question === "string" && { question: body.question.slice(0, 300) }) });
       return res.json({ ok: true, text: line.text, audio: line.audio.toString("base64") });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1580,15 +1582,28 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
     }
   });
 
+  // Each step of the show, as the page plays it: one line in the kiosk's log, so a show can be followed and one she left is seen.
+  app.post("/api/child-experience/:childId/face-off/step", (req: Request, res: Response) => {
+    const childId = typeof req.params.childId === "string" ? req.params.childId.trim().toLowerCase() : "";
+    if (!isValidRegistryChildId(childId)) return res.status(404).json({ ok: false, error: "unknown_child" });
+    const line = faceOffStepLine(req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {});
+    if (!line) return res.status(400).json({ ok: false, error: "unknown_step" });
+    console.log(` 🎮 [face-off] ${line} child=${childId}`);
+    return res.json({ ok: true });
+  });
+
   app.post("/api/child-experience/:childId/face-off", (req: Request, res: Response) => {
     const childId = typeof req.params.childId === "string" ? req.params.childId.trim().toLowerCase() : "";
     if (!isValidRegistryChildId(childId)) return res.status(404).json({ ok: false, error: "unknown_child" });
     const body = req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {};
     const stars = body.stars && typeof body.stars === "object" ? body.stars as Record<string, unknown> : {};
     try {
+      const before = faceOffOffer(childId);
       const result = recordFaceOff(childId, { offerId: String(body.offerId ?? ""), challengerId: String(body.challengerId ?? ""), winnerId: String(body.winnerId ?? ""),
-        stars: { current: Number(stars.current) || 0, challenger: Number(stars.challenger) || 0 } });
+        stars: { current: Number(stars.current) || 0, challenger: Number(stars.challenger) || 0 }, rounds: faceOffRounds(body.rounds), seconds: Number(body.seconds) || 0 });
       console.log(` 🎮 [face-off] [result] child=${childId} ok=${result.ok} ${result.ok ? `changed=${result.changed} companion=${result.companionId}` : `reason=${result.reason}`}`);
+      // Only the first time it is recorded: both companions sum up the show, as after a call.
+      if (result.ok && before.available && before.offerId === body.offerId) void summarizeFaceOffForBoth(childId, [before.current.id, String(body.challengerId).trim().toLowerCase()], maybeCompactCompanionInteractionMemory);
       return res.status(result.ok ? 200 : 409).json(result);
     } catch (err: unknown) {
       console.error(` 🎮 [face-off] [result] [failed] child=${childId}`, err instanceof Error ? err.message : String(err));

@@ -88,6 +88,8 @@ export type CompanionCallSource =
   | "game_reward"
   | "dev_preview"
   | "activity_help"
+  /** A line in a face-off behind the big door (never offered to call requests). */
+  | "face_off"
   /** Homework-session talk with no activity-help request behind it (never offered to call requests). */
   | "conversation";
 export type CompanionRelationshipState = "previewing" | "selected" | "earned_reward";

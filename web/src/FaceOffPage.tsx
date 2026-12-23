@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BoardHomeButton } from "./components/BoardHomeButton";
 import { NeonPickerStage } from "./components/neon/NeonPickerStage";
-import { asContestant, boardUrlFromFaceOff, type FaceOffOffer } from "./components/arena/faceOffEntry";
+import { asContestant, boardUrlFromFaceOff, verdictBody, type FaceOffOffer } from "./components/arena/faceOffEntry";
 import type { Contestant } from "./components/arena/contract";
 import { sttChildName, useDeepgramVideoCallStt } from "./hooks/useDeepgramVideoCallStt";
 
@@ -23,7 +23,15 @@ export function FaceOffPage() {
   const [phase, setPhase] = useState<"loading" | "picking" | "arena">("loading");
   const arenaHost = useRef<HTMLDivElement | null>(null);
   const started = useRef(false);
-  const leave = useCallback((why: string) => { log("leave", `child=${childId} why=${why}`); window.location.assign(boardUrl); }, [boardUrl, childId]);
+  // The kiosk's log is the server's: every step is sent there. keepalive, because the last one is sent as the page goes.
+  const lastRound = useRef("none");
+  const step = useCallback((name: string, fields: Record<string, string | number | boolean | undefined> = {}) => {
+    if (typeof fields.round === "string") lastRound.current = fields.round;
+    if (!childId) return;
+    fetch(`/api/child-experience/${encodeURIComponent(childId)}/face-off/step`, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step: name, ...fields }) })
+      .catch((error: unknown) => console.warn(` 🎮 [face-off] [step] [not-sent] step=${name}`, error));
+  }, [childId]);
+  const leave = useCallback((why: string) => { log("leave", `child=${childId} why=${why}`); step("left", { why, round: lastRound.current }); window.location.assign(boardUrl); }, [boardUrl, childId, step]);
 
   useEffect(() => {
     if (!childId) { leave("no_child"); return; }
@@ -59,20 +67,21 @@ export function FaceOffPage() {
     if (!offer || started.current || !arenaHost.current) return;
     started.current = true; setPhase("arena");
     const current = asContestant(offer.current, 0);
-    log("start", `child=${childId} current=${current.id} challenger=${challenger.id}`);
+    log("start", `child=${childId} current=${current.id} challenger=${challenger.id}`); step("started", { current: current.id, challenger: challenger.id });
     import("./components/arena/arena")
       .then(({ runArenaShow }) => runArenaShow(arenaHost.current!, { childId, left: current, right: challenger, showId: "swap-tryout", skinId: "neon-night", captions,
-        listen, onLeave: () => leave("house"), note: (text) => log("note", text) }))
+        listen, step, onLeave: () => leave("house"), note: (text) => log("note", text) }))
       .then(async (result) => {
-        const winnerId = result.winner === "L" ? current.id : challenger.id;
+        const verdict = verdictBody({ offerId: offer.offerId, currentId: current.id, challengerId: challenger.id }, result), winnerId = verdict.winnerId;
+        step("crowned", { winner: winnerId, stars: `${verdict.stars.current}-${verdict.stars.challenger}`, seconds: verdict.seconds });
         const response = await fetch(`/api/child-experience/${encodeURIComponent(childId)}/face-off`, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ offerId: offer.offerId, challengerId: challenger.id, winnerId, stars: { current: result.stars.L, challenger: result.stars.R } }) });
+          body: JSON.stringify(verdict) });
         const saved = await response.json().catch(() => null) as { ok?: boolean; changed?: boolean; reason?: string } | null;
         log("result", `child=${childId} winner=${winnerId} saved=${Boolean(saved?.ok)} changed=${Boolean(saved?.changed)} reason=${saved?.reason ?? "none"}`);
         leave(saved?.ok ? "verdict_recorded" : "verdict_not_recorded");
       })
-      .catch((error: unknown) => { console.error(" 🎮 [face-off] [show] [failed]", error); leave("show_failed"); });
-  }, [offer, childId, captions, leave, listen]);
+      .catch((error: unknown) => { console.error(" 🎮 [face-off] [show] [failed]", error); step("failed", { why: error instanceof Error ? error.message : "unknown" }); leave("show_failed"); });
+  }, [offer, childId, captions, leave, listen, step]);
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "#05010f" }} data-testid="face-off-page">

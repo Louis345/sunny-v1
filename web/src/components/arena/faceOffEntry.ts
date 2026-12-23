@@ -1,4 +1,4 @@
-import type { Contestant } from "./contract";
+import type { Contestant, ShowResult, SideId } from "./contract";
 
 /**
  * How she gets to the face-off and back (companion swap). The face-off is its own place behind the big door, like the
@@ -27,6 +27,13 @@ export function boardUrlFromFaceOff(search: string): string | null {
  */
 export const hallwayMayAskForFaceOff = (state: { inHallway: boolean; onWay: boolean; finale: boolean; chestShown: boolean; goalCardShown: boolean }): boolean =>
   state.inHallway && !state.onWay && !state.finale && !state.chestShown && !state.goalCardShown;
+
+/** What the server is told when the show is over: companions by name, never by the side of the stage they stood on. */
+export function verdictBody(who: { offerId: string | null; currentId: string; challengerId: string }, result: ShowResult) {
+  const role = (side: SideId) => (side === "L" ? "current" as const : "challenger" as const);
+  return { offerId: who.offerId, challengerId: who.challengerId, winnerId: result.winner === "L" ? who.currentId : who.challengerId, stars: { current: result.stars.L, challenger: result.stars.R }, seconds: result.seconds,
+    rounds: result.rounds.map(({ star, ...round }) => ({ ...round, ...(star && { star: role(star) }) })) };
+}
 
 const COLORS = [0xffb347, 0xb08cff, 0xff8fb8, 0x6fe0ff, 0x9be564, 0xffd23f, 0xff7a59, 0x8a63e6, 0x3fb2a4];
 /** Each companion's own dance. One who has none listed celebrates with the victory dance. */

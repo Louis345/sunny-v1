@@ -125,6 +125,8 @@ export function companionStandingLines(input: { companionId: string; assignments
   const me = input.companionId.trim().toLowerCase(), lines: string[] = [];
   const mine = input.faceOffs.filter((row) => row.currentId === me || row.challengerId === me).slice(-MAX_FACE_OFFS_TOLD);
   for (const row of mine) {
+    const got = (side: "current" | "challenger") => (row === mine.at(-1) ? row.rounds ?? [] : []).filter((round) => round.star === side)
+      .map((round) => (round.question ? `her question ${JSON.stringify(round.question)}` : round.id.replace(/-/g, " "))).join("; ");
     const wasCompanion = row.currentId === me, other = input.nameOf(wasCompanion ? row.challengerId : row.currentId);
     const myStars = wasCompanion ? row.starsCurrent : row.starsChallenger, otherStars = wasCompanion ? row.starsChallenger : row.starsCurrent;
     const outcome = row.winnerId === me
@@ -133,7 +135,9 @@ export function companionStandingLines(input: { companionId: string; assignments
     const news = !input.lastTalkWithYou || input.lastTalkWithYou < row.at
       ? "New since you last talked with her."
       : "You have talked with her since, so it is not news.";
-    lines.push(`- On ${spokenDay(familyDay(row.at))} she held a face-off behind the big door and judged it herself: you${wasCompanion ? ", her companion then," : ", the challenger she picked,"} against ${other}. She gave you ${stars(myStars)} and ${other} ${otherStars}. ${outcome} ${news}`);
+    const myRounds = got(wasCompanion ? "current" : "challenger"), otherRounds = got(wasCompanion ? "challenger" : "current");
+    const byRound = `${myRounds && ` You got the star for: ${myRounds}.`}${otherRounds && ` ${other} got ${myRounds ? "it" : "the star"} for: ${otherRounds}.`}`;
+    lines.push(`- On ${spokenDay(familyDay(row.at))} she held a face-off behind the big door and judged it herself: you${wasCompanion ? ", her companion then," : ", the challenger she picked,"} against ${other}. She gave you ${stars(myStars)} and ${other} ${otherStars}.${byRound} ${outcome} ${news}`);
   }
   const latest = input.assignments.at(-1);
   if (latest?.companionId === me) lines.push(`- You have been her companion since ${spokenDay(familyDay(latest.at))}.`);
