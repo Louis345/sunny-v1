@@ -7,7 +7,7 @@ import { recordedIntake } from "./fixtures/recordedIntake";
 import { recordedSpellingDiagnostic, seedSpellingLab } from "./fixtures/spellingEvidenceFirst";
 import { plainDraw } from "./fixtures/successorToolConversation";
 import { runSpellingDiscoveryIntake } from "./ingestHomework";
-import { runItemsIntake } from "./itemsIntake";
+import { runItemsIntake, type ItemsIntakeOptions } from "./itemsIntake";
 import { resolveAdaptiveMathDraftDir } from "../engine/adaptiveMathDiscovery";
 import { getLearningCycle } from "../engine/learningCycleRepository";
 import type { ToolLoopRequest } from "../engine/plannerToolLoop";
@@ -74,11 +74,11 @@ function hint(id) { window.reportHint(id, "Count on"); }
 </script></body></html>`;
 const gameClient = { messages: { stream: () => ({ finalMessage: async () => ({ content: [{ type: "text", text: GAME }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: "end_turn" }) as never }) } } as unknown as SpellingGameClient;
 
-async function mathIntake(rootDir: string, requests: ToolLoopRequest[], testDate?: string, testDateBy?: "paper") {
+async function mathIntake(rootDir: string, requests: ToolLoopRequest[], testDate?: string, testDateBy?: "paper", lookBack?: ItemsIntakeOptions["lookBack"]) {
   const sourceFile = path.join(rootDir, "sums.txt");
   fs.writeFileSync(sourceFile, "Sums\n1. 15 - 8 = ___\n");
   const planned = testDate ?? nextFriday();
-  return runItemsIntake({ childId: "lab-child", sourceFile, rootDir, ...(testDate ? { testDate } : {}), ...(testDateBy ? { testDateBy } : {}) }, { draw: plainDraw, gameClient, send: async (request, turn) => {
+  return runItemsIntake({ childId: "lab-child", sourceFile, rootDir, ...(testDate ? { testDate } : {}), ...(testDateBy ? { testDateBy } : {}) }, { draw: plainDraw, gameClient, ...(lookBack ? { lookBack } : {}), send: async (request, turn) => {
     requests.push(request);
     return { id: `intake-${turn}`, type: "message", role: "assistant", model: request.model, stop_reason: "tool_use", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, content: [
       use("a", "record_items", { items: [{ id: "p1", problem: "15 - 8 =", page_number: 1, answer: { kind: "number", value: 7 } }], source_notes: [] }),
@@ -132,4 +132,11 @@ it("an assumed date read back on a later intake of the same homework is still ca
   await mathIntake(rootDir, requests);
   expect(openingOf(requests.at(-1)!)).toContain(`School test: ${assumed} (assumed`);
   expect(laneOf(rootDir, "math")).toMatchObject({ homeworkId, testDate: assumed, testDateSource: "inferred_next_friday", testDateConfirmed: false });
+});
+
+it("looks back over her answers once, before the Planner's first question (contract 81)", async () => {
+  const rootDir = lab("sunny-intake-look-back-");
+  const requests: ToolLoopRequest[] = [], looks: Array<{ subject: string; homeworkId: string; plannerTurnsSoFar: number }> = [];
+  const { homeworkId } = await mathIntake(rootDir, requests, undefined, undefined, async ({ subject, homeworkId }) => { looks.push({ subject, homeworkId, plannerTurnsSoFar: requests.length }); });
+  expect(looks).toEqual([{ subject: "math", homeworkId, plannerTurnsSoFar: 0 }]);
 });

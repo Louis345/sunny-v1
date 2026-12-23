@@ -8,6 +8,7 @@ import { boardDeliveries, boardDeliveryLines, listBoardInstances, type BoardDeli
 import type { LearningCycleNodeContract, LearningCycleRecordV2, PlannerExperiment, PlannerSelfReview } from "./learningCycleRepository";
 import { readCanonicalCycles, returnedWorkCalibrationId, returnedWorkHelpLabel } from "./longitudinalLearning";
 import { activityOf, answers, plannerJournalFile, scorePlannerCalls, targetsOf } from "./plannerIntrospection";
+import { problemList, problemsForPlanner, type Problem } from "./lookBack";
 import { toolFor, type PlannerTool } from "./plannerToolLoop";
 import type { HomeworkSources } from "./schoolTestObjective";
 import { timeRecord } from "./sessionScorecard";
@@ -52,7 +53,7 @@ export type PastWeek = {
 };
 /** claims: her cross-week claims as code scored them when the question was asked, and the week being planned. */
 /** pageOneNotes: read by code that puts her notes on page one (NOTEBOOK-01); an archive frozen before that has none and replays without them. */
-export type PastWeeksArchive = { version: 1; childId: string; weeks: PastWeek[]; claims?: { planning: string; rows: LearnerHypothesisView[]; asOfSequence?: number }; pageOneNotes?: true };
+export type PastWeeksArchive = { version: 1; childId: string; weeks: PastWeek[]; claims?: { planning: string; rows: LearnerHypothesisView[]; asOfSequence?: number }; pageOneNotes?: true; /** Her open problems in every subject (contract 81). */ problems?: Problem[] };
 
 const SCHOOL = new Set(["graded_work", "delayed_reassessment"]);
 const HELP: Record<string, Help> = { unassisted: "on her own", assisted: "with help", unknown: "help not recorded" };
@@ -143,10 +144,10 @@ export function readPastWeeks(childId: string, opts: { rootDir?: string; homewor
   const weeks = readCanonicalCycles(id, opts.rootDir).filter(cycle => !skip.has(cycle.homeworkId)).map(cycle => pastWeekOf(cycle, opts))
     .sort((a, b) => b.started.localeCompare(a.started) || a.homeworkId.localeCompare(b.homeworkId));
   const claims = skip.size === 1 ? readClaims(id, [...skip][0]) : undefined;
-  const bonded = readChartEvents(id);
+  const bonded = readChartEvents(id), problems = problemList(bonded ?? []);
   if (bonded) for (const week of weeks) { const lines = predictionHistoryLines(bonded, week.homeworkId); if (lines.length) week.bonded = lines; }
   console.log(` 🎮 [past-weeks] [read] [ok] child=${id} weeks=${weeks.length} excluded=${[...skip].join(",") || "none"} claims=${claims ? claims.rows.length : "unavailable"}`);
-  return { version: 1, childId: id, weeks, ...(claims ? { claims } : {}), pageOneNotes: true };
+  return { version: 1, childId: id, weeks, ...(claims ? { claims } : {}), pageOneNotes: true, ...(problems.length ? { problems } : {}) };
 }
 
 /** Her claims from her chart database, scored by code now. No chart, no claims: the tools stay as they were. */
@@ -319,7 +320,9 @@ export function pastNotebook(input: { childId: string; stage: string; subject: s
     const left = all.length - shown.length;
     const text = shown.length ? [NOTEBOOK_TITLE, ...shown, ...(left ? [`${left} more of your notes are not shown: read_past_weeks conclusions.`] : [])].join("\n") : "";
     console.log(` 🎮 [planner-notebook] [${shown.length ? "included" : "none"}] child=${input.childId} stage=${input.stage} notes=${shown.length} chars=${text.length}`);
-    return text ? `${text}\n\n` : "";
+    const problems = problemsForPlanner(input.archive?.problems, input.subject);
+    if (problems) console.log(` 🎮 [look-back] [told] child=${input.childId} stage=${input.stage} subject=${input.subject} chars=${problems.length}`);
+    return [problems, text].filter(Boolean).map(block => `${block}\n\n`).join("");
   } catch (error) {
     console.error(` 🎮 [planner-notebook] [failed] child=${input.childId} stage=${input.stage} reason=${error instanceof Error ? error.message : String(error)}`);
     return "";

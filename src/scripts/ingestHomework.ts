@@ -89,6 +89,7 @@ import { validateFullExperienceReadiness } from "../engine/fullExperienceReadine
 import { enrichMathNodeArtwork, localizeMathNodeArtwork } from "../engine/mathNodeArtwork";
 import { persistIngestedLearningCycle, buildSpellingRecallItems, createSpellingDiscoveryCycle, buildSpellingDiscoveryPlan } from "../engine/learningCycleIngest";
 import { planSpellingIntakeWithTools } from "../engine/spellingIntakeWithTools";
+import { lookBack } from "../engine/lookBack";
 import { pastWeeksForDraft, readPastWeeks } from "../engine/pastWeeks";
 import { nextFriday, schoolTestFacts, type HomeworkSources } from "../engine/schoolTestObjective";
 import { assumedTestDateOf, setHomeworkTestDate } from "../profiles/homeworkTestDate";
@@ -2146,6 +2147,8 @@ export async function runSpellingDiscoveryIntake(args: {
   startTargetedWorker?: (childId: string, homeworkId: string) => void | Promise<void>;
   reviewer?: string;
   chart?: {db: ChartDatabase; provider: SpellingProvider};
+  /** The look back over her answers before the Planner is asked (contract 81); answered providers (plannerTools) bring their own. */
+  lookBack?: typeof lookBack;
 } = {}): Promise<{ homeworkId: string }> {
   const rootDir = args.rootDir ?? process.cwd();
   const chart = getChildChart(args.childId, { rootDir });
@@ -2188,6 +2191,7 @@ export async function runSpellingDiscoveryIntake(args: {
     // The adult confirms words, not the opening: compare the Planner's choice without its word list (contract 54).
     const choiceOf = (value: unknown) => { const diagnostic = parseSpellingIntake(value, packet).diagnostic; if (!diagnostic || !("checkWords" in diagnostic)) return diagnostic; const { checkWords: _words, ...choice } = diagnostic; return choice; };
     if (confirmation && packet.spellingDiagnostics && (!saved || hashDiscoveryContract(choiceOf(confirmation.capture)) !== hashDiscoveryContract(choiceOf(saved.output)))) throw new Error("spelling_diagnostic_confirmation_changed");
+    if (!confirmation && !saved) await (options.lookBack ?? (options.plannerTools ? undefined : lookBack))?.({ childId: args.childId, subject: "spelling", homeworkId, rootDir });
     // The intake talks to the Planner through small locked tools; the retired single form is never sent.
     const result: CaptureResult = confirmation ? { output: confirmation.capture, telemetry: { model: "human-confirmed", latencyMs: 0 } } : saved
       ?? await planSpellingIntakeWithTools(packet, { model: options.model, draftDir: draft, ...options.plannerTools?.(packet),

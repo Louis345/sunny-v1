@@ -18,6 +18,7 @@ import { providerTurnSender } from "../engine/plannerToolProvider";
 import { writeActiveSessionPlan } from "../engine/sessionPlanFromChart";
 import type { SpellingGameClient } from "../engine/spellingGameBuilder";
 import { getChildChart } from "../profiles/childChart";
+import { lookBack } from "../engine/lookBack";
 import { pastNotebook, pastWeeksForDraft, pastWeeksLine, readPastWeeks, type PastWeeksArchive } from "../engine/pastWeeks";
 import { nextFriday, schoolTestFacts, type HomeworkSources } from "../engine/schoolTestObjective";
 import { assumedTestDateOf } from "../profiles/homeworkTestDate";
@@ -32,6 +33,8 @@ export type ItemsIntakeOptions = {
   send?: (request: ToolLoopRequest, turn: number) => Promise<Anthropic.Messages.Message>;
   draw?: (journey: AdventureJourneyDefinition) => Promise<{ composition: AdventureBoardComposition; pattern?: string }>;
   gameClient?: SpellingGameClient;
+  /** The look back over her answers before the Planner is asked (contract 81); answered providers (send) bring their own. */
+  lookBack?: typeof lookBack;
 };
 type IntakeOutput = { intake: ItemIntakeResult; boardDefinition: AdventureBoardDefinition; model: string };
 
@@ -151,6 +154,7 @@ export async function runItemsIntake(args: { childId: string; sourceFile: string
     const saved = fs.existsSync(responseFile) ? JSON.parse(fs.readFileSync(responseFile, "utf8")) as { output: IntakeOutput; requestHash: string; outputHash: string } : null;
     const requestHash = hashDiscoveryContract(packet);
     if (saved && (saved.requestHash !== requestHash || saved.outputHash !== hashDiscoveryContract(saved.output))) throw new Error("math_intake_checkpoint_hash_mismatch");
+    if (!saved) await (options.lookBack ?? (options.send ? undefined : lookBack))?.({ childId: args.childId, subject: "math", homeworkId, rootDir });
     const pastWeeks = saved ? undefined : pastWeeksForDraft({ draftDir: draft, stagePrefix: "math-intake-tools", build: () => readPastWeeks(args.childId, { rootDir, homework: chart.homework as HomeworkSources, excludeHomeworkIds: [homeworkId] }) });
     const output = saved?.output ?? await planItemIntake(packet, homeworkId, draft, options,
       pastWeeks && { pastWeeks, notes: teachingNotesSection(chart.teachingNotes ?? []), learningHistory: chart.learningHistory, rootDir });
