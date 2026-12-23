@@ -10,7 +10,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { loadBody, type Body } from "./bodies";
+import { celebrate, loadBody, play, type Body } from "./bodies";
 import { createArenaFloor } from "./arenaFloor";
 import { askHer } from "./herQuestion";
 import { playShow, type ArenaApi, type ArenaEvent, type ArenaShow, type ArenaSkin, type Contestant, type RoundMoment, type RoundRecord, type ShowResult, type SideId } from "./contract";
@@ -37,12 +37,6 @@ async function loadActor(who: Contestant): Promise<Actor> {
   for (const [name, clip] of Object.entries(body.clips)) actor.actions[name] = mixer.clipAction(clip);
   actor.actions.idle_stand?.play();
   return actor;
-}
-
-function play(actor: Actor, name: string, fade = 0.3): void {
-  const next = actor.actions[name], prev = actor.actions[actor.current]; if (!next) return;
-  next.reset(); next.setLoop(name === "idle_stand" || name === "talking" ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); next.clampWhenFinished = true;
-  next.play(); if (prev && prev !== next) prev.crossFadeTo(next, fade, false); actor.current = name;
 }
 
 const HUD = `
@@ -196,7 +190,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     const a = actors[side], head = a.vrm.humanoid?.getRawBoneNode("head"), at = new THREE.Vector3(), top = new THREE.Box3().setFromObject(a.vrm.scene).max.y;
     // How far her head reaches above its bone: a small face and a big one both wear it on top.
     const above0 = head ? Math.min(0.9, Math.max(0.16, top - head.getWorldPosition(at).y)) : 0;
-    play(a, a.who.win); a.happy = 1; scene.add(g);
+    celebrate(a); scene.add(g);
     const rain = fireworks(12);
     const place = (above: number) => { if (head) head.getWorldPosition(at); else at.copy(spots[side]).setY(top); g.position.set(at.x, at.y + above0 + above, at.z); };
     await tween(1.6, (q) => { place((1 - easeOutBack(q)) * 2.2); g.rotation.y = (1 - q) * 9; });
@@ -348,7 +342,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     // She becomes light and goes to be with the other companions for now.
     burst(spots[loser].clone().setY(1.3), actors[loser].who.color, 160);
     await tween(0.6, (q) => actors[loser].vrm.scene.scale.setScalar(Math.max(0.001, 1 - q))); actors[loser].vrm.scene.visible = false;
-    play(actors[winner], actors[winner].who.win); actors[winner].happy = 1; await speak(winner, won);
+    actors[winner].happy = 1; await speak(winner, won);
   }
   // The crowning: a gold crown comes down onto the winner while the fireworks go off.
   await crown(winner);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
 import { borrow } from "../components/arena/swimPool";
+import { celebrate } from "../components/arena/bodies";
 import { asContestant } from "../components/arena/faceOffEntry";
 import { cheer, cheerReady, newPractice, newRace, POOL_LENGTH, practiceStep, practiceTap, raceStep, refereeFor, type Race } from "../components/arena/swimRules";
 
@@ -114,5 +115,15 @@ describe("how each one celebrates", () => {
   });
   it("the breakdance is only for someone in trousers", () => {
     expect(files.filter((id) => asContestant({ id, name: id, body: "/x.vrm" }, 0).win === "dance_victory")).toEqual(["doozy"]);
+  });
+  // 2026-12-23, watched on screen: her movement was shorter than the crowning, so she was crowned standing still.
+  it("she keeps celebrating for as long as the crowning lasts", () => {
+    const body = new THREE.Object3D(), mixer = new THREE.AnimationMixer(body);
+    const clip = (name: string) => new THREE.AnimationClip(name, 2, [new THREE.NumberKeyframeTrack(".position[x]", [0, 2], [0, 1])]);
+    const actor = { mixer, actions: { idle_stand: mixer.clipAction(clip("idle_stand")), salsa_dancing: mixer.clipAction(clip("salsa_dancing")) }, current: "idle_stand", happy: 0, who: { win: "salsa_dancing" } };
+    actor.actions.idle_stand.play();
+    celebrate(actor);
+    for (let i = 0; i < 80; i++) mixer.update(0.1);
+    expect(actor.actions.salsa_dancing.isRunning()).toBe(true); expect(actor.current).toBe("salsa_dancing"); expect(actor.happy).toBe(1);
   });
 });

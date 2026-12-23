@@ -19,3 +19,14 @@ export async function loadBody(who: { id: string; body: string; win?: string }, 
   }
   return { id: who.id, vrm, v0: String((vrm as unknown as { meta?: { metaVersion?: string } }).meta?.metaVersion ?? "").startsWith("0"), clips, win: who.win };
 }
+
+type Moving = { actions: Record<string, THREE.AnimationAction>; current: string };
+/** Moves her from what she is doing into another movement. */
+export function play(actor: Moving, name: string, fade = 0.3, repeat = name === "idle_stand" || name === "talking"): void {
+  const next = actor.actions[name], prev = actor.actions[actor.current]; if (!next) return;
+  next.reset(); next.setLoop(repeat ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); next.clampWhenFinished = true;
+  next.play(); if (prev && prev !== next) prev.crossFadeTo(next, fade, false); actor.current = name;
+}
+
+/** She has won: her own movement, again and again, until she is given something else to do. */
+export function celebrate(actor: Moving & { happy: number; who: { win: string } }): void { actor.happy = 1; play(actor, actor.who.win, 0.3, true); }
