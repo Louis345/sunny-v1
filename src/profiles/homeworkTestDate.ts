@@ -33,9 +33,10 @@ type HomeworkFile = { current?: Row; pending?: Row; activeByDomain?: Record<stri
  * the Planner reads it (schoolTestFacts), and logged with the before and after. Only what the parent gave.
  * `by: "child"` is the child's own correction of an assumed date, told to her companion: marked as hers on the row
  * and in the chart; a parent's later call replaces it like any other date.
+ * `by: "paper"` was read from a school paper a parent sent in: the row says "extracted", never that a parent confirmed it.
  */
 export type ChartTestDateResult = { chart: "recorded" | "already" | "skipped" | "refused" };
-export function setHomeworkTestDate(childId: string, homeworkId: string, testDate: string, source: string, opts: { rootDir?: string; chart?: ChartDatabase; by?: "parent" | "child" } = {}): ChartTestDateResult {
+export function setHomeworkTestDate(childId: string, homeworkId: string, testDate: string, source: string, opts: { rootDir?: string; chart?: ChartDatabase; by?: "parent" | "child" | "paper" } = {}): ChartTestDateResult {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(testDate) || Number.isNaN(Date.parse(`${testDate}T00:00:00Z`))) throw new Error("test_date_must_be_yyyy_mm_dd");
   if (!source.trim()) throw new Error("source_required");
   const dir = resolveChildContextDir(childId, { rootDir: opts.rootDir });
@@ -44,7 +45,7 @@ export function setHomeworkTestDate(childId: string, homeworkId: string, testDat
   const rows = [json.current, json.pending, ...Object.values(json.activeByDomain ?? {})].filter((row): row is NonNullable<Row> => row?.homeworkId === homeworkId);
   if (!rows.length) throw new Error(`homework_not_found:${homeworkId}`);
   const from = rows[0].testDate ?? null, by = opts.by ?? "parent";
-  for (const row of rows) Object.assign(row, { testDate, testDateSource: by === "child" ? "child_corrected" : "human_confirmed", testDateConfirmed: true });
+  for (const row of rows) Object.assign(row, { testDate, testDateSource: by === "child" ? "child_corrected" : by === "paper" ? "extracted" : "human_confirmed", testDateConfirmed: by !== "paper" });
   fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(json, null, 2)}\n`); fs.renameSync(`${file}.tmp`, file);
   const log = path.join(dir, "sunny_health", "profile-changes.ndjson");
   fs.mkdirSync(path.dirname(log), { recursive: true });
@@ -59,7 +60,7 @@ export function setHomeworkTestDate(childId: string, homeworkId: string, testDat
  * thrown, because the date the Planner reads is already saved. Re-running with the same date adds nothing, so this is
  * also the backfill for a date that is in homework/current.json but not yet in the chart.
  */
-function recordTestDateInChart(childId: string, homeworkId: string, testDate: string, by: "parent" | "child", given?: ChartDatabase): ChartTestDateResult["chart"] {
+function recordTestDateInChart(childId: string, homeworkId: string, testDate: string, by: "parent" | "child" | "paper", given?: ChartDatabase): ChartTestDateResult["chart"] {
   const tag = `child=${childId} homework=${homeworkId} testDate=${testDate}`;
   if (!given && !(process.env.SUNNY_CHART_DIR?.trim() && shouldPersistSessionData() && !process.env.SUNNY_CERTIFICATION_RUN_ID)) {
     console.log(` 🎮 [homework-test-date] [chart] [skipped] ${tag} reason=chart_writes_disabled`);
@@ -78,7 +79,7 @@ function recordTestDateInChart(childId: string, homeworkId: string, testDate: st
       return "already";
     }
     const at = new Date().toISOString();
-    const fact = recordFact(db, "test_schedule.set", { changeId: `homework-test-date:${homeworkId}:${testDate}:${at}`, kind: "assignment", assignmentId: homeworkId, testDate }, { actor: by, occurred_at: at });
+    const fact = recordFact(db, "test_schedule.set", { changeId: `homework-test-date:${by === "paper" ? "school-paper:" : ""}${homeworkId}:${testDate}:${at}`, kind: "assignment", assignmentId: homeworkId, testDate }, { actor: by === "paper" ? "parent" : by, occurred_at: at });
     console.log(` 🎮 [homework-test-date] [chart] [recorded] ${tag} from=${schedule.testDate ?? "none"} by=${by} fact=${fact.event_id}`);
     return "recorded";
   } catch (error) {
