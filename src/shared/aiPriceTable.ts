@@ -4,7 +4,7 @@
  * Cache writes are priced at the 5-minute TTL (1.25x input); a 1-hour write costs 2x and is under-counted here.
  * A model not in this table is priced as null, never guessed. Voice providers are not priced (plan-dependent).
  */
-export const AI_PRICE_TABLE_VERSION = "2026-12-03";
+export const AI_PRICE_TABLE_VERSION = "2026-12-23";
 
 type Price = { input: number; output: number; cacheRead: number; cacheWrite: number };
 const standard = (input: number, output: number, cacheRead = input * 0.1): Price => ({ input, output, cacheRead, cacheWrite: input * 1.25 });
@@ -12,6 +12,7 @@ const standard = (input: number, output: number, cacheRead = input * 0.1): Price
 const PRICES: Record<string, Price> = {
   "claude-fable-5-1": standard(10, 50, 0.25),
   "claude-fable-5": standard(10, 50, 1),
+  "claude-opus-5-6": standard(4, 20, 0.2),
   "claude-opus-5-5": standard(4, 20, 0.2),
   "claude-opus-5": standard(5, 25),
   "claude-opus-4-8": standard(5, 25),
