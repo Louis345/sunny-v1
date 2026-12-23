@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -306,4 +307,17 @@ it("a dry run asks nothing, starts nothing and sends nothing", async () => {
   const { results } = await s.run({ dryRun: true });
   expect(results[0]).toMatchObject({ outcome: "would-file" });
   expect(s.started).toEqual([]); expect(s.sent).toEqual([]); expect(fs.existsSync(s.dataDir)).toBe(false);
+});
+
+// 2026-12-23, first scheduled run on the kiosk: launchd gives a bare PATH, and `status` is read-only in zsh, so nothing ran and the log blamed neither.
+it.skipIf(!fs.existsSync("/bin/zsh"))("the scheduled runner finds Homebrew's tools from a bare environment and logs a failed run with its code", () => {
+  const script = path.join(process.cwd(), "scripts/paper-sorter/run-sorter.sh"), repo = path.join(root, "repo"), home = path.join(root, "home"), bin = path.join(root, "bin");
+  for (const dir of [repo, home, bin]) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(bin, "npx"), "#!/bin/sh\necho ran \"$@\"\nexit 3\n", { mode: 0o755 });
+  const run = spawnSync("/bin/zsh", ["-f", script], { env: { HOME: home, SUNNY_REPO: repo, SUNNY_TOOLS: bin, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+  expect(run.stderr).toBe("");
+  expect(run.status).toBe(3);
+  const logs = path.join(home, "SunnyData", "paper-sorter-logs"), log = fs.readFileSync(path.join(logs, fs.readdirSync(logs)[0]!), "utf8");
+  expect(log).toMatch(/ran tsx src\/scripts\/schoolPaperIntake\.ts/);
+  expect(log).toMatch(/\[failed\] exit=3/);
 });
