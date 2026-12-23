@@ -72,6 +72,8 @@ describe("a show can be watched and looked back at", () => {
     expect(faceOffStepLine({ step: "round", id: "who-knows-me", star: "challenger", decidedBy: "her", chosenBy: "the show", seconds: 40.4, fps: 58, asked: "typed", question: "my secret", stars: "1-5\n[deploy] fake" }))
       .toBe("[round] id=who-knows-me star=challenger decidedBy=her chosenBy=the_show seconds=40 fps=58 asked=typed stars=1-5_deploy_fake");
     expect(faceOffStepLine({ step: "left", why: "house", round: "swim-race" })).toBe("[left] round=swim-race why=house");
+    expect(faceOffStepLine({ step: "round", id: "swim-race", decidedBy: "race", cheers: "7-4", referee: "doozy" })).toBe("[round] id=swim-race decidedBy=race cheers=7-4 referee=doozy");
+    expect(faceOffRounds([{ id: "swim-race", chosenBy: "her", held: true, star: "current", decidedBy: "race", seconds: 20 }])).toMatchObject([{ decidedBy: "race" }]);
     expect(faceOffStepLine({ step: "drop table" })).toBeNull();
   });
 

@@ -5,7 +5,7 @@
  * comes from the server, one line at a time, and is never written here.
  */
 import * as THREE from "three";
-import type { VRM } from "@pixiv/three-vrm";
+import { VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
@@ -15,6 +15,9 @@ import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRe
 import { createArenaFloor } from "./arenaFloor";
 import { askHer } from "./herQuestion";
 import { playShow, type ArenaApi, type ArenaEvent, type ArenaShow, type ArenaSkin, type Contestant, type RoundMoment, type RoundRecord, type ShowResult, type SideId } from "./contract";
+import { livePoolSound } from "./poolSound";
+import { openSwimRace, type Body, type SwimRace } from "./swimPool";
+import { refereeFor } from "./swimRules";
 import { faceOffLine, playLine, type Line } from "./voices";
 
 const found = <T extends { id: string }>(modules: Record<string, unknown>) => new Map(Object.values(modules).map((value) => [(value as T).id, value as T]));
@@ -28,11 +31,14 @@ const easeOutBack = (x: number) => 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * 
 type Actor = { who: Contestant; vrm: VRM; mixer: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; current: string; mouth: number; happy: number; yaw: number; facing: number; v0: boolean };
 const CLIPS = ["idle_stand", "talking", "surprise_jump", "defeated", "wave", "dance_victory"];
 
-async function loadActor(who: Contestant): Promise<Actor> {
+async function loadBody(who: { id: string; body: string }): Promise<Body> {
   const vrm = await loadCompanionVrm(who.body, { webgpu: false });
   vrm.scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) { mesh.castShadow = true; mesh.frustumCulled = false; } });
-  const mixer = new THREE.AnimationMixer(vrm.scene);
-  const v0 = String((vrm as unknown as { meta?: { metaVersion?: string } }).meta?.metaVersion ?? "").startsWith("0");
+  return { id: who.id, vrm, v0: String((vrm as unknown as { meta?: { metaVersion?: string } }).meta?.metaVersion ?? "").startsWith("0") };
+}
+
+async function loadActor(who: Contestant): Promise<Actor> {
+  const { vrm, v0 } = await loadBody(who), mixer = new THREE.AnimationMixer(vrm.scene);
   const actor: Actor = { who, vrm, mixer, actions: {}, current: "idle_stand", mouth: 0, happy: 0, yaw: 0, facing: 0, v0 };
   mixer.addEventListener("finished", (ev) => { if (ev.action !== actor.actions.idle_stand) play(actor, "idle_stand", 0.45); });
   for (const name of new Set([...CLIPS, who.dance])) {
@@ -81,11 +87,9 @@ const HUD = `
 .ar-cards.on{display:flex}
 .ar-cards button{width:19vmin;height:23vmin;border-radius:3vmin;border:.7vmin solid #ffd23f;background:#fff7e0;cursor:pointer;display:grid;place-items:center;align-content:center;gap:.6vmin;box-shadow:0 1vmin 3vmin rgba(0,0,0,.45);animation:ar-bob 1.6s ease-in-out infinite}
 .ar-cards button span{font-size:10vmin;line-height:1.1}.ar-cards button small{font-size:1.7vmin;color:#5a4a6a}
-.ar-screen{position:absolute;border:0;border-radius:1vmin;display:none;background:#000}
 </style>
 <div class="ar">
   <div class="ar-view" style="position:absolute;inset:0"></div>
-  <iframe class="ar-screen" title="Big screen"></iframe>
   <div class="ar-side L"><b></b><div class="ar-stars"></div><button class="ar-give" data-side="L">⭐</button></div>
   <div class="ar-side R"><b></b><div class="ar-stars"></div><button class="ar-give" data-side="R">⭐</button></div>
   <div class="ar-judge"><div class="ar-hat"></div><span>🙂</span><video autoplay muted playsinline></video></div>
@@ -97,6 +101,8 @@ const HUD = `
 
 export type ArenaOptions = {
   childId: string; left: Contestant; right: Contestant; showId: string; skinId: string;
+  /** Every companion there is: the referee is drawn from those not competing. */
+  everyone: Array<{ id: string; body: string }>;
   /** Words on screen for a grown-up watching (what was said, the round's name). Her own screen has none. */
   captions?: boolean;
   /** Hears one thing she says, on the call page's microphone. Rejects when it cannot hear her; the signal closes it. */
@@ -193,7 +199,6 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   const tweens: Array<{ t: number; dur: number; fn: (q: number) => void; done: () => void }> = [];
   const tween = (dur: number, fn: (q: number) => void) => new Promise<void>((done) => { tweens.push({ t: 0, dur, fn, done }); });
   const wait = (seconds: number) => tween(seconds, () => {});
-  const corners = [new THREE.Vector3(-3.3, 5.63, -4.39), new THREE.Vector3(3.3, 2.67, -4.39)], iframe = el<HTMLIFrameElement>(".ar-screen");
   const FIREWORK_COLORS = [0xffd23f, 0xff8fb8, 0x6fe0ff, 0x9be564, 0xb08cff];
   const fireworks = async (count: number) => {
     for (let i = 0; i < Math.min(count, 12); i++) { burst(new THREE.Vector3((Math.random() - 0.5) * 7, 3 + Math.random() * 1.6, -1.5 - Math.random()), FIREWORK_COLORS[i % FIREWORK_COLORS.length], 110); nod = 1; await wait(0.22); }
@@ -215,15 +220,16 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   // turns to the one who is; the light is on the one who has the floor.
   const talkFloor = createArenaFloor();
   talkFloor.onChange((holder) => { actors.L.facing = holder === "R" ? 0.95 : 0.28; actors.R.facing = holder === "L" ? -0.95 : -0.28; });
-  let disposed = false, last = performance.now(), lastFrameAt = performance.now(), nod = 0, frames = 0, askedHow: string | undefined;
+  let disposed = false, last = performance.now(), lastFrameAt = performance.now(), nod = 0, frames = 0, askedHow: string | undefined, pool: SwimRace | null = null, raceNote: { cheers?: string; referee?: string } = {};
   const rounds: RoundRecord[] = [], showFrom = performance.now(); let roundFrom = showFrom;
   const dummy = new THREE.Object3D();
   const frameStep = () => {
     if (disposed) return;
-    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000), t = now / 1000; last = now; lastFrameAt = now;
+    const now = performance.now(), real = (now - last) / 1000, dt = Math.min(0.05, real), t = now / 1000; last = now; lastFrameAt = now;
     const w = view.clientWidth || 1, h = view.clientHeight || 1;
     if (renderer.domElement.width !== Math.round(w * ratio) || renderer.domElement.height !== Math.round(h * ratio)) { renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
     for (let i = tweens.length - 1; i >= 0; i--) { const tw = tweens[i]; tw.t += dt; const q = Math.min(1, tw.t / tw.dur); tw.fn(q); if (q >= 1) { tweens.splice(i, 1); tw.done(); } }
+    if (pool) { pool.frame(Math.min(0.25, real)); frames += 1; return; } // the race fills the screen; the stage waits
     for (const a of Object.values(actors)) {
       a.yaw += (a.facing - a.yaw) * Math.min(1, dt * 5);
       a.vrm.scene.rotation.y = a.yaw + (a.v0 ? Math.PI : 0); a.mixer.update(dt); a.happy = Math.max(0, a.happy - dt * 0.25);
@@ -239,10 +245,6 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
       b.vel.forEach((v, k) => { v.y -= dt * 3; p.setXYZ(k, p.getX(k) + v.x * dt, p.getY(k) + v.y * dt, p.getZ(k) + v.z * dt); }); p.needsUpdate = true;
       (b.points.material as THREE.PointsMaterial).opacity = 1 - b.age / b.life;
       if (b.age >= b.life) { scene.remove(b.points); b.points.geometry.dispose(); bursts.splice(i, 1); }
-    }
-    if (iframe.style.display === "block") { // keep the page exactly over the big screen
-      const a = corners[0].clone().project(camera), b = corners[1].clone().project(camera);
-      Object.assign(iframe.style, { left: `${((a.x + 1) / 2) * w}px`, top: `${((1 - a.y) / 2) * h}px`, width: `${((b.x - a.x) / 2) * w}px`, height: `${((a.y - b.y) / 2) * h}px` });
     }
     composer.render(); frames += 1;
   };
@@ -282,14 +284,17 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
       return Boolean(await one || await two);
     },
     act: (side, clip) => { const a = actors[side]; a.happy = 1; play(a, clip === "dance" ? a.who.dance : clip); },
-    show: (url, seconds) => new Promise<SideId | null>((resolve) => {
-      const hex = (color: number) => `#${color.toString(16).padStart(6, "0")}`;
-      const query = new URLSearchParams({ l: options.left.name, r: options.right.name, lc: hex(options.left.color), rc: hex(options.right.color) });
-      const finish = (winner: SideId | null) => { window.removeEventListener("message", onMessage); clearTimeout(timeout); iframe.style.display = "none"; iframe.src = "about:blank"; resolve(winner); };
-      const onMessage = (event: MessageEvent) => { const data = event.data as { type?: string; winner?: string } | null; if (event.origin === window.location.origin && data?.type === "arena-result" && (data.winner === "L" || data.winner === "R")) finish(data.winner); };
-      const timeout = setTimeout(() => finish(null), (seconds + 20) * 1000); // a page that never reports: she judges instead
-      window.addEventListener("message", onMessage); iframe.src = `${url}?${query}`; iframe.style.display = "block";
-    }),
+    race: async () => {
+      // The referee is loaded only now, and a race without one is still a race.
+      const drawn = refereeFor(options.everyone, [options.left.id, options.right.id]);
+      const referee = drawn && await loadBody(drawn).catch((error: unknown) => { console.warn(` 🎮 [arena] [referee] [not-loaded] id=${drawn.id}`, error); return null; });
+      const held = openSwimRace({ root, renderer, bodies: { L: { id: options.left.id, vrm: actors.L.vrm, v0: actors.L.v0 }, R: { id: options.right.id, vrm: actors.R.vrm, v0: actors.R.v0 } }, referee, sound: livePoolSound() });
+      log("swim", `start referee=${referee?.id ?? "none"}`); pool = held;
+      try { return await held.done; } finally {
+        pool = null; held.close(); if (referee) VRMUtils.deepDispose(referee.vrm.scene);
+        raceNote = { cheers: `${held.race.lanes.L.cheers}-${held.race.lanes.R.cheers}`, referee: referee?.id ?? "none" };
+      }
+    },
     ask: () => talkFloor.take("her", () => askHer(el(".ar-ask"), options.listen, (how) => { askedHow = how; })),
     wait,
   };
@@ -323,14 +328,14 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     api, judge, pick: { her: pickCard, chance: drawMystery },
     begin: async (event, chosenBy) => {
       log("event", `start id=${event.id} kind=${event.kind} chosenBy=${chosenBy}`); options.step("picked", { round: event.id, chosenBy });
-      frames = 0; roundFrom = performance.now(); askedHow = undefined;
+      frames = 0; roundFrom = performance.now(); askedHow = undefined; raceNote = {};
       options.note(`${event.name}, chosen by ${chosenBy}. (${event.serves})`);
       drawScreen(event.id === show.finale ? `${event.icon}❓` : event.icon, event.name); await wait(1.2);
     },
     ended: (round) => {
       rounds.push(round); caption("", "");
       if (!round.held) log("event", `skipped id=${round.id} reason=could_not_be_held`);
-      options.step("round", { id: round.id, chosenBy: round.chosenBy, held: round.held, star: round.star && actors[round.star].who.id, decidedBy: round.decidedBy, seconds: round.seconds, fps: frames / Math.max(1, (performance.now() - roundFrom) / 1000), asked: askedHow });
+      options.step("round", { id: round.id, chosenBy: round.chosenBy, held: round.held, star: round.star && actors[round.star].who.id, decidedBy: round.decidedBy, seconds: round.seconds, fps: frames / Math.max(1, (performance.now() - roundFrom) / 1000), asked: askedHow, ...raceNote });
     },
     star: async (winner, now, event, decidedBy) => {
       caption("", ""); sideEl(winner).querySelectorAll(".ar-stars i").forEach((star, index) => star.classList.toggle("on", index < now[winner]));

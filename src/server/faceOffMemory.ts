@@ -38,12 +38,12 @@ export function faceOffRounds(raw: unknown): FaceOffRound[] {
     const round = value && typeof value === "object" ? value as Record<string, unknown> : {}, id = words(round.id, 60), question = words(round.question, 300);
     if (!id) return [];
     return [{ id, chosenBy: words(round.chosenBy, 30) || "unknown", held: round.held === true, ...((round.star === "current" || round.star === "challenger") && { star: round.star }),
-      ...((round.decidedBy === "her" || round.decidedBy === "page") && { decidedBy: round.decidedBy }), seconds: Math.max(0, Math.min(3600, Math.round(Number(round.seconds) || 0))), ...(question && { question }) }];
+      ...((round.decidedBy === "her" || round.decidedBy === "race" || round.decidedBy === "page") && { decidedBy: round.decidedBy }), seconds: Math.max(0, Math.min(3600, Math.round(Number(round.seconds) || 0))), ...(question && { question }) }];
   });
 }
 
 const STEPS = new Set(["started", "picked", "round", "left", "failed", "crowned"]);
-const STEP_FIELDS = ["id", "round", "current", "challenger", "winner", "held", "star", "decidedBy", "chosenBy", "seconds", "fps", "asked", "stars", "why"];
+const STEP_FIELDS = ["id", "round", "current", "challenger", "winner", "held", "star", "decidedBy", "chosenBy", "seconds", "fps", "asked", "cheers", "referee", "stars", "why"];
 /** One step of a show for the kiosk's log: known fields only, one line, and never what she said. */
 export function faceOffStepLine(body: Record<string, unknown>): string | null {
   if (!STEPS.has(String(body.step))) return null;

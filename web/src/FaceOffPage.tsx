@@ -87,7 +87,7 @@ export function FaceOffPage() {
       saving = save(result);
     };
     import("./components/arena/arena")
-      .then(({ runArenaShow }) => runArenaShow(arenaHost.current!, { childId, left: current, right: challenger, showId: "swap-tryout", skinId: "neon-night", captions,
+      .then(({ runArenaShow }) => runArenaShow(arenaHost.current!, { childId, left: current, right: challenger, showId: "swap-tryout", skinId: "neon-night", captions, everyone: [offer.current, ...offer.challengers],
         listen, step, decided, onLeave: () => leave("house"), note: (text) => log("note", text) }))
       .then(async (result) => {
         const saved = (saving && await saving) || await save(result);

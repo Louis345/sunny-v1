@@ -1,1 +1,1 @@
-{ "id": "swim-race", "kind": "page", "icon": "🏊", "name": "Swimming race", "serves": "reward: a race on the big screen decides the star", "url": "/arena/swim-race.html", "seconds": 14 }
+{ "id": "swim-race", "kind": "race", "icon": "🏊", "name": "Swimming race", "serves": "reward: she cheers, and the first to the wall gets the star" }

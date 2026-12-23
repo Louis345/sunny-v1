@@ -18,8 +18,8 @@ export type ArenaApi = {
   sayBoth(first: SideId, moment: RoundMoment, extra?: { language?: string; question?: string }): Promise<boolean>;
   /** This companion plays one of her animation clips ("dance" means her own dance). */
   act(side: SideId, clip: string): void;
-  /** Put a page on the big screen; resolves with the side the page reports, or null when it reports none. */
-  show(url: string, seconds: number): Promise<SideId | null>;
+  /** The two swim a race she can cheer in; resolves with the winner, or null when it was too close to call. */
+  race(): Promise<SideId | null>;
   /** She asks her own question, out loud when the browser can hear her. Empty when she asked nothing. */
   ask(): Promise<string>;
   wait(seconds: number): Promise<void>;
@@ -29,13 +29,13 @@ export type ArenaApi = {
  * A round. Three kinds, all plain data:
  * - talk: each companion says her own words about a moment (the facts come from the server);
  * - perform: each plays a clip, no words;
- * - page: a self-contained page on the big screen decides the round itself and reports "L" or "R".
+ * - race: the two swim; the first to the wall gets the star (swimRules.ts).
  * `serves` says what the round is for (Law 11): a learning round and a reward round are never confused.
  */
 export type ArenaEvent =
   | { id: string; kind: "talk"; icon: string; name: string; serves: string; moment: RoundMoment; language?: string; asksHer?: boolean }
   | { id: string; kind: "perform"; icon: string; name: string; serves: string; clip: string; seconds: number }
-  | { id: string; kind: "page"; icon: string; name: string; serves: string; url: string; seconds: number };
+  | { id: string; kind: "race"; icon: string; name: string; serves: string };
 
 /**
  * One place in a show. A plain id is a fixed round. "her": she picks from picture cards. "mystery": drawn by chance.
@@ -54,7 +54,7 @@ export type ArenaShow = { id: string; name: string; events: ShowSlot[]; finale: 
 export type ArenaSkin = { id: string; name: string; sky: number; fog: number; floor: number; ring: number; crowd: number; screen: string; bloom: number };
 
 /** One round as it went, for the record: "held: false" is a round nobody could play, or a question she did not ask. */
-export type RoundRecord = { id: string; chosenBy: string; held: boolean; star?: SideId; decidedBy?: "page" | "her"; seconds: number; question?: string };
+export type RoundRecord = { id: string; chosenBy: string; held: boolean; star?: SideId; decidedBy?: "race" | "her"; seconds: number; question?: string };
 export type ShowResult = { winner: SideId; stars: Record<SideId, number>; rounds: RoundRecord[]; seconds: number };
 
 /** How a round runs: only through the Arena's api. "skip": the round could not be held, so nobody gets a star. */
@@ -66,7 +66,7 @@ export async function runEvent(event: ArenaEvent, api: ArenaApi, index: number):
     return held ? null : "skip"; // she judges
   }
   if (event.kind === "perform") { api.act("L", event.clip); api.act("R", event.clip); await api.wait(event.seconds); api.act("L", "idle_stand"); api.act("R", "idle_stand"); return null; }
-  return api.show(event.url, event.seconds); // the page decides, or she judges when it reports nothing
+  return api.race(); // the wall decides, or she does when it is too close to call
 }
 
 /**
@@ -89,7 +89,7 @@ export type ShowHooks = {
   pick: { her(pool: ArenaEvent[]): Promise<ArenaEvent>; chance(pool: ArenaEvent[]): Promise<ArenaEvent> };
   begin(event: ArenaEvent, chosenBy: string): Promise<void>;
   judge(): Promise<SideId>;
-  star(winner: SideId, stars: Record<SideId, number>, event: ArenaEvent, decidedBy: "page" | "her"): Promise<void>;
+  star(winner: SideId, stars: Record<SideId, number>, event: ArenaEvent, decidedBy: "race" | "her"): Promise<void>;
   /** A round is over, held or not: the one place it is reported. */
   ended(round: RoundRecord): void;
   /** The rounds are over and her questions are next: she is told how it works. */
@@ -103,7 +103,7 @@ export async function playShow(show: ArenaShow, events: ReadonlyMap<string, Aren
   let played = 0;
   const round = async (event: ArenaEvent, chosenBy: string): Promise<boolean> => {
     const from = performance.now(); let question = "";
-    const ended = (held: boolean, given?: { star: SideId; decidedBy: "page" | "her" }) =>
+    const ended = (held: boolean, given?: { star: SideId; decidedBy: "race" | "her" }) =>
       stage.ended({ id: event.id, chosenBy, held, ...given, seconds: Math.round((performance.now() - from) / 1000), ...(question && { question }) });
     await stage.begin(event, chosenBy);
     const decided = await runEvent(event, { ...stage.api, ask: async () => (question = await stage.api.ask()) }, played);
@@ -112,8 +112,8 @@ export async function playShow(show: ArenaShow, events: ReadonlyMap<string, Aren
     if (won()) { ended(true); return true; } // her stars are already full: no star is given that cannot count
     const winner = decided ?? await stage.judge();
     stars[winner] += 1;
-    await stage.star(winner, { ...stars }, event, decided ? "page" : "her");
-    ended(true, { star: winner, decidedBy: decided ? "page" : "her" });
+    await stage.star(winner, { ...stars }, event, decided ? "race" : "her");
+    ended(true, { star: winner, decidedBy: decided ? "race" : "her" });
     return true;
   };
   for (const slot of show.events) {

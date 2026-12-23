@@ -160,7 +160,7 @@ export const schemas = {
     'companion.face_off_granted': z.strictObject({ offerId: text, by: z.enum(['owner']), at: instant }),
     'companion.face_off': z.strictObject({ offerId: text, currentId: text, challengerId: text, winnerId: text, starsCurrent: z.number().int().min(0).max(9), starsChallenger: z.number().int().min(0).max(9), at: instant,
         // How the show went (2026-12-22): each round, who got its star and her own question. Older rows have none.
-        rounds: z.array(z.strictObject({ id: text, chosenBy: text, held: z.boolean(), star: z.enum(['current', 'challenger']).optional(), decidedBy: z.enum(['her', 'page']).optional(), seconds: z.number().int().min(0), question: z.string().max(300).optional() })).max(20).optional(),
+        rounds: z.array(z.strictObject({ id: text, chosenBy: text, held: z.boolean(), star: z.enum(['current', 'challenger']).optional(), decidedBy: z.enum(['her', 'race', 'page']).optional(), seconds: z.number().int().min(0), question: z.string().max(300).optional() })).max(20).optional(),
         seconds: z.number().int().min(0).optional() }),
     // The tutor's own record (INSPECT-01, owner 2026-12-21): the skill it picked to teach and the untaught comparison, each
     // code-written check it gave (blind, mastery or retention) and each practice answer. Checks are the neutral test of
