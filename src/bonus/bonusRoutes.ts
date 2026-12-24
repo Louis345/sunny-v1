@@ -1007,7 +1007,9 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     const text = String((req.body ?? {}).text ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_SAY_CHARS);
     if (!text) return res.status(400).json({ error: "bonus_say_empty" });
     if (!deps.speak) return res.status(503).json({ error: "bonus_voice_unavailable" });
-    const file = path.join(bonusDir(childId, root), "speech", speechFileName(text));
+    // A lesson's lines were recorded when it was made (contract 82): play those, so she never waits in silence for one.
+    const name = speechFileName(text), made = path.join(bonusDir(childId, root), "..", "fix-it", "voice", `fix-it-${name}`);
+    const file = fs.existsSync(made) ? made : path.join(bonusDir(childId, root), "speech", name);
     try {
       if (!fs.existsSync(file)) {
         const audio = await deps.speak(childId, text);

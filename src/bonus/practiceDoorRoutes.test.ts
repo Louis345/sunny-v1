@@ -8,23 +8,24 @@ import { openChart } from "../chart/db";
 import { exportEvents } from "../chart/exportEvents";
 import { recordFact } from "../chart/spelling/record";
 import { registerBonusRoutes, type BonusRouteDeps } from "./bonusRoutes";
-import { appendBonusEvent, readBonusEvents, readBonusState, writeBonusState } from "./bonusStore";
+import { speechFileName } from "../server/narratorSpeech";
+import { bonusDir, appendBonusEvent, readBonusEvents, readBonusState, writeBonusState } from "./bonusStore";
 import type { BonusState } from "./bonusPhase";
 import { lessonEvidence } from "./lessonWatch";
 
 /** Contract 85 at the routes: a subject's own tutor door, from the waiting lesson to the prize. The child and the words are invented. */
 const WORDS = Array.from("abcdefghijklmnopqrstuvwxyz").slice(0, 12).map((letter) => `bl${letter}rn`);
 let root = "", clock = new Date("2026-12-10T20:00:00.000Z"), stop: () => void = () => {};
-const grantPrize = vi.fn(), nextLesson = vi.fn(async () => undefined);
+const speak = vi.fn(async () => Buffer.from("new")), grantPrize = vi.fn(), nextLesson = vi.fn(async () => undefined);
 const lesson = { lessonId: "p:lesson-1", subject: "spelling", problemId: "p", attempt: 1, title: "The Lab Bed", story: "s", picture: "x", cause: "c", approach: "a", why: "w", sources: [], model: "m", costUsd: 1, steps: [["say", "Look here."], ["askWord", "dab", ""]],
   questions: ["dib", "bod"].map((word, i) => ({ id: `q${i}`, set: "right_after" as const, kind: "word" as const, ask: "", word, answer: word })) };
 beforeEach(() => {
-  process.env.SUNNY_FAMILY_TIME_ZONE = "America/New_York"; clock = new Date("2026-12-10T20:00:00.000Z"); grantPrize.mockClear(); nextLesson.mockClear();
+  process.env.SUNNY_FAMILY_TIME_ZONE = "America/New_York"; clock = new Date("2026-12-10T20:00:00.000Z"); grantPrize.mockClear(); speak.mockClear(); nextLesson.mockClear();
   root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-door-")); vi.stubEnv("SUNNY_CHART_DIR", fs.mkdtempSync(path.join(os.tmpdir(), "sunny-door-chart-")));
   openChart("lab").close();
   writeBonusState({ childId: "lab", cycle: null, plan: null, checks: [], bonuses: [] } as BonusState, root);
   const app = express(); app.use(express.json());
-  registerBonusRoutes(app, { contextRoot: root, env: { SUNNY_BONUS_NODE: "lab" }, now: () => clock, loadChart: () => ({}), deliver: vi.fn(), grantPrize, prizeReady: () => true, nextLesson } as unknown as BonusRouteDeps);
+  registerBonusRoutes(app, { contextRoot: root, env: { SUNNY_BONUS_NODE: "lab" }, now: () => clock, loadChart: () => ({}), deliver: vi.fn(), speak, grantPrize, prizeReady: () => true, nextLesson } as unknown as BonusRouteDeps);
   const server = app.listen(0); stop = () => server.close(); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/bonus/lab/door/spelling`;
 });
 afterEach(() => { stop(); vi.unstubAllEnvs(); fs.rmSync(root, { recursive: true, force: true }); });
@@ -96,6 +97,16 @@ describe("the spelling tutor door", () => {
     expect(lessonEvidence("lab", { from: "2026-12-10T00:00:00.000Z", to: "2026-12-11T00:00:00.000Z" }, root).rows.map((row) => row.text)).toEqual(["left tutor lesson spelling-words-1 after 9 s with no answers"]);
     expect((await fetch(`${base.replace("/door/spelling", "")}/left`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: "b1", seconds: 30, answers: 2 }) })).status).toBe(200);
     expect(readBonusEvents("lab", root).at(-1)).toMatchObject({ type: "bonus_left", bonusId: "b1", answers: 2 });
+  });
+
+  // 2026-12-24: a child left a lesson in the silence before its first line. The line was already recorded when the lesson was
+  // made, but the door asked for it again. The log showed a line being recorded, not that it was a second time.
+  it("speaks a lesson's line from the recording made with the lesson, and never pays for it twice", async () => {
+    const dir = path.join(bonusDir("lab", root), "..", "fix-it", "voice"); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `fix-it-${speechFileName("Look here.")}`), "ready");
+    const say = async (text: string) => await (await fetch(`${base.replace("/door/spelling", "")}/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) })).text();
+    expect(await say("Look here.")).toBe("ready"); expect(speak).not.toHaveBeenCalled();
+    expect(await say("Another line.")).toBe("new"); expect(speak).toHaveBeenCalledTimes(1);
   });
 
   const fillMeter = () => { for (let i = 0; i < 35; i++) appendBonusEvent("lab", { type: "practice_set_answer", skill: "spelling", setId: "s", itemId: `w${i}`, prompt: "glorp", response: "glorp", correct: true, at: "2026-12-09T20:00:00.000Z" }, root); };
