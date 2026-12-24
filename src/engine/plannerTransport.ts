@@ -1,4 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import { askOnPlan } from './planTransport';
 
 // These documented model capabilities replace transport checks at each caller.
 const adaptiveModels = new Set(['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-1']);
@@ -31,8 +32,11 @@ export async function requestPlannerMessage(
    * at a fixed wall clock, under a hard ceiling of STREAM_CEILING_MS. A long answer still being written is kept. */
   /** thinkingDisplay (adaptive models only): "summarized" streams thinking text, so a long think shows up as stream events
    * instead of silence (the default display streams thinking blocks with empty text, and the SDK drops pings). */
-  options: { timeout?: number; stallTimeout?: number; thinkingDisplay?: 'summarized'; onRequest?: (request: unknown) => void } = {},
+  options: { timeout?: number; stallTimeout?: number; thinkingDisplay?: 'summarized'; onRequest?: (request: unknown) => void;
+    /** Work that can wait (a lesson): the owner's Claude plan is asked first, then the API (planTransport.ts). */ onPlan?: boolean } = {},
 ): Promise<Anthropic.Messages.Message> {
+  const planned = options.onPlan ? await askOnPlan(params) : null;
+  if (planned) return planned;
   const policy = plannerTransportPolicy(params.model, params.max_tokens, options.timeout);
   const stall = policy.streaming && options.stallTimeout ? options.stallTimeout : undefined;
   const deadline = stall ? STREAM_CEILING_MS : policy.timeout;

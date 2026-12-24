@@ -90,7 +90,7 @@ export async function runSkillPick(input: { client: Anthropic; chart: Record<str
     tools: [tool],
     tool_choice: { type: "tool", name: tool.name },
     messages: [{ role: "user", content: user }],
-  }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized" });
+  }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized", onPlan: true });
   const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
   if (!block || block.type !== "tool_use") throw new Error(`bonus_skill_pick_no_answer stop=${message.stop_reason}`);
   const raw = block.input as { taughtSkill?: unknown; why?: unknown };
@@ -324,7 +324,7 @@ export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise
     tools: [tool],
     tool_choice: { type: "tool", name: tool.name },
     messages: [{ role: "user", content: user }],
-  }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized" });
+  }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized", onPlan: true });
   const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
   if (!block || block.type !== "tool_use") throw new Error(`bonus_tutor_no_delivery stop=${message.stop_reason}`);
   const raw = block.input as { cyclePlan?: { plannedBonuses: number; spacingDays: number[] }; bet: TutorDelivery["bet"]; lessonHtml?: string; classroomLesson?: ClassroomScript };
