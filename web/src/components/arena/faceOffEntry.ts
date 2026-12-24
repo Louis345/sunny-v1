@@ -1,10 +1,11 @@
+import type { ChartWearing } from "../../lib/wardrobeWallet";
 import type { Contestant, ShowResult, SideId } from "./contract";
 
 /**
  * How she gets to the face-off and back (companion swap). The face-off is its own place behind the big door, like the
  * call page: the homework app is not mounted there, so nothing else runs behind it.
  */
-export type OfferContestant = { id: string; name: string; body: string };
+export type OfferContestant = { id: string; name: string; body: string; wearing?: ChartWearing | null };
 export type FaceOffOffer = { ok?: boolean; available: boolean; reason?: string; offerId: string | null; current: OfferContestant; challengers: OfferContestant[] };
 
 const withToken = (search: string, child: string): URLSearchParams => {

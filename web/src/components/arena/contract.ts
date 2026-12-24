@@ -4,10 +4,12 @@
  * for the few things in ArenaApi. Rounds, looks and shows are data files in this folder, found automatically, so
  * adding a round is adding a file.
  */
+import type { ChartWearing } from "../../lib/wardrobeWallet";
+
 export type SideId = "L" | "R";
 
-/** A companion as the Arena needs her: who she is, her body, her colour on the stage, her own dance and how she celebrates a win. */
-export type Contestant = { id: string; name: string; body: string; dance: string; win: string; color: number };
+/** A companion as the Arena needs her: who she is, her body and what she wears, her colour on the stage, her own dance and how she celebrates a win. */
+export type Contestant = { id: string; name: string; body: string; wearing?: ChartWearing | null; dance: string; win: string; color: number };
 
 /** The moments of a round the server can hand a companion facts for (src/server/faceOffLines.ts). */
 export type RoundMoment = "why" | "teach" | "language" | "answer";

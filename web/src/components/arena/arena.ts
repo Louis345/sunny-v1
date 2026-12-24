@@ -10,7 +10,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { celebrate, loadBody, play, type Body } from "./bodies";
+import { celebrate, loadDressedBody, play, type Body } from "./bodies";
 import { createArenaFloor } from "./arenaFloor";
 import { askHer } from "./herQuestion";
 import { playShow, type ArenaApi, type ArenaEvent, type ArenaShow, type ArenaSkin, type Contestant, type RoundMoment, type RoundRecord, type ShowResult, type SideId } from "./contract";
@@ -31,7 +31,7 @@ type Actor = { who: Contestant; body: Body; vrm: VRM; mixer: THREE.AnimationMixe
 const CLIPS = ["idle_stand", "talking", "defeated", "wave"];
 
 async function loadActor(who: Contestant): Promise<Actor> {
-  const body = await loadBody(who, [...CLIPS, who.dance, who.win]), { vrm, v0 } = body, mixer = new THREE.AnimationMixer(vrm.scene);
+  const body = await loadDressedBody(who, [...CLIPS, who.dance, who.win]), { vrm, v0 } = body, mixer = new THREE.AnimationMixer(vrm.scene);
   const actor: Actor = { who, body, vrm, mixer, actions: {}, current: "idle_stand", mouth: 0, happy: 0, yaw: 0, facing: 0, v0 };
   mixer.addEventListener("finished", (ev) => { if (ev.action !== actor.actions.idle_stand) play(actor, "idle_stand", 0.45); });
   for (const [name, clip] of Object.entries(body.clips)) actor.actions[name] = mixer.clipAction(clip);
@@ -267,7 +267,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     race: async () => {
       // The referee is loaded only now, and a race without one is still a race.
       const drawn = refereeFor(options.everyone, [options.left.id, options.right.id]);
-      const referee = drawn && await loadBody(drawn, ["idle_stand"]).catch((error: unknown) => { console.warn(` 🎮 [arena] [referee] [not-loaded] id=${drawn.id}`, error); return null; });
+      const referee = drawn && await loadDressedBody(drawn, ["idle_stand"]).catch((error: unknown) => { console.warn(` 🎮 [arena] [referee] [not-loaded] id=${drawn.id}`, error); return null; });
       const held = openSwimRace({ root, renderer, bodies: { L: actors.L.body, R: actors.R.body }, referee, sound: livePoolSound() });
       log("swim", `start referee=${referee?.id ?? "none"}`); pool = held;
       try { return await held.done; } finally {

@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readCompanionAssignments, readFaceOffs } from "../chart/companionAssignment";
 import { getChildChart } from "../profiles/childChart";
+import { saveCompanionCarePlan } from "../profiles/companionCarePlan";
 import { CompanionRegistry } from "../prompts/companions/registry";
 import type { SubjectDoor } from "../shared/subjectDoor";
 import { faceOffOffer, grantFaceOff, recordFaceOff } from "./faceOff";
@@ -50,6 +51,15 @@ describe("the face-off behind the big door", () => {
     // Only companions marked ready for a face-off in their own file stand in one.
     expect(offer.challengers.map((challenger) => challenger.id).sort()).toEqual(CompanionRegistry.getAll().filter((companion) => companion.faceOff && companion.id !== "elli").map((companion) => companion.id).sort());
     for (const challenger of offer.challengers) { expect(challenger.name).toBeTruthy(); expect(challenger.body).toMatch(/\.vrm$/); }
+  });
+
+  it("says what each companion is wearing, so nobody stands there in the clothes she was changed out of", () => {
+    const rootDir = rootWithChild(), chart = getChildChart("tester", { rootDir }), { plan } = chart.companionCare;
+    saveCompanionCarePlan(chart, { ...plan, inventory: { ...plan.inventory, wearing: { elli: { accessoryItemId: "accessory:lab-hat" }, hikari: { outfitItemId: "outfit:lab-coat" } } } });
+    const offer = faceOffOffer("tester", { rootDir, doors: fullBar });
+    expect(offer.current.wearing).toEqual({ accessoryItemId: "accessory:lab-hat" });
+    expect(offer.challengers.find((row) => row.id === "hikari")!.wearing).toEqual({ outfitItemId: "outfit:lab-coat" });
+    expect(offer.challengers.find((row) => row.id === "melty")!.wearing).toBeNull();
   });
 
   it("makes the challenger her companion when the challenger wins, and records both facts with their date", () => {

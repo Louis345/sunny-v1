@@ -6,8 +6,8 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { loadBody, play as playMove } from "../components/arena/bodies";
-import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin, planCompanionLook } from "../lib/dressCompanion";
+import { loadDressedBody, play as playMove } from "../components/arena/bodies";
+import type { planCompanionLook } from "../lib/dressCompanion";
 import { playSynth } from "../utils/gameSfx";
 import { cells, fits, H, herPick, layFleet, seaFacts, SHIPS, W, type Shot, type Spot } from "./seaBattleRules";
 
@@ -92,19 +92,7 @@ async function herCompanion(): Promise<Card> {
   } catch (error) { console.warn(` 🎮 [sea-battle] [companion] [fallback] child=${childId}`, error); return { companionId: "sample", vrmUrl: "/companions/sample.vrm", wearing: null }; }
 }
 const card = await herCompanion();
-let planned = planCompanionLook(card);
-/** A dressable body that will not load leaves her in her own clothes; the game always opens. */
-async function seat(): Promise<Awaited<ReturnType<typeof loadBody>>> {
-  try { return await loadBody({ id: card.companionId, body: planned.modelUrl }, MOVES); }
-  catch (error) {
-    console.error(` 🎮 [sea-battle] [body] [failed] model=${planned.modelUrl} drawing=own-clothes`, error);
-    planned = { modelUrl: card.vrmUrl, look: { accessoryId: "none", outfitId: "none" } };
-    return loadBody({ id: card.companionId, body: card.vrmUrl }, MOVES);
-  }
-}
-const body = await seat(), vrm = body.vrm;
-if (planned.look.outfitId !== "none") captureXwearAvatarBindPose(vrm.scene);
-await dressWithin((cancelled) => dressCompanionVrm(vrm, planned.look, planned.modelUrl, cancelled, "sea-battle"), () => false, "sea-battle");
+const body = await loadDressedBody({ id: card.companionId, body: card.vrmUrl, wearing: card.wearing }, MOVES, "sea-battle"), vrm = body.vrm;
 log(`[companion] [seated] child=${childId || "none"} companion=${card.companionId}`); S.add(vrm.scene); vrm.scene.position.set(0, 0.08, -2.5); vrm.scene.rotation.y = body.v0 ? Math.PI : 0;
 const mixer = new THREE.AnimationMixer(vrm.scene), her = { actions: Object.fromEntries(Object.entries(body.clips).map(([n, c]) => [n, mixer.clipAction(c)])), current: "idle_stand" }; her.actions.idle_stand?.play(); mixer.addEventListener("finished", () => playMove(her, "idle_stand", 0.35));
 const act = (move: string, loop = false) => playMove(her, move, 0.25, loop || move === "idle_stand"); let mood = "happy", moodK = 0.3;

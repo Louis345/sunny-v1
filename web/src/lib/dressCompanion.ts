@@ -113,3 +113,30 @@ export function dressWithin(
     .catch((error: unknown) => console.warn(` 🎮 [${room}] [look] [dress-failed] drawing=own-clothes`, error));
   return Promise.race([dressed, timeout]).finally(() => clearTimeout(timer));
 }
+
+/**
+ * A companion for a room, in the clothes her chart says she wears: the body that can wear them is loaded and dressed.
+ * A dressable body that will not load leaves her in her own clothes, so the room always opens. `load` is the room's own
+ * way of loading a model; it is called again only for that fall-back.
+ */
+export async function loadDressedCompanion<T>(
+  card: Parameters<typeof planCompanionLook>[0],
+  load: (modelUrl: string) => Promise<T>,
+  vrmOf: (loaded: T) => VRM | null,
+  room: string,
+  isCancelled: () => boolean = () => false,
+): Promise<T> {
+  const planned = planCompanionLook(card);
+  let loaded: T;
+  try { loaded = await load(planned.modelUrl); }
+  catch (error: unknown) {
+    if (planned.modelUrl === card.vrmUrl) throw error;
+    console.error(` 🎮 [${room}] [body] [failed] companion=${card.companionId} model=${planned.modelUrl} drawing=own-clothes`, error);
+    return load(card.vrmUrl);
+  }
+  const vrm = vrmOf(loaded), { look } = planned;
+  if (!vrm || (look.outfitId === "none" && look.accessoryId === "none")) return loaded;
+  if (look.outfitId !== "none") captureXwearAvatarBindPose(vrm.scene);
+  await dressWithin((cancelled) => dressCompanionVrm(vrm, look, planned.modelUrl, cancelled, room), isCancelled, room);
+  return loaded;
+}

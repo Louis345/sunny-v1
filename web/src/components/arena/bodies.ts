@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
+import { loadDressedCompanion } from "../../lib/dressCompanion";
+import type { ChartWearing } from "../../lib/wardrobeWallet";
 import { loadCompanionVrm } from "../../utils/loadCompanionVrm";
 import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRetarget";
 
@@ -19,6 +21,10 @@ export async function loadBody(who: { id: string; body: string; win?: string }, 
   }
   return { id: who.id, vrm, v0: String((vrm as unknown as { meta?: { metaVersion?: string } }).meta?.metaVersion ?? "").startsWith("0"), clips, win: who.win };
 }
+
+/** The same, in the clothes her chart says she wears. */
+export const loadDressedBody = (who: { id: string; body: string; win?: string; wearing?: ChartWearing | null }, moves: Iterable<string>, room = "arena"): Promise<Body> =>
+  loadDressedCompanion({ companionId: who.id, vrmUrl: who.body, wearing: who.wearing }, (body) => loadBody({ ...who, body }, moves), (body) => body.vrm, room);
 
 type Moving = { actions: Record<string, THREE.AnimationAction>; current: string };
 /** Moves her from what she is doing into another movement. */

@@ -100,7 +100,7 @@ export function FaceOffPage() {
     <div style={{ position: "fixed", inset: 0, background: "#05010f" }} data-testid="face-off-page">
       {phase === "picking" && offer && (
         <>
-          <NeonPickerStage action="battle" entries={challengers.map((companion) => ({ id: companion.id, name: companion.name, vrmUrl: companion.body }))} selectedIndex={index} onSelect={setIndex}
+          <NeonPickerStage action="battle" entries={challengers.map((companion) => ({ id: companion.id, name: companion.name, vrmUrl: companion.body, wearing: companion.wearing }))} selectedIndex={index} onSelect={setIndex}
             onCall={() => { const picked = challengers[index]; if (picked) hold(picked); }} paused={false} />
           <BoardHomeButton url={boardUrl} />
         </>

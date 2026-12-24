@@ -14,10 +14,12 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
 import { VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRetarget";
+import { loadDressedCompanion } from "../../lib/dressCompanion";
+import type { ChartWearing } from "../../lib/wardrobeWallet";
 import { getGameSfxSensory, getSharedAudioContext, sfxOutput } from "../../utils/gameSfx";
 import { createNeonQuality, neonTurntableLayout, stepNeonQuality } from "./neonPicker";
 
-export type NeonPickerEntry = { id: string; name: string; vrmUrl: string };
+export type NeonPickerEntry = { id: string; name: string; vrmUrl: string; /** What she wears, from the chart; absent = her own clothes. */ wearing?: ChartWearing | null };
 export type NeonPickerStageProps = {
   /** What the big button does, as its picture: call her (default), or take her into the face-off. */
   action?: "call" | "battle";
@@ -360,8 +362,9 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   const animPromise = Promise.all(ANIMS.map((name) => loadMixamoFbxRoot(`/animations/${name}.fbx`)
     .then((root) => { tick(); return { name, root } as const; })
     .catch((err: unknown) => { tick(); console.warn(` 🎮 [neon-picker] [animation] [failed] name=${name}`, err); return null; })));
-  const vrmPromise = Promise.all(entries.map((entry) => vrmLoader.loadAsync(entry.vrmUrl)
-    .then((gltf) => { tick(); return (gltf.userData.vrm as VRM | undefined) ?? null; })
+  const vrmPromise = Promise.all(entries.map((entry) => loadDressedCompanion({ companionId: entry.id, vrmUrl: entry.vrmUrl, wearing: entry.wearing },
+    async (url) => ((await vrmLoader.loadAsync(url)).userData.vrm as VRM | undefined) ?? null, (vrm) => vrm, "neon-picker", () => disposed)
+    .then((vrm) => { tick(); return vrm; })
     .catch((err: unknown) => { tick(); console.warn(` 🎮 [neon-picker] [vrm] [failed] id=${entry.id} → empty pedestal`, err); return null; })));
   Promise.all([animPromise, vrmPromise]).then(([animRoots, vrms]) => {
     if (disposed) { vrms.forEach((vrm) => { if (vrm) VRMUtils.deepDispose(vrm.scene); }); return; }
@@ -673,7 +676,7 @@ export function NeonPickerStage({ entries, selectedIndex, onSelect, onCall, paus
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<"browse" | "call">("browse");
   // The engine is rebuilt only when the roster itself changes, not on every parent render.
-  const rosterKey = useMemo(() => entries.map((e) => `${e.id}|${e.vrmUrl}`).join(","), [entries]);
+  const rosterKey = useMemo(() => entries.map((e) => `${e.id}|${e.vrmUrl}|${e.wearing?.outfitItemId ?? ""}|${e.wearing?.accessoryItemId ?? ""}`).join(","), [entries]);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
 

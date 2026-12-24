@@ -7,7 +7,7 @@ const stage = vi.fn((_props: Record<string, unknown>) => null);
 vi.mock("../components/neon/NeonPickerStage", () => ({ NeonPickerStage: (props: Record<string, unknown>) => stage(props) }));
 import { FaceOffPage } from "../FaceOffPage";
 
-const who = (id: string) => ({ id, name: id, body: `/${id}.vrm` });
+const who = (id: string) => ({ id, name: id, body: `/${id}.vrm`, wearing: id === "b" ? { outfitItemId: "outfit:b" } : null });
 beforeEach(() => {
   stage.mockClear();
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ available: true, offerId: "o", current: who("mine"), challengers: [who("a"), who("b")] }) })));
@@ -23,6 +23,8 @@ describe("picking a challenger", () => {
     const props = stage.mock.calls.at(-1)![0] as { entries: Array<{ id: string }>; action: string };
     expect(props.entries.map((entry) => entry.id)).toEqual(["a", "b"]);
     expect(props.action).toBe("battle");
+    // 2026-12-24: the children dressed their companions, and the picker showed everyone in their first clothes.
+    expect(stage.mock.calls.at(-1)![0].entries).toMatchObject([{ id: "a", wearing: null }, { id: "b", wearing: { outfitItemId: "outfit:b" } }]);
     expect(screen.getByRole("button", { name: /board|doors|home/i })).toBeTruthy();
   });
 });
