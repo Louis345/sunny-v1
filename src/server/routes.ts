@@ -9,7 +9,8 @@ import { typedSpellingForChart } from "./spellingKeyboardInput";
 import { takeCompanionHelpItemIds } from "./companionItemHelp";
 import { retroThenDecide } from "../engine/retroBeforeDecision";
 import { writeSessionHandoff } from "../engine/sessionHandoff";
-import { answerFixIt, makeFixIt } from "../engine/fixIt";
+import { answerFixIt } from "../engine/fixIt";
+import { afterStop } from "../engine/loopWatch";
 import { awardBossDropOnCompletion, awardDiscoveryChest, awardNodeChestOnCompletion, boardFinishedForCall, stopEarnsChest } from "./bossDropAward";
 import { awardBirthdayGiftOnCompletion, awardCreatureEncounterOnCompletion, countBoardForCreatures, registerCreatureRoutes } from "./creatureCare";
 import type { CoinOffer } from "../shared/companionCareTypes";
@@ -865,7 +866,7 @@ export function handleDiagTriggerReward(
 
 export type SunnyRouteRuntime = {
   forecastSpelling?: typeof runOriginalSpellingForecast;
-  makeFixIt?: typeof makeFixIt;
+  afterStop?: typeof afterStop;
   launchAdaptiveMathWorker?: (childId: string, homeworkId: string) => void;
 };
 
@@ -1189,8 +1190,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       if(becameCompleted && !practiceContinuation && finalCycle.domain==='spelling' && finalCycle.lifecycle==='baseline_evaluating'){
         void (runtime.forecastSpelling??runOriginalSpellingForecast)(childId,homeworkId).catch(error=>console.error(' 🎮 [spelling-forecast] [checkpoint] [needs-attention]',error));
       }
-      // Contract 82: while she plays the rest of this board, her next fix-it lesson is made if one is due (never throws, never waited for).
-      if (becameCompleted) void (runtime.makeFixIt ?? makeFixIt)({ childId, subject: finalCycle.domain ?? "" });
+      // Contracts 82, 83: while she plays on, a look back that failed is tried again and her next fix-it lesson is made if due (never throws, never waited for).
+      if (becameCompleted) void (runtime.afterStop ?? afterStop)({ childId, cycle: finalCycle });
       const bossDrop = awardBossDropOnCompletion(finalCycle, nodeId);
       console.log(` 🎮 [learning-cycle-route] [completion] [saved] child=${childId} node=${nodeId} state=${nodeState} transitioned=${becameCompleted} lifecycle=${finalCycle.lifecycle} revision=${finalCycle.revision}`);
       if (becameCompleted && !practiceContinuation && ["baseline_evaluating", "quest_evaluating", "boss_evaluating"].includes(finalCycle.lifecycle)) {

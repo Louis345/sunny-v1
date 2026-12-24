@@ -284,7 +284,7 @@ export function recordConfirmedReturnedWork(
   }, opts);
 }
 
-export function readCanonicalCycles(childId: string, rootDir = process.cwd()): LearningCycleRecordV2[] {
+export function readCanonicalCycles(childId: string, rootDir = process.cwd(), onUnreadable?: (file: string) => void): LearningCycleRecordV2[] {
   const dir = path.join(resolveChildContextDir(childId, { rootDir }), "homework", "cycles");
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir)
@@ -294,6 +294,7 @@ export function readCanonicalCycles(childId: string, rootDir = process.cwd()): L
         const cycle = getLearningCycle(childId, file.replace(/\.json$/, ""), { rootDir });
         return cycle ? [cycle] : [];
       } catch (error) {
+        onUnreadable?.(file);
         console.warn(` 🎮 [longitudinal-history] [cycle-skip] [invalid] file=${file} reason=${error instanceof Error ? error.message : String(error)}`);
         return [];
       }

@@ -219,7 +219,7 @@ it('commits Elli help on hidden practice as assisted in both canonical stores',a
 it.each([false,true])('completes captured post-check practice without duplicating evidence or calling the Planner (blocked=%s)',async(blocked)=>{
  const forecast=vi.fn(async()=>undefined);
  const fixIt=vi.fn(()=>new Promise<undefined>(()=>{}));
- const {rootDir,origin,items}=await fixture({forecastSpelling:forecast,makeFixIt:fixIt});
+ const {rootDir,origin,items}=await fixture({forecastSpelling:forecast,afterStop:fixIt});
  const runtime=await import('../engine/learningCycleRuntime');
  const repository=await import('../engine/learningCycleRepository');
  let cycle=getLearningCycle('lab-child','hw-words',{rootDir})!;
@@ -238,7 +238,7 @@ it.each([false,true])('completes captured post-check practice without duplicatin
  expect(advance).not.toHaveBeenCalled();
  expect(forecast).not.toHaveBeenCalled();
  // Contract 82: a finished stop asks for her next fix-it lesson, once, and does not wait for it.
- expect(fixIt).toHaveBeenCalledTimes(1);expect(fixIt).toHaveBeenCalledWith({childId:'lab-child',subject:'spelling'});
+ expect(fixIt).toHaveBeenCalledTimes(1);expect(fixIt).toHaveBeenCalledWith({childId:'lab-child',cycle:expect.objectContaining({homeworkId:'hw-words'})});
  const after=getLearningCycle('lab-child','hw-words',{rootDir})!;
  expect(after.lifecycle).toBe(cycle.lifecycle);
  expect(after.observations).toHaveLength(1);

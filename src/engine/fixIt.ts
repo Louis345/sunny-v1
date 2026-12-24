@@ -150,7 +150,7 @@ async function askForLesson(question: string): Promise<{ reply: LessonDraft | De
 const chart = (childId: string): ChartEvent[] | undefined => withLedgerChart(childId, "fix-it", exportEvents);
 
 /** Which problem the next lesson is for, or why there is none now. A lesson that failed is followed up before anything new. */
-export function nextToTeach(events: readonly ChartEvent[], subject: string, today: string, pick?: string): { problem: Problem; attempt: number } | { none: string; needsPerson?: string[] } {
+export function nextToTeach(events: readonly ChartEvent[], subject: string, today: string, pick?: string): ({ problem: Problem; attempt: number } | { none: string }) & { needsPerson?: string[] } {
   const all = treatments(events, subject), list = problemList(events, { subject }).filter(hers), notMade = events.filter(event => event.type === "fix_it.not_made" && event.payload.subject === subject);
   if (all.some(row => row.state === "ready")) return { none: "one_is_waiting" };
   if (!pick && (all.some(row => row.madeOn === today) || notMade.some(event => event.payload.on === today))) return { none: "one_a_day" };
@@ -159,7 +159,7 @@ export function nextToTeach(events: readonly ChartEvent[], subject: string, toda
   const left = open.filter(({ mine, stuck }) => mine.length < MAX_TRIES && !stuck.some(event => event.payload.outcome === "declined") && stuck.length < MAX_TRIES);
   const next = pick ? rows.find(row => row.problem.problemId === pick) : left.find(row => row.mine.length) ?? left[0];
   const needsPerson = open.filter(row => !left.includes(row)).map(row => row.problem.name);
-  return next ? { problem: next.problem, attempt: next.mine.length + 1 } : { none: pick ? "no_such_problem" : list.length ? "nothing_to_teach" : "no_problems", ...(needsPerson.length ? { needsPerson } : {}) };
+  return { ...(next ? { problem: next.problem, attempt: next.mine.length + 1 } : { none: pick ? "no_such_problem" : list.length ? "nothing_to_teach" : "no_problems" }), ...(needsPerson.length ? { needsPerson } : {}) };
 }
 
 const making = new Set<string>();
@@ -179,11 +179,8 @@ export async function makeFixIt(input: FixItInput): Promise<Lesson | undefined> 
     const events = chart(childId);
     if (!events) return undefined;
     const next = nextToTeach(events, subject, today, input.problemId);
-    if ("none" in next) {
-      console.log(` 🎮 [fix-it] [skipped] ${who} reason=${next.none}`);
-      if (next.needsPerson) console.warn(` 🎮 [fix-it] [needs-a-person] ${who} problems=${JSON.stringify(next.needsPerson)}`);
-      return undefined;
-    }
+    if (next.needsPerson) console.warn(` 🎮 [fix-it] [needs-a-person] ${who} problems=${JSON.stringify(next.needsPerson)}`);
+    if ("none" in next) { console.log(` 🎮 [fix-it] [skipped] ${who} reason=${next.none}`); return undefined; }
     problem = next.problem;
     const all = treatments(events), mine = all.filter(row => row.problemId === problem!.problemId), others = all.filter(row => row.problemId !== problem!.problemId && row.state !== "ready");
     const misses = (row: typeof all[number]) => CHECK_SETS.flatMap(set => row.sets[set].missed).map(miss => `"${miss.asked}" -> "${miss.wrote}"`).join("; ");
