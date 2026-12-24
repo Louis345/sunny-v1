@@ -48,7 +48,8 @@ describe("only the preparation UI and Elli's portrait while it is up", () => {
     expect(app).toMatch(/showTrigger=\{[^}]*!preparationScreenActive/s);
   });
   it("shows Elli as her portrait, without a second speech bubble", () => {
-    const portrait = app.slice(app.indexOf("const companionPortraitMode ="), app.indexOf("const voiceGameCompanionSpeechMuted"));
+    const from = app.indexOf("const companionPortraitMode =");
+    const portrait = app.slice(from, app.indexOf(";", from));
     expect(portrait).toContain("preparationScreenActive");
     expect(app).toContain("speechBubbleText={preparationScreenActive ? null : companionBubbleText}");
   });

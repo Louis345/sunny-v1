@@ -4,6 +4,7 @@ import { sideTalkLine } from "./companionSideTalk";
 import { companionTurnTools } from "./companionCoreTools";
 import { sideTalkKey as companionSideTalkKey } from "./companionChildFacts";
 import { noteCompanionReply } from "./urgentLearningSupport";
+import { isCompanionSpeechMuted } from "./companionItemHelp";
 import { randomUUID } from "node:crypto";
 import { rewriteChildNameForTts } from "./sessionTextHelpers";
 import { runAgent, type RunAgentOptions } from "../agents/elli/run";
@@ -104,7 +105,7 @@ async function runCompanionAgent(speculation: CompanionSpeculation | null, opts:
  * turn is confirmed (companionSpeculation.ts). Only when nothing else owns the turn: summoned, idle, no game voice.
  */
 export function speculateCompanionResponse(session: any, transcript: string): CompanionSpeculation | null {
-  if (session.isEnding || session.options?.sttOnly || session.suppressTranscripts) return null;
+  if (session.isEnding || session.options?.sttOnly || session.suppressTranscripts || isCompanionSpeechMuted(session.chartChildId)) return null;
   if (session.companionPresence !== "summoned" || session.companionInteractionMode !== "conversation") return null;
   if (session.turnSM.getState() !== "IDLE") return null;
   if (session.activeGameNarrationRequestId || session.pendingGameNarrationPlayback) return null;
@@ -229,6 +230,12 @@ export async function runCompanionResponseForSession(
 ): Promise<void> {
     if (session.bonusCheckOpen) { // a tutor-door check: she works on her own, so no reply starts, whoever asks (12/19)
       console.log(` 🎮 [companion] [reply] [held] reason=check_open source=${source}`);
+      return;
+    }
+    if (isCompanionSpeechMuted(session.chartChildId)) { // muted = no reply is asked for, so none is paid for (owner, 12/24)
+      console.log(` 🎮 [companion] [reply] [held] reason=muted source=${source}`);
+      session.voiceLatency?.cancelTurn?.("muted");
+      if (session.turnSM.getState() === "PROCESSING") session.turnSM.onInterrupt();
       return;
     }
     if (source === "system" && session.tutorVisit) { // tutor mode: a proctor answers, she never speaks first (12/20)

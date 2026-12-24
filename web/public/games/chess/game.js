@@ -729,6 +729,7 @@ function stateExtras() {
     boardState: chess.fen(), turn: humanTurn() ? "child" : "companion", inCheck: chess.isCheck(), score: materialOf("w") - materialOf("b"),
     activeDuration_ms: vitals.startedAt ? Date.now() - vitals.startedAt : 0, idleEvents: vitals.idleEvents, reengagements: vitals.reengagements,
     frustrationSignals: vitals.frustrationSignals.slice(-6), flowSignals: vitals.flowSignals.slice(-6),
+    players: !state.study && state.mode === "two" && $("start").classList.contains("hidden") ? 2 : 1, // two at one screen: her call companion rests
     companionFacts: chessFacts(chess, { mode: state.mode, human: state.human, playing: state.playing, level: state.level,
       ...(state.study ? { lesson: { name: STUDY[state.study.li].name, board: state.study.bi + 1, boards: STUDY[state.study.li].boards.length } } : {}) }),
   };
@@ -1318,7 +1319,7 @@ async function swingCamera() {
   const target = chess.turn() === "w" ? 0 : Math.PI;
   if (Math.abs(target - CAM.azTarget) < 0.01) return;
   SFX.whoosh();
-  companionSay(pick(LINES.twoTurn.slice(chess.turn() === "w" ? 1 : 0)), chess.turn() === "w" ? "⚪" : "🟣");
+  showBubble(ME, chess.turn() === "w" ? "⚪" : "🟣"); // shown, not said: two children playing each other already talk plenty (owner, 12/24)
   const from = CAM.az;
   CAM.azTarget = target;
   await tween(1.1, (k) => { CAM.az = from + (target - from) * k; });
@@ -1403,6 +1404,7 @@ function goHome() {
   companion.base.set(0, 0, -1.45); companion.yaw = 0; placeCompanion();
   CAM.az = 0; CAM.azTarget = 0;
   play("wave");
+  report();
 }
 
 function undo() {
@@ -1475,7 +1477,12 @@ function tapSquare(sq) {
   if (p && p.color !== mover) { peek(p); return; }
   if (state.selected) { state.selected.shake = 1; SFX.nope(); deselect(); }
 }
-canvas.addEventListener("pointerdown", (e) => tapSquare(squareFromEvent(e)));
+const companionBox = new THREE.Box3();
+canvas.addEventListener("pointerdown", (e) => {
+  const sq = squareFromEvent(e); // also aims the ray
+  if (!sq && window.parent !== window && ray.ray.intersectsBox(companionBox.setFromObject(vrm.scene))) { log("call", "companion", "tapped"); window.parent.postMessage({ type: "companion_tapped" }, "*"); return; }
+  tapSquare(sq);
+});
 
 $("bHome").onclick = $("bHome2").onclick = () => goHome();
 $("bAgain").onclick = () => newGame(state.mode, state.level);

@@ -267,4 +267,25 @@ describe("useDeepgramVideoCallStt", () => {
     expect(onError).not.toHaveBeenCalledWith("Permission denied");
     expect(result.current.status).toBe("blocked");
   });
+
+  // 2026-12-24: two children talked to each other over a game and every word was sent, transcribed and answered.
+  it("paused, it sends none of her voice; a short silence closes the open sentence, then nothing at all", async () => {
+    const onBargeIn = vi.fn();
+    const { result } = renderHook(() => useDeepgramVideoCallStt({ assistantAudioPlaying: false, onFinalTranscript: vi.fn(), onBargeIn }));
+    await act(async () => { await result.current.start({ childName: "Demo", chartChildId: "demo-child" }); await Promise.resolve(); });
+    const ws = wsInstances[0]!;
+    const audio = () => ws.send.mock.calls.map((call) => JSON.parse(String(call[0]))).filter((message) => message.type === "audio");
+    act(() => { processors[0]!.onaudioprocess!(audioEventWithRms(0.2)); });
+    const loud = audio()[0]!.data as string;
+    act(() => result.current.setPaused(true));
+    act(() => { for (let i = 0; i < framesFor(6_000) + 50; i += 1) processors[0]!.onaudioprocess!(audioEventWithRms(0.2)); });
+    const afterPause = audio().slice(1);
+    expect(afterPause.some((message) => message.data === loud)).toBe(false);
+    expect(afterPause.length).toBeGreaterThan(0);
+    expect(afterPause.length).toBeLessThanOrEqual(framesFor(6_000));
+    expect(onBargeIn).not.toHaveBeenCalled();
+    act(() => result.current.setPaused(false));
+    act(() => { processors[0]!.onaudioprocess!(audioEventWithRms(0.2)); });
+    expect(audio().at(-1)!.data).toBe(loud);
+  });
 });

@@ -25,6 +25,20 @@ describe("her companion sees the game on the call", () => {
     expect(onFacts).toHaveBeenLastCalledWith(null);
   });
 
+  // 2026-12-24: two children shared the screen; their talk was answered as if one child were talking to her.
+  it("passes on that two people are playing each other", () => {
+    const onFacts = vi.fn();
+    render(<CallGamePlayer game={SEA} childId="demo-child" childName="Kid" companionName="Elli" onBack={vi.fn()} onFacts={onFacts} />);
+    tell(screen.getByTitle("Sea Battle") as HTMLIFrameElement, { players: 2, companionFacts: ["It is cream's turn."] });
+    expect(onFacts).toHaveBeenLastCalledWith({ name: "Sea Battle", fullScreen: true, facts: ["It is cream's turn."], players: 2 });
+  });
+
+  it("chess says two are playing only while their game is on the table", () => {
+    const game = readFileSync(resolve(__dirname, "../../public/games/chess/game.js"), "utf8");
+    expect(game).toMatch(/players: !state\.study && state\.mode === "two" && \$\("start"\)\.classList\.contains\("hidden"\) \? 2 : 1/);
+    expect(game.slice(game.indexOf("function goHome"), game.indexOf("function undo"))).toContain("report();");
+  });
+
   it("goes out with what the child says", () => {
     const callGame = { name: "Chess", fullScreen: true, facts: ["The child is in check."] };
     expect(createShowroomTalkPayload({ childId: "demo-child", companionId: "elli", voiceId: "v", showroomTheme: "aurora", question: "hi", callGame }).callGame).toEqual(callGame);
@@ -98,6 +112,7 @@ describe("chess's facts", () => {
     const two = chessFacts(play(["e2e4"]), { mode: "two", human: "w", playing: true }).join(" ");
     expect(two).toContain("You are not playing");
     expect(two).not.toContain("your turn");
+    expect(two).toContain("The child on this call is most likely one of them");
     const lesson = chessFacts(play(), { mode: "ai", human: "w", playing: false, lesson: { name: "Knight", board: 2, boards: 4 } }).join(" ");
     expect(lesson).toContain("lesson about the knight, board 2 of 4");
   });

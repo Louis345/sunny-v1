@@ -471,4 +471,19 @@ describe("CompanionVideoCallOverlay", () => {
     expect(source).not.toContain("CompanionMotor");
     expect(source).not.toContain("showroomVideoChat");
   });
+
+  // 2026-12-24, owner: "if I mute it, I shouldn't be making any API calls." A call had no mute at all.
+  it("has a mute button on the call, and shows when it is on", () => {
+    const onToggleMute = vi.fn();
+    const call = (muted: boolean) => (
+      <CompanionVideoCallOverlay open companionName="Elli" phase="live" cameraState="live" talkPhase="idle" responseText="" error={null} question=""
+        statusCopy={{ heading: "h", status: "s", helperText: "t" }} primaryBackground="#000" portrait={<div />} handsFree muted={muted} onToggleMute={onToggleMute}
+        onAskVoice={vi.fn()} onQuestionChange={vi.fn()} onSubmitQuestion={vi.fn()} onLook={vi.fn()} onStartCamera={vi.fn()} onStopCamera={vi.fn()} onEnd={vi.fn()} />
+    );
+    const view = render(call(false));
+    fireEvent.click(screen.getByRole("button", { name: "Mute" }));
+    expect(onToggleMute).toHaveBeenCalledTimes(1);
+    view.rerender(call(true));
+    expect(screen.getByRole("button", { name: "Unmute" }).getAttribute("aria-pressed")).toBe("true");
+  });
 });

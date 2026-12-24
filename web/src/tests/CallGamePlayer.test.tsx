@@ -138,3 +138,27 @@ it("tells a full-screen game when she thinks and talks, and never who she is", (
   view.rerender(show("speaking"));
   expect(post).toHaveBeenLastCalledWith({ type: "companion_phase", phase: "speaking" }, "*");
 });
+
+// 2026-12-24: a full-screen game hides the call's own buttons, so there was no way to mute from inside it.
+it("mutes from inside a game, and offers a tap to talk only while her companion is quiet", () => {
+  const onToggleMute = vi.fn(), onTalk = vi.fn();
+  const player = (hearing: "open" | "quiet" | "asking" | "answering" | "muted") => (
+    <CallGamePlayer game={CHESS} childId="demo-child" childName="Kid" companionName="Elli" onBack={vi.fn()} hearing={hearing} onToggleMute={onToggleMute} onTalk={onTalk} />
+  );
+  const view = render(player("open"));
+  expect(screen.queryByRole("button", { name: "Talk to Elli" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Mute" }));
+  expect(onToggleMute).toHaveBeenCalledTimes(1);
+  view.rerender(player("quiet"));
+  fireEvent.click(screen.getByRole("button", { name: "Talk to Elli" }));
+  expect(onTalk).toHaveBeenCalledTimes(1);
+  // Tapping the companion at the table does the same.
+  const frame = screen.getByTitle("Chess") as HTMLIFrameElement;
+  window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { type: "companion_tapped" } }));
+  expect(onTalk).toHaveBeenCalledTimes(2);
+  view.rerender(player("asking"));
+  expect(screen.getByRole("button", { name: "Talk to Elli" }).getAttribute("aria-pressed")).toBe("true");
+  view.rerender(player("muted"));
+  expect(screen.queryByRole("button", { name: "Talk to Elli" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Unmute" })).toBeTruthy();
+});

@@ -15,6 +15,8 @@ export const CALL_SCREEN_CONTROLS = {
   shop: { label: "Closet (a shirt picture)", does: "top bar: opens the companion's closet, where she dresses the companion in what she owns; a store door inside sells more clothes for the coins she earned", only: "when she earned this call with a game reward" },
   close: { label: "X", does: "top right corner: ends the call" },
   handsFree: { label: "Hands-free", does: "bottom bar while her camera is on: shows whether the companion is listening; she just talks, no button needed" },
+  mute: { label: "Mute (microphone; crossed out while on)", does: "bottom bar, and beside Back to games inside a game: while it is on the companion hears nothing and says nothing until she turns it off" },
+  talk: { label: "Talk (speech bubble)", does: "beside Back to games, only while two people play each other: the companion rests then, and one tap lets her ask one thing" },
   look: { label: "Look (eye button)", does: "lets the companion see one picture from her camera of what she is showing" },
   cameraOff: { label: "Camera off (camera with a line through it)", does: "turns her camera off; then a typing box (Ask, with Send), a microphone button to talk, Look, Start camera and End video chat replace the hands-free bar" },
   hangUp: { label: "Hang up (red phone)", does: "ends the call" },

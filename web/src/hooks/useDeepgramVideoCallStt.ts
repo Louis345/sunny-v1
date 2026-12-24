@@ -22,6 +22,8 @@ type DeepgramVideoCallSttHandle = {
   supported: boolean;
   start: (input: StartVideoCallSttInput) => Promise<void>;
   stop: () => void;
+  /** Paused, none of her voice leaves this page; the connection stays so her next words are not cut off. */
+  setPaused: (paused: boolean) => void;
 };
 
 type WindowWithWebkitAudio = Window & {
@@ -33,6 +35,8 @@ const BARGE_IN_RMS_THRESHOLD = 0.045;
 const BARGE_IN_CONSECUTIVE_FRAMES = framesFor(192);
 /** The last second of her voice, replayed to Deepgram when she barges in. */
 const ROLLING_BUFFER_FRAMES = framesFor(1024);
+/** Silence sent after a pause so the sentence already open is closed (it ends after 5 s of quiet) and never joins her next one. */
+const PAUSE_SILENCE_FRAMES = framesFor(5500);
 const VIDEO_CALL_STT_CONNECTION_MESSAGE =
   "Voice connection is having trouble. You can still type.";
 const VIDEO_CALL_STT_MIC_PERMISSION_MESSAGE =
@@ -76,6 +80,8 @@ export function useDeepgramVideoCallStt(
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const rollingBufferRef = useRef<string[]>([]);
   const bargeInFramesRef = useRef(0);
+  const pausedRef = useRef(false);
+  const pauseSilenceRef = useRef(0);
   const assistantAudioPlayingRef = useRef(input.assistantAudioPlaying);
   const onFinalTranscriptRef = useRef(input.onFinalTranscript);
   const onInterimTranscriptRef = useRef(input.onInterimTranscript);
@@ -158,6 +164,12 @@ export function useDeepgramVideoCallStt(
     silence.gain.value = 0;
     processor.onaudioprocess = (event) => {
       const float32 = event.inputBuffer.getChannelData(0);
+      if (pausedRef.current) {
+        if (pauseSilenceRef.current <= 0) return;
+        pauseSilenceRef.current -= 1;
+        sendMessage("audio", { data: arrayBufferToBase64(new Int16Array(float32.length).buffer) });
+        return;
+      }
       const int16 = new Int16Array(float32.length);
       for (let i = 0; i < float32.length; i += 1) {
         int16[i] = Math.max(-32768, Math.min(32767, Math.round(float32[i] * 32767)));
@@ -261,6 +273,15 @@ export function useDeepgramVideoCallStt(
     [sendMessage, startMic, stop, stopMic],
   );
 
+  const setPaused = useCallback((paused: boolean) => {
+    if (paused === pausedRef.current) return;
+    pausedRef.current = paused;
+    pauseSilenceRef.current = paused && processorRef.current ? PAUSE_SILENCE_FRAMES : 0;
+    rollingBufferRef.current = [];
+    bargeInFramesRef.current = 0;
+    console.log(` 🎮 [deepgram-video-call-stt] [mic] [${paused ? "paused" : "resumed"}]`);
+  }, []);
+
   useEffect(() => {
     return () => {
       stop();
@@ -273,6 +294,7 @@ export function useDeepgramVideoCallStt(
       typeof WebSocket !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia),
     start,
     stop,
+    setPaused,
   };
 }
 

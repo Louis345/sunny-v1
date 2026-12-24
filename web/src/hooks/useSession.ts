@@ -529,6 +529,13 @@ export function useSession(options?: UseSessionOptions) {
   const [micMuted, setMicMuted] = useState(false);
   const micMutedRef = useRef(false);
   micMutedRef.current = micMuted;
+  /** Held off while her companion is muted (owner, 12/24): no sound is sent, so nothing is transcribed or paid. */
+  const micHeldRef = useRef(false);
+  const holdMic = useCallback((held: boolean) => {
+    if (held === micHeldRef.current) return;
+    micHeldRef.current = held;
+    console.log(` 🎮 [session-microphone] [hold] [${held ? "on" : "off"}]`);
+  }, []);
   const [ttsMuted, setTtsMuted] = useState(false);
   const ttsMutedRef = useRef(false);
   ttsMutedRef.current = ttsMuted;
@@ -1607,7 +1614,7 @@ export function useSession(options?: UseSessionOptions) {
         silence.gain.value = 0;
 
         processor.onaudioprocess = (e) => {
-          if (micMutedRef.current) return;
+          if (micMutedRef.current || micHeldRef.current) return;
 
           const float32 = e.inputBuffer.getChannelData(0);
 
@@ -2208,6 +2215,7 @@ export function useSession(options?: UseSessionOptions) {
     reportScreen,
     micMuted,
     toggleMicMute,
+    holdMic,
     companionSpeechMuted,
     toggleCompanionSpeechMute,
     setCompanionPresence,

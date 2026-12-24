@@ -5,6 +5,7 @@ import {
   Eye,
   Gamepad2,
   Mic,
+  MicOff,
   PhoneOff,
   Send,
   Shirt,
@@ -54,6 +55,9 @@ export type CompanionVideoCallOverlayProps = {
   onGoShopping?: () => void;
   /** Her games: lit when won, dark until then (owner, 2026-11-09). */
   onOpenGames?: () => void;
+  /** Muted, her companion hears nothing and is asked for nothing (owner, 12/24). */
+  muted?: boolean;
+  onToggleMute?: () => void;
   onAskVoice: () => void;
   onQuestionChange: (value: string) => void;
   onSubmitQuestion: () => void;
@@ -124,6 +128,8 @@ export function CompanionVideoCallOverlay({
   onCopyTraceLink,
   onGoShopping,
   onOpenGames,
+  muted = false,
+  onToggleMute,
   onAskVoice,
   onQuestionChange,
   onSubmitQuestion,
@@ -673,7 +679,7 @@ export function CompanionVideoCallOverlay({
                 transform: "translateX(-50%)",
                 zIndex: 5,
                 display: "inline-grid",
-                gridTemplateColumns: "auto 46px 46px 52px",
+                gridTemplateColumns: onToggleMute ? "auto 46px 46px 46px 52px" : "auto 46px 46px 52px",
                 alignItems: "center",
                 gap: 8,
                 padding: 8,
@@ -705,9 +711,30 @@ export function CompanionVideoCallOverlay({
               >
                 <span>{CALL_SCREEN_CONTROLS.handsFree.label}</span>
                 <span style={{ color: "rgba(248,250,252,0.68)", fontSize: 10 }}>
-                  {phaseLabel(talkPhase, companionName)}
+                  {muted ? "Muted" : phaseLabel(talkPhase, companionName)}
                 </span>
               </div>
+              {onToggleMute ? (
+                <button
+                  type="button"
+                  aria-label={muted ? "Unmute" : "Mute"}
+                  aria-pressed={muted}
+                  onClick={onToggleMute}
+                  style={{
+                    width: 46,
+                    height: 42,
+                    borderRadius: 8,
+                    border: "1px solid rgba(255,255,255,0.18)",
+                    background: muted ? "#dc2626" : "rgba(255,255,255,0.12)",
+                    color: "#fff",
+                    display: "grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                  }}
+                >
+                  {muted ? <MicOff size={18} aria-hidden /> : <Mic size={18} aria-hidden />}
+                </button>
+              ) : null}
               <button
                 type="button"
                 aria-label="Let companion look"

@@ -101,6 +101,7 @@ import {
 } from "./CrystalAtelierChrome";
 import { COMPANION_ACTIVITY_COMPONENTS } from "./companionActivities/registry";
 import { CallGamePlayer, type CallGameFacts } from "./CallGamePlayer";
+import { createCallHearing, type CallHearing, type CallHearingState } from "../utils/callHearing";
 import { CallGamesPanel } from "./CallGamesPanel";
 import { ownedCallGame, type RewardBreakGame } from "../../../src/shared/rewardBreakGames";
 import type {
@@ -3683,7 +3684,11 @@ export function CompanionShowroom({
   const closetFactsRef = useRef<ClosetFacts | null>(null);
   /** The game on the call right now, in its own facts, attached to every call turn while it is open. */
   const callGameRef = useRef<CallGameFacts | null>(null);
-  const handleCallGameFacts = useCallback((game: CallGameFacts | null) => { callGameRef.current = game; }, []);
+  /** What her companion hears on this call (XState, owner 12/24): quiet while two people play each other, nothing while muted. */
+  const [callHearing, setCallHearing] = useState<CallHearingState>("open");
+  const callHearingRef = useRef<CallHearing>(null as unknown as CallHearing);
+  callHearingRef.current ??= createCallHearing(setCallHearing);
+  const handleCallGameFacts = useCallback((game: CallGameFacts | null) => { callGameRef.current = game; callHearingRef.current.twoPlayers(game?.players === 2); }, []);
   const videoChatNoSpeechRetryCountRef = useRef(0);
   const videoChatHandsFreeRearmRef = useRef<((reason: string, delayMs?: number) => void) | null>(
     null,
@@ -4373,6 +4378,10 @@ export function CompanionShowroom({
         );
       };
 
+      if (!callHearingRef.current.mayAnswer("app")) {
+        runGestureOnlyFallback(`hearing_${callHearingRef.current.current()}`);
+        return;
+      }
       if (!selectedVoiceId) {
         runGestureOnlyFallback("missing_voice");
         return;
@@ -4910,6 +4919,11 @@ export function CompanionShowroom({
       },
     ) => {
       if (!current || picking || shouldGateShowroomTalkMic(showroomTalkPhaseRef.current)) {
+        return;
+      }
+      const askedBy = options?.callClockEvent || options?.closetEvent ? "app" : "child";
+      if (showroomVideoChatOpen && !callHearingRef.current.mayAnswer(askedBy)) {
+        console.log(` 🎮 [call-hearing] [reply] [held] state=${callHearingRef.current.current()} asked_by=${askedBy}`);
         return;
       }
       const question = (questionOverride ?? showroomTalkQuestion).trim();
@@ -5761,6 +5775,7 @@ export function CompanionShowroom({
       if (!showroomVideoChatOpen || !current) return;
       const transcript = text.trim();
       if (!transcript) return;
+      if (!callHearingRef.current.hears()) return void console.log(` 🎮 [call-hearing] [words] [dropped] state=${callHearingRef.current.current()} chars=${transcript.length}`);
       // Ila 11/22: a bare "stop"/"wait" stops the companion (even while it thinks) and is never sent as a question.
       if (callTurnFloorRef.current.childFinal(transcript) === "listen") {
         console.log(` 🎮 [showroom-video-chat] [stop-heard] [listening] chars=${transcript.length}`);
@@ -5821,6 +5836,7 @@ export function CompanionShowroom({
         return;
       }
       videoChatNoSpeechRetryCountRef.current = 0;
+      callHearingRef.current.heardHer();
       setShowroomTalkQuestion(transcript);
       void submitShowroomTalkQuestion(transcript, {
         source: "video_call",
@@ -5837,7 +5853,7 @@ export function CompanionShowroom({
   );
 
   const handleDeepgramVideoCallInterimTranscript = useCallback((text: string) => {
-    if (!text.trim()) return;
+    if (!text.trim() || !callHearingRef.current.hears()) return;
     const reaction = listeningReaction({ reactedThisTurn: reactedToHerVoiceRef.current, phase: showroomTalkPhaseRef.current });
     if (reaction) {
       reactedToHerVoiceRef.current = true;
@@ -5874,7 +5890,7 @@ export function CompanionShowroom({
   });
 
   const startShowroomVideoCallListening = useCallback(() => {
-    if (!current || (!videoChatContinuousListenRef.current && !wardrobeStoreOpen)) return;
+    if (!current || (!videoChatContinuousListenRef.current && !wardrobeStoreOpen) || !callHearingRef.current.hears()) return;
     setShowroomTalkError(null);
     setShowroomTalkOpen(false);
     setShowroomTalkPhase("listening");
@@ -5907,6 +5923,42 @@ export function CompanionShowroom({
     wardrobeStoreOpen,
   ]);
   videoChatStartListeningRef.current = startShowroomVideoCallListening;
+
+  const { setPaused: pauseCallMic } = videoCallStt;
+  /** Ends whatever her companion is saying or thinking, as her own voice over it would. */
+  const endCompanionTurn = useCallback(() => {
+    if (!callTurnFloorRef.current.childSpokeOver()) stopSpeech();
+    setShowroomTalkPhase("idle");
+  }, [stopSpeech]);
+  useEffect(() => { // the microphone follows the state; opening it again starts listening
+    const hears = callHearingRef.current.hears();
+    pauseCallMic(!hears);
+    if (hears) { if (showroomVideoChatOpen && callHearing === "asking") videoChatStartListeningRef.current?.(); return; }
+    if (showroomTalkPhaseRef.current === "listening") setShowroomTalkPhase("idle");
+  }, [callHearing, pauseCallMic, showroomVideoChatOpen]);
+  const toldHearingRef = useRef<CallHearingState>("open");
+  useEffect(() => { // her call record says when her companion could not hear her
+    if (toldHearingRef.current === callHearing) return;
+    toldHearingRef.current = callHearing;
+    if (showroomVideoChatOpen) emitShowroomVideoCallTrace({ eventName: "call_hearing_changed", payload: { state: callHearing } });
+  }, [callHearing, emitShowroomVideoCallTrace, showroomVideoChatOpen]);
+  const answerSeenRef = useRef(false);
+  useEffect(() => { // one question, one answer: once the answer has ended, quiet again
+    if (callHearing !== "answering") { answerSeenRef.current = false; return; }
+    if (shouldGateShowroomTalkMic(showroomTalkPhase)) answerSeenRef.current = true;
+    else if (answerSeenRef.current) callHearingRef.current.answered();
+  }, [callHearing, showroomTalkPhase]);
+  const toggleCallMute = useCallback(() => {
+    const on = callHearingRef.current.current() !== "muted";
+    console.log(` 🎮 [call-hearing] [mute] [${on ? "on" : "off"}]`);
+    if (on) endCompanionTurn();
+    callHearingRef.current.mute(on);
+    if (!on) videoChatStartListeningRef.current?.();
+  }, [endCompanionTurn]);
+  const tapToTalk = useCallback(() => {
+    if (callHearingRef.current.current() === "answering") endCompanionTurn();
+    callHearingRef.current.tapped();
+  }, [endCompanionTurn]);
 
   const stopShowroomVideoChatCamera = useCallback(() => {
     const stream = showroomVideoStreamRef.current;
@@ -6009,6 +6061,7 @@ export function CompanionShowroom({
     setShowroomTalkPhase("thinking");
     const opening = await callOpeningCacheRef.current.take({ companionId: current.id, voiceId: selectedVoiceId });
     if (!videoChatContinuousListenRef.current) return;
+    if (callHearingRef.current.current() === "muted") return void setShowroomTalkPhase("idle");
     if (!opening.text || !opening.audio) {
       const reason = opening.text ? "voice_unavailable" : "nothing_written";
       emitShowroomVideoCallTrace({ eventName: "call_greeting_skipped", payload: { reason } });
@@ -6125,6 +6178,7 @@ export function CompanionShowroom({
     setShowroomVideoCallTraceId(traceId);
     setShowroomVideoTraceCopyStatus("Trace ready");
     videoCallTurnSequenceRef.current = 0;
+    callHearingRef.current.newCall();
     currentVideoCallTurnIdRef.current = null;
     lastVideoCallTranscriptHashRef.current = undefined;
     lastVideoCallResponseRef.current = "";
@@ -6391,7 +6445,7 @@ export function CompanionShowroom({
       closeShowroomVideoChatNow(cause);
       if (boardReturn) returnToBoard("hangup", boardReturn);
     };
-    if (farewellInFlightRef.current) {
+    if (farewellInFlightRef.current || callHearingRef.current.current() === "muted") { // muted: no goodbye she could not hear
       closeShowroomVideoChat();
       return;
     }
@@ -8059,7 +8113,7 @@ export function CompanionShowroom({
 	        }
 	        activitySlot={
           callGames.playing ? (
-            <CallGamePlayer game={callGames.playing} childId={talkChildId} companionName={current?.name ?? "Sunny"} talkPhase={showroomTalkPhase} onFacts={handleCallGameFacts}
+            <CallGamePlayer game={callGames.playing} childId={talkChildId} companionName={current?.name ?? "Sunny"} talkPhase={showroomTalkPhase} onFacts={handleCallGameFacts} hearing={callHearing} onToggleMute={toggleCallMute} onTalk={tapToTalk}
               childName={resolveShowroomChildDisplayName(childName, talkChildId) ?? "friend"}
               onBack={() => setCallGames(state => ({ ...state, playing: null }))} onFinished={closeCallGames} />
           ) : callGames.open ? (
@@ -8102,6 +8156,8 @@ export function CompanionShowroom({
 	        onCopyTraceLink={copyShowroomVideoTraceLink}
 	        onGoShopping={wardrobeShopEnabled ? openWardrobeStoreFromCall : undefined}
 	        onOpenGames={talkChildId !== "showroom" ? openCallGames : undefined}
+	        muted={callHearing === "muted"}
+	        onToggleMute={toggleCallMute}
 	        onAskVoice={startShowroomVideoCallListening}
 	        onQuestionChange={(value) => {
 	          setShowroomTalkQuestion(value);

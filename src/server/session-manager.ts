@@ -1174,7 +1174,7 @@ export class SessionManager {
     let spoken = false;
     this.ttsBridge?.beginPlayback(requestId, String(metadata.itemId ?? assessment?.itemId ?? ""), Boolean(assessment), true, typeof metadata.launchToken === "string" ? metadata.launchToken : this.currentBoardSnapshot?.launchToken ?? this.spellingLaunch?.launchToken, Boolean(assessment) || metadata.narration === "test_word");
     try {
-      spoken = await gev.narrateGameStimulus({ text, metadata, childName: this.childName, ttsLabel: this.sessionTtsLabel,
+      spoken = await gev.narrateGameStimulus({ text, metadata, childId: this.chartChildId, childName: this.childName, ttsLabel: this.sessionTtsLabel,
         bridge: this.ttsBridge, assessment,
         record: (action, event) => this.debugRecorder.recordEvent("game_narration", action, { ...event, requestId }) });
     } catch (error) {
@@ -1316,6 +1316,7 @@ export class SessionManager {
     this.handleEndOfTurn(value).catch(console.error);
   }
 
+  stopReplyForMute(): void { if (this.currentAbort) this.bargeIn(); } // a reply still being written; a game's own line is left alone
   /** Stop Elli now. `child_speech` also records what the child actually heard before cutting in. */
   bargeIn(cause: "child_speech" | "system" = "system"): void {
     this.voiceLatency?.cancelTurn("barge_in");

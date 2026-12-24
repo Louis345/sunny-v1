@@ -294,6 +294,7 @@ export function handleWsConnection(
         if ((msg as Record<string, unknown>).event === "companion_speech_mute") {
           console.log(` 🎮 [client-audio] [companion_speech_mute] [${(msg as Record<string, unknown>).muted ? "on" : "off"}]`);
           setCompanionSpeechMuted(session.chartChildId, (msg as Record<string, unknown>).muted === true);
+          if ((msg as Record<string, unknown>).muted === true) session.stopReplyForMute?.();
         }
         if ((msg as Record<string, unknown>).event === "playback_started") notePlaybackStarted(session, (msg as Record<string, unknown>).requestId);
         session.recordDebugEvent("client_audio", "status", {

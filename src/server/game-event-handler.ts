@@ -3,6 +3,7 @@
  * Session state lives on SessionManager; this module holds extracted handlers (no circular imports).
  */
 
+import { isCompanionSpeechMuted } from "./companionItemHelp";
 import { doorChainFact, subjectDoorEventRecord } from "./subjectDoors";
 import { noteGamePace } from "./gamePace";
 import { finishItemAttempts, itemWasHinted, noteItemAnswer, noteItemHint, noteItemOpened, serverResponseTimes, takeServerTries } from "./itemAttemptFacts";
@@ -85,7 +86,7 @@ export function bindSpellingAssessment(input: {
 
 /** The existing game-event adapter owns narration; SessionManager only routes it. */
 export async function narrateGameStimulus(input: {
-  text: string; metadata: Record<string, unknown>; childName: Parameters<typeof rewriteChildNameForTts>[1]; ttsLabel: string;
+  text: string; metadata: Record<string, unknown>; childId?: string; childName: Parameters<typeof rewriteChildNameForTts>[1]; ttsLabel: string;
   bridge?: Pick<WsTtsBridge, "connect" | "sendText" | "finish" | "hadAudioThisTurn"> | null;
   assessment?: { launchToken?:string; itemId: string; word: string; audioDelivered: boolean };
   record: (action: string, event: Record<string, unknown>) => void;
@@ -100,6 +101,10 @@ export async function narrateGameStimulus(input: {
   if (!spoken) return false;
   const event = { text: spoken, activityId: metadata.activityId, nodeId: metadata.nodeId, reason: metadata.reason };
   input.record("speak", event);
+  if (input.childId && !assessment && metadata.narration !== "test_word" && isCompanionSpeechMuted(input.childId)) {
+    console.log(" 🎮 [game-narration] [held] reason=muted"); // her browser would drop this line, so no voice is bought for it (owner, 12/24)
+    return true;
+  }
   if (bridge) {
     await bridge.connect().catch(error => { console.error("  🔴 [game_narration] TTS connect failed:", error); if (assessment) throw error; });
     bridge.sendText(spoken);

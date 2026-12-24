@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { MessageCircle, Mic, MicOff } from "lucide-react";
+import type { CallHearingState } from "../utils/callHearing";
 import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
 
 /** The game open on the call and what it says about itself, for her companion. */
-export type CallGameFacts = { name: string; fullScreen: boolean; facts: string[] };
+export type CallGameFacts = { name: string; fullScreen: boolean; facts: string[]; /** Two people playing each other on this screen. */ players?: 2 };
 
 /** A finished full-screen game shows its own end screen for this long, then the call comes back. */
 const FINISHED_RETURN_MS = 7000;
@@ -23,12 +25,16 @@ function sendGamePlay(childId: string, body: Record<string, unknown>): void {
  * A full-screen game (owner, 2026-12-09: chess, with the companion in 3D at the table) covers the whole call, and when
  * it reports its game finished, the call comes back by itself after her end screen.
  */
-export function CallGamePlayer({ game, childId, childName, companionName, talkPhase, onBack, onFinished, onFacts, backLabel = "Back to games", from = "call" }: {
+export function CallGamePlayer({ game, childId, childName, companionName, talkPhase, onBack, onFinished, onFacts, backLabel = "Back to games", from = "call", hearing, onToggleMute, onTalk }: {
   game: RewardBreakGame; childId: string; childName: string; companionName: string; onBack: () => void; onFinished?: () => void;
   /** The game's own facts each time it reports, so her companion sees the game; null once it closes. */
   onFacts?: (game: CallGameFacts | null) => void;
   /** Whether her companion is thinking or talking now. Who that is comes from her chart, never from here. */
   talkPhase?: "idle" | "listening" | "thinking" | "speaking";
+  /** What her companion hears now; a full-screen game covers the call's own buttons, so mute and talk are here too. */
+  hearing?: CallHearingState;
+  onToggleMute?: () => void;
+  onTalk?: () => void;
   /** Where she is playing it, for her record: a game in a call, or the prize she won (TUTOR-04). */
   from?: "call" | "prize";
   /** Where its way out goes: her games in a call, her doors when she plays a prize she just won (TUTOR-04). */
@@ -56,13 +62,13 @@ export function CallGamePlayer({ game, childId, childName, companionName, talkPh
   }, []);
   useEffect(() => {
     if (!onFacts) return;
-    const tell = (facts: string[]) => onFacts({ name: game.name, fullScreen: Boolean(game.fullScreen), facts });
+    const tell = (facts: string[], players?: unknown) => onFacts({ name: game.name, fullScreen: Boolean(game.fullScreen), facts, ...(players === 2 ? { players: 2 as const } : {}) });
     tell([]);
     const onMessage = (event: MessageEvent) => {
       if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
-      const data = event.data as { type?: string; payload?: { companionFacts?: unknown } } | null;
+      const data = event.data as { type?: string; payload?: { companionFacts?: unknown; players?: unknown } } | null;
       const facts = data?.type === "game_state_update" ? data.payload?.companionFacts : null;
-      if (Array.isArray(facts)) tell(facts.filter((fact): fact is string => typeof fact === "string"));
+      if (Array.isArray(facts)) tell(facts.filter((fact): fact is string => typeof fact === "string"), data?.payload?.players);
     };
     window.addEventListener("message", onMessage);
     return () => { window.removeEventListener("message", onMessage); onFacts(null); };
@@ -89,11 +95,35 @@ export function CallGamePlayer({ game, childId, childName, companionName, talkPh
   useEffect(() => {
     if (game.fullScreen && talkPhase) frameRef.current?.contentWindow?.postMessage({ type: "companion_phase", phase: talkPhase }, "*");
   }, [game.fullScreen, talkPhase]);
+  const mayTalk = onTalk && (hearing === "quiet" || hearing === "asking" || hearing === "answering");
+  const talk = useRef<() => void>(() => {});
+  talk.current = () => { if (mayTalk) onTalk(); };
+  useEffect(() => { // she can also tap the companion sitting at the table
+    const onMessage = (event: MessageEvent) => {
+      if (frameRef.current && event.source === frameRef.current.contentWindow && (event.data as { type?: string } | null)?.type === "companion_tapped") talk.current();
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+  const round = (on: boolean, colour: string) => ({ width: 48, height: 48, borderRadius: 24, border: 0, display: "grid", placeItems: "center", cursor: "pointer",
+    background: on ? colour : "rgba(255,255,255,0.92)", color: on ? "#fff" : "#27214a" } as const);
   const player = (
     <div style={game.fullScreen
       ? { position: "fixed", inset: 0, zIndex: 1000, display: "flex", flexDirection: "column", background: "#ffe3ef" }
       : { display: "flex", flexDirection: "column", gap: 6, width: "100%", height: "100%", alignSelf: "stretch", justifySelf: "stretch" }}>
-      <div style={{ display: "flex", justifyContent: "flex-end", ...(game.fullScreen ? { padding: "6px 10px", background: "rgba(5,5,10,0.55)" } : {}) }}>
+      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, ...(game.fullScreen ? { padding: "6px 10px", background: "rgba(5,5,10,0.55)" } : {}) }}>
+        {mayTalk ? (
+          <button type="button" aria-label={`Talk to ${companionName}`} aria-pressed={hearing === "asking"} onClick={() => talk.current()}
+            style={{ ...round(hearing === "asking", "#16a34a"), ...(hearing === "asking" ? { animation: "callAskPulse 1s ease-in-out infinite" } : {}) }}>
+            {hearing === "asking" ? <Mic size={26} aria-hidden /> : <MessageCircle size={26} aria-hidden />}
+            <style>{"@keyframes callAskPulse{0%,100%{box-shadow:0 0 0 0 rgba(22,163,74,.7)}50%{box-shadow:0 0 0 12px rgba(22,163,74,0)}}"}</style>
+          </button>
+        ) : null}
+        {onToggleMute ? (
+          <button type="button" aria-label={hearing === "muted" ? "Unmute" : "Mute"} aria-pressed={hearing === "muted"} onClick={onToggleMute} style={round(hearing === "muted", "#dc2626")}>
+            {hearing === "muted" ? <MicOff size={24} aria-hidden /> : <Mic size={24} aria-hidden />}
+          </button>
+        ) : null}
         <button type="button" aria-label={backLabel} onClick={() => { record.current("left"); onBack(); }}
           style={{ borderRadius: 8, padding: "6px 12px", fontWeight: 900, background: "rgba(255,255,255,0.92)", color: "#27214a" }}>
           {backLabel}

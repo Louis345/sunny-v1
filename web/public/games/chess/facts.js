@@ -20,7 +20,7 @@ export function chessFacts(chess, now) {
   const lead = points("w") - points("b"), ahead = lead > 0 ? "w" : "b";
   const turn = chess.turn();
   return [
-    two ? "Two people are playing each other, cream and purple. You are not playing; you are watching." : `${up(who("w"))} ${who("w") === "you" ? "play" : "plays"} cream, ${who("b")} ${who("b") === "you" ? "play" : "plays"} purple.`,
+    two ? "Two people sit at this screen playing each other, cream and purple. The child on this call is most likely one of them; you hear both and cannot tell which spoke. You are not playing; you are watching, and they are in the middle of their game." : `${up(who("w"))} ${who("w") === "you" ? "play" : "plays"} cream, ${who("b")} ${who("b") === "you" ? "play" : "plays"} purple.`,
     chess.isCheckmate() ? `Checkmate: ${who(other(turn))} won.`
       : chess.isGameOver() ? "The game ended in a draw."
         : `It is ${whose(turn)} turn.${chess.isCheck() ? ` ${up(whose(turn))} king is in check.` : ""}`,

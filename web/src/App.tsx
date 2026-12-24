@@ -1,3 +1,4 @@
+import { answersOutLoud } from "./utils/spokenActivities";
 import { COMPANION_LOOK_SHOWN_EVENT } from "./lib/boardPortraitLook";
 import {
   useCallback,
@@ -566,6 +567,7 @@ function App() {
     sendMessage,
     micMuted,
     toggleMicMute,
+    holdMic,
     companionSpeechMuted,
     toggleCompanionSpeechMute,
     registerMapNodeType,
@@ -2151,6 +2153,22 @@ function App() {
     };
   }, [profileApiChildId, profileReloadNonce]);
 
+  // Muted, her microphone rests too, so a muted companion costs nothing (owner, 12/24); an activity she answers out loud keeps it.
+  const voiceGameCompanionSpeechMuted =
+    karaokeReadingActive ||
+    (diagFlowGameOpen != null &&
+      DIAG_GAMES_SUPPRESS_MIC.has(diagFlowGameOpen)) ||
+    (plannerBoardLaunch != null &&
+      DIAG_GAMES_SUPPRESS_MIC.has(
+        plannerBoardLaunch.node.type === "karaoke"
+          ? "reading"
+          : plannerBoardLaunch.node.type,
+      )) ||
+    wordRadarDiagOpen ||
+    (state.phase === "active" && state.canvas.mode === "pronunciation");
+  const spokenActivityOpen = voiceGameCompanionSpeechMuted || answersOutLoud(plannerBoardLaunch?.node.type) || (state.phase === "active" && answersOutLoud(state.canvas.mode));
+  useEffect(() => { holdMic(companionSpeechMuted && !spokenActivityOpen); }, [companionSpeechMuted, holdMic, spokenActivityOpen]);
+
   if (kioskResting) {
     return (
       <KioskRestingScreen
@@ -2478,18 +2496,6 @@ function App() {
     karaokeReadingActive ||
     diagFlowGameOpen != null ||
     plannerBoardLaunch != null ||
-    (state.phase === "active" && state.canvas.mode === "pronunciation");
-  const voiceGameCompanionSpeechMuted =
-    karaokeReadingActive ||
-    (diagFlowGameOpen != null &&
-      DIAG_GAMES_SUPPRESS_MIC.has(diagFlowGameOpen)) ||
-    (plannerBoardLaunch != null &&
-      DIAG_GAMES_SUPPRESS_MIC.has(
-        plannerBoardLaunch.node.type === "karaoke"
-          ? "reading"
-          : plannerBoardLaunch.node.type,
-      )) ||
-    wordRadarDiagOpen ||
     (state.phase === "active" && state.canvas.mode === "pronunciation");
 
   return (
