@@ -48,7 +48,7 @@ async function launch(extra: NodeJS.ProcessEnv) {
   return port;
 }
 async function ready(port: number) {
-  for (let attempt=0;attempt<10;attempt++) {
+  for (let attempt=0;attempt<18;attempt++) { // 9 s: start-up alone takes 4 to 5 s on a busy Mac, and this checks what it does, not its speed
     if (output.includes(`server on http://localhost:${port}`)) return;
     if (child?.exitCode !== null) throw new Error(output);
     await new Promise(resolve => setTimeout(resolve,500));
