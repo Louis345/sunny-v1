@@ -116,15 +116,15 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     bonuses: [doneLesson("b1", "2026-12-18T16:00:00.000Z")],
   });
 
-  it(`a set lights a bar only at ${BAR_RIGHT} of ${SET_SIZE} right: four low sets light nothing and no test opens`, async () => {
+  it(`a set lights a bar at once only at ${BAR_RIGHT} of ${SET_SIZE} right: four low sets add up to one bar, never four, and no test opens`, async () => {
     const ctx = start();
     ctx.seed(planDone("child-a"));
     for (let n = 0; n < 4; n++) {
       const done = await ctx.playSet("child-a", lowSet);
-      expect(done).toMatchObject({ finished: true, lit: false, meter: { filled: 1, total: 5, unlocked: false } }); // the lesson's bar only
+      expect(done).toMatchObject({ finished: true, lit: n === 3, meter: { filled: n === 3 ? 2 : 1, total: 5, unlocked: false } }); // the lesson's bar, then the 8 right of 40
     }
-    expect(ctx.state("child-a").practice!.sets.map((row) => row.lit)).toEqual([false, false, false, false]);
-    expect(loopBars(ctx.state("child-a")).filled).toBe(1);
+    expect(ctx.state("child-a").practice!.sets.map((row) => row.lit)).toEqual([false, false, false, true]);
+    expect(loopBars(ctx.state("child-a")).filled).toBe(2);
     ctx.clock.now = new Date(NEXT_MORNING);
     expect((await ctx.view("child-a")).kind).toBeUndefined(); // no test the next day
   });
@@ -220,10 +220,10 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     expect(last).toMatchObject({ finished: true, lit: false }); // 5 of 7 on the taught skill, 5 of 10 in all
   });
 
-  it("sets saved before the rule that were low no longer count toward the test", () => {
+  it("sets saved before the rule that were low count only their right answers, whatever they were marked", () => {
     const low = (n: number) => ({ setId: `s${n}`, skill: "rounding" as const, finishedAt: `2026-12-19T2${n}:00:00.000Z`, right: 2, total: 10, lit: true, last: { itemId: "x", correct: false } });
     const state: BonusState = { ...planDone("child-a"), practice: { started: 4, sets: [low(1), low(2), low(3), low(4)], open: null, carry: [], prompts: {}, reused: 0 } } as BonusState;
-    expect(loopBars(state).filled).toBe(1); // the lesson's bar only
+    expect(loopBars(state).filled).toBe(2); // the lesson's bar, and one for 8 right of 40
     expect(testWait(state, new Date(NEXT_MORNING))).not.toBe("open");
   });
 

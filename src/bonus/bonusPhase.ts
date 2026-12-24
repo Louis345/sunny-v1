@@ -66,6 +66,8 @@ export type BonusRecord = {
   /** Contract 84: why the observer put this lesson away. */
   setAsideWhy?: string;
   score?: { right: number; total: number };
+  /** Her right answers in it so far: they fill her next bar before it is finished, and stay hers if it is put away. */
+  right?: number;
   /** The tutor's own bet for this bonus: its plan, why, and expected score. */
   bet?: { plan: string; why: string; expectedScore: number };
   /** TUTOR-02 part 3: a Classroom lesson (a checked script the engine page plays); absent = the tutor's own page. */
@@ -290,7 +292,8 @@ export function bonusPhase(state: BonusState, now: Date): BonusPhase {
 
 /**
  * A bar means she is ready, not that she finished (human catch 2026-12-21: several sets with most answers wrong lit bars and
- * opened her test). A practice set lights a bar only at BAR_RIGHT of every BAR_OF questions on the taught skill right.
+ * opened her test). A practice set lights a bar at once at BAR_RIGHT of every BAR_OF questions right; a lower one only adds
+ * its right answers toward the next bar (practiceLoop.ts), and two low ones in a row still bring the tutor back.
  */
 export const BAR_RIGHT = 7;
 const BAR_OF = 10;

@@ -53,3 +53,15 @@ describe("a prize she already owns, and the cheer for a pass", () => {
     expect(source).not.toMatch(/<text[\s>]|createTextNode|innerText/); // pictures only: no words are drawn on the stage
   });
 });
+
+// Owner, 2026-12-23: right answers she already gave fill her next star. Lab invariant: work she did is never drawn as nothing.
+describe("the next star, partly filled", () => {
+  const full = async (data: Record<string, unknown>) =>
+    ((await import(/* @vite-ignore */ curtainFile)) as { normalize: (d: unknown) => Record<string, unknown> }).normalize(data);
+  it("keeps what she earned, inside 0 to 1, and never on a full meter", async () => {
+    expect(await full({ mode: "reveal", filled: 0, total: 5, part: 0.38 })).toMatchObject({ part: 0.38 });
+    expect(await full({ mode: "reveal", filled: 0, total: 5 })).toMatchObject({ part: 0 });
+    expect(await full({ mode: "reveal", filled: 0, total: 5, part: 7 })).toMatchObject({ part: 1 });
+    expect(await full({ mode: "reveal", filled: 5, total: 5, part: 0.5 })).toMatchObject({ part: 0 });
+  });
+});

@@ -50,9 +50,9 @@ export function bonusBoardEventText(event: Record<string, unknown>): string | nu
     case "door":
       return `[board_event] Her tutor door in the hallway, beside her subject doors, is glowing: ${total > 0 && filled >= total && !owned ? "her challenge is ready, the test that wins the prize. It has a checklist on it" : "a tutor visit is ready. It has a star on it"}. Behind it is ${shown} and a meter with ${filled} of ${total} bars lit.`;
     case "reveal":
-      return `[board_event] She opened her tutor door. Curtains opened on a stage and showed ${shown}. Under it is a meter with ${total} bars, ${filled} of ${total} lit. Each practice set or tutor lesson she finishes lights one bar. A full meter opens a short test on the skill on a later day${owned ? `.${noNew}` : `, and when she passes it, ${prize} is hers.`}`;
+      return `[board_event] She opened her tutor door. Curtains opened on a stage and showed ${shown}. Under it is a meter with ${total} bars, ${filled} of ${total} lit. Her right answers in a practice set fill the next bar and stay there; a finished tutor lesson lights one. A full meter opens a short test on the skill on a later day${owned ? `.${noNew}` : `, and when she passes it, ${prize} is hers.`}`;
     case "progress":
-      return `[board_event] She opened her tutor door. The stage shows ${prize} and her meter: ${filled} of ${total} bars lit.${owned ? noNew : ""}`;
+      return `[board_event] She opened her tutor door. The stage shows ${prize} and her meter: ${filled} of ${total} bars lit.${Number(event.part) > 0 ? " The next bar is partly filled by right answers she already gave, and it stays filled." : ""}${owned ? noNew : ""}`;
     case "bar":
       return `[board_event] She just finished a practice set or a tutor lesson and one more bar lit up: ${filled} of ${total}${owned ? "" : ` toward ${prize}`}. Her tutor door stays open for more practice.${owned ? noNew : ""}`;
     case "wrapped":

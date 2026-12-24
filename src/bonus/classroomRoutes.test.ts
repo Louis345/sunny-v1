@@ -149,6 +149,9 @@ describe("the Classroom lesson after a not-yet (TUTOR-02 part 3), at the routes"
     // She plays it: each answer is saved as practice from the tutor; the finished lesson lights the bar practice cannot.
     await ctx.post("/api/bonus/child-a/start", { bonusId: "b1" });
     await ctx.post("/api/bonus/child-a/practice", { bonusId: "b1", correct: true, prompt: "Which ten is 24 closer to, 20 or 30?", response: "20" });
+    await ctx.post("/api/bonus/child-a/practice", { bonusId: "b1", correct: false, prompt: "Which ten is 27 closer to, 20 or 30?", response: "20" });
+    expect(ctx.state().bonuses.find((row) => row.bonusId === "b1")!.right).toBe(1); // a right answer counts before the lesson is finished
+    expect((await ctx.view()).meter).toMatchObject({ filled: 0, part: 0.05 });
     for (let n = 1; n <= 4; n++) expect(await ctx.playSet()).toMatchObject({ lit: true, meter: { filled: n } });
     expect(await ctx.playSet()).toMatchObject({ lit: false, meter: { filled: 4 } });
     const finished = await ctx.post("/api/bonus/child-a/finish", { bonusId: "b1", right: 2, total: 2 });

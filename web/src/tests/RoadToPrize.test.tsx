@@ -107,3 +107,15 @@ describe("the stage itself", () => {
     expect(app).toMatch(/subjectHallway\.shown && !tutorRoad \? null : \(\s*<CompanionLayerWithCare\b/);
   });
 });
+
+describe("work she did before", () => {
+  it("shows on her road the moment she opens the door, and her companion is told", async () => {
+    serve(() => ({ ...base, phase: "ready", practice: true, meter: { filled: 0, total: 5, unlocked: false, part: 0.38 }, door: { state: "glowing" } }));
+    const onCompanion = vi.fn();
+    render(<BonusLayer childId="road-part" inHallway onCompanion={onCompanion} />);
+    await tap(await door());
+    await waitFor(() => expect(played).toHaveLength(1));
+    expect(played[0]).toMatchObject({ filled: 0, part: 0.38 });
+    expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "progress", part: 0.38 }));
+  });
+});

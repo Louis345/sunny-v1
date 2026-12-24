@@ -25,7 +25,7 @@ export type BonusView = {
   bonusId?: string;
   lessonUrl?: string;
   /** unlocked: she already owns this prize (it is won only by passing its test). wrapped (TUTOR-02): the meter is full and her test opens on a later day; the stage shows the prize wrapped. */
-  meter?: { filled: number; total: number; unlocked: boolean; wrapped?: boolean };
+  meter?: { filled: number; total: number; unlocked: boolean; wrapped?: boolean; /** How full her next star is (0 to just under 1): right answers she already gave. */ part?: number };
   prize?: { id: string; name: string; previewVideo: string; poster: string; icon?: string };
   /** TUTOR-01: the tutor door's look, from the server: glowing (a visit is due) or sleeping until nextAt. */
   door?: { state: "glowing" | "sleeping"; nextAt?: string };
@@ -125,6 +125,7 @@ export function curtainData(view: BonusView, mode: "reveal" | "progress" | "unlo
     poster: view.prize?.poster ?? "",
     filled,
     total,
+    part: filled < total ? view.meter?.part ?? 0 : 0,
     mode,
     quick: quick && mode !== "unlock",
     wrapped: Boolean(view.meter?.wrapped) && mode !== "unlock" && mode !== "cheer" && !owned,

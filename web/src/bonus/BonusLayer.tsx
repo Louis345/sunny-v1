@@ -17,11 +17,11 @@ import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForTod
  * /api/bonus. Off unless the server enables it.
  */
 type Stage = "door" | "curtain" | "check" | "waiting" | "lesson" | "practice";
-export type CompanionMoment = { moment: "door" | "reveal" | "progress" | "bar" | "wrapped" | "unlock" | "passed" | "not-yet"; prize: string; filled: number; total: number; /** She already owns the prize: nothing new is promised. */ owned?: boolean } | { moment: "check-open" | "check-closed" | "tutor-open" | "tutor-closed" } | { moment: "prize-play"; prize: string };
+export type CompanionMoment = { moment: "door" | "reveal" | "progress" | "bar" | "wrapped" | "unlock" | "passed" | "not-yet"; prize: string; filled: number; total: number; /** She already owns the prize: nothing new is promised. */ owned?: boolean; /** How full her next star is. */ part?: number } | { moment: "check-open" | "check-closed" | "tutor-open" | "tutor-closed" } | { moment: "prize-play"; prize: string };
 
 const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [${action}] ${result}`);
 /** Told to her companion only when it is so: she already owns the prize, so nothing new is promised. */
-const ownedFact = (data: { owned: boolean }): { owned?: true } => (data.owned ? { owned: true } : {});
+const ownedFact = (data: { owned: boolean; part?: number }): { owned?: true; part?: number } => ({ ...(data.owned ? { owned: true as const } : {}), ...(data.part ? { part: data.part } : {}) });
 const POLL_MS = 4000;
 /** A sleeping door looks again by itself only when it wakes within this long; a later wake waits for her next visit. */
 const WAKE_LOOK_MAX_MS = 6 * 60 * 60 * 1000;
@@ -316,7 +316,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
       const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/finish`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: lesson.bonusId, right, total }), signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
       });
-      const finished = (await res.json()) as { before?: { filled: number }; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean } };
+      const finished = (await res.json()) as { before?: { filled: number }; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean; part?: number } };
       if (!hold()) return;
       // A lesson never wins the prize (TUTOR-02: only a passed test does), so this is never the win.
       const mode = finished.before && finished.before.filled >= finished.meter.filled ? "reveal" : "progress";
@@ -432,7 +432,7 @@ function nextOpen(items: { id: string }[], done: Set<string>, from: number): num
 
 type PracticeQuestion = { question: string; answered: number; total: number };
 type SetView = { setId: string; index: number; total: number; marks: boolean[]; item: { id: string; prompt: string; transfer: "near" | "far" } };
-type SetResult = { lit: boolean; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean } };
+type SetResult = { lit: boolean; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean; part?: number } };
 const MARK_MS = 900; // how long her right or wrong mark stays before the next question
 
 /**

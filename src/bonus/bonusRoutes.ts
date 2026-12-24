@@ -676,7 +676,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       }
       const before = { ...meter, filled: out.lit ? meter.filled - 1 : meter.filled };
       if (out.changed) {
-        console.log(` 🎮 [practice] [set] [finished] child=${childId} set=${out.done.setId} right=${out.done.right}/${out.done.total} bar=${out.lit ? "lit" : !out.done.reviewOnly && !setLightsBar(out.done) ? "below-7-of-10" : meter.filled < meter.total ? "waits-for-lesson" : "meter-already-full"} meter=${meter.filled}/${meter.total} test=${testWait(out.state, deps.now()) ?? "meter-not-full"}`);
+        console.log(` 🎮 [practice] [set] [finished] child=${childId} set=${out.done.setId} right=${out.done.right}/${out.done.total} bar=${out.lit ? "lit" : !out.done.reviewOnly && !setLightsBar(out.done) ? `adds-to-next(${meter.part ?? 0})` : meter.filled < meter.total ? "waits-for-lesson" : "meter-already-full"} meter=${meter.filled}/${meter.total} test=${testWait(out.state, deps.now()) ?? "meter-not-full"}`);
         try {
           appendBonusEvent(childId, { type: "practice_set_finished", provenance: "practice", source: "practice-set", runId: runId(state), setId: out.done.setId, skill: out.done.skill, right: out.done.right, total: out.done.total, lit: out.lit, meter }, root);
           if (out.review) {
@@ -884,6 +884,11 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
         prompt: text(body.prompt), response: text(body.response), itemId: text(body.itemId),
         ...(urgent ? { focus: "urgent", homeworkId: urgent.homeworkId } : {}),
       }, root);
+      if (body.correct && state.bonuses.some((row) => row.bonusId === body.bonusId && !row.finishedAt && !row.setAsideAt)) {
+        const next = { ...state, bonuses: state.bonuses.map((row) => (row.bonusId === body.bonusId ? { ...row, right: (row.right ?? 0) + 1 } : row)) };
+        writeBonusState(next, root);
+        console.log(` 🎮 [bonus] [credit] [earned] child=${childId} bonus=${body.bonusId} right=${next.bonuses.find((row) => row.bonusId === body.bonusId)!.right} next_star=${meterOf(next).part ?? 0}`);
+      }
       res.json({ saved: true });
     } catch (error) {
       console.error(` 🎮 [bonus] [practice] [failed] child=${childId}`, error);

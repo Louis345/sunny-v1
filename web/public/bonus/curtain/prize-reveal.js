@@ -6,6 +6,7 @@
 // mode: "reveal" (the bars she has lit) | "progress" (bar `filled` lights now) | "unlock" (the win: big finale)
 //   | "cheer" (she passed a test that wins no new prize: every bar lit and a small party, no lock opening).
 // owned: true = she already has this prize: its lock is drawn open from the start and nothing new is promised.
+// part: 0 to 1 = how full her next star already is (right answers she gave before): it fills with gold from the bottom.
 // quick: true = the stage appears at once, curtains already open (the big show plays once per prize; TUTOR-02).
 // wrapped: true = the prize is wrapped up with a sleeping moon (her meter is full, her test opens on a later day).
 // The win is only ever "unlock", and it is never quick or wrapped.
@@ -66,6 +67,8 @@ const CSS = `
 .pr-bar .star { fill: #4a3446; transition: fill .3s; }
 .pr-bar.lit { background: linear-gradient(#ffe9a3, #ffbf3a 55%, #e08a12); box-shadow: inset 0 -.4vh .6vh #b8650a, 0 0 0 .35vh #fff1c4, 0 0 2.4vh .4vh #ffc24a99; }
 .pr-bar.lit .star { fill: #fffbe9; }
+.pr-bar .pr-part { position: absolute; clip-path: inset(100% 0 0 0); transition: clip-path 1.2s ease-out; } .pr-bar .pr-part .star, .pr-road .pr-bar .pr-part .star { fill: #ffd04a; stroke: none; }
+.pr-bar.lit .pr-part { display: none; }
 .pr-ring { position: absolute; inset: -2.5vh; border-radius: 50%; opacity: 0; pointer-events: none;
   background: radial-gradient(closest-side, #ffe08a00 55%, #ffd76acc 70%, #ffd76a00); }
 .pr-lock { width: clamp(44px, 8.5vh, 84px); height: clamp(44px, 8.5vh, 84px); margin-left: .6vh; }
@@ -174,8 +177,9 @@ export function normalize(data) {
   if (mode === "progress" && filled === 0) { log("data", `progress with filled=0 -> reveal`); mode = "reveal"; }
   const sources = Array.isArray(data?.previewVideo) ? data.previewVideo : data?.previewVideo ? [data.previewVideo] : [];
   const win = mode === "unlock";
+  const part = filled < total ? Math.max(0, Math.min(1, Number(data?.part) || 0)) : 0;
   const road = PLACES.includes(data?.road?.at) ? { at: data.road.at, ...(PLACES.includes(data.road.from) ? { from: data.road.from } : {}) } : null;
-  return { road, home: data?.home === true, prizeIcon: String(data?.prizeIcon || "🎁"), prizeName: String(data?.prizeName || "prize"), sources, poster: data?.poster || "", total, filled, mode, quick: data?.quick === true && !win,
+  return { part, road, home: data?.home === true, prizeIcon: String(data?.prizeIcon || "🎁"), prizeName: String(data?.prizeName || "prize"), sources, poster: data?.poster || "", total, filled, mode, quick: data?.quick === true && !win,
     wrapped: data?.wrapped === true && !win && mode !== "cheer", owned: data?.owned === true && !win };
 }
 
@@ -245,7 +249,7 @@ export function createPrizeReveal(host = document.body, options = {}) {
     const video = data.wrapped ? WRAP : data.sources.length
       ? `<video muted loop playsinline preload="auto" ${data.poster ? `poster="${data.poster}"` : ""}>${data.sources.map((s) => `<source src="${typeof s === "string" ? s : s.src}"${typeof s === "object" && s.type ? ` type="${s.type}"` : ""}>`).join("")}</video>`
       : `<img src="${data.poster}" alt="">`;
-    const bars = Array.from({ length: data.total }, (_, i) => `<div class="pr-bar" data-i="${i}">${STAR}<i class="pr-ring"></i></div>`).join("");
+    const bars = Array.from({ length: data.total }, (_, i) => `<div class="pr-bar" data-i="${i}">${STAR}${i === data.filled && data.part ? STAR.replace("<svg", '<svg class="pr-part"') : ""}<i class="pr-ring"></i></div>`).join("");
     const road = data.road;
     const dash = '<i class="pr-dash"></i>';
     const meter = !road ? `<div class="pr-meter">${bars}${LOCK}</div>` : `<div class="pr-meter pr-road" data-at="${road.at}">${bars.replaceAll('<div class="pr-bar"', `${dash}<div class="pr-bar"`).slice(dash.length)}${dash}<div class="pr-stop moon">${MOON}</div>${dash}<div class="pr-stop challenge">${LIST}</div>${dash}<div class="pr-stop prize"><span></span></div><div class="pr-kid">${KID}</div></div>`;
@@ -403,6 +407,8 @@ export function createPrizeReveal(host = document.body, options = {}) {
         sparkle(b);
       });
     }
+    // What she already earned toward her next star rises in it (the star's shape spans 10% to 85% of its box).
+    if (data.part) at(LIGHT, () => { $(".pr-part").style.clipPath = `inset(${(85 - 75 * data.part).toFixed(1)}% 0 0 0)`; log("part", `next star ${Math.round(data.part * 100)}% full`); });
     if (data.mode !== "reveal" && preLit < data.total) lightBar(data.filled - 1, LIGHT);
 
     // 6. unlock: lock opens, finale, confetti, rays

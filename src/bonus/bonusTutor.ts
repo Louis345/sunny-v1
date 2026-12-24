@@ -111,7 +111,7 @@ export function tutorPrompt(skillLabel: string): string {
  */
 export const MASTERY_FACTS = [
   "Facts about how this ends (code runs this part, not you):",
-  "- Her prize meter has 5 bars. Each lesson of yours that she finishes lights one bar. So does each practice set: 10 questions on this skill written and graded by code, which she can do as often as she likes, on any day.",
+  "- Her prize meter has 5 bars. Each lesson of yours that she finishes lights one bar. So does each practice set: 10 questions on this skill written and graded by code, which she can do as often as she likes, on any day. A set with 7 right lights one at once; in a lower one, and in a lesson she has not finished, her right answers fill the next bar and stay there.",
   "- Once she has answered practice sets on this skill, her first-try answers are in her record below (herPracticeSetsThisRun), with the questions she missed and what she answered.",
   "- A full meter opens a mastery test, on a later day than the day the meter filled. Her prize is hers only when she passes that test; finishing your lessons does not win it.",
   "- The test is 10 new items on this skill written by code, 6 drill and 4 word problems. You do not see them before she takes it.",
