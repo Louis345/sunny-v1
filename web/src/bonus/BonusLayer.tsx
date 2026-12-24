@@ -18,6 +18,7 @@ import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForTod
  */
 type Stage = "door" | "curtain" | "check" | "waiting" | "lesson" | "practice";
 export type CompanionMoment = { moment: "door" | "reveal" | "progress" | "bar" | "wrapped" | "unlock" | "passed" | "not-yet"; prize: string; filled: number; total: number; /** She already owns the prize: nothing new is promised. */ owned?: boolean; /** How full her next star is. */ part?: number } | { moment: "check-open" | "check-closed" | "tutor-open" | "tutor-closed" } | { moment: "prize-play"; prize: string };
+type DoorMoment = CompanionMoment & { door?: "spelling" };
 
 const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [${action}] ${result}`);
 /** Told to her companion only when it is so: she already owns the prize, so nothing new is promised. */
@@ -45,6 +46,8 @@ const playCurtain = (data: unknown) => playSharedCurtain(data, ANSWER_LIMIT_MS);
 
 type Props = {
   childId: string;
+  /** Contract 85: this subject's own tutor door, on the other side of her hallway, with its own prize and stars. Absent = her first one. */
+  subject?: "spelling";
   childName?: string;
   companionName?: string;
   sessionId?: string | null;
@@ -55,7 +58,7 @@ type Props = {
   doorClaim?: { current: DoorClaim };
   /** Every one of her homework doors is locked (recorded with each visit, for the 30-day check). */
   homeworkLocked?: boolean;
-  onCompanion: (moment: CompanionMoment) => void;
+  onCompanion: (moment: DoorMoment) => void;
   /** Whether she has a tutor door at all (the bonus is on for her): the hallway shows even with one subject then. */
   onDoorChange?: (on: boolean) => void;
   /** What this layer shows right now, for the kiosk's one screen report (12/19); null when it shows nothing. */
@@ -66,10 +69,11 @@ type Props = {
 type CheckResult = { outcome?: unknown; unlocked?: unknown; owned?: unknown; prize?: BonusView["prize"] };
 type CheckProgress = { answered: number; total: number } | "sheet";
 
-export function BonusLayer({ childId, childName = "friend", companionName = "Sunny", sessionId = null, inHallway, doorAway = false, doorClaim, homeworkLocked = false, onCompanion, onDoorChange, onScreen }: Props) {
+export function BonusLayer({ childId, subject, childName = "friend", companionName = "Sunny", sessionId = null, inHallway, doorAway = false, doorClaim, homeworkLocked = false, onCompanion: onCompanionEvent, onDoorChange, onScreen }: Props) {
   const [view, setView] = useState<BonusView | null>(null);
   const [stage, setStage] = useState<Stage>("door");
-  const key = sessionKey(childId, sessionId);
+  const base = `/api/bonus/${encodeURIComponent(childId)}${subject ? `/door/${subject}` : ""}`;
+  const key = `${sessionKey(childId, sessionId)}${subject ? `:${subject}` : ""}`;
   const [done, setDone] = useState<SessionMemory>(() => bonusSessions.get(key) ?? FRESH_SESSION);
   useEffect(() => { setDone(bonusSessions.get(key) ?? FRESH_SESSION); }, [key]); // her next session starts fresh
   const remember = useCallback((what: Partial<SessionMemory>) => {
@@ -82,6 +86,10 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
   const inHallwayNow = useRef(inHallway);
   inHallwayNow.current = inHallway;
   const ceremonyPlaying = useRef(false);
+  const tell = useRef(onCompanionEvent);
+  tell.current = onCompanionEvent;
+  /** Every moment says which door it is, when it is not her first one. */
+  const onCompanion = useCallback((moment: CompanionMoment) => tell.current(subject ? { ...moment, door: subject } : moment), [subject]);
   const companionNow = useRef(onCompanion);
   companionNow.current = onCompanion;
   const ownClaim = useRef<DoorClaim>(null);
@@ -129,7 +137,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
 
   const refresh = useCallback(async (): Promise<BonusView | null> => {
     try {
-      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}`, { signal: AbortSignal.timeout(ANSWER_LIMIT_MS) });
+      const res = await fetch(base, { signal: AbortSignal.timeout(ANSWER_LIMIT_MS) });
       const next = (await res.json()) as BonusView;
       setView(next);
       return next;
@@ -137,7 +145,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
       console.error(" 🎮 [bonus-layer] [refresh] [failed]", error);
       return null;
     }
-  }, [childId]);
+  }, [base]);
 
   // Whether she has a door at all, before she reaches her hallway (the hallway needs it to draw itself with one subject).
   useEffect(() => { void refresh(); }, [refresh]);
@@ -177,11 +185,11 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     onCompanion({ moment: "unlock", prize: data.prizeName, filled: data.filled, total: data.total });
     void showCurtain(data)
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [prize] [curtain-failed]", error))
-      .then(() => fetch(`/api/bonus/${encodeURIComponent(childId)}/ceremony-shown`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: view.prizeCeremonyId }), signal: AbortSignal.timeout(ANSWER_LIMIT_MS) }))
+      .then(() => fetch(`${base}/ceremony-shown`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: view.prizeCeremonyId }), signal: AbortSignal.timeout(ANSWER_LIMIT_MS) }))
       .then(() => refresh())
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [prize] [ack-failed]", error))
       .finally(() => { ceremonyPlaying.current = false; if (!inHallwayNow.current || !playPrize(view.prizeCeremonyId)) release(); });
-  }, [view, inHallway, childId, claim, onCompanion, playPrize, refresh, release, showCurtain]);
+  }, [view, inHallway, base, claim, onCompanion, playPrize, refresh, release, showCurtain]);
 
   // While the tutor builds her visit, check every few seconds (bounded): on the waiting screen, or with the door in view.
   useEffect(() => {
@@ -241,7 +249,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     claim.current = "tutor";
     setTapped("opening");
     if (asleep) log("door", "[road-shown] done for today");
-    else void fetch(`/api/bonus/${encodeURIComponent(childId)}/door-opened`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ homeworkLocked }) })
+    else void fetch(`${base}/door-opened`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ homeworkLocked }) })
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [door] [record-failed]", error));
     const next = (await refresh()) ?? view;
     setTapped(null);
@@ -255,11 +263,11 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     onCompanion({ moment: data.wrapped ? "wrapped" : bigShow ? "reveal" : "progress", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
     await showCurtain(data).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [curtain] [failed]", error));
     if (bigShow && next.prize) {
-      void fetch(`/api/bonus/${encodeURIComponent(childId)}/show-seen`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: next.prize.id }) })
+      void fetch(`${base}/show-seen`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prizeId: next.prize.id }) })
         .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [show] [record-failed]", error));
     }
     go(next, done);
-  }, [childId, claim, done, go, homeworkLocked, onCompanion, refresh, release, showCurtain, view]);
+  }, [base, claim, done, go, homeworkLocked, onCompanion, refresh, release, showCurtain, view]);
 
   // Her way out of any bonus screen: back to her hallway, the door still there to come back to.
   const leave = useCallback(() => {
@@ -313,10 +321,12 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     if (!view || !lesson) return;
     remember({ lesson: true });
     try {
-      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/finish`, {
+      const res = await fetch(`${base}/finish`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: lesson.bonusId, right, total }), signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
       });
-      const finished = (await res.json()) as { before?: { filled: number }; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean; part?: number } };
+      const finished = (await res.json()) as { before?: { filled: number }; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean; part?: number } } & CheckResult;
+      // Contract 85: the visit was her challenge, so what follows is the win, or her stars starting again.
+      if (finished.outcome) { await afterCheck(finished); return; }
       if (!hold()) return;
       // A lesson never wins the prize (TUTOR-02: only a passed test does), so this is never the win.
       const mode = finished.before && finished.before.filled >= finished.meter.filled ? "reveal" : "progress";
@@ -332,7 +342,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     log("lesson", `finished; next=${after}`);
     if (!hold()) return;
     if (after === "check") setStage("check"); else toDoor();
-  }, [childId, hold, view, lesson, refresh, onCompanion, remember, showCurtain, toDoor]);
+  }, [afterCheck, base, hold, view, lesson, refresh, onCompanion, remember, showCurtain, toDoor]);
 
   // Her Classroom lesson's page broke while she played it (TUTOR-02 part 3): logged, recorded, and she is back in her
   // hallway with her door, never left on a dead screen. The tutor's usual lesson is built in its place.
@@ -340,7 +350,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     if (!lesson) return;
     console.error(` 🎮 [bonus-layer] [lesson] [broken] bonus=${lesson.bonusId} reason=${reason}`);
     try {
-      const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/lesson-broken`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: lesson.bonusId, reason }) });
+      const res = await fetch(`${base}/lesson-broken`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: lesson.bonusId, reason }) });
       if (!res.ok) throw new Error(`lesson-broken ${res.status}`);
     } catch (error) {
       console.error(" 🎮 [bonus-layer] [lesson] [broken-record-failed]", error);
@@ -348,7 +358,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     await refresh();
     log("lesson", "broken; back to her door");
     if (hold()) toDoor();
-  }, [childId, hold, lesson, refresh, toDoor]);
+  }, [base, hold, lesson, refresh, toDoor]);
 
   // Renders => reports (12/19 lab invariant): the stage on screen goes up to the kiosk's one screen report, from the same
   // conditions that draw it below. A check sends only its progress, never its questions, her answers or the sheet.
@@ -363,7 +373,7 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
     : stage === "lesson" && lesson ? { stage: "lesson", ...(lessonLine ? { question: lessonLine } : {}) }
     : stage === "practice" ? { stage: "practice", ...(question ?? {}) }
     : inHallway && stage === "door" && look ? { stage: "door", door: look } : null;
-  const shownKey = JSON.stringify(shown);
+  const shownKey = JSON.stringify(shown && subject ? { ...shown, subject } : shown);
   // Nothing of her visit is drawn (the bonus turned off, or its check or lesson is gone): the visit is over. A moment's
   // grace, because a stage may be on its way; a curtain ends by itself.
   const lost = shown === null && stage !== "door" && stage !== "curtain";
@@ -384,13 +394,13 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
   return (
     <>
       {prizeOn ? <CallGamePlayer game={prizeOn} from="prize" childId={childId} childName={childName} companionName={companionName} backLabel="Back to my doors" onBack={closePrize} onFinished={closePrize} /> : null}
-      {inHallway && stage === "door" && look ? <TutorDoorButton state={look} challenge={view.phase === "check" && (view.kind === "mastery" || view.kind === "retention")} roadOnly={doneForToday(view)} away={doorAway} tapped={tapped} onStill={() => setTapped((now) => (now === "shake" ? null : now))} onTap={() => void tapDoor()} /> : null}
+      {inHallway && stage === "door" && look ? <TutorDoorButton subject={subject} state={look} challenge={view.challenge === true || (view.phase === "check" && (view.kind === "mastery" || view.kind === "retention"))} roadOnly={doneForToday(view)} away={doorAway} tapped={tapped} onStill={() => setTapped((now) => (now === "shake" ? null : now))} onTap={() => void tapDoor()} /> : null}
       {stage === "check" && view.phase === "check" && view.items ? (
         <><BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onProgress={setCheckProgress} onDone={(result) => void afterCheck(result)} /><WayOut onLeave={leave} /></>
       ) : null}
       {stage === "waiting" ? <><MakingBonus /><WayOut onLeave={leave} /></> : null}
       {stage === "lesson" && lesson ? (
-        <><BonusLesson childId={childId} bonusId={lesson.bonusId} url={lesson.lessonUrl} classroom={lesson.kind === "classroom"} onComplete={(r, t) => void finishLesson(r, t)} onLine={setLessonLine} onBroken={(reason) => void brokenLesson(reason)} /><WayOut onLeave={leave} /></>
+        <><BonusLesson childId={childId} base={base} bonusId={lesson.bonusId} url={lesson.lessonUrl} classroom={lesson.kind === "classroom"} onComplete={(r, t) => void finishLesson(r, t)} onLine={setLessonLine} onBroken={(reason) => void brokenLesson(reason)} /><WayOut onLeave={leave} /></>
       ) : null}
       {stage === "practice" ? (
         <><PracticeSet childId={childId} onQuestion={setQuestion} onDone={(result) => void finishSet(result)} onClosed={leave} /><WayOut onLeave={leave} /></>
@@ -400,18 +410,24 @@ export function BonusLayer({ childId, childName = "friend", companionName = "Sun
 }
 
 /** The tutor door: a picture door, no words. Glowing: gold light and a bob, with a star (practice) or her challenge. Sleeping: dim, with a moon. */
-function TutorDoorButton({ state, challenge, roadOnly, away, tapped, onStill, onTap }: { state: "glowing" | "sleeping"; challenge: boolean; roadOnly: boolean; away: boolean; tapped: "opening" | "shake" | null; onStill: () => void; onTap: () => void }) {
+function TutorDoorButton({ subject, state, challenge, roadOnly, away, tapped, onStill, onTap }: { subject?: "spelling"; state: "glowing" | "sleeping"; challenge: boolean; roadOnly: boolean; away: boolean; tapped: "opening" | "shake" | null; onStill: () => void; onTap: () => void }) {
   const glowing = state === "glowing";
+  // Each door has its subject's own color and picture: letters on one, a sum on the other.
+  const paint = subject ? { frame: "#b83f2a", door: "#ff7a59", at: { left: "1.5vw", bottom: "5vh" } } : { frame: "#5a3399", door: "#7b4fd6", at: { right: "5vw", bottom: "12vh" } };
   return (
-    <button type="button" aria-label="tutor door" data-state={state} data-challenge={String(glowing && challenge)} data-opening={String(tapped === "opening")} data-shake={String(tapped === "shake")} onClick={onTap} onAnimationEnd={onStill} className="tutor-door"
-      style={{ position: "fixed", right: "5vw", bottom: "12vh", zIndex: 35, width: "17vmin", height: "27vmin", border: 0, padding: 0, background: "transparent", cursor: glowing || roadOnly ? "pointer" : "default", opacity: away ? 0 : 1, pointerEvents: away ? "none" : "auto", transition: "opacity .25s ease-out" }}>
+    <button type="button" aria-label={subject ? `${subject} tutor door` : "tutor door"} data-state={state} data-challenge={String(glowing && challenge)} data-opening={String(tapped === "opening")} data-shake={String(tapped === "shake")} onClick={onTap} onAnimationEnd={onStill} className="tutor-door"
+      style={{ position: "fixed", ...paint.at, zIndex: 35, width: "17vmin", height: "27vmin", border: 0, padding: 0, background: "transparent", cursor: glowing || roadOnly ? "pointer" : "default", opacity: away ? 0 : 1, pointerEvents: away ? "none" : "auto", transition: "opacity .25s ease-out" }}>
       <style>{"@media (prefers-reduced-motion:no-preference){.tutor-door[data-state=glowing]{animation:tutorDoorBob 2.4s ease-in-out infinite}.tutor-door[data-state=glowing] .tutor-door-star{animation:tutorDoorStar 1.4s ease-in-out infinite;transform-origin:50px 36px}}.tutor-door[data-opening=true]{scale:.93;filter:brightness(1.2)}.tutor-door[data-shake=true][data-state]{animation:tutorDoorShake .45s ease-in-out}@keyframes tutorDoorShake{20%,60%{transform:rotate(-4deg)}40%,80%{transform:rotate(4deg)}}@keyframes tutorDoorBob{50%{transform:translateY(-.8vmin)}}@keyframes tutorDoorStar{50%{transform:scale(1.12) rotate(8deg)}}"}</style>
       <svg viewBox="0 0 100 160" width="100%" height="100%" aria-hidden="true"
         style={{ filter: glowing ? "drop-shadow(0 0 2.4vmin rgba(255,214,90,.95))" : "saturate(.35) brightness(.7)" }}>
-        <path d="M6 158 V52 Q6 6 50 6 Q94 6 94 52 V158Z" fill="#5a3399" />
+        <path d="M6 158 V52 Q6 6 50 6 Q94 6 94 52 V158Z" fill={paint.frame} />
         <path d="M14 158 V54 Q14 14 50 14 Q86 14 86 54 V158Z" fill={glowing ? "#ffd77a" : "#6b5a8a"} />
-        <path d="M20 158 V56 Q20 20 50 20 Q80 20 80 56 V158Z" fill="#7b4fd6" />
-        <circle cx="68" cy="104" r="4.5" fill="#ffd34d" />
+        <path d="M20 158 V56 Q20 20 50 20 Q80 20 80 56 V158Z" fill={paint.door} />
+        <circle cx="71" cy="98" r="4.5" fill="#ffd34d" />
+        <g data-emblem={subject ?? "math"} transform="translate(50 126)" fontFamily="system-ui" fontWeight="900" textAnchor="middle">
+          <rect x="-24" y="-17" width="48" height="32" rx="6" fill={glowing ? "#fff" : "#c9c2d6"} stroke={paint.frame} strokeWidth="3" />
+          <text y="7" fontSize="22" fill={paint.frame}>{subject ? "abc" : "1+2"}</text>
+        </g>
         {glowing && challenge ? (
           <g className="tutor-door-star" transform="translate(0 22)">
             <circle cx="50" cy="38" r="24" fill="#5b1f52" stroke="#ff5fb8" strokeWidth="4" />
@@ -419,7 +435,7 @@ function TutorDoorButton({ state, challenge, roadOnly, away, tapped, onStill, on
             {[0, 1, 2].map((i) => <path key={i} d={`M42 ${31 + i * 8} l3 3 l6 -6`} stroke="#ff5fb8" strokeWidth="2.6" fill="none" />)}
           </g>
         ) : <polygon className="tutor-door-star" points="50,14 57,32 76,32 61,44 66,62 50,51 34,62 39,44 24,32 43,32" fill={glowing ? "#b6ff3b" : "#9a93ad"} stroke="#ff4fd8" strokeWidth={glowing ? 3 : 0} strokeLinejoin="round" transform="translate(0 12)" />}
-        {glowing ? null : <path data-testid="tutor-door-moon" d="M62 92 A20 20 0 1 1 62 132 A15 15 0 1 0 62 92Z" fill="#f4e7a1" />}
+        {glowing ? null : <path data-testid="tutor-door-moon" d="M50 72 A14 14 0 1 0 62 95 A15 15 0 0 1 50 72Z" fill="#f4e7a1" />}
       </svg>
     </button>
   );
@@ -683,7 +699,7 @@ function MakingBonus() {
  * the line on her screen goes to her companion's screen record, and a page that says it broke, never starts, goes quiet
  * or sticks on one step is reported broken once (lessonBroken), so she is never left on a dead screen.
  */
-function BonusLesson({ childId, bonusId, url, classroom, onComplete, onLine, onBroken }: { childId: string; bonusId: string; url: string; classroom: boolean; onComplete: (right: number, total: number) => void; onLine: (line: string) => void; onBroken: (reason: string) => void }) {
+function BonusLesson({ childId, base, bonusId, url, classroom, onComplete, onLine, onBroken }: { childId: string; base: string; bonusId: string; url: string; classroom: boolean; onComplete: (right: number, total: number) => void; onLine: (line: string) => void; onBroken: (reason: string) => void }) {
   const done = useRef(false);
   // The latest callbacks, so a new line on her screen never restarts the lesson's listeners or cuts off its voice.
   const on = useRef({ onComplete, onLine, onBroken });
@@ -693,7 +709,7 @@ function BonusLesson({ childId, bonusId, url, classroom, onComplete, onLine, onB
   const audio = useRef<HTMLAudioElement | null>(null);
   const saving = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
-    void fetch(`/api/bonus/${encodeURIComponent(childId)}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId }) })
+    void fetch(`${base}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId }) })
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [start] [failed]", error));
     const reply = (id: unknown, failed: boolean) => frame.current?.contentWindow?.postMessage({ type: "bonus_said", id, ...(failed ? { failed: true } : {}) }, "*");
     // Every line the lesson says plays in the narrator's ElevenLabs voice, one at a time (no robotic voices, ever).
@@ -744,15 +760,28 @@ function BonusLesson({ childId, bonusId, url, classroom, onComplete, onLine, onB
         // Where she is, one save at a time, so an older one never lands last.
         const body = JSON.stringify({ bonusId, state: (data as { state?: unknown }).state ?? null });
         saving.current = saving.current.then(async () => {
-          const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/place`, { method: "POST", headers: { "content-type": "application/json" }, body });
+          const res = await fetch(`${base}/place`, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(ANSWER_LIMIT_MS) });
           if (!res.ok) throw new Error(`place ${res.status}`);
         }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [place] [failed]", error));
+        return;
+      }
+      if (data?.type === "bonus_check") {
+        // Her first try at a question Sunny marks (contract 85): saved in order, tried three times, and in before the finish.
+        const body = JSON.stringify({ visitId: bonusId, id: String(data.id ?? ""), wrote: String((data as { wrote?: unknown }).wrote ?? "") });
+        saving.current = saving.current.then(async () => {
+          for (let tries = 1; ; tries++) {
+            const status = await fetch(`${base}/check`, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(ANSWER_LIMIT_MS) }).then((res) => (res.ok ? 0 : res.status), () => 503);
+            if (!status) return;
+            if (status < 500 || tries >= 3) { console.error(` 🎮 [bonus-layer] [check] [not-saved] visit=${bonusId} status=${status} tries=${tries}`); return; }
+            await new Promise((resolve) => setTimeout(resolve, tries * 700));
+          }
+        });
         return;
       }
       const practice = practiceAnswer(data, bonusId);
       if (practice) {
         // Saved as practice from the bonus tutor (BONUS-02), never as a check.
-        void fetch(`/api/bonus/${encodeURIComponent(childId)}/practice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(practice) })
+        void fetch(`${base}/practice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(practice) })
           .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [practice] [failed]", error));
         return;
       }
@@ -760,11 +789,12 @@ function BonusLesson({ childId, bonusId, url, classroom, onComplete, onLine, onB
       done.current = true;
       log("lesson", `complete ${String(data.right)}/${String(data.total)}`);
       audio.current?.pause();
-      on.current.onComplete(Number(data.right) || 0, Number(data.total) || 0);
+      const right = Number(data.right) || 0, total = Number(data.total) || 0;
+      void saving.current.then(() => { if (!left) on.current.onComplete(right, total); });
     };
     window.addEventListener("message", onMessage);
     return () => { left = true; if (watch) clearInterval(watch); window.removeEventListener("message", onMessage); audio.current?.pause(); };
-  }, [bonusId, childId, classroom]);
+  }, [base, bonusId, childId, classroom]);
   return (
     <iframe ref={frame} title="Bonus" src={url} sandbox="allow-scripts"
       style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0, zIndex: 300, background: "#fff" }} />

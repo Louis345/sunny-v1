@@ -1,0 +1,78 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BonusLayer, forgetBonusSessions } from "../bonus/BonusLayer";
+import { bothTutorScreens, type TutorScreen } from "../utils/kioskScreenReport";
+import type { DoorClaim } from "../components/SubjectDoors/doorTrip";
+
+/** Contract 85: a subject's own tutor door beside the first one. Same stage, same Classroom, its own prize and stars. Children are invented. */
+vi.mock("/bonus/curtain/prize-reveal.js", () => ({ createPrizeReveal: () => ({ play: async () => {}, destroy: () => {} }) }));
+const prize = (id: string) => ({ id, name: "Lab Prize", previewVideo: "/v.webm", poster: "/p.jpg" });
+const visit = (id: string) => ({ bonusId: id, lessonUrl: `/api/bonus/demo-child/door/spelling/lesson/${id}`, kind: "classroom" });
+let finish: Record<string, unknown> = {}, over: Record<string, unknown> = {}, failChecks = 0;
+function stub() {
+  const mock = vi.fn(async (url: string, init?: RequestInit) => {
+    void init;
+    if (url.endsWith("/check") && failChecks-- > 0) return new Response("{}", { status: 503 });
+    if (url.endsWith("/finish")) return new Response(JSON.stringify(finish), { status: 200 });
+    if (/\/(start|say|practice|place|door-opened|show-seen|check|lesson-broken)$/.test(url)) return new Response("{}", { status: 200 });
+    if (url.endsWith("/door/spelling")) return new Response(JSON.stringify({ enabled: true, phase: "ready", everyVisit: true, showSeen: true, meter: { filled: 1, total: 5, unlocked: false }, prize: prize("game:sea-battle"), door: { state: "glowing" }, readyLesson: visit("spelling-words-1"), ...over }), { status: 200 });
+    return new Response(JSON.stringify({ enabled: true, phase: "complete", practice: true, showSeen: true, meter: { filled: 2, total: 5, unlocked: false }, prize: prize("game:lab"), door: { state: "glowing" } }), { status: 200 });
+  });
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+const sentTo = (mock: ReturnType<typeof stub>, path: string) => mock.mock.calls.filter(([url]) => String(url) === path).map(([, init]) => JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+const BASE = "/api/bonus/demo-child/door/spelling";
+async function open(onCompanion = vi.fn()) {
+  render(<BonusLayer childId="demo-child" subject="spelling" inHallway onCompanion={onCompanion} />);
+  const door = await screen.findByRole("button", { name: "spelling tutor door" });
+  await act(async () => { fireEvent.click(door); });
+  const frame = (await screen.findByTitle("Bonus")) as HTMLIFrameElement;
+  return { frame, onCompanion, say: async (data: Record<string, unknown>) => { await act(async () => { window.dispatchEvent(new MessageEvent("message", { data, source: frame.contentWindow })); }); } };
+}
+afterEach(() => { forgetBonusSessions(); finish = {}; over = {}; failChecks = 0; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe("the spelling tutor door", () => {
+  it("stands on the other side from the first tutor door, each with its own picture", async () => {
+    stub();
+    const claim: { current: DoorClaim } = { current: null };
+    render(<><BonusLayer childId="demo-child" inHallway onCompanion={() => {}} doorClaim={claim} /><BonusLayer childId="demo-child" subject="spelling" inHallway onCompanion={() => {}} doorClaim={claim} /></>);
+    const spelling = await screen.findByRole("button", { name: "spelling tutor door" }), math = await screen.findByRole("button", { name: "tutor door" });
+    expect(spelling.style.left).not.toBe(""); expect(spelling.style.right).toBe(""); expect(math.style.right).not.toBe("");
+    expect(spelling.querySelector("[data-emblem]")!.getAttribute("data-emblem")).toBe("spelling"); expect(math.querySelector("[data-emblem]")!.getAttribute("data-emblem")).toBe("math");
+  });
+
+  it("sends each first try to be marked, keeps trying when it does not land, and finishes only when all are in", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); failChecks = 1; finish = { before: { filled: 1 }, meter: { filled: 1, total: 5, unlocked: false, part: 0.3 } };
+    const mock = stub(), { say } = await open();
+    await say({ type: "bonus_check", id: "blorn", wrote: "blorn" });
+    await say({ type: "bonus_complete", right: 0, total: 0 });
+    await waitFor(() => expect(sentTo(mock, `${BASE}/finish`)).toHaveLength(1), { timeout: 4000 });
+    expect(sentTo(mock, `${BASE}/check`)).toEqual([{ visitId: "spelling-words-1", id: "blorn", wrote: "blorn" }, { visitId: "spelling-words-1", id: "blorn", wrote: "blorn" }]);
+    const order = mock.mock.calls.map(([url]) => String(url)); expect(order.lastIndexOf(`${BASE}/check`)).toBeLessThan(order.indexOf(`${BASE}/finish`));
+  });
+
+  it("opens again the same day when there is more, because each visit is a new one", async () => {
+    finish = { before: { filled: 1 }, meter: { filled: 2, total: 5, unlocked: false } };
+    stub(); const { say } = await open();
+    await say({ type: "bonus_complete", right: 0, total: 0 });
+    await waitFor(() => expect(screen.queryByTitle("Bonus")).toBeNull());
+    expect((await screen.findByRole("button", { name: "spelling tutor door" })).getAttribute("data-state")).toBe("glowing");
+  });
+
+  it("shows the challenge on the door, and a pass wins this door's prize", async () => {
+    over = { challenge: true }; finish = { outcome: "passed", unlocked: true, owned: false, prize: prize("game:sea-battle"), before: { filled: 5 }, meter: { filled: 0, total: 5, unlocked: true } };
+    stub(); const { say, onCompanion } = await open();
+    await say({ type: "bonus_complete", right: 0, total: 0 });
+    await waitFor(() => expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "unlock", door: "spelling" })));
+    expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "prize-play" }));
+  });
+
+  it("the screen report names the door she is behind, and both doors in her hallway", () => {
+    const first: TutorScreen = { stage: "door", door: "sleeping" }, second: TutorScreen = { stage: "door", door: "glowing", subject: "spelling" };
+    expect(bothTutorScreens(first, second)).toEqual({ stage: "door", door: "sleeping", spellingDoor: "glowing" });
+    expect(bothTutorScreens(first, { stage: "lesson", subject: "spelling" })).toEqual({ stage: "lesson", subject: "spelling" });
+    expect(bothTutorScreens({ stage: "practice" }, second)).toEqual({ stage: "practice" });
+    expect(bothTutorScreens(null, null)).toBeNull(); expect(bothTutorScreens(null, second)).toEqual({ stage: "door", spellingDoor: "glowing" });
+  });
+});

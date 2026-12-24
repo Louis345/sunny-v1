@@ -30,7 +30,7 @@ export function handleBonusGameEvent(s: { bonusMomentsNoticed?: Set<string>; cha
     console.warn(` 🎮 [bonus] [companion] [skipped] child=${child} moment=${String(event.moment ?? "none").slice(0, 20)}`);
     return null;
   }
-  const key = `${String(event.moment)}:${String(event.filled)}`;
+  const key = `${event.door === "spelling" ? "spelling:" : ""}${String(event.moment)}:${String(event.filled)}`;
   const noticed = (s.bonusMomentsNoticed ??= new Set<string>());
   if (noticed.has(key)) return null;
   noticed.add(key);
@@ -38,7 +38,13 @@ export function handleBonusGameEvent(s: { bonusMomentsNoticed?: Set<string>; cha
   return text;
 }
 
+/** Which of her tutor doors it is, as a fact (contract 85): the first one keeps its plain name. */
 export function bonusBoardEventText(event: Record<string, unknown>): string | null {
+  const text = momentText(event);
+  return event.door === "spelling" && text ? text.replace(/tutor door/g, "spelling tutor door").replace(/ on the skill her tutor taught/g, " on words she had missed before").replace(/ on the skill(?: her tutor is teaching)?/g, " on words she had missed before") : text;
+}
+
+function momentText(event: Record<string, unknown>): string | null {
   const prize = String(event.prize ?? "a prize").replace(/[^\p{L}\p{N} '’-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40) || "a prize";
   const filled = Math.max(0, Math.floor(Number(event.filled) || 0));
   const total = Math.max(0, Math.floor(Number(event.total) || 0));

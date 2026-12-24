@@ -7,7 +7,15 @@ import type { PreparationWaitingReport } from "../components/AdventurePreparatio
  */
 export type TutorScreen = { stage: "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice" | "prize"; door?: "glowing" | "sleeping"; answered?: number; total?: number; question?: string;
   /** The road to her prize on the stage (TUTOR-04): her stars, and where her marker stands. */
-  road?: { stars: number; total: number; at: RoadPlace; prize: string } };
+  road?: { stars: number; total: number; at: RoadPlace; prize: string };
+  /** Contract 85: which subject's own tutor door this is (absent = her first one), and that door's look beside the first one. */
+  subject?: "spelling"; spellingDoor?: "glowing" | "sleeping" };
+/** Two tutor doors, one screen: a visit covers everything; in her hallway both doors are named. */
+export function bothTutorScreens(first: TutorScreen | null, spelling: TutorScreen | null): TutorScreen | null {
+  const visit = [first, spelling].find((row) => row && row.stage !== "door");
+  if (visit || !spelling?.door) return visit ?? first;
+  return { ...(first ?? { stage: "door" as const }), spellingDoor: spelling.door };
+}
 export type RoadPlace = "stars" | "moon" | "challenge" | "prize";
 
 /** What the kiosk is showing, as reported to Sunny. The only description of the screen Elli receives. */

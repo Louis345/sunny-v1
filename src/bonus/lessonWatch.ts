@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import type { LookEvidence, LookRow } from "../engine/sessionLook";
 import { openLesson, type BonusState } from "./bonusPhase";
 import { classroomScriptPath, lessonPath, readBonusEvents, readBonusState } from "./bonusStore";
@@ -57,6 +58,7 @@ export function readPlace(childId: string, bonusId: string, root?: string): stri
 }
 export function writePlace(childId: string, bonusId: string, place: string, root?: string): void {
   const file = placePath(childId, bonusId, root);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(`${file}.tmp`, place); fs.renameSync(`${file}.tmp`, file);
 }
 
@@ -67,7 +69,6 @@ export function lessonEvidence(childId: string, window: { from: string; to: stri
   type Asked = { prompt?: unknown; response?: unknown; correct?: unknown };
   const answered = (row: Row, where: string, asked: Asked, id: string): LookRow => ({ at: at(row), text: `${where}: answered ${quoted(asked.prompt)} -> ${quoted(asked.response)} ${asked.correct ? "right" : "wrong"}`, answer: { id, right: asked.correct === true } });
   const rows = mine.flatMap((row, index): LookRow[] => row.type === "lesson_check_graded" && Array.isArray(row.answers) ? (row.answers as Asked[]).map((asked, n) => answered(row, `new questions on her own after tutor lesson ${String(row.bonusId)}`, asked, `${String(row.bonusId)}:check:${n}`))
-    : row.type === "practice_set_answer" ? [answered(row, "practice set", row, `set:${at(row)}:${index}`)]
     : row.type === "practice_answer" ? [{ at: at(row), text: `tutor lesson ${String(row.bonusId)}: answered ${quoted(row.prompt)} -> ${quoted(row.response)} ${row.correct ? "right" : "wrong"}`, answer: { id: `${String(row.bonusId)}:${at(row)}:${index}`, right: row.correct === true } }]
     : row.type === "bonus_started" || row.type === "bonus_opened" ? [{ at: at(row), text: `opened tutor lesson ${String(row.bonusId)}${row.resumed ? " and went on from her saved place" : ""}` }]
     : row.type === "bonus_finished" ? [{ at: at(row), text: `finished tutor lesson ${String(row.bonusId)}` }]

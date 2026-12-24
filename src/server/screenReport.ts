@@ -11,7 +11,9 @@ export type ScreenKind = "loading" | "unavailable" | "evaluation" | "waiting" | 
 export type TutorStage = "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice" | "prize";
 export type TutorScreen = { stage: TutorStage; door?: "glowing" | "sleeping"; answered?: number; total?: number; question?: string;
   /** The road to her prize on the stage (TUTOR-04): her stars, and where her marker stands. */
-  road?: TutorRoad };
+  road?: TutorRoad;
+  /** Contract 85: the visit is behind her spelling tutor door; and that door's look in her hallway, beside the first one. */
+  subject?: "spelling"; spellingDoor?: "glowing" | "sleeping" };
 export type TutorRoad = { stars: number; total: number; at: "stars" | "moon" | "challenge" | "prize"; prize: string };
 
 export type ScreenReport = {
@@ -61,6 +63,8 @@ export function normalizeScreenReport(raw: unknown): ScreenReport | null {
     // Allowlisted fields only: whatever else a check sends (its questions, her answers, the sheet) is dropped here.
     ...(stage ? { tutor: { stage, ...(road ? { road } : {}),
       ...(stage === "door" && (tutor!.door === "glowing" || tutor!.door === "sleeping") ? { door: tutor!.door } : {}),
+      ...(stage === "door" && (tutor!.spellingDoor === "glowing" || tutor!.spellingDoor === "sleeping") ? { spellingDoor: tutor!.spellingDoor } : {}),
+      ...(tutor!.subject === "spelling" ? { subject: "spelling" as const } : {}),
       ...((stage === "practice" || stage === "lesson") && typeof tutor!.question === "string" && name(tutor!.question) ? { question: tutor!.question.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) } : {}),
       ...((stage === "check" || stage === "practice") && count(tutor!.answered) !== undefined && count(tutor!.total) ? { answered: count(tutor!.answered), total: count(tutor!.total) } : {}) } } : {}),
   };
@@ -189,8 +193,9 @@ function describeScreen(input: {
     case "unavailable": return `${header}\nThe board could not be loaded.`;
     case "resting": return `${header}\nThe session has ended and the kiosk is resting.`;
     case "hallway": return [header, "Her subject doors are showing, one picture door per subject. No board is open.",
-      report.tutor?.door && `Her tutor door is there too: ${report.tutor.door === "glowing" ? "glowing, a tutor visit is ready" : "sleeping, no tutor visit is ready now"}.`].filter(Boolean).join("\n");
-    case "tutor": return `${header}\n${TUTOR_FACTS[report.tutor?.stage ?? "door"](report.tutor)} No board is open.`;
+      report.tutor?.door && `Her tutor door is there too: ${report.tutor.door === "glowing" ? "glowing, a tutor visit is ready" : "sleeping, no tutor visit is ready now"}.`,
+      report.tutor?.spellingDoor && `Her spelling tutor door is there: ${report.tutor.spellingDoor === "glowing" ? "glowing, a visit is ready" : "sleeping, nothing is ready now"}.`].filter(Boolean).join("\n");
+    case "tutor": return `${header}\n${TUTOR_FACTS[report.tutor?.stage ?? "door"](report.tutor)}${report.tutor?.subject ? " This is behind her spelling tutor door." : ""} No board is open.`;
     case "session": return [header, "Her talk session screen is showing (no homework board).", input.activityContext].filter(Boolean).join("\n\n");
     case "waiting": {
       const progress = report.waiting?.total ? `${report.waiting.ready ?? 0} of ${report.waiting.total} activities ready.` : undefined;

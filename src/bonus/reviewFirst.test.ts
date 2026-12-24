@@ -33,13 +33,12 @@ describe("review first, then build", () => {
     expect(reviewOwed([answer], later(REVIEW_WAIT_MS))).toBe(false);
   });
 
-  it("shows the observer what she answered on the questions after a lesson and in practice", () => {
+  it("shows the observer what she answered on the questions right after a lesson", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-review-"));
     writeBonusState(state(), root);
     appendBonusEvent("lab", { type: "lesson_check_graded", at: work, bonusId: "b1", answers: [{ prompt: "What is halfway?", way: "different", response: "12", correct: false }] }, root);
-    appendBonusEvent("lab", { type: "practice_set_answer", at: work, prompt: "7 + 1", response: "8", correct: true }, root);
     const { rows } = lessonEvidence("lab", { from: "2026-12-10T19:00:00.000Z", to: now.toISOString() }, root);
-    expect(rows.map((row) => row.text)).toEqual([expect.stringMatching(/after tutor lesson b1.*"What is halfway\?" -> "12" wrong/), expect.stringMatching(/practice.*"7 \+ 1" -> "8" right/)]);
+    expect(rows.map((row) => row.text)).toEqual([expect.stringMatching(/after tutor lesson b1.*"What is halfway\?" -> "12" wrong/)]);
     expect(rows.every((row) => row.answer)).toBe(true);
     fs.rmSync(root, { recursive: true, force: true });
   });

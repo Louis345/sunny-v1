@@ -1,0 +1,96 @@
+import express from "express";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openChart } from "../chart/db";
+import { exportEvents } from "../chart/exportEvents";
+import { recordFact } from "../chart/spelling/record";
+import { registerBonusRoutes, type BonusRouteDeps } from "./bonusRoutes";
+import { appendBonusEvent, readBonusEvents, readBonusState, writeBonusState } from "./bonusStore";
+import type { BonusState } from "./bonusPhase";
+
+/** Contract 85 at the routes: a subject's own tutor door, from the waiting lesson to the prize. The child and the words are invented. */
+const WORDS = Array.from("abcdefghijklmnopqrstuvwxyz").slice(0, 12).map((letter) => `bl${letter}rn`);
+let root = "", clock = new Date("2026-12-10T20:00:00.000Z"), stop: () => void = () => {};
+const grantPrize = vi.fn(), nextLesson = vi.fn(async () => undefined);
+const lesson = { lessonId: "p:lesson-1", subject: "spelling", problemId: "p", attempt: 1, title: "The Lab Bed", story: "s", picture: "x", cause: "c", approach: "a", why: "w", sources: [], model: "m", costUsd: 1, steps: [["say", "Look here."], ["askWord", "dab", ""]],
+  questions: ["dib", "bod"].map((word, i) => ({ id: `q${i}`, set: "right_after" as const, kind: "word" as const, ask: "", word, answer: word })) };
+beforeEach(() => {
+  process.env.SUNNY_FAMILY_TIME_ZONE = "America/New_York"; clock = new Date("2026-12-10T20:00:00.000Z"); grantPrize.mockClear(); nextLesson.mockClear();
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-door-")); vi.stubEnv("SUNNY_CHART_DIR", fs.mkdtempSync(path.join(os.tmpdir(), "sunny-door-chart-")));
+  openChart("lab").close();
+  writeBonusState({ childId: "lab", cycle: null, plan: null, checks: [], bonuses: [] } as BonusState, root);
+  const app = express(); app.use(express.json());
+  registerBonusRoutes(app, { contextRoot: root, env: { SUNNY_BONUS_NODE: "lab" }, now: () => clock, loadChart: () => ({}), deliver: vi.fn(), grantPrize, prizeReady: () => true, nextLesson } as unknown as BonusRouteDeps);
+  const server = app.listen(0); stop = () => server.close(); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/bonus/lab/door/spelling`;
+});
+afterEach(() => { stop(); vi.unstubAllEnvs(); fs.rmSync(root, { recursive: true, force: true }); });
+let base = "";
+type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+const view = async () => await (await fetch(base)).json() as Json;
+const page = async (id: string) => await (await fetch(`${base}/lesson/${id}`)).text();
+const post = async (route: string, body: unknown) => { const res = await fetch(`${base}/${route}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: res.status, body: await res.json() as Json }; };
+const fact = (...args: [Parameters<typeof recordFact>[1], unknown, string]) => { const db = openChart("lab"); recordFact(db, args[0], args[1] as never, { occurred_at: args[2] }); db.close(); };
+const missed = (words: string[], at: string) => { for (const word of words) appendBonusEvent("lab", { type: "practice_set_answer", skill: "spelling", setId: "old", itemId: word, prompt: word, response: "zz", correct: false, at }, root); };
+
+describe("the spelling tutor door", () => {
+  it("is not there for a child with nothing to practise", async () => { expect(await view()).toEqual({ enabled: false }); });
+
+  it("opens the waiting lesson, saves her new answers, lights one star, and sleeps", async () => {
+    fact("fix_it.made", lesson, "2026-12-10T12:00:00.000Z");
+    const seen = await view();
+    expect(seen).toMatchObject({ enabled: true, everyVisit: true, door: { state: "glowing" }, prize: { id: "game:sea-battle" }, meter: { filled: 0, total: 5 }, readyLesson: { kind: "classroom" } });
+    const id = seen.readyLesson.bonusId as string, html = await page(id);
+    expect(html).toContain('"door":true'); expect(html).toContain("dib"); expect(html).toContain("Look here.");
+    expect((await post("check", { visitId: id, id: "q0", wrote: "dib" })).status).toBe(200);
+    // She left: the lesson opens again without the question she answered.
+    const again = await page(id); expect(again).not.toContain('"word":"dib"');
+    // Her new questions had begun, so the teaching is not played again and her old place in it is not used.
+    await post("place", { bonusId: id, state: { step: 2 } }); const back = await page(id); expect(back).not.toContain("Look here."); expect(back).not.toContain('{"step":2}');
+    await post("check", { visitId: id, id: "q1", wrote: "dod" });
+    expect((await post("finish", { bonusId: id })).body).toMatchObject({ before: { filled: 0 }, meter: { filled: 1, total: 5 } });
+    const db = openChart("lab"); expect(exportEvents(db).filter((row) => row.type === "fix_it.answered").map((row) => row.payload.correct)).toEqual([true, false]); db.close();
+    expect((await view()).door.state).toBe("sleeping");
+    clock = new Date("2026-12-11T20:00:00.000Z"); // the word she missed is asked again the next day
+    const next = await view(); expect(next.door.state).toBe("glowing"); expect(await page(next.readyLesson.bonusId)).toContain('["practice",{"id":"bod","word":"bod"}]');
+  });
+
+  it("brings back missed words, counts only her first try, and refuses a word it did not ask", async () => {
+    missed(WORDS.slice(0, 3), "2026-12-09T20:00:00.000Z");
+    const id = (await view()).readyLesson.bonusId as string; await page(id);
+    expect((await post("check", { visitId: id, id: WORDS[0], wrote: ` ${WORDS[0]!.toUpperCase()} ` })).body).toMatchObject({ saved: true });
+    expect((await post("check", { visitId: id, id: WORDS[0], wrote: "zz" })).body).toMatchObject({ saved: false });
+    expect((await post("check", { visitId: id, id: "other", wrote: "zz" })).status).toBe(404);
+    expect(readBonusEvents("lab", root).filter((row) => row.setId === id)).toMatchObject([{ prompt: WORDS[0], correct: true, skill: "spelling" }]);
+    expect((await view()).meter.part).toBe(0.14);
+  });
+
+  const fillMeter = () => { for (let i = 0; i < 35; i++) appendBonusEvent("lab", { type: "practice_set_answer", skill: "spelling", setId: "s", itemId: `w${i}`, prompt: "glorp", response: "glorp", correct: true, at: "2026-12-09T20:00:00.000Z" }, root); };
+  it("wins its own prize only by passing the challenge, and says so once", async () => {
+    missed(WORDS, "2026-12-01T20:00:00.000Z"); fillMeter();
+    const seen = await view(); expect(seen).toMatchObject({ challenge: true, meter: { filled: 5 } });
+    const id = seen.readyLesson.bonusId as string, html = await page(id), asked = WORDS.filter((word) => html.includes(`"word":"${word}"`));
+    expect(asked).toHaveLength(10); expect(html).not.toContain('["practice"'); expect(grantPrize).not.toHaveBeenCalled();
+    for (const [i, word] of asked.entries()) await post("check", { visitId: id, id: word, wrote: i < 2 ? "zz" : word });
+    expect((await post("finish", { bonusId: id })).body).toMatchObject({ outcome: "passed", unlocked: true, prize: { id: "game:sea-battle" } });
+    expect((await post("finish", { bonusId: id })).body).toMatchObject({ outcome: "passed", unlocked: false });
+    expect(grantPrize.mock.calls).toEqual([["lab", "game:sea-battle"]]); expect(readBonusState("lab", root).prizes).toHaveProperty(["game:sea-battle"]);
+    expect((await view()).meter).toMatchObject({ filled: 0, unlocked: true });
+  });
+
+  it("starts the stars again after a challenge she does not pass", async () => {
+    missed(WORDS, "2026-12-01T20:00:00.000Z"); fillMeter();
+    const id = (await view()).readyLesson.bonusId as string, html = await page(id);
+    for (const word of WORDS.filter((word) => html.includes(`"word":"${word}"`))) await post("check", { visitId: id, id: word, wrote: "zz" });
+    expect((await post("finish", { bonusId: id })).body).toMatchObject({ outcome: "not-yet", unlocked: false, meter: { filled: 0 } });
+    expect(grantPrize).not.toHaveBeenCalled();
+  });
+
+  it("never promises the prize her other tutor door plays for", async () => {
+    missed(WORDS, "2026-12-01T20:00:00.000Z");
+    writeBonusState({ ...readBonusState("lab", root), prizes: { "game:chess": { grantedAt: "x", ceremonyAt: "x" } } }, root);
+    expect(await view()).toEqual({ enabled: false });
+  });
+});

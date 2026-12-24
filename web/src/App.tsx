@@ -113,7 +113,7 @@ import { LearningPreparationStatus } from "./components/LearningPreparationStatu
 import { BoardBuildingWait, waitingDoorFacts } from "./components/AdventurePreparation/BoardBuildingWait";
 import { resolvePreparationSurface, useAppAdventurePreparation, boardReadyRaiseHand, hasUnbuiltActivity } from "./components/AdventurePreparation/useAppAdventurePreparation";
 import { isPublishedStatus } from "./components/AdventurePreparation/preparationStatusAdapter";
-import { kioskScreenReport, type TutorScreen } from "./utils/kioskScreenReport";
+import { bothTutorScreens, kioskScreenReport, type TutorScreen } from "./utils/kioskScreenReport";
 import {
   CompanionCareProvider,
   useCompanionCare,
@@ -901,7 +901,8 @@ function App() {
   // on every waiting screen, and the companion's screen report says so.
   const [onDoorTrip, setOnDoorTrip] = useState(false);
   const doorClaim = useRef<DoorClaim>(null);
-  const [tutorScreen, setTutorScreen] = useState<TutorScreen | null>(null);
+  const [firstTutorScreen, setTutorScreen] = useState<TutorScreen | null>(null), [spellingTutorScreen, setSpellingTutorScreen] = useState<TutorScreen | null>(null);
+  const tutorScreen = bothTutorScreens(firstTutorScreen, spellingTutorScreen);
   const subjectDoorState = subjectDoorFlags({
     subjects: plannerBoardPacket?.subjects ?? [], launch: plannerBoardLaunch, postActivity: postActivityEngagement, finished: homeworkSessionFinished,
     directDiscovery: directDiscoveryMode, preparationScreen: preparation.screen != null, boardHeld: targetedBoardHeldForPreparation,
@@ -2289,6 +2290,8 @@ function App() {
         </SubjectDoorsGate>
         {/* The bonus's one web hook (TUTOR-01): her tutor door, drawn in her hallway only; off unless the server enables it. */}
         <BonusLayer childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setTutorScreen} />
+        {/* Contract 85: spelling's own tutor door, on the other side. */}
+        <BonusLayer subject="spelling" childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setSpellingTutorScreen} />
         </>
       );
       main = subjectDoors(directDiscoveryMode ? (

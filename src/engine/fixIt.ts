@@ -140,7 +140,7 @@ const DECLINE_TOOL = { name: "cannot_teach", description: "This mistake cannot b
 const costOf = (message: Anthropic.Messages.Message) => claudeCostUsd(MODEL, { input: message.usage.input_tokens, output: message.usage.output_tokens, cacheRead: message.usage.cache_read_input_tokens ?? 0, cacheWrite: message.usage.cache_creation_input_tokens ?? 0 });
 
 async function askForLesson(question: string): Promise<{ reply: LessonDraft | Declined; costUsd?: number }> {
-  const message = await requestPlannerMessage(new Anthropic({ maxRetries: 0 }), { model: MODEL, max_tokens: 32_000, tools: [LESSON_TOOL, DECLINE_TOOL], tool_choice: { type: "any" }, messages: [{ role: "user", content: question }] }, { stallTimeout: STALL_MS, thinkingDisplay: "summarized" });
+  const message = await requestPlannerMessage(new Anthropic({ maxRetries: 0 }), { model: MODEL, max_tokens: 32_000, tools: [LESSON_TOOL, DECLINE_TOOL], tool_choice: { type: "any" }, messages: [{ role: "user", content: question }] }, { stallTimeout: STALL_MS, thinkingDisplay: "summarized", onPlan: true });
   assertPlannerResponseComplete(message);
   const block = message.content.find(part => part.type === "tool_use");
   if (!block || block.type !== "tool_use") throw new Error(`fix_it_no_lesson stop=${message.stop_reason}`);
@@ -262,13 +262,19 @@ export function fixItStop(childId: string, subject: string, now = new Date()): F
   } catch (error) { console.error(` 🎮 [fix-it] [stop] [failed] child=${childId} subject=${subject} reason=${reasonOf(error)}`); return undefined; }
 }
 
+/** What she plays: the lesson and its new questions, or a later day's questions alone. The same on her board and behind her tutor door, where the ones she answered before she left are not asked again. */
+export function fixItSteps(lesson: Lesson, set: CheckSet, answered: ReadonlySet<string> = new Set()): unknown[] {
+  const asked = lesson.questions.filter(row => row.set === set && !answered.has(row.id));
+  const begun = lesson.questions.some(row => row.set === set && answered.has(row.id)); // she was past the teaching when she left
+  return [...(set === "right_after" ? [...(begun ? [] : lesson.steps), ["quiet", true], ["clearBoard"], ["say", NEW_ONES]] : [["quiet", true], ["say", HELLO_AGAIN]]),
+    ...asked.map(({ set: _set, answer: _answer, ...question }) => ["check", question]), ["quiet", false], ["say", DONE, "proud"], ["celebrate"]];
+}
+
 /** The page for one stop: the Classroom with this lesson and its questions inside, or a later day's questions alone. No answer to a number or card is in it. */
 export function fixItPage(input: { childId: string; homeworkId: string; nodeId: string; lessonId: string; set: CheckSet; rootDir?: string }): { html: string; assets: { from: string; name: string }[] } {
   const lesson = treatments(chart(input.childId) ?? []).find(row => row.lessonId === input.lessonId);
   if (!lesson) throw new Error(`fix_it_lesson_missing:${input.lessonId}`);
-  const asked = lesson.questions.filter(row => row.set === input.set), teach = input.set === "right_after";
-  const steps = [...(teach ? [...lesson.steps, ["quiet", true], ["clearBoard"], ["say", NEW_ONES]] : [["quiet", true], ["say", HELLO_AGAIN]]),
-    ...asked.map(({ set: _set, answer: _answer, ...question }) => ["check", question]), ["quiet", false], ["say", DONE, "proud"], ["celebrate"]];
+  const asked = lesson.questions.filter(row => row.set === input.set), steps = fixItSteps(lesson, input.set);
   const dir = voiceDir(input.childId, input.rootDir), lines = [...new Set([...linesOf(steps), ...asked.map(questionLine)])].filter(text => fs.existsSync(path.join(dir, voiceFile(text))));
   const voice = Object.fromEntries(lines.map(text => [text, `/api/homework/game/${encodeURIComponent(input.childId)}/${encodeURIComponent(input.homeworkId)}/${voiceFile(text)}`]));
   const { html } = libraryGameHtml({ id: "elli-classroom", childId: input.childId, nodeId: input.nodeId, homeworkId: input.homeworkId, items: [], rootDir: input.rootDir, lessonJson: JSON.stringify({ lessonId: lesson.lessonId, title: lesson.title, fixIt: true, steps, voice }) });

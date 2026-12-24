@@ -776,6 +776,14 @@ const tools = {
     try { const given = q.kind === 'word' ? await tools.askWord(q.word, q.sentence, null) : q.kind === 'number' ? await tools.askNumber(q.ask, null) : await tools.ask(q.ask, q.choices, null); await sendCheck(q.id, String(given.choice)); }
     finally { state.checking = null; }
   },
+  /** Contract 85: a word she once missed. Her first try is the one Sunny marks; after a miss she sees it, it goes, and she writes it once more. */
+  async practice(q) {
+    state.checking = q.id;
+    try {
+      const first = await tools.askWord(q.word, q.sentence); await sendCheck(q.id, String(first.choice));
+      if (!first.correct) { await tools.showText(q.word); await speak(q.word); await wait(1.6); await tools.clearBoard(); await tools.askWord(q.word, q.sentence); }
+    } finally { state.checking = null; }
+  },
   /** The word is said, used and said again, never written; she types it on letter keys or the keyboard. */
   async askWord(word, sentence, answer = word) {
     const line = wordLine(word, sentence), box = $('letters'), shown = box.querySelector('.shown'); let typed = '', done; const t0 = performance.now();
@@ -896,7 +904,7 @@ function saveAnswers() {
 }
 function record(kind, question, choices, answer, given, correct, t0) {
   // Sunny records it through the bridge exactly as she gave it: her own problems as practice, lesson questions as play.
-  if (DOOR && correct != null) { door.total++; if (correct) door.right++; toDoor({ type: 'bonus_answer', correct, prompt: question, response: String(given) }); }
+  if (DOOR && correct != null && !state.checking) { door.total++; if (correct) door.right++; toDoor({ type: 'bonus_answer', correct, prompt: kind === 'word' ? answer : question, response: String(given) }); }
   try { evidence()?.attemptRecorded?.({ target: question, childAction: kind === 'number' ? { typed: given } : { chose: given },
     result: { correct: correct == null ? undefined : correct, ms: Math.round(performance.now() - t0) } }); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [attempt-failed]', e?.message); }
   const row = { kind, question, choices, answer, given, correct, seconds: Math.round((performance.now() - t0) / 100) / 10 }; state.answers.push(row);
@@ -912,6 +920,7 @@ function houseSVG(n) {
 const wordLine = (word, sentence) => [`${word}.`, (sentence || '').trim(), `${word}.`].filter(Boolean).join(' ');
 /** Sends one check answer, trying again if the kiosk is busy. An answer that never lands is said plainly in the log. */
 async function sendCheck(questionId, wrote) {
+  if (DOOR) { toDoor({ type: 'bonus_check', id: questionId, wrote }); return; }   // the door's frame saves it, and tries again
   for (let attempt = 1; attempt <= 4; attempt++) {
     try { const r = await fetch('/api/fix-it/' + encodeURIComponent(window.SunnyLibrary.childId) + '/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lessonId: LESSON.lessonId, questionId, wrote }) });
       if (r.ok) return log('[check] [sent]', questionId); if (r.status < 500) throw new Error('refused ' + r.status); } catch (e) { console.warn(' 🎮 [elli-classroom] [check] [retry]', attempt, e?.message); }

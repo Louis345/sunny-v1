@@ -120,6 +120,8 @@ export type BonusState = {
   /** One row per prize ever granted, across every meter, so no prize is granted or celebrated twice (BONUS-02 review).
    * ceremonyAt null = granted late (its game was installed after the meter filled); the unlock still has to play. */
   prizes?: Record<string, { grantedAt: string; ceremonyAt: string | null }>;
+  /** Contract 85: the prize each subject's own tutor door plays for. */
+  doorPrizes?: Record<string, PrizeId>;
   /** TUTOR-01: every closed loop, oldest first. */
   loops?: TutorLoop[];
   /**
@@ -200,10 +202,15 @@ export const PRIZES = ["game:chess", "game:sea-battle"] as const;
 export type PrizeId = (typeof PRIZES)[number];
 
 /** The prize she plays for now: the first she does not own, or the last one once she owns them all. */
-export const nextPrize = (state: Pick<BonusState, "prizes">): PrizeId => PRIZES.find((id) => !state.prizes?.[id]) ?? PRIZES[PRIZES.length - 1]!;
+export const nextPrize = (state: Pick<BonusState, "prizes" | "doorPrizes">): PrizeId => PRIZES.find((id) => !state.prizes?.[id] && !heldPrize(state, id)) ?? [...PRIZES].reverse().find((id) => state.prizes?.[id] && !heldPrize(state, id)) ?? PRIZES[PRIZES.length - 1]!;
+/** Another subject's door plays for this prize (contract 85): two doors never promise the same one. */
+const heldPrize = (state: Pick<BonusState, "doorPrizes">, id: PrizeId): boolean => Object.values(state.doorPrizes ?? {}).includes(id);
+/** The prize a subject's own door plays for: the one it holds, else the first that is neither won nor played for here. Null = none left. */
+export const doorPrize = (state: Pick<BonusState, "prizes" | "doorPrizes">, subject: string): PrizeId | null =>
+  state.doorPrizes?.[subject] ?? PRIZES.find((id) => !state.prizes?.[id] && !heldPrize(state, id) && id !== nextPrize(state)) ?? null;
 
 /** She has won every prize and there is no next one: no practice, no new skill, until there is (owner, 2026-12-20). An urgent focus still opens. */
-export const prizeLocked = (state: BonusState): boolean => !state.focus && PRIZES.every((id) => state.prizes?.[id]);
+export const prizeLocked = (state: BonusState): boolean => !state.focus && PRIZES.every((id) => state.prizes?.[id] || heldPrize(state, id));
 
 /** When teaching began: her first finished lesson or practice set, whichever is first (TUTOR-02). The plan alone starts no clock. */
 const teachingStart = (state: BonusState): number | null => {

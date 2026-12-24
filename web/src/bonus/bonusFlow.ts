@@ -39,6 +39,10 @@ export type BonusView = {
   urgent?: boolean;
   /** TUTOR-02: she has seen the big curtain show for this prize (remembered on the server). */
   showSeen?: boolean;
+  /** Contract 85: a subject's own door gives a new visit each time, so one lesson a session does not close it. */
+  everyVisit?: boolean;
+  /** Contract 85: the visit that is ready is her challenge, which wins the prize. */
+  challenge?: boolean;
 };
 
 /** What she has already had this session (TUTOR-02): at most one check or test and one tutor lesson; the rest is practice. */
@@ -63,7 +67,7 @@ export function doorAction(view: BonusView | null, done: SessionDone): "check" |
   const leftPartway = view.phase === "check" && (view.answered?.length ?? 0) > 0;
   // Her challenge is the one thing left on a full road, so it never waits for another session (TUTOR-04).
   if (view.phase === "check" && (leftPartway || !done.check || view.kind === "mastery" || view.lessonCheck)) return "check";
-  if (lessonOf(view) && !done.lesson) return "lesson";
+  if (lessonOf(view) && (view.everyVisit || !done.lesson)) return "lesson";
   if (view.practice) return "practice";
   return view.phase === "building" ? "wait" : "none";
 }

@@ -1,0 +1,157 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Express, Request, Response } from "express";
+import type { ChartEvent } from "../chart/eventTypes";
+import { exportEvents } from "../chart/exportEvents";
+import { withLedgerChart } from "../chart/ledgerWrite";
+import { answerFixIt, fixItSteps } from "../engine/fixIt";
+import { treatments } from "../engine/fixItRecord";
+import { readCanonicalCycles } from "../engine/longitudinalLearning";
+import { answersBetween } from "../engine/lookBack";
+import { familyDay } from "../utils/familyCalendar";
+import { doorPrize, type PrizeId } from "./bonusPhase";
+import { appendBonusEvent, bonusDir, readBonusEvents, readBonusState, writeBonusState } from "./bonusStore";
+import { CLASSROOM_BROKEN_PAGE, classroomPage } from "./classroomLesson";
+import { MAX_PLACE, pageWithPlace, readPlace, writePlace } from "./lessonWatch";
+import { DOOR_SUBJECTS, doorMeter, nextVisit, wordsDue, type DoorSubject, type OpenVisit, type Tried, type Visit } from "./practiceDoor";
+
+/**
+ * A subject's own tutor door at the kiosk (contract 85). Every visit is one Classroom page, so the lesson, the words that
+ * come back and the challenge look and sound the same. Code marks every answer and counts every star from her records;
+ * the page is given no result. What this file saves is only where she is: what she left, and the shows she has seen.
+ */
+type DoorFile = { open?: OpenVisit; lesson?: { id: string; lessonId: string }; before?: { id: string; filled: number }; shows?: Record<string, string> };
+export type PracticeDoorDeps = {
+  root?: string; now: () => Date; enabled: (childId: string) => boolean; prizeShow: (id: PrizeId) => Record<string, unknown>;
+  /** Grants a prize once; true when it was granted just now. */
+  settlePrize: (childId: string, prizeId: string, extra: Record<string, unknown>) => boolean;
+  /** Makes her next lesson in this subject if one is due (contract 82: one a day, three on a problem). */
+  nextLesson?: (childId: string, subject: string) => Promise<unknown>;
+};
+const PASS = 0.8;
+const log = (action: string, childId: string, more: string) => console.log(` 🎮 [practice-door] [${action}] child=${childId} ${more}`);
+
+export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps): { looked: (childId: string) => void } {
+  const { root } = deps;
+  const file = (childId: string, subject: string) => path.join(bonusDir(childId, root), `door-${subject}.json`);
+  const readDoor = (childId: string, subject: string): DoorFile => { const at = file(childId, subject); return fs.existsSync(at) ? JSON.parse(fs.readFileSync(at, "utf8")) as DoorFile : {}; };
+  const writeDoor = (childId: string, subject: string, door: DoorFile): void => { const at = file(childId, subject); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(`${at}.tmp`, `${JSON.stringify(door)}\n`); fs.renameSync(`${at}.tmp`, at); };
+
+  /** Every word she was asked to spell, on any board, in a lesson's questions or behind this door. */
+  function triesOf(childId: string, subject: string, chart: readonly ChartEvent[], events: readonly Record<string, unknown>[]): Tried[] {
+    const mine = new Set(treatments(chart, subject).map((row) => row.lessonId));
+    return [...answersBetween(readCanonicalCycles(childId, root ? path.resolve(root, "..", "..") : undefined), { subject, now: deps.now(), events: chart }).filter((row) => row.mark !== "not graded").map((row) => ({ word: row.asked, at: row.at, correct: row.mark === "right", alone: row.help === "alone" })),
+      ...chart.filter((row) => row.type === "fix_it.answered" && mine.has(String(row.payload.lessonId))).map((row) => ({ word: String(row.payload.asked), at: row.occurred_at, correct: row.payload.correct === true, alone: true })),
+      ...events.filter((row) => row.type === "practice_set_answer" && row.skill === subject).map((row) => ({ word: String(row.prompt), at: String(row.at), correct: row.correct === true, alone: true }))];
+  }
+
+  function look(childId: string, subject: DoorSubject) {
+    const chart = withLedgerChart(childId, "practice-door", exportEvents) ?? [], events = readBonusEvents(childId, root), today = familyDay(deps.now()), door = readDoor(childId, subject);
+    const tries = triesOf(childId, subject, chart, events), facts = { chart, events, subject, today };
+    return { chart, door, meter: doorMeter(facts), visit: nextVisit({ ...facts, tries, open: door.open }), words: wordsDue(tries, today), any: tries.some((row) => !row.correct) || treatments(chart, subject).length > 0 };
+  }
+
+  /** The prize this door plays for, held from the first time she can see it; a new one only when she owns that one. */
+  function prizeOf(childId: string, subject: string): { id: PrizeId; owned: boolean } | null {
+    const state = readBonusState(childId, root), { [subject]: held, ...others } = state.doorPrizes ?? {};
+    const id = held && !state.prizes?.[held] ? held : doorPrize({ prizes: state.prizes, doorPrizes: others }, subject) ?? held ?? null;
+    if (id && id !== held) { writeBonusState({ ...state, doorPrizes: { ...others, [subject]: id } }, root); log("prize-held", childId, `subject=${subject} prize=${id}`); }
+    return id ? { id, owned: Boolean(state.prizes?.[id]) } : null;
+  }
+  const meterView = (childId: string, subject: DoorSubject, meter: ReturnType<typeof doorMeter>, owned: boolean) => ({ filled: meter.filled, total: meter.total, unlocked: owned, wrapped: meter.wrapped, ...(meter.part ? { part: meter.part } : {}) });
+
+  const stepsOf = (visit: Visit, chart: readonly ChartEvent[]): unknown[] => {
+    if (visit.kind === "lesson") return fixItSteps(treatments(chart).find((row) => row.lessonId === visit.lessonId)!, visit.set, new Set(chart.filter((row) => row.type === "fix_it.answered" && row.payload.lessonId === visit.lessonId).map((row) => String(row.payload.questionId))));
+    const words = visit.words.map((word) => ({ id: word, word }));
+    return visit.kind === "words" ? [...words.map((row) => ["practice", row]), ["celebrate"]] : [["quiet", true], ...words.map((row) => ["check", { ...row, kind: "word" }]), ["quiet", false]];
+  };
+
+  /** One route: the child and subject checked, and a failure said and logged. */
+  const at = (method: "get" | "post", route: string, run: (childId: string, subject: DoorSubject, req: Request, res: Response) => unknown) => app[method](`/api/bonus/:childId/door/:subject${route}`, (req: Request, res: Response) => {
+    const childId = String(req.params.childId ?? "").trim().toLowerCase(), subject = DOOR_SUBJECTS.find((row) => row === req.params.subject);
+    if (!childId || !subject || !deps.enabled(childId)) return res.status(404).json({ error: "door_off" });
+    try { return run(childId, subject, req, res); }
+    catch (error) { console.error(` 🎮 [practice-door] [${route || "view"}] [failed] child=${childId} subject=${subject}`, error); return res.status(500).json({ error: "practice_door_failed" }); }
+  });
+
+  at("get", "", (childId, subject, _req, res) => {
+    const { visit, meter, words, any, door } = look(childId, subject), prize = any ? prizeOf(childId, subject) : null;
+    if (!prize) return res.json({ enabled: false });
+    const today = familyDay(deps.now()), now = deps.now(), tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
+    const nextAt = meter.wrapped || (words.nextOn && words.nextOn <= familyDay(tomorrow)) ? tomorrow : undefined;
+    const lesson = visit ? { bonusId: visit.id, lessonUrl: `/api/bonus/${encodeURIComponent(childId)}/door/${subject}/lesson/${visit.id}`, kind: "classroom" as const } : null;
+    log("view", childId, `subject=${subject} day=${today} next=${visit?.kind ?? "none"} stars=${meter.filled}/${meter.total} due=${words.due.length} kept=${words.kept.length}`);
+    return res.json({ enabled: true, phase: visit ? "ready" : "waiting", everyVisit: true, readyLesson: lesson, ...(visit?.kind === "challenge" ? { challenge: true } : {}),
+      meter: meterView(childId, subject, meter, prize.owned), prize: deps.prizeShow(prize.id), showSeen: Boolean(door.shows?.[prize.id]), door: { state: visit ? "glowing" : "sleeping", ...(visit || !nextAt ? {} : { nextAt }) } });
+  });
+
+  at("get", "/lesson/:visitId", (childId, subject, req, res) => {
+    const { visit, chart, meter, door } = look(childId, subject), id = String(req.params.visitId);
+    res.type("html").set("Cache-Control", "no-store");
+    if (!visit || visit.id !== id) { console.warn(` 🎮 [practice-door] [lesson] [not-due] child=${childId} asked=${id} due=${visit?.id ?? "none"}`); return res.send(CLASSROOM_BROKEN_PAGE); }
+    const { open: _left, lesson: _last, ...kept } = door;
+    writeDoor(childId, subject, { ...kept, before: door.before?.id === id ? door.before : { id, filled: meter.filled },
+      ...(visit.kind === "lesson" ? { lesson: { id, lessonId: visit.lessonId } } : { open: door.open?.id === id ? door.open : { id, kind: visit.kind, words: visit.words, on: familyDay(deps.now()) } }) });
+    // A saved place counts the steps of the teaching. Once she is on its new questions, the answers themselves say where she is.
+    const begun = visit.kind !== "lesson" || chart.some((row) => row.type === "fix_it.answered" && row.payload.lessonId === visit.lessonId);
+    log("opened", childId, `subject=${subject} visit=${id} kind=${visit.kind}`);
+    return res.send(pageWithPlace(classroomPage({ childId, bonusId: id, steps: stepsOf(visit, chart) }), begun ? null : readPlace(childId, id, root)));
+  });
+
+  // Her first try at one question. Code marks it; the page is not told how it went.
+  at("post", "/check", (childId, subject, req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>, visitId = String(body.visitId ?? ""), id = String(body.id ?? ""), wrote = String(body.wrote ?? "").normalize("NFC").trim().slice(0, 200), door = readDoor(childId, subject);
+    if (door.lesson?.id === visitId) return res.json(answerFixIt({ childId, lessonId: door.lesson.lessonId, questionId: id, wrote, now: deps.now() }));
+    if (door.open?.id !== visitId || !door.open.words.includes(id) || !wrote) return res.status(404).json({ error: "door_question_unknown" });
+    if (readBonusEvents(childId, root).some((row) => row.type === "practice_set_answer" && row.setId === visitId && row.itemId === id)) return res.json({ saved: false, reason: "already_answered" });
+    const correct = wrote.toLowerCase() === id.normalize("NFC").toLowerCase();
+    appendBonusEvent(childId, { at: deps.now().toISOString(), type: "practice_set_answer", provenance: "practice", source: "practice-door", runId: subject, skill: subject, setId: visitId, itemId: id, prompt: id, response: wrote, correct, ...(door.open.kind === "challenge" ? { challenge: true } : {}) }, root);
+    log("answer", childId, `subject=${subject} visit=${visitId} correct=${correct}`);
+    return res.json({ saved: true });
+  });
+
+  at("post", "/finish", (childId, subject, req, res) => {
+    const id = String((req.body ?? {}).bonusId ?? ""), door = readDoor(childId, subject), prize = prizeOf(childId, subject);
+    if (!prize || door.before?.id !== id) return res.status(404).json({ error: "door_visit_unknown" });
+    let result: Record<string, unknown> = {};
+    const answers = readBonusEvents(childId, root).filter((row) => row.type === "practice_set_answer" && row.setId === id);
+    if (door.open?.id === id && door.open.kind === "challenge" && answers.length >= door.open.words.length) {
+      const right = answers.filter((row) => row.correct === true).length, total = answers.length, outcome = right >= Math.ceil(total * PASS) ? "passed" : "not-yet";
+      const first = !readBonusEvents(childId, root).some((row) => row.type === "mastery_test_graded" && row.checkpoint === id);
+      if (first) appendBonusEvent(childId, { at: deps.now().toISOString(), type: "mastery_test_graded", runId: subject, skill: subject, checkpoint: id, right, total, outcome, provenance: "independent_transfer_check" }, root);
+      const unlocked = first && outcome === "passed" && deps.settlePrize(childId, prize.id, { door: subject });
+      result = { outcome, unlocked, owned: prize.owned, prize: deps.prizeShow(prize.id) };
+      log("challenge", childId, `subject=${subject} right=${right}/${total} outcome=${outcome} unlocked=${unlocked}`);
+    }
+    const { meter } = look(childId, subject);
+    log("finished", childId, `subject=${subject} visit=${id} stars=${meter.filled}/${meter.total}`);
+    return res.json({ before: { filled: door.before.filled }, meter: meterView(childId, subject, meter, prize.owned || result.unlocked === true), ...result });
+  });
+
+  at("post", "/start", (childId, _subject, req, res) => { appendBonusEvent(childId, { at: deps.now().toISOString(), type: "bonus_opened", bonusId: String((req.body ?? {}).bonusId ?? "").slice(0, 80) }, root); return res.json({ ok: true }); });
+  at("post", "/door-opened", (childId, subject, _req, res) => { appendBonusEvent(childId, { at: deps.now().toISOString(), type: "tutor_door_opened", door: subject }, root); return res.json({ ok: true }); });
+  at("post", "/show-seen", (childId, subject, req, res) => { const door = readDoor(childId, subject); writeDoor(childId, subject, { ...door, shows: { ...door.shows, [String((req.body ?? {}).prizeId ?? "").slice(0, 80)]: deps.now().toISOString() } }); return res.json({ ok: true }); });
+  at("post", "/place", (childId, subject, req, res) => {
+    const { bonusId, state } = (req.body ?? {}) as { bonusId?: unknown; state?: unknown }, text = JSON.stringify(state ?? null);
+    if (typeof bonusId !== "string" || readDoor(childId, subject).before?.id !== bonusId) return res.status(404).json({ error: "door_visit_unknown" });
+    if (text.length > MAX_PLACE) return res.status(413).json({ error: "bonus_place_too_big" });
+    writePlace(childId, bonusId, text, root); return res.json({ saved: true });
+  });
+  // What she answered inside the lesson itself, where she is being taught: practice, for the observer to read.
+  at("post", "/practice", (childId, _subject, req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>, text = (value: unknown) => typeof value === "string" ? value.slice(0, 300) : undefined;
+    if (typeof body.correct !== "boolean") return res.status(400).json({ error: "bonus_practice_bad_answer" });
+    appendBonusEvent(childId, { at: deps.now().toISOString(), type: "practice_answer", provenance: "practice", source: "practice-door", bonusId: text(body.bonusId), correct: body.correct, prompt: text(body.prompt), response: text(body.response) }, root);
+    return res.json({ saved: true });
+  });
+  at("post", "/lesson-broken", (childId, subject, req, res) => {
+    const reason = String((req.body ?? {}).reason ?? "").slice(0, 200), bonusId = String((req.body ?? {}).bonusId ?? "").slice(0, 80);
+    console.error(` 🎮 [practice-door] [lesson] [broken] child=${childId} subject=${subject} visit=${bonusId} reason=${reason}`);
+    appendBonusEvent(childId, { at: deps.now().toISOString(), type: "classroom_lesson_broken", bonusId, door: subject, reason }, root); return res.json({ ok: true });
+  });
+
+  // The observer has looked at her session, so what it saw reaches the next lesson.
+  return { looked: (childId) => {
+    for (const subject of DOOR_SUBJECTS) if (readBonusState(childId, root).doorPrizes?.[subject]) void deps.nextLesson?.(childId, subject).catch((error: unknown) => console.error(` 🎮 [practice-door] [next-lesson] [failed] child=${childId} subject=${subject}`, error));
+  } };
+}

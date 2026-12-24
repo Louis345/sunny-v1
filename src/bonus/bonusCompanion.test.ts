@@ -3,6 +3,13 @@ import { bonusBoardEventText, handleBonusGameEvent } from "./bonusCompanion";
 
 /** Elli is told facts only, and reacts in her own words (no scripted lines in code). */
 describe("bonusBoardEventText", () => {
+  it("says which tutor door it is when it is not her first one", () => {
+    const at = { type: "bonus_event", moment: "door", prize: "Ships", filled: 1, total: 5 };
+    expect(bonusBoardEventText({ ...at, door: "spelling" })).toContain("Her spelling tutor door"); expect(bonusBoardEventText(at)).toContain("Her tutor door");
+    expect(bonusBoardEventText({ ...at, moment: "unlock", door: "spelling" })).toContain("words she had missed before");
+    const s = {}; expect(handleBonusGameEvent(s, at)).not.toBeNull(); expect(handleBonusGameEvent(s, { ...at, door: "spelling" })).not.toBeNull();
+  });
+
   it("tells her about the reveal with the prize and the meter", () => {
     const text = bonusBoardEventText({ type: "bonus_event", moment: "reveal", prize: "Chess", filled: 0, total: 3 });
     expect(text).toContain("[board_event]");

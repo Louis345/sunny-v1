@@ -24,6 +24,8 @@ import { noticedForTeachers, registerLookHelper } from "../engine/sessionLook";
 import { exportEvents } from "../chart/exportEvents";
 import { withLedgerChart } from "../chart/ledgerWrite";
 import { getChildChart } from "../profiles/childChart";
+import { makeFixIt } from "../engine/fixIt";
+import { registerPracticeDoorRoutes } from "./practiceDoorRoutes";
 import { getLearningCycle } from "../engine/learningCycleRepository";
 
 /**
@@ -49,6 +51,8 @@ export type BonusRouteDeps = {
   alertParent?: (input: { childId: string; kind: string; text: string }, once: string) => Promise<void>;
   /** The next lesson waits until the observer has looked at the work she just did (contract 84). Missing = it is made at once. */
   reviewFirst?: boolean;
+  /** Contract 85: makes her next lesson for a subject's own tutor door, if one is due. */
+  nextLesson?: (childId: string, subject: string) => Promise<unknown>;
 };
 
 const MAX_SAY_CHARS = 600;
@@ -79,6 +83,7 @@ export function defaultBonusDeps(): BonusRouteDeps {
     speak: (childId, text) => speakWithElevenLabs(childId, text),
     alertParent: (input, once) => raiseParentAlert(input, { once }),
     reviewFirst: true,
+    nextLesson: (childId, subject) => makeFixIt({ childId, subject }),
   };
 }
 
@@ -915,6 +920,8 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     catch (error) { console.error(` 🎮 [bonus] [place] [failed] child=${childId} bonus=${bonusId}`, error); res.status(500).json({ error: "bonus_place_failed" }); }
   });
 
+  const doors = registerPracticeDoorRoutes(app, { root, now: deps.now, enabled, prizeShow, settlePrize, nextLesson: deps.nextLesson });
+
   // Contract 84: the observer asks what happened in here, and may ask for a different lesson.
   registerLookHelper({ name: "tutor-door", evidence: (childId, window) => enabled(childId) ? lessonEvidence(childId, window, root) : { rows: [], given: [] }, act: async (childId, look) => {
     if (!enabled(childId)) return;
@@ -928,6 +935,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
   }, looked: (childId, until) => {
     if (!enabled(childId)) return;
     appendBonusEvent(childId, { type: "session_looked", until }, root);
+    doors.looked(childId);
     const state = readBonusState(childId, root);
     if (bonusPhase(state, deps.now()).phase !== "needs-tutor") return;
     console.log(` 🎮 [bonus] [tutor] [reviewed-first] child=${childId} until=${until}`);
