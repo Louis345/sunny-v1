@@ -15,10 +15,14 @@ import { settleRetentionCheck } from "./retention";
 import { raiseParentAlert } from "../engine/sunnyHealth";
 import { nextPrize, PRIZES, type PrizeId, prizeLocked, rescueDue, setLightsBar, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, lessonPath, readBonusEvents, readBonusState, readClassroomScript, writeBonusState, writeClassroomScript, writeLesson } from "./bonusStore";
-import { lessonContractProblems, practiceFacts, runSkillPick, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type SkillPickDelivery, type TutorAsk, type TutorDelivery, type TutorRecord } from "./bonusTutor";
+import { lessonContractProblems, lessonWishes, practiceFacts, runSkillPick, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type SkillPickDelivery, type TutorAsk, type TutorDelivery, type TutorRecord } from "./bonusTutor";
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
 import { grantBonusPrize, prizeGameInstalled } from "./bonusPrize";
 import { allTransferChecks, answerTransferItem, finishFocusLesson, nextFocusLessonId, numbersSeen, startTransferCheck, urgentBrief } from "./bonusFocus";
+import { lessonEvidence, lessonHistory, MAX_PLACE, pageWithPlace, readPlace, setLessonAside, writePlace } from "./lessonWatch";
+import { noticedForTeachers, registerLookHelper } from "../engine/sessionLook";
+import { exportEvents } from "../chart/exportEvents";
+import { withLedgerChart } from "../chart/ledgerWrite";
 import { getChildChart } from "../profiles/childChart";
 import { getLearningCycle } from "../engine/learningCycleRepository";
 
@@ -172,9 +176,11 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       catch (error) { console.warn(` 🎮 [bonus] [tutor] [homework-unavailable] child=${childId} homework=${focus.homeworkId} ${error instanceof Error ? error.message : String(error)}`); }
       ask = { urgent: urgentBrief({ homeworkId: focus.homeworkId, why: focus.why, chart, cycle: cycle as Parameters<typeof urgentBrief>[0]["cycle"] }), firstBonus };
     } else {
+      const events = readBonusEvents(childId, root), stayed = (id: string) => lessonHistory(events, id);
       const folder = tutorFolder({
+        watchedSessions: noticedForTeachers(withLedgerChart(childId, "tutor-watched-sessions", exportEvents) ?? [], "math"),
         chart, skill: taught, day0: day0Summary(state, taught),
-        ownHistory: state.bonuses.map((row) => ({ bonusId: row.bonusId, ...(row.bet ? { bet: row.bet } : {}), finished: Boolean(row.finishedAt), ...(row.score ? { ownScore: row.score } : {}) })),
+        ownHistory: state.bonuses.map((row) => ({ bonusId: row.bonusId, ...(row.bet ? { bet: row.bet } : {}), finished: Boolean(row.finishedAt), ...(row.score ? { ownScore: row.score } : {}), ...(stayed(row.bonusId) ? { whatSheDid: stayed(row.bonusId)! } : {}), ...(row.setAsideWhy ? { putAwayBecause: row.setAsideWhy } : {}) })),
         masteryTests: masteryMisses(state),
         practice: practiceThisRun(childId, state, taught),
         classroomLessons: interventionFacts(state),
@@ -268,6 +274,8 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     const record = script ? startIntervention(fresh, { bonusId, cause: script.cause, approach: script.approach, builtAt: now, costUsd }) : null;
     if (script) writeClassroomScript(childId, bonusId, script, root);
     else writeLesson(childId, bonusId, delivery.lessonHtml!, root);
+    const missing = script ? [] : lessonWishes(delivery.lessonHtml!);
+    if (missing.length) console.warn(` 🎮 [bonus] [tutor] [page-lacks] child=${childId} bonus=${bonusId} ${missing.join("; ")}`);
     next = {
       ...next, bonuses: [...next.bonuses, { bonusId, builtAt: now, startedAt: null, finishedAt: null, costUsd, ...(delivery.bet ? { bet: delivery.bet } : {}), ...(rescue ? { rescue: true } : {}), ...(script ? { kind: "classroom" as const } : {}) }],
       ...(record ? { interventions: [...(next.interventions ?? []), record] } : {}),
@@ -579,7 +587,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (!row.startedAt) {
       writeBonusState({ ...state, bonuses: state.bonuses.map((b) => (b.bonusId === bonusId ? { ...b, startedAt: deps.now().toISOString() } : b)) }, root);
       appendBonusEvent(childId, { type: "bonus_started", bonusId }, root);
-    }
+    } else appendBonusEvent(childId, { type: "bonus_opened", bonusId, resumed: readPlace(childId, bonusId, root) !== null }, root);
     res.json({ ok: true });
   });
 
@@ -883,6 +891,30 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     }
   });
 
+  // Contract 84: where she is in her lesson, saved after each step, so leaving never starts her again from the beginning.
+  app.post("/api/bonus/:childId/place", (req: Request, res: Response) => {
+    const childId = childParam(req);
+    if (!childId || !enabled(childId)) return res.status(404).json({ error: "bonus_off" });
+    const { bonusId, state: place } = (req.body ?? {}) as { bonusId?: unknown; state?: unknown };
+    const state = readBonusState(childId, root), text = JSON.stringify(place ?? null);
+    if (typeof bonusId !== "string" || ![...state.bonuses, ...(state.focus?.lessons ?? [])].some((row) => row.bonusId === bonusId)) return res.status(404).json({ error: "bonus_missing" });
+    if (text.length > MAX_PLACE) { console.warn(` 🎮 [bonus] [place] [too-big] child=${childId} bonus=${bonusId} chars=${text.length}`); return res.status(413).json({ error: "bonus_place_too_big" }); }
+    try { writePlace(childId, bonusId, text, root); res.json({ saved: true }); }
+    catch (error) { console.error(` 🎮 [bonus] [place] [failed] child=${childId} bonus=${bonusId}`, error); res.status(500).json({ error: "bonus_place_failed" }); }
+  });
+
+  // Contract 84: the observer asks what happened in here, and may ask for a different lesson.
+  registerLookHelper({ name: "tutor-door", evidence: (childId, window) => enabled(childId) ? lessonEvidence(childId, window, root) : { rows: [], given: [] }, act: async (childId, look) => {
+    if (!enabled(childId)) return;
+    const state = readBonusState(childId, root), id = openLesson(state)?.bonusId, last = readBonusEvents(childId, root).filter((row) => row.type === "practice_answer" && row.bonusId === id).at(-1);
+    const next = setLessonAside(state, { now: deps.now(), lastAnswerAt: last ? String(last.at) : null, lookedUntil: look.lookedUntil, why: look.why });
+    if (!next) { console.log(` 🎮 [bonus] [lesson] [kept] child=${childId} bonus=${id ?? "none"}`); return; }
+    writeBonusState(next, root);
+    appendBonusEvent(childId, { type: "bonus_set_aside", bonusId: id, by: "observer", reason: look.why }, root);
+    console.log(` 🎮 [bonus] [lesson] [set-aside] child=${childId} bonus=${id} by=observer`);
+    if (bonusPhase(next, deps.now()).phase === "needs-tutor") kick(childId, next);
+  } });
+
   app.get("/api/bonus/:childId/lesson/:bonusId", (req: Request, res: Response) => {
     const childId = childParam(req);
     if (!childId || !enabled(childId)) return res.status(404).send("bonus off");
@@ -891,7 +923,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       // A Classroom lesson is the existing engine page with her checked steps inside. Lesson data that cannot be read
       // fails clearly: the page tells the door it is broken, and nothing plays.
       if (readBonusState(childId, root).bonuses.find((row) => row.bonusId === bonusId)?.kind === "classroom") {
-        try { return res.type("html").send(classroomPage({ childId, bonusId, steps: readClassroomScript(childId, bonusId, root).steps })); }
+        try { return res.type("html").set("Cache-Control", "no-store").send(pageWithPlace(classroomPage({ childId, bonusId, steps: readClassroomScript(childId, bonusId, root).steps }), readPlace(childId, bonusId, root))); }
         catch (error) {
           console.error(` 🎮 [bonus] [classroom] [page-failed] child=${childId} bonus=${bonusId} ${error instanceof Error ? error.message : String(error)}`);
           return res.type("html").send(CLASSROOM_BROKEN_PAGE);
@@ -899,7 +931,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       }
       const file = lessonPath(childId, bonusId, root);
       if (!fs.existsSync(file)) return res.status(404).send("lesson missing");
-      res.type("html").send(fs.readFileSync(file, "utf8"));
+      res.type("html").set("Cache-Control", "no-store").send(pageWithPlace(fs.readFileSync(file, "utf8"), readPlace(childId, bonusId, root)));
     } catch (error) {
       console.error(` 🎮 [bonus] [lesson] [failed] child=${childId}`, error);
       res.status(400).send("bad lesson id");

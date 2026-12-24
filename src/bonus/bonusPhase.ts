@@ -63,6 +63,8 @@ export type BonusRecord = {
   rescue?: boolean;
   /** TUTOR-02: she had not finished it when its loop's test was graded, so it is set aside: never offered again, and it lights no bar. */
   setAsideAt?: string;
+  /** Contract 84: why the observer put this lesson away. */
+  setAsideWhy?: string;
   score?: { right: number; total: number };
   /** The tutor's own bet for this bonus: its plan, why, and expected score. */
   bet?: { plan: string; why: string; expectedScore: number };

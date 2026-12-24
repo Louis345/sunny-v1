@@ -126,7 +126,9 @@ export const LESSON_CONTRACT = [
   "Technical facts about where your lesson runs (not teaching advice):",
   "- Deliver the lesson as one complete HTML page. It opens full screen inside Sunny's kiosk app, in an iframe, on a Mac mini with a touch-friendly screen, mouse and keyboard.",
   "- When she is done, the page must call parent.postMessage({ type: \"bonus_complete\", right: <number>, total: <number> }, \"*\") exactly once. right/total are your own count of what she got right; they are recorded as your own view and never decide anything.",
-  "- Optionally, after each answer call parent.postMessage({ type: \"bonus_answer\", correct: <boolean>, prompt: <short string> }, \"*\").",
+  "- After each answer the page must call parent.postMessage({ type: \"bonus_answer\", correct: <boolean>, prompt: <the question>, response: <what she answered> }, \"*\"). What she answered shows how she thinks; without it nobody can learn from the lesson.",
+  "- She can leave at any moment and come back. After each step the page must call parent.postMessage({ type: \"bonus_save\", state: <any JSON that says where she is and her right/total so far> }, \"*\"), under 100 KB. When she comes back, that same JSON is in window.sunnySaved before your code runs (null the first time): start there, never at the beginning again.",
+  "- Length: one idea in a lesson, and about five questions. That is a starting guess, not a law: yourOwnPastBonuses shows how many she answered and how many minutes she stayed, and what was noticed in her sessions (watchedSessions) comes before it. When she misses the same kind of step twice, do not go on asking it. A lesson that ends while she still wants more is a good one; what she did is read after her session, and your next lesson is made from that.",
   "- Scripts may load only from cdn.jsdelivr.net, cdnjs.cloudflare.com or unpkg.com. No other network calls.",
   "- Speaking: never use speechSynthesis or any built-in browser voice (the page is rejected if it does). To say something aloud, call parent.postMessage({ type: \"bonus_say\", id: <unique string>, text: <what to say> }, \"*\"). Sunny reads it aloud in a narrator's voice, not her companion's, and, when it has finished, posts back to your window { type: \"bonus_said\", id } (with failed: true if it could not play). Lines are spoken one at a time in the order sent.",
   "- Her companion is outside the page and hears about your bonus separately; the page cannot talk to her.",
@@ -171,7 +173,8 @@ function trimmed(value: unknown): unknown {
 }
 
 export type Day0Summary = { right: number; total: number; nearRight: number; nearTotal: number; farRight: number; farTotal: number };
-export type OwnBonusHistory = { bonusId: string; bet?: { plan: string; why: string; expectedScore: number }; finished: boolean; ownScore?: { right: number; total: number } };
+export type OwnBonusHistory = { bonusId: string; bet?: { plan: string; why: string; expectedScore: number }; finished: boolean; ownScore?: { right: number; total: number };
+  /** Contract 84: how far she got and how long she stayed; why the lesson was put away. */ whatSheDid?: { answered: number; firstTryRight: number; minutes: number }; putAwayBecause?: string };
 
 const CHART_KEYS = ["identity", "demographics", "childVoice", "teachingNotes", "learningProfile", "learningHistory", "factBank", "attention", "latestAttentionVitals", "learningCycle"] as const;
 const FOLDER_BUDGET = 70000;
@@ -199,10 +202,11 @@ export function practiceFacts(skill: BlindCheckSkill, rows: PracticeRow[]): Prac
   };
 }
 
-export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[]; masteryTests?: MasteryMiss[]; practice?: PracticeFacts | null; classroomLessons?: InterventionFacts }) {
+export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[]; masteryTests?: MasteryMiss[]; practice?: PracticeFacts | null; classroomLessons?: InterventionFacts; watchedSessions?: string }) {
   const student: Record<string, unknown> = {};
   for (const key of CHART_KEYS) if (input.chart[key] !== undefined) student[key] = trimmed(withoutPlannerThinking(input.chart[key]));
   let folder = {
+    ...(input.watchedSessions ? { watchedSessions: input.watchedSessions } : {}),
     student, skill: input.skill, day0: input.day0, yourOwnPastBonuses: input.ownHistory,
     ...(input.masteryTests?.length ? { yourMasteryTests: input.masteryTests } : {}),
     ...(input.practice ? { herPracticeSetsThisRun: input.practice } : {}),
@@ -216,6 +220,10 @@ export function tutorFolder(input: { chart: Record<string, unknown>; skill: Blin
   }
   return folder;
 }
+
+/** What a page should do and does not. Never a reason to refuse her a lesson: it is logged, and the watch on her sessions sees the result. */
+export const lessonWishes = (html: string): string[] => [["bonus_save", "never saves her place (bonus_save)"], ["sunnySaved", "never reads her saved place (window.sunnySaved)"], ["response", "never says what she answered (response)"]]
+  .flatMap(([word, wish]) => html.includes(word!) ? [] : [wish!]);
 
 const ALLOWED_SCRIPT_HOSTS = new Set(["cdn.jsdelivr.net", "cdnjs.cloudflare.com", "unpkg.com"]);
 const MAX_PAGE = 500000;

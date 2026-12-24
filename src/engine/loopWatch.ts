@@ -7,13 +7,14 @@ import { CHECK_SETS, nextStop, treatments, type CheckSet, type Treatment } from 
 import type { LearningCycleRecordV2 } from "./learningCycleRepository";
 import { readCanonicalCycles } from "./longitudinalLearning";
 import { answersBetween, lookBack, problemList } from "./lookBack";
+import { sessionsNotLooked } from "./sessionLook";
 
 /**
  * Contract 83 (owner, 2026-12-23: "we watch the watcher"). The loop is: look back, pick a problem, teach it, check it
  * again later. This compares what should have happened by now with what her records say did, and names only what is stuck.
  * Plain code, no AI, nothing written. A quiet week without homework is not a fault. One rule for every subject.
  */
-export type Stuck = { kind: "no_look_back" | "untreated" | "left_off_board" | "answers_lost" | "waiting" | "lesson_not_made" | "needs_a_person"; subject: string; text: string };
+export type Stuck = { kind: "no_look_back" | "untreated" | "left_off_board" | "answers_lost" | "waiting" | "lesson_not_made" | "needs_a_person" | "not_watched"; subject: string; text: string };
 /** Starting choices: how long a due check may wait, and how many failed tries at a lesson are worth telling a parent. */
 const WAITED_DAYS = 7, TRIES_TOLD = 2;
 const DAY_MS = 86_400_000;
@@ -62,6 +63,8 @@ export function watchLoop(input: { events: readonly ChartEvent[]; cycles: readon
       if (boards.some(board => board.at > last + DAY_MS)) say("untreated", `"${teach.problem.name}" (${subject}) is on her list, she has kept working, and no lesson was made for it.`);
     }
   }
+  const unseen = sessionsNotLooked(events).filter(id => events.some(event => event.payload.sessionId === id && now.getTime() - Date.parse(event.occurred_at) < WAITED_DAYS * DAY_MS));
+  if (unseen.length) stuck.push({ kind: "not_watched", subject: "", text: `Sunny did not manage to look at ${unseen.length} of her sessions this week. ${String(events.filter(event => event.type === "session_look.failed" && unseen.includes(String(event.payload.sessionId))).at(-1)?.payload.reason ?? "It never started.").slice(0, 160)}` });
   const all = treatments(events), passed = (set: CheckSet) => all.filter(row => row.sets[set].passed).length;
   return { stuck, score: all.length ? `${all.length} lesson${all.length === 1 ? "" : "s"} made: ${passed(CHECK_SETS[0]!)} taught it right after, ${passed(CHECK_SETS[1]!)} lasted a day, ${passed(CHECK_SETS[2]!)} lasted a week.` : "No lesson made yet." };
 }

@@ -144,6 +144,10 @@ if (DOOR) {
   addEventListener('error', e => doorEnd({ type: 'bonus_broken', reason: 'script_error: ' + String(e.message || '').slice(0, 120) }));
   door.beat = setInterval(doorBeat, BEAT_MS);
 }
+// Contract 84: she left and came back. The steps up to her last answered question are drawn again fast and silent, then it goes on.
+const BACK_AT = DOOR && Number.isInteger(window.sunnySaved?.step) ? window.sunnySaved.step : 0;
+if (BACK_AT) { door.right = +window.sunnySaved.right || 0; door.total = +window.sunnySaved.total || 0; }
+let REPLAY = false;
 /** On a homework board Sunny's bridge records her answers; in the tutor door they go to the door instead. */
 const evidence = () => (DOOR ? null : window.SunnyEvidence);
 
@@ -945,6 +949,7 @@ function waitTime() {
   return () => { timers.forEach(clearTimeout); tween(elli.st, 'lean', 0, .4); };
 }
 function speak(text) {
+  if (REPLAY) return Promise.resolve();
   if (DOOR) return doorSay(text);
   const file = VOICE[text]; if (!file) return window.SunnyLibrary ? window.SunnyLibrary.speak(text, { reason: 'classroom_line' }).catch(e => console.warn(' 🎮 [elli-classroom] [voice] [narration-failed]', e?.message)) : Promise.resolve();
   return new Promise(res => { const a = new Audio(voiceBase + file); hookLipSync(a); a.onplay = () => { voice.playing = true; }; const guard = setTimeout(() => { voice.playing = false; res(); }, 15000);
@@ -958,6 +963,7 @@ const state = { step: -1, tool: 'loading', calls: 0, waiting: false, done: false
 async function run(script, depth = 0) {
   state.done = false;
   for (let i = 0; i < script.length; i++) {
+    if (!depth) { const was = REPLAY; REPLAY = i < BACK_AT; if (was && !REPLAY) log('[lesson] [back] at step ' + i); if (REPLAY && /^(say|ask|askNumber|askWord|celebrate|playClip)$/.test(script[i][0])) continue; }
     const [name, ...args] = script[i]; state.step = i; state.tool = name; state.calls++; doorBeat();
     ticker.textContent = `${name}(${args.map(a => JSON.stringify(a)).join(', ')})`;
     state.events.push(name + ':' + args.join(',')); log('[tool] [call]', ticker.textContent);
@@ -969,6 +975,7 @@ async function run(script, depth = 0) {
     const branches = nArgs > 0 && args[nArgs] && typeof args[nArgs] === 'object' && !Array.isArray(args[nArgs]) ? args[nArgs] : null;
     const result = await fn(...(nArgs > 0 ? args.slice(0, nArgs) : args));
     if (branches) { const next = result?.correct ? branches.right : branches.wrong; if (Array.isArray(next) && depth < 3) await run(next, depth + 1); }
+    if (DOOR && !depth && name.startsWith('ask')) toDoor({ type: 'bonus_save', state: { step: i + 1, right: door.right, total: door.total } });
     if (pointy && !/^(showClock|moveClock|showGrid|fillGrid|showGroups|showColumns|writeDigit|drawNumberLine|placeHouse|placeNumber|showTens|markHalfway|countSteps|walkTo|showCloser)$/.test(script[i + 1]?.[0] || '')) { tween(elli.st, 'point', 0, .4); tween(elli.st, 'turn', .28, .6, ease.inOut); }
   }
   if (depth) return;
@@ -1005,7 +1012,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 function frameBody() {
-  clockR.update(); const rawDt = Math.min(.05, clockR.getDelta()), dt = rawDt * SPEED; T += dt;
+  clockR.update(); const rawDt = Math.min(.05, clockR.getDelta()), dt = rawDt * SPEED * (REPLAY ? 40 : 1); T += dt;
   stepTweens(dt);
   // board sparks
   for (let i = B.sparks.length - 1; i >= 0; i--) { const s = B.sparks[i]; s.vy += 900 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt * 1.4; if (s.life <= 0) B.sparks.splice(i, 1); }

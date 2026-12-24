@@ -186,6 +186,16 @@ export const schemas = {
             choices: z.array(text).optional(), answer: text })).min(1) }),
     'fix_it.answered': z.strictObject({ lessonId: text, set: z.enum(['right_after', 'next_day', 'week_later']), questionId: text, asked: text, wrote: text, correct: z.boolean() }),
     'fix_it.not_made': z.strictObject({ subject: text, problemId: text, on: date, outcome: z.enum(['declined', 'failed']), reason: text }),
+    // Contract 84 (owner 2026-12-23): one AI's look at a whole session, in any subject. The readings are its own; every count is
+    // code's, and a quote is kept only when it was really heard. `earlier` is its verdict on the changes it asked for before.
+    'session_look.recorded': z.strictObject({ sessionId: text, from: instant, to: instant, model: text, costUsd: z.number().min(0).nullable(),
+        answers: z.number().int().min(0), right: z.number().int().min(0), alone: z.number().int().min(0), aloneRight: z.number().int().min(0), helpedAnswers: z.array(text),
+        feeling: z.enum(['enjoying', 'steady', 'tired', 'frustrated', 'unclear']), feelingWhy: z.string(),
+        notices: z.array(z.strictObject({ noticeId: text, what: text, quote: z.string(), rows: z.array(text), sure: z.enum(['sure', 'likely', 'guess']), who: z.enum(['teaching', 'app', 'person']), subject: z.string(), change: z.string(), expect: z.string() })),
+        earlier: z.array(z.strictObject({ noticeId: text, verdict: z.enum(['helped', 'did_not_help', 'no_chance_yet']), because: z.string() })),
+        lessons: z.array(z.strictObject({ id: text, answered: z.number().int().min(0), minutes: z.number().min(0), finished: z.boolean() })),
+        lesson: z.enum(['none', 'keep', 'change']), forParent: z.string(), couldNotTell: z.string() }),
+    'session_look.failed': z.strictObject({ sessionId: text, reason: text }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -212,7 +222,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner', 'parent'], 'game.played': ['system'],
     'board.seen': ['system'],
     'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'], 'companion.assigned': ['system'], 'companion.face_off': ['system'], 'companion.face_off_granted': ['system'],
-    'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'], 'look_back.recorded': ['planner'], 'fix_it.made': ['planner'], 'fix_it.not_made': ['planner'], 'fix_it.answered': ['system'],
+    'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'], 'look_back.recorded': ['planner'], 'fix_it.made': ['planner'], 'fix_it.not_made': ['planner'], 'fix_it.answered': ['system'], 'session_look.recorded': ['planner'], 'session_look.failed': ['planner'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -326,6 +336,7 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'fix_it.made': key = p.lessonId; break;
         case 'fix_it.answered': key = [p.lessonId, p.questionId]; break;
         case 'fix_it.not_made': key = [p.problemId, p.on]; break;
+        case 'session_look.recorded': case 'session_look.failed': key = p.sessionId; break;
     }
     return eventId(type, key);
 }

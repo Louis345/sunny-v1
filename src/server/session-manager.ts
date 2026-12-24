@@ -61,6 +61,7 @@ import { createSpeechTools, speechScopeFor } from "./companionSpeechTools";
 import { createReplayWordTools } from "./companionReplayTool";
 import { createSubjectDoorTools } from "./companionSubjectDoorTool";
 import { companionBoardCoreTools } from "./companionCoreTools";
+import { lookAtSession } from "../engine/sessionLook";
 import { RoomTalkBuffer, saveSessionChildFacts, summarizeAndSaveRoomTalk } from "./roomTalk";
 import type { HomeworkExtractionResult } from "../agents/psychologist/psychologist";
 import { GameBridge } from "./game-bridge";
@@ -1490,6 +1491,7 @@ export class SessionManager {
       const lines = this.roomTalk.lines();
       void saveSessionChildFacts(this.roomTalk, { childId: endChildId, companionId: this.companion.name, sessionId: this.sessionId });
       this.roomTalk = new RoomTalkBuffer();
+      void lookAtSession({ childId: endChildId, sessionId: this.sessionId, heard: lines }); // contract 84: never throws, logs its own failure
       void summarizeAndSaveRoomTalk({ childId: endChildId, sessionId: this.sessionId, lines })
         .catch((error: unknown) => console.error(" 🔴 [room-talk] [digest] [failed]", error));
     }

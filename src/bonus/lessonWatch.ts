@@ -1,0 +1,66 @@
+import fs from "node:fs";
+import type { LookEvidence, LookRow } from "../engine/sessionLook";
+import { openLesson, type BonusState } from "./bonusPhase";
+import { classroomScriptPath, lessonPath, readBonusEvents, readBonusState } from "./bonusStore";
+
+/**
+ * OBSERVER-01 (contract 84): the tutor door's side of the observer. What she did in a lesson, for the AI that watches the
+ * session; a lesson it wants changed is put away so the tutor makes another; and her place in a lesson is kept.
+ */
+const CHANGES_A_DAY = 2;
+export const MAX_PLACE = 100_000;
+type Row = Record<string, unknown>;
+const at = (row: Row) => String(row.at ?? "");
+const answersIn = (events: readonly Row[], bonusId: string) => events.filter(row => row.type === "practice_answer" && row.bonusId === bonusId);
+
+/** How far she got and how long she stayed, for the tutor. Nothing answered is nothing known. */
+export function lessonHistory(events: readonly Row[], bonusId: string): { answered: number; firstTryRight: number; minutes: number } | undefined {
+  const rows = answersIn(events, bonusId);
+  if (!rows.length) return undefined;
+  // A long gap is her being away, not her attention.
+  const minutes = rows.slice(1).reduce((sum, row, index) => sum + Math.min(10 * 60_000, Math.max(0, Date.parse(at(row)) - Date.parse(at(rows[index]!)))), 0) / 60_000;
+  return { answered: rows.length, firstTryRight: rows.filter(row => row.correct === true).length, minutes: Math.round(minutes) };
+}
+
+/** The lesson she has open is put away and another is made now. Null when it must stay: she went on with it, never opened it, or two were changed today. */
+export function setLessonAside(state: BonusState, input: { now: Date; lastAnswerAt: string | null; lookedUntil: string; why: string }): BonusState | null {
+  const open = openLesson(state), today = input.now.toDateString();
+  if (!open?.startedAt || state.focus || (input.lastAnswerAt && Date.parse(input.lastAnswerAt) > Date.parse(input.lookedUntil))) return null;
+  if (state.bonuses.filter(row => row.setAsideWhy && row.setAsideAt && new Date(row.setAsideAt).toDateString() === today).length >= CHANGES_A_DAY) return null;
+  return { ...state, bonuses: state.bonuses.map(row => row === open ? { ...row, setAsideAt: input.now.toISOString(), setAsideWhy: input.why.slice(0, 1200) } : row) };
+}
+
+/** The lesson page with her saved place inside, before any of its own code runs. */
+export function pageWithPlace(html: string, place: string | null): string {
+  const script = `<script>window.sunnySaved=${(place ?? "null").replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")};</script>`;
+  // Never before the doctype: that would change how the browser lays the page out.
+  const head = /<head[^>]*>/i.exec(html) ?? /<html[^>]*>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);
+  return head ? html.slice(0, head.index + head[0].length) + script + html.slice(head.index + head[0].length) : script + html;
+}
+
+const placePath = (childId: string, bonusId: string, root?: string) => lessonPath(childId, bonusId, root).replace(/\.html$/, ".place.json");
+export function readPlace(childId: string, bonusId: string, root?: string): string | null {
+  const file = placePath(childId, bonusId, root);
+  if (!fs.existsSync(file)) return null;
+  try { const text = fs.readFileSync(file, "utf8"); JSON.parse(text); return text; }
+  catch (error) { console.error(` 🎮 [bonus] [place] [unreadable] child=${childId} bonus=${bonusId} ${error instanceof Error ? error.message : String(error)}`); return null; }
+}
+export function writePlace(childId: string, bonusId: string, place: string, root?: string): void {
+  const file = placePath(childId, bonusId, root);
+  fs.writeFileSync(`${file}.tmp`, place); fs.renameSync(`${file}.tmp`, file);
+}
+
+/** Everything in the tutor door during one session, for the observer. */
+export function lessonEvidence(childId: string, window: { from: string; to: string }, root?: string): LookEvidence {
+  const events = readBonusEvents(childId, root), state = readBonusState(childId, root), quoted = (value: unknown) => typeof value === "string" && value ? `"${value}"` : "not saved";
+  const mine = events.filter(row => Date.parse(at(row)) >= Date.parse(window.from) && Date.parse(at(row)) <= Date.parse(window.to));
+  const rows = mine.flatMap((row, index): LookRow[] => row.type === "practice_answer" ? [{ at: at(row), text: `tutor lesson ${String(row.bonusId)}: answered ${quoted(row.prompt)} -> ${quoted(row.response)} ${row.correct ? "right" : "wrong"}`, answer: { id: `${String(row.bonusId)}:${at(row)}:${index}`, right: row.correct === true } }]
+    : row.type === "bonus_started" || row.type === "bonus_opened" ? [{ at: at(row), text: `opened tutor lesson ${String(row.bonusId)}${row.resumed ? " and went on from her saved place" : ""}` }]
+    : row.type === "bonus_finished" ? [{ at: at(row), text: `finished tutor lesson ${String(row.bonusId)}` }]
+    : row.type === "tutor_door_opened" ? [{ at: at(row), text: "opened the tutor door" }] : []);
+  const ids = [...new Set(mine.filter(row => ["practice_answer", "bonus_started", "bonus_opened"].includes(String(row.type))).map(row => String(row.bonusId)))];
+  const given = ids.flatMap(id => [lessonPath(childId, id, root), classroomScriptPath(childId, id, root)].filter(file => fs.existsSync(file)).map(file => `Tutor lesson ${id}, the whole lesson as it was made:\n${fs.readFileSync(file, "utf8")}`));
+  const open = openLesson(state);
+  return { rows, given, subject: "math", lessons: ids.map(id => ({ id, answered: lessonHistory(events, id)?.answered ?? 0, minutes: lessonHistory(events, id)?.minutes ?? 0, finished: state.bonuses.some(row => row.bonusId === id && Boolean(row.finishedAt)) })),
+    ...(open?.startedAt && ids.includes(open.bonusId) ? { openLesson: `tutor lesson ${open.bonusId}` } : {}) };
+}

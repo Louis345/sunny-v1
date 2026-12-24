@@ -17,7 +17,7 @@ function stubBonus(readyLesson: Record<string, unknown>) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     void init;
     if (url.endsWith("/finish")) return new Response(JSON.stringify({ before: { filled: 4 }, meter: { filled: 5, total: 5, unlocked: false, wrapped: true } }), { status: 200 });
-    if (/\/(start|say|practice|door-opened|show-seen|lesson-broken)$/.test(url)) return new Response("{}", { status: 200 });
+    if (/\/(start|say|practice|place|door-opened|show-seen|lesson-broken)$/.test(url)) return new Response("{}", { status: 200 });
     return new Response(JSON.stringify({ enabled: true, phase: "complete", practice: true, showSeen: true, meter: { filled: 4, total: 5, unlocked: false }, prize, door: { state: "glowing" }, readyLesson }), { status: 200 });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -56,6 +56,15 @@ describe("a Classroom lesson in the tutor door", () => {
     await waitFor(() => expect(seen.at(-1)).toEqual({ stage: "lesson" }));
     // Lines coming and going never start the lesson again.
     expect(posts(fetchMock, "/start")).toHaveLength(1);
+  });
+
+  it("keeps her place after each step, in order, without stopping the lesson", async () => {
+    const fetchMock = stubBonus(classroom);
+    const { say, frame } = await openLesson();
+    await say({ type: "bonus_save", state: { step: 3 } });
+    await say({ type: "bonus_save", state: { step: 5 } });
+    await waitFor(() => expect(posts(fetchMock, "/place")).toEqual([{ bonusId: "b2", state: { step: 3 } }, { bonusId: "b2", state: { step: 5 } }]));
+    expect(frame.isConnected).toBe(true);
   });
 
   it("each graded answer is saved as practice, and the lesson finishes exactly once", async () => {

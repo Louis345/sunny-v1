@@ -1,3 +1,4 @@
+import { pageWithPlace } from "./lessonWatch";
 import express from "express";
 import fs from "fs";
 import os from "os";
@@ -226,7 +227,7 @@ describe("the Classroom lesson after a not-yet (TUTOR-02 part 3), at the routes"
     expect(ctx.events().filter((e) => e.type === "classroom_script_rejected")).toHaveLength(2);
     expect(ctx.events().some((e) => e.type === "classroom_fallback" && e.reason === "script-unusable")).toBe(true);
     expect(warn.mock.calls.map((c) => String(c[0])).some((l) => l.includes("[bonus] [classroom] [fallback] child=child-a"))).toBe(true);
-    expect((await ctx.text(ready.readyLesson.lessonUrl)).body).toBe(okLesson);
+    expect((await ctx.text(ready.readyLesson.lessonUrl)).body).toBe(pageWithPlace(okLesson, null));
     for (let n = 0; n < 4; n++) await ctx.playSet();
     expect((await ctx.post("/api/bonus/child-a/finish", { bonusId: "b1", right: 1, total: 1 })).body).toMatchObject({ meter: { filled: 5 } });
   });

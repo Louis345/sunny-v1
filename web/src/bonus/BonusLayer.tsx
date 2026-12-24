@@ -691,6 +691,7 @@ function BonusLesson({ childId, bonusId, url, classroom, onComplete, onLine, onB
   const frame = useRef<HTMLIFrameElement>(null);
   const speech = useRef<Promise<void>>(Promise.resolve());
   const audio = useRef<HTMLAudioElement | null>(null);
+  const saving = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     void fetch(`/api/bonus/${encodeURIComponent(childId)}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId }) })
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [start] [failed]", error));
@@ -739,6 +740,15 @@ function BonusLesson({ childId, bonusId, url, classroom, onComplete, onLine, onB
         return;
       }
       if (classroom && data?.type === "bonus_broken") { broke(String(data.reason ?? "page_reported").slice(0, 200)); return; }
+      if (data?.type === "bonus_save") {
+        // Where she is, one save at a time, so an older one never lands last.
+        const body = JSON.stringify({ bonusId, state: (data as { state?: unknown }).state ?? null });
+        saving.current = saving.current.then(async () => {
+          const res = await fetch(`/api/bonus/${encodeURIComponent(childId)}/place`, { method: "POST", headers: { "content-type": "application/json" }, body });
+          if (!res.ok) throw new Error(`place ${res.status}`);
+        }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [place] [failed]", error));
+        return;
+      }
       const practice = practiceAnswer(data, bonusId);
       if (practice) {
         // Saved as practice from the bonus tutor (BONUS-02), never as a check.
