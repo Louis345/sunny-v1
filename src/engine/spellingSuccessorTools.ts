@@ -86,6 +86,8 @@ export type SuccessorFacts = {
   /** Owner note with hand-built library games (owner, 2026-11-11), present only while a dated note is active.
    * The Planner may put one on its Quest or Boss step; nothing is inserted for it. Older frozen questions have none. */
   libraryGames?: { note?: string; games: Array<{ id: string; title: string; role: "quest" | "boss" | "teach" }> };
+  /** Contract 82: the fix-it stop due on this board. Code places it; the Planner is told. Older frozen questions have none. */
+  fixIt?: { lessonId: string; set: string; title: string; story: string; picture: string; purpose: string };
   /** Whether the re-run step can really prepare this built-in for these words (the same check it runs). */
   rerunnable: (nodeId: string, wordIds: string[]) => boolean;
 };
@@ -522,14 +524,16 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
         if (!wanted && marked.length) return { ok: false, error: `remove the ${marked[0].encounter} step: your progression_action does not authorize it` };
         const sequence = finishJourneySequence(state, state.steps, input, { add: "add_step", plural: "steps", remove: "remove_step" });
         if (!sequence.ok) return sequence;
-        const journey = expandJourneySequence(sequence.sequence, state.steps);
+        // Contract 82: after her first stop, on every board that has one due; never the Planner's to leave out.
+        const fixId = `${facts.idPrefix}-fix-it`, { fixIt } = facts;
+        const journey = expandJourneySequence(!fixIt ? sequence.sequence : { ...sequence.sequence, opening: [...sequence.sequence.opening.slice(0, 1), fixId, ...sequence.sequence.opening.slice(1)] }, fixIt ? [...state.steps, { id: fixId, title: fixIt.title }] : state.steps);
         const word = (id: string) => facts.explainer?.words.find(row => row.wordId === id)?.word ?? id;
         const pageOf = (row: Step): LessonPage | undefined => {
           if (!row.page) return row.builtIn?.page;
           const config = row.page as { strategy: { title: string; steps: string[] }; words: Array<{ text: string; tip: string }>; check: { prompt: string } };
           return { trick: config.strategy.title, steps: config.strategy.steps, words: config.words.map(item => ({ word: item.text, tip: item.tip })), check: config.check.prompt };
         };
-        const nextInstruments = state.steps.map(row => row.reward ? {
+        const nextInstruments: Array<Record<string, unknown>> = state.steps.map(row => row.reward ? {
           // A reward break is play: no words, no measurement, never learning evidence.
           nodeId: row.id, title: row.title, academicTarget: row.purpose, mechanic: "mystery", theme: row.story, picture: row.picture, openingPurpose: row.purpose, reward: true,
         } : row.problemIds ? {
@@ -553,6 +557,7 @@ export function spellingSuccessorToolkit(facts: SuccessorFacts) {
             ? { wordIds: [...row.wordIds], measurementRole: row.builtIn.checkpoint ? "fresh_checkpoint" : "practice", responseMode: row.builtIn.responseMode, builtInActivityId: row.builtIn.nodeId }
             : { wordIds: [...row.wordIds], measurementRole: row.fresh!.checkpoint ? "fresh_checkpoint" : "practice", responseMode: "spelling_letters", activity: { id: row.fresh!.id, ...structuredClone(row.fresh!.setup) } },
         }));
+        if (fixIt) nextInstruments.push({ nodeId: fixId, title: fixIt.title, academicTarget: fixIt.purpose, mechanic: "elli-classroom", theme: fixIt.story, picture: fixIt.picture, openingPurpose: fixIt.purpose, libraryGame: "elli-classroom", fixIt: { lessonId: fixIt.lessonId, set: fixIt.set } });
         const finished = { decision: { ...base, nextInstruments }, journey };
         state.selfChecks = state.selfChecks ?? 0;
         if (state.selfChecks < MAX_SELF_CHECKS) {

@@ -60,8 +60,11 @@ export async function requestPlannerMessage(
   armStall();
   try {
     const stream = policy.streaming ? client.messages.stream(request, requestOptions) : undefined;
-    stream?.on?.('streamEvent', () => { firstEventMs ??= Date.now() - started; events++; lastEventAt = Date.now(); armStall(); });
+    let counted: Record<string, unknown> = {};
+    stream?.on?.('streamEvent', event => { if (event?.type === 'message_delta') counted = { ...event.usage }; firstEventMs ??= Date.now() - started; events++; lastEventAt = Date.now(); armStall(); });
     const message = await (stream ? stream.finalMessage() : client.messages.create(request, requestOptions));
+    // The last event counts the whole call, web pages read included; the pinned SDK keeps only its output count.
+    for (const [key, value] of Object.entries(counted)) if (value != null) (message.usage as unknown as Record<string, unknown>)[key] = value;
     console.log(` 🎮 [planner-transport] [request] [received] id=${message.id} elapsed_ms=${Date.now()-started}${firstEventMs === undefined ? '' : ` first_event_ms=${firstEventMs}`} stop=${message.stop_reason} input_tokens=${message.usage?.input_tokens} output_tokens=${message.usage?.output_tokens}`);
     return message;
   } catch (error) {

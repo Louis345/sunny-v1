@@ -9,6 +9,7 @@ import { typedSpellingForChart } from "./spellingKeyboardInput";
 import { takeCompanionHelpItemIds } from "./companionItemHelp";
 import { retroThenDecide } from "../engine/retroBeforeDecision";
 import { writeSessionHandoff } from "../engine/sessionHandoff";
+import { answerFixIt, makeFixIt } from "../engine/fixIt";
 import { awardBossDropOnCompletion, awardDiscoveryChest, awardNodeChestOnCompletion, boardFinishedForCall, stopEarnsChest } from "./bossDropAward";
 import { awardBirthdayGiftOnCompletion, awardCreatureEncounterOnCompletion, countBoardForCreatures, registerCreatureRoutes } from "./creatureCare";
 import type { CoinOffer } from "../shared/companionCareTypes";
@@ -864,6 +865,7 @@ export function handleDiagTriggerReward(
 
 export type SunnyRouteRuntime = {
   forecastSpelling?: typeof runOriginalSpellingForecast;
+  makeFixIt?: typeof makeFixIt;
   launchAdaptiveMathWorker?: (childId: string, homeworkId: string) => void;
 };
 
@@ -1100,6 +1102,15 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
     }
   });
 
+  // Contract 82: her answer to one new question in a fix-it stop. Code marks it; the page is not told how it went.
+  app.post("/api/fix-it/:childId/answer", (req: Request, res: Response) => {
+    const childId = String(req.params.childId).trim().toLowerCase(), body = (req.body ?? {}) as Record<string, unknown>;
+    if (!isValidRegistryChildId(childId)) return res.status(404).json({ error: "unknown_child" });
+    if (!learningRouteShouldPersist()) return res.json({ ok: true, skippedPersistence: true });
+    try { answerFixIt({ childId, lessonId: String(body.lessonId ?? ""), questionId: String(body.questionId ?? ""), wrote: String(body.wrote ?? "") }); return res.json({ ok: true }); }
+    catch (error) { console.error(` 🎮 [fix-it] [answer] [failed] child=${childId}`, error); return res.status(500).json({ error: "fix_it_answer_not_saved" }); }
+  });
+
   app.post("/api/learning-cycle/node-complete", (req: Request, res: Response) => {
     const body = req.body as {
       childId?: unknown;
@@ -1178,6 +1189,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       if(becameCompleted && !practiceContinuation && finalCycle.domain==='spelling' && finalCycle.lifecycle==='baseline_evaluating'){
         void (runtime.forecastSpelling??runOriginalSpellingForecast)(childId,homeworkId).catch(error=>console.error(' 🎮 [spelling-forecast] [checkpoint] [needs-attention]',error));
       }
+      // Contract 82: while she plays the rest of this board, her next fix-it lesson is made if one is due (never throws, never waited for).
+      if (becameCompleted) void (runtime.makeFixIt ?? makeFixIt)({ childId, subject: finalCycle.domain ?? "" });
       const bossDrop = awardBossDropOnCompletion(finalCycle, nodeId);
       console.log(` 🎮 [learning-cycle-route] [completion] [saved] child=${childId} node=${nodeId} state=${nodeState} transitioned=${becameCompleted} lifecycle=${finalCycle.lifecycle} revision=${finalCycle.revision}`);
       if (becameCompleted && !practiceContinuation && ["baseline_evaluating", "quest_evaluating", "boss_evaluating"].includes(finalCycle.lifecycle)) {

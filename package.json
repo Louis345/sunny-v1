@@ -49,6 +49,7 @@
     "sunny:ledger:backfill": "npx tsx src/scripts/backfillSessionLedger.ts",
     "sunny:ledger:check": "npx tsx src/scripts/ledgerCheck.ts",
     "sunny:teaching:who": "npx tsx src/scripts/recordTeachingSource.ts",
+    "sunny:fix-it": "npx tsx src/scripts/fixItReport.ts",
     "sunny:look-back": "npx tsx src/scripts/lookBackReport.ts",
     "sunny:report:value": "npx tsx src/scripts/valueReport.ts",
     "sunny:rate:encounter": "npx tsx src/scripts/rateEncounter.ts",

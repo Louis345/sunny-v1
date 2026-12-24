@@ -39,6 +39,7 @@ import { machineSleep } from "./machineSleep";
 import { raiseParentAlert } from "./sunnyHealth";
 import { currentBoardInstance, plainStopFailure, preparingBoardInstance } from "./learningBoardInstances";
 import { bindSavedSpellingGame, gameProblems, prepareGeneratedSpellingGame, replaySourceFor, type SpellingGameClient } from "./spellingGameBuilder";
+import { fixItPage } from "./fixIt";
 import { LIBRARY_GAMES, libraryGameHtml } from "./libraryGames";
 
 export type CanonicalProgressionGeneratorInput = {
@@ -444,7 +445,8 @@ export function bindLibraryGame(cycle: LearningCycleRecordV2, node: LearningCycl
   const items = cycle.domain === "spelling"
     ? Object.values(node.evidenceContract.spellingItems ?? {}).map(item => ({ itemId: item.id, prompt: item.word, answer: item.word }))
     : Object.values(node.evidenceContract.itemContracts ?? {}).flatMap(item => { const answer = answerOf(item); return answer === undefined ? [] : [{ itemId: item.id, prompt: item.prompt, answer }]; });
-  const { html, matchedItemIds, unmatchedTargets, assets } = libraryGameHtml({ id, childId: cycle.childId, nodeId: node.nodeId, homeworkId: cycle.homeworkId, items, rootDir: opts.rootDir });
+  const stop = { childId: cycle.childId, nodeId: node.nodeId, homeworkId: cycle.homeworkId, rootDir: opts.rootDir };
+  const { html, matchedItemIds, unmatchedTargets, assets } = node.fixIt ? { ...fixItPage({ ...stop, ...node.fixIt }), matchedItemIds: [], unmatchedTargets: [] } : libraryGameHtml({ ...stop, id, items });
   // Elli's Classroom (owner, 2026-11-27): the lesson's voice and clips sit beside the stop's page, where her homework's
   // file route serves them; they are copies of her own lesson folder, so they stay in her context like the page.
   if (assets.length) {
@@ -456,7 +458,7 @@ export function bindLibraryGame(cycle: LearningCycleRecordV2, node: LearningCycl
   const problems = gameProblems(html, cycle.domain);
   console.log(` 🎮 [library-game] [filled] node=${node.nodeId} game=${id} items=${items.length} matched=${matchedItemIds.length} unmatched=${unmatchedTargets.length} checks=${problems.length ? problems.join("|") : "clean"}`);
   // A game none of her items reach would record nothing: that stop degrades to Not ready instead.
-  if (!matchedItemIds.length) throw new Error(`library_game_no_items_matched:${id}`);
+  if (!node.fixIt && !matchedItemIds.length) throw new Error(`library_game_no_items_matched:${id}`);
   // Reina 2026-11-28: copying a Classroom lesson's files gave another save time to land first, and the bind still used
   // the board's old revision (revision conflict, stop Not ready). Like built games (2026-11-25), bind against the
   // latest record when this stop is still unbound there.

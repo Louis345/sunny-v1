@@ -178,6 +178,14 @@ export const schemas = {
     'look_back.recorded': z.strictObject({ homeworkId: text, subject: text, from: date, to: date, answers: z.number().int().min(0), wrong: z.number().int().min(0), model: text,
         problems: z.array(z.strictObject({ problemId: text, name: text, seemsTo: text, fault: z.enum(['child', 'question', 'typing', 'unsure']),
             answers: z.array(z.strictObject({ id: text, on: date, asked: text, wrote: text })).min(1) })) }),
+    // Contract 82 (owner 2026-12-23): one lesson an AI made for one problem on her list, whole, so it can be read months later;
+    // each first answer to its new questions, marked by code; and a lesson that could not be made. The same rows for every subject.
+    'fix_it.made': z.strictObject({ lessonId: text, subject: text, problemId: text, attempt: z.number().int().min(1), title: text, story: text, picture: text, cause: text, approach: text, why: text,
+        sources: z.array(z.strictObject({ title: text, url: text })), model: text, costUsd: z.number().min(0).nullable(), steps: z.array(z.unknown()).min(1),
+        questions: z.array(z.strictObject({ id: text, set: z.enum(['right_after', 'next_day', 'week_later']), kind: z.enum(['word', 'number', 'cards']), ask: z.string(), word: text.optional(), sentence: z.string().optional(),
+            choices: z.array(text).optional(), answer: text })).min(1) }),
+    'fix_it.answered': z.strictObject({ lessonId: text, set: z.enum(['right_after', 'next_day', 'week_later']), questionId: text, asked: text, wrote: text, correct: z.boolean() }),
+    'fix_it.not_made': z.strictObject({ subject: text, problemId: text, on: date, outcome: z.enum(['declined', 'failed']), reason: text }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -204,7 +212,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner', 'parent'], 'game.played': ['system'],
     'board.seen': ['system'],
     'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'], 'companion.assigned': ['system'], 'companion.face_off': ['system'], 'companion.face_off_granted': ['system'],
-    'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'], 'look_back.recorded': ['planner'],
+    'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'], 'look_back.recorded': ['planner'], 'fix_it.made': ['planner'], 'fix_it.not_made': ['planner'], 'fix_it.answered': ['system'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -315,6 +323,9 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'tutor.check_taken': key = [p.skill, p.checkpoint]; break;
         case 'tutor.practice_answer': key = [p.setId, p.itemId]; break;
         case 'look_back.recorded': key = [p.subject, p.homeworkId]; break;
+        case 'fix_it.made': key = p.lessonId; break;
+        case 'fix_it.answered': key = [p.lessonId, p.questionId]; break;
+        case 'fix_it.not_made': key = [p.problemId, p.on]; break;
     }
     return eventId(type, key);
 }

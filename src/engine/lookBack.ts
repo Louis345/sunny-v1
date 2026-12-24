@@ -6,6 +6,7 @@ import { recordFact } from "../chart/spelling/record";
 import type { Payloads } from "../chart/spelling/schemas";
 import { runWithUsageContext } from "../server/usageContext";
 import { familyDay } from "../utils/familyCalendar";
+import { fixedOn, treatmentLine, treatments } from "./fixItRecord";
 import type { LearningCycleRecordV2 } from "./learningCycleRepository";
 import { readCanonicalCycles } from "./longitudinalLearning";
 import { SYNTHETIC } from "./plannerIntrospection";
@@ -34,7 +35,11 @@ export type Problem = {
   problemId: string; subject: string; name: string; seemsTo: string; fault: Pattern["fault"];
   /** Counted by code from the answers the pattern points at. */
   tries: number; questions: number; days: number; first: string; last: string; examples: { asked: string; wrote: string }[];
+  /** Every wrong answer the look-backs pointed at, oldest first (the lesson maker reads these). */
+  wrong: { on: string; asked: string; wrote: string }[];
   foundOn: string; lastLookedOn: string;
+  /** Contract 82: what was tried on it and how that went, and the day it was proven gone (absent while open). */
+  tried?: string; fixedOn?: string;
 };
 
 const clean = (value: unknown, most = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();
@@ -117,19 +122,22 @@ export function problemList(events: readonly ChartEvent[], input: { subject?: st
     const list = [...answers.values()].sort((a, b) => a.on.localeCompare(b.on)), examples = new Map(list.map(answer => [answer.asked, answer]));
     found.set(row.problemId, { answers, order: [-index, rank], problem: { problemId: row.problemId, subject: look.subject, name: row.name, seemsTo: row.seemsTo, fault: row.fault,
       tries: list.length, questions: examples.size, days: new Set(list.map(answer => answer.on)).size, first: list[0]!.on, last: list.at(-1)!.on,
-      examples: [...examples.values()].slice(-3).map(({ asked, wrote }) => ({ asked, wrote })), foundOn: found.get(row.problemId)?.problem.foundOn ?? on, lastLookedOn: on } });
+      examples: [...examples.values()].slice(-3).map(({ asked, wrote }) => ({ asked, wrote })), wrong: list.map(({ on, asked, wrote }) => ({ on, asked, wrote })), foundOn: found.get(row.problemId)?.problem.foundOn ?? on, lastLookedOn: on } });
   }));
-  return [...found.values()].sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1]).map(row => row.problem);
+  return [...found.values()].sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1]).map(({ problem }) => {
+    const mine = treatments(events.filter(event => !input.asOf || Date.parse(event.occurred_at) <= input.asOf.getTime()), problem.subject).filter(row => row.problemId === problem.problemId), gone = fixedOn(mine, problem.problemId, problem.last);
+    return { ...problem, ...(mine.length ? { tried: mine.map(treatmentLine).join(" Then ") } : {}), ...(gone ? { fixedOn: gone } : {}) };
+  });
 }
 
-const problemLine = (row: Problem) => `${row.name}: ${row.tries} wrong tries on ${row.questions} different questions over ${row.days} days, ${row.first} to ${row.last}. What it looks like: ${row.seemsTo} For example ${row.examples.map(({ asked, wrote }) => `"${asked}" -> "${wrote}"`).join("; ")}`;
+const problemLine = (row: Problem) => `${row.name}: ${row.tries} wrong tries on ${row.questions} different questions over ${row.days} days, ${row.first} to ${row.last}. What it looks like: ${row.seemsTo} For example ${row.examples.map(({ asked, wrote }) => `"${asked}" -> "${wrote}"`).join("; ")}${row.tried ? `. Sunny's fix-it stop for it: ${row.tried}` : ""}`;
 
 /** A cause the AI put down to the question or the typing is a fault to fix in Sunny, not a gap to teach. */
-const hers = (row: Problem) => row.fault === "child" || row.fault === "unsure";
+export const hers = (row: Problem) => row.fault === "child" || row.fault === "unsure";
 
 /** Page one of any subject's Planner: her open problems, as facts to weigh. Empty when she has none. */
 export function problemsForPlanner(problems: readonly Problem[] | undefined, subject: string): string {
-  const mine = (problems ?? []).filter(row => row.subject === subject && hers(row));
+  const mine = (problems ?? []).filter(row => row.subject === subject && hers(row) && !row.fixedOn);
   if (!mine.length) return "";
   return [`What keeps going wrong for her in ${subject}, across all her lists (an AI looked back over two months and named these; the counts are code's; the names are a reading, not proof). They stay open until she gets new questions right on later days:`,
     ...mine.slice(0, PROBLEMS_SHOWN).map((row, index) => `${index + 1}. ${problemLine(row)}`), ...(mine.length > PROBLEMS_SHOWN ? [`${mine.length - PROBLEMS_SHOWN} more are in her record (look_back.recorded).`] : [])].join("\n");
@@ -139,7 +147,8 @@ export function problemsForPlanner(problems: readonly Problem[] | undefined, sub
 export function problemReport(events: readonly ChartEvent[], asOf?: Date): string {
   const subjects = [...new Set(events.filter(event => event.type === "look_back.recorded").map(event => String(event.payload.subject)))].sort();
   return subjects.flatMap(subject => { const list = problemList(events, { subject, asOf }); const theirs = list.filter(row => !hers(row));
-    return [`${subject}${asOf ? ` on ${familyDay(asOf.toISOString())}` : ""}`, ...(list.length ? list.filter(hers).map((row, index) => `  ${index + 1}. ${problemLine(row)}`) : ["  nothing recorded yet"]),
+    return [`${subject}${asOf ? ` on ${familyDay(asOf.toISOString())}` : ""}`, ...(list.length ? list.filter(row => hers(row) && !row.fixedOn).map((row, index) => `  ${index + 1}. ${problemLine(row)}`) : ["  nothing recorded yet"]),
+      ...(list.some(row => row.fixedOn) ? ["  Gone, and still gone a week after its lesson:", ...list.filter(row => row.fixedOn).map(row => `  - ${problemLine(row)}`)] : []),
       ...(theirs.length ? ["  May not be her (the question or the typing):", ...theirs.map(row => `  - ${problemLine(row)}`)] : [])]; }).join("\n") || "No look-back recorded yet.";
 }
 

@@ -13,7 +13,7 @@ export const EVENT_TYPES = [
   'math.answer_observed', 'teaching.source', 'encounter.rated',
   'game.created', 'game.placed', 'game.judged', 'game.retired', 'game.played', 'board.seen',
   'companion.turn', 'companion.memory_summarized', 'companion.name_given', 'companion.game_result', 'companion.assigned', 'companion.face_off', 'companion.face_off_granted',
-  'tutor.skills_picked', 'tutor.check_taken', 'tutor.practice_answer', 'look_back.recorded',
+  'tutor.skills_picked', 'tutor.check_taken', 'tutor.practice_answer', 'look_back.recorded', 'fix_it.made', 'fix_it.not_made', 'fix_it.answered',
 ] as const;
 export type EventType = typeof EVENT_TYPES[number];
 export type Actor = 'child' | 'parent' | 'planner' | 'creator' | 'system' | 'room';

@@ -64,6 +64,16 @@ body:not(.debug) #ticker,body:not(.debug) #tag{display:none}
 #pad button:active{transform:translateY(4px);box-shadow:0 1px 0 #e3b77a}
 #pad button.ok{background:#5fd8a8;box-shadow:0 5px 0 #33a77a;color:#fff}
 #pad.right .shown{background:#c9f5df}#pad.wrong .shown{animation:wobble .5s ease}
+#letters{position:fixed;left:50%;transform:translateX(-50%);bottom:2.5vh;z-index:7;display:none;flex-direction:column;align-items:center;gap:8px;background:#fffdf7;border-radius:28px;padding:12px 16px;box-shadow:0 10px 0 #e8c9a6,0 18px 40px #6a3b2a55}
+#letters.on{display:flex}
+#letters .top{display:flex;gap:10px;align-items:center}
+#letters .shown{min-width:min(420px,50vw);height:76px;padding:0 18px;border-radius:18px;background:#f3ead8;display:grid;place-items:center;font:700 52px/1 Fredoka,system-ui;color:#3a2340;letter-spacing:4px}
+#letters .row{display:flex;gap:7px}
+#letters button{width:clamp(38px,5vw,64px);height:62px;border:none;border-radius:16px;background:#ffe3b8;font:700 32px/1 Fredoka,system-ui;color:#5a3d2e;box-shadow:0 5px 0 #e3b77a;cursor:pointer}
+#letters button:active{transform:translateY(4px);box-shadow:0 1px 0 #e3b77a}
+#letters button.ok{background:#5fd8a8;box-shadow:0 5px 0 #33a77a;color:#fff}
+#letters button.ear{background:#bfe3ff;box-shadow:0 5px 0 #7db7e0}
+#letters.right .shown{background:#c9f5df}#letters.wrong .shown{animation:wobble .5s ease}
 #clip{position:fixed;inset:0;z-index:30;background:#000;display:none}
 #clip.on{display:block}#clip video,#clip img{width:100%;height:100%;object-fit:contain}
 #report{position:fixed;left:14px;bottom:14px;z-index:9;display:none;border:none;border-radius:16px;background:#fff8ec;padding:10px 14px;font:700 15px system-ui;color:#5a3d2e;cursor:pointer;box-shadow:0 2px 10px #6a3b2a30}
@@ -85,6 +95,7 @@ body:not(.debug) #ticker,body:not(.debug) #tag{display:none}
 <div id="ask"></div>
 <button id="replay" aria-label="Play again">↻</button>
 <div id="pad"><div class="shown"></div><div class="keys"></div></div>
+<div id="letters"><div class="top"><button class="ear" data-key="ear" aria-label="hear it again">🔊</button><div class="shown"></div><button data-key="back" aria-label="erase">⌫</button><button class="ok" data-key="ok" aria-label="done">✓</button></div></div>
 <div id="clip"></div>
 <button id="report">📋 her answers</button>
 <div id="reportBox"></div>
@@ -551,6 +562,18 @@ const FIG = {
     g.moveTo(x + w + 26, y); g.lineTo(x + w + 54, y); g.moveTo(x + w + 40, y); g.lineTo(x + w + 40, y + h); g.moveTo(x + w + 26, y + h); g.lineTo(x + w + 54, y + h); g.stroke(); noShadow(g);
     chalkText(g, String(f.cols), x + w / 2, y - 100, 96, '#ffd84d'); chalkText(g, String(f.rows), x + w + 120, y + h / 2, 96, '#ffd84d');
   },
+  /** Up to three short lines, chalked from left to right as a hand writes them; f.lit is coloured wherever it stands. */
+  text(g, f) {
+    const n = f.lines.length, room = (BH - 120) / n; g.textAlign = 'left'; g.textBaseline = 'middle';
+    f.lines.forEach((text, i) => {
+      let px = Math.min(n === 1 ? 520 : 330, room * .95); g.font = `700 ${px}px Fredoka, system-ui`; const wide = g.measureText(text).width; if (wide > BW - 160) { px *= (BW - 160) / wide; g.font = `700 ${px}px Fredoka, system-ui`; }
+      const w = g.measureText(text).width, x = BW / 2 - w / 2, y = 60 + room * (i + .5), k = unit(f.p * n - i); if (k <= 0) return;
+      g.save(); g.beginPath(); g.rect(x - 30, y - px, (w + 60) * k, px * 2); g.clip();
+      const parts = f.lit ? text.split(f.lit).flatMap((part, j) => (j ? [f.lit, part] : [part])) : [text]; let at = x;
+      parts.forEach((part, j) => { const lit = f.lit && j % 2 === 1; g.fillStyle = lit ? '#ffd84d' : COL.chalk; if (lit) { g.lineWidth = px / 22; g.strokeStyle = '#e0457b'; g.strokeText(part, at, y); } g.fillText(part, at, y); at += g.measureText(part).width; });
+      g.restore();
+    });
+  },
   groups(g, f) {
     let lines = 1, R = 0;
     for (let n = 1; n <= 2; n++) { const fit = Math.min((BW - 120) / Math.ceil(f.groups / n), (BH - 70) / n) / 2 - 20; if (fit > R) { R = fit; lines = n; } }
@@ -736,6 +759,40 @@ const tools = {
     await freshBoard(); B.fig = { kind: 'groups', groups, each, p: 0 }; elliFocus(BW / 2, BH / 2);
     await tween(B.fig, 'p', groups, .4 + groups * .3, ease.linear); boardDirty = true;
   },
+  /** Chalks 1 to 3 short lines (takes the whole board); `lit` is a part of them to colour. */
+  async showText(lines, lit) {
+    await freshBoard(); B.fig = { kind: 'text', lines: [].concat(lines), lit: lit || '', p: 0 }; elliFocus(BW / 2, BH / 2);
+    await tween(B.fig, 'p', 1, .8 + .13 * B.fig.lines.join('').length, ease.linear); boardDirty = true; await wait(.3);
+  },
+  /** Her answers from here on get no right or wrong look (and back again). */
+  async quiet(on) { QUIET = on === true; },
+  /** Contract 82: one new question on her own. The page is never given the answer; Sunny marks what she sends. */
+  async check(q) {
+    state.checking = q.id;
+    try { const given = q.kind === 'word' ? await tools.askWord(q.word, q.sentence, null) : q.kind === 'number' ? await tools.askNumber(q.ask, null) : await tools.ask(q.ask, q.choices, null); await sendCheck(q.id, String(given.choice)); }
+    finally { state.checking = null; }
+  },
+  /** The word is said, used and said again, never written; she types it on letter keys or the keyboard. */
+  async askWord(word, sentence, answer = word) {
+    const line = wordLine(word, sentence), box = $('letters'), shown = box.querySelector('.shown'); let typed = '', done; const t0 = performance.now();
+    const result = new Promise(res => { done = res; }); shown.textContent = ''; box.classList.remove('right', 'wrong'); B.live++;
+    if (!box.querySelector('.row')) for (const row of ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']) { const div = document.createElement('div'); div.className = 'row';
+      for (const ch of row) { const b = document.createElement('button'); b.textContent = ch; b.dataset.key = ch; div.append(b); } box.append(div); }
+    const press = key => { if (key === 'ear') { speak(line); return; } if (key === 'back') typed = typed.slice(0, -1); else if (key === 'ok') { if (typed) done(typed); return; } else if (typed.length < 24) typed += key; shown.textContent = typed; };
+    const click = e => { const key = e.target.closest('button')?.dataset.key; if (key) press(key); };
+    // e.code still names the key when a Japanese input method is on.
+    const down = e => { if (e.metaKey || e.ctrlKey) return; const key = /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : { Backspace: 'back', Enter: 'ok', NumpadEnter: 'ok' }[e.code]; if (key) { e.preventDefault(); press(key); } };
+    await askAloud('🔊', line, 'a word she hears'); await wait(beat()); box.classList.add('on'); box.addEventListener('click', click); addEventListener('keydown', down); state.waiting = true; const stopWait = waitTime();
+    if (AUTO) { const wrongFirst = AUTO === 'wrong' && !state.autoWrongUsed; state.autoWrongUsed = true; setTimeout(() => { for (const ch of wrongFirst ? 'zz' : word) press(ch); press('ok'); }, 1600); }
+    const given = await result; stopWait(); state.waiting = false; box.removeEventListener('click', click); removeEventListener('keydown', down);
+    const correct = answer == null ? null : given.toLowerCase() === String(answer).toLowerCase();
+    record('word', 'a word she hears', null, answer, given, correct, t0); bubble.classList.remove('on');
+    if (QUIET || correct == null) { setMood('warm'); elli.st.nod = 1; }
+    else if (correct) { box.classList.add('right'); setMood('surprised'); gesture('surprise_jump'); confetti(); setTimeout(() => setMood('happy'), 350 / SPEED); }
+    else { box.classList.add('wrong'); setMood('gentle'); elli.st.nod = 1; }
+    await wait(.55); box.classList.remove('on'); B.live--; await wait(.3);
+    return { choice: given, correct: correct !== false };
+  },
   /** A column sum (takes the whole board): a over b lined up by place, a line, and an empty answer row. op is '+' or '-'. */
   async showColumns(a, op, b) {
     await freshBoard(); B.fig = { kind: 'cols', a, op, b, p: 0, ans: {}, notes: {} }; elliFocus(BW / 2, SUM.b);
@@ -777,10 +834,12 @@ const tools = {
     shown.textContent = ''; keys.innerHTML = ''; pad.classList.remove('right', 'wrong');
     for (const k of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '⌫', '✓']) { const b = document.createElement('button'); b.textContent = k; b.dataset.key = k; if (k === '✓') b.className = 'ok';
       b.addEventListener('click', () => { if (k === '⌫') typed = typed.slice(0, -1); else if (k === '✓') { if (typed) done(typed); return; } else if (typed.length < 4) typed += k; shown.textContent = typed; }); keys.append(b); }
-    await heard; await wait(beat() + .2); pad.classList.add('on'); state.waiting = true; const stopWait = waitTime();
+    // The keyboard's number keys work too, whatever input method is on.
+    const down = e => { if (e.metaKey || e.ctrlKey) return; const k = /^(Digit|Numpad)\d$/.test(e.code) ? e.code.slice(-1) : { Backspace: '⌫', Enter: '✓', NumpadEnter: '✓' }[e.code]; if (k) { e.preventDefault(); pad.querySelector(`[data-key="${k}"]`)?.click(); } };
+    await heard; await wait(beat() + .2); pad.classList.add('on'); addEventListener('keydown', down); state.waiting = true; const stopWait = waitTime();
     if (AUTO) { const wrongFirst = AUTO === 'wrong' && !state.autoWrongUsed; state.autoWrongUsed = true; const v = String(answer == null ? 5 : wrongFirst ? +answer + 10 : answer);
       setTimeout(() => { for (const ch of v) pad.querySelector(`[data-key="${ch}"]`)?.click(); pad.querySelector('[data-key="✓"]')?.click(); }, 2600); }
-    const given = await result; stopWait(); const correct = answer == null ? null : +given === +answer; state.waiting = false;
+    const given = await result; removeEventListener('keydown', down); stopWait(); const correct = answer == null ? null : +given === +answer; state.waiting = false;
     record('number', text, null, answer, given, correct, t0); bubble.classList.remove('on');
     if (QUIET) { setMood('warm'); elli.st.nod = 1; }
     else if (correct) { pad.classList.add('right'); setMood('surprised'); gesture('surprise_jump'); confetti(); setTimeout(() => setMood('happy'), 350 / SPEED); }
@@ -845,6 +904,17 @@ function houseSVG(n) {
     <circle cx="100" cy="68" r="14" fill="#fff6d8"/><rect x="128" y="136" width="22" height="46" rx="11" fill="#7a4b2e"/>
     <text x="90" y="142" font-family="Fredoka,system-ui" font-weight="700" font-size="${String(n).length > 2 ? 40 : 48}" text-anchor="middle" fill="#fff" stroke="${deep}" stroke-width="6" paint-order="stroke">${n}</text></svg>`;
 }
+/** The line a word is asked with. The same as fixIt.ts wordLine (a test runs both). */
+const wordLine = (word, sentence) => [`${word}.`, (sentence || '').trim(), `${word}.`].filter(Boolean).join(' ');
+/** Sends one check answer, trying again if the kiosk is busy. An answer that never lands is said plainly in the log. */
+async function sendCheck(questionId, wrote) {
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try { const r = await fetch('/api/fix-it/' + encodeURIComponent(window.SunnyLibrary.childId) + '/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lessonId: LESSON.lessonId, questionId, wrote }) });
+      if (r.ok) return log('[check] [sent]', questionId); if (r.status < 500) throw new Error('refused ' + r.status); } catch (e) { console.warn(' 🎮 [elli-classroom] [check] [retry]', attempt, e?.message); }
+    await new Promise(r => setTimeout(r, 500 * attempt));
+  }
+  console.error(' 🎮 [elli-classroom] [check] [lost]', questionId);
+}
 const bubble = $('bubble'), askEl = $('ask');
 const VOICE = {}, VIDEOS = {}, PIECES = {}; let QUIET = false; let voiceBase = '';
 let audioCtx = null, analyser = null, levelBuf = null; const voice = { level: 0, playing: false };
@@ -863,10 +933,10 @@ const MOODS = { warm: { happy: .35 }, happy: { happy: .85 }, excited: { happy: 1
 const MOOD_KEYS = ['happy', 'surprised', 'relaxed', 'sad'];
 function setMood(name) { elli.mood = { name: MOODS[name] ? name : 'warm', at: T }; }
 /** Elli asks: she looks at the kid, a curious face, and the answers appear only after she has finished asking. */
-function askAloud(text) {
-  try { evidence()?.targetPresented?.({ target: text }); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [present-failed]', e?.message); }
+function askAloud(text, line = text, target = text) {
+  try { evidence()?.targetPresented?.({ target }); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [present-failed]', e?.message); }
   setMood('curious'); bubble.innerHTML = text; bubble.classList.add('on'); tween(elli.st, 'talk', 1, .15);
-  return Promise.race([speak(text), wait(1.2 + text.split(/\s+/).length * .25)]).then(() => tween(elli.st, 'talk', 0, .2));
+  return Promise.race([speak(line), wait(1.2 + line.split(/\s+/).length * .25)]).then(() => tween(elli.st, 'talk', 0, .2));
 }
 /** Wait time: if she is still thinking after 10 s, Elli leans in with a warm face, no words (and again at 25 s). */
 function waitTime() {
@@ -892,9 +962,10 @@ async function run(script, depth = 0) {
     ticker.textContent = `${name}(${args.map(a => JSON.stringify(a)).join(', ')})`;
     state.events.push(name + ':' + args.join(',')); log('[tool] [call]', ticker.textContent);
     const fn = tools[name]; if (!fn) { console.warn(' 🎮 [elli-classroom] [tool] [unknown]', name); continue; }
-    const pointy = /^(showPiece|showPlaceValue|showClock|moveClock|showGrid|fillGrid|showGroups|showColumns|writeDigit|drawNumberLine|placeHouse|placeNumber|showTens|markHalfway|countSteps|walkTo|showCloser)$/.test(name);
+    const pointy = /^(showPiece|showPlaceValue|showClock|moveClock|showGrid|fillGrid|showGroups|showColumns|showText|writeDigit|drawNumberLine|placeHouse|placeNumber|showTens|markHalfway|countSteps|walkTo|showCloser)$/.test(name);
     if (pointy) { tween(elli.st, 'point', 1, .35); tween(elli.st, 'turn', .62, .5, ease.inOut); }
-    const nArgs = name === 'ask' ? 3 : name === 'askNumber' ? 2 : -1;
+    const nArgs = name === 'ask' ? 3 : name === 'askNumber' || name === 'askWord' ? 2 : -1;
+    if (name === 'askWord' && args[1] && typeof args[1] === 'object') args.splice(1, 0, '');   // no sentence, only branches
     const branches = nArgs > 0 && args[nArgs] && typeof args[nArgs] === 'object' && !Array.isArray(args[nArgs]) ? args[nArgs] : null;
     const result = await fn(...(nArgs > 0 ? args.slice(0, nArgs) : args));
     if (branches) { const next = result?.correct ? branches.right : branches.wrong; if (Array.isArray(next) && depth < 3) await run(next, depth + 1); }
@@ -904,6 +975,8 @@ async function run(script, depth = 0) {
   ticker.textContent = ''; state.done = true; state.tool = 'done'; log('[lesson] [done] answers=' + state.answers.length);
   // In the tutor door the lesson has truly ended here: one bonus_complete, and no replay (it would end twice).
   if (DOOR) { doorEnd({ type: 'bonus_complete', right: door.right, total: door.total }); return; }
+  // Contract 82: a fix-it stop has no homework items; Sunny holds her answers, so the page only says it has ended.
+  if (LESSON?.fixIt) { window.sendNodeComplete({ completed: true, ended: true, won: true }); return; }
   $('replay').classList.add('on'); $('report').classList.add('on'); if (window.SunnyEvidence?.activityCompleted) { try { window.SunnyEvidence.activityCompleted({ result: { answers: state.answers.length } }); } catch (e) { console.error(' 🎮 [elli-classroom] [evidence] [complete-failed]', e?.message); } } else if (!AUTO && state.answers.length) saveAnswers();
 }
 $('report').addEventListener('click', () => { const box = $('reportBox'); box.classList.toggle('on');

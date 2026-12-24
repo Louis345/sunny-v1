@@ -29,6 +29,7 @@ import {
 import { resolveChildContextDir } from "../utils/contextRoot";
 import { validateVisualLearnerArtifactConfig } from "../shared/visualLearnerArtifactConfig";
 import { validateActivityEngineConfig, validateLetterRushConfig } from "./activityEngineConfig";
+import type { CheckSet } from "./fixItRecord";
 import { libraryGameForStep, type LibraryGameId } from "./libraryGames";
 import {
   assertPublishedBoardsImmutable,
@@ -195,6 +196,8 @@ export type LearningCycleNodeContract = {
   repairChange?: string;
   /** The owner's hand-built library game the Planner put on this Quest/Boss stop (owner, 2026-11-11); served, not built. */
   libraryGame?: LibraryGameId;
+  /** Contract 82: which lesson and which of its checks this fix-it stop plays; its answers are fix_it.answered rows. */
+  fixIt?: { lessonId: string; set: CheckSet };
   nodeId: string;
   routeId?: string;
   predictionId?: string;
@@ -655,6 +658,8 @@ export type NextInstrumentPrescription = {
   repairChange?: string;
   /** The owner's library game the Planner chose for its Quest/Boss step (owner, 2026-11-11). */
   libraryGame?: LibraryGameId;
+  /** Contract 82: the fix-it stop, a lesson for one problem on her list (or its later check), placed by code. */
+  fixIt?: { lessonId: string; set: CheckSet };
   /** Marks the one Planner-authorized encounter on a Quest or Boss successor board. */
   encounter?: "quest" | "boss";
   /** A reward break (Law 16): a Mystery game with no items; recorded as play, never as learning evidence. */
@@ -1494,7 +1499,7 @@ function prepareSuccessorBoard(
     const nodeId = idFor.get(prescription.nodeId)!;
     const role: LearningCycleNodeRole = prescription.reward ? "mystery" : prescription.encounter ?? "baseline";
     // A reward break carries no words or problems: it is play, prepared as a built-in Mystery.
-    const spelling = next.domain === "spelling" && !prescription.reward ? validateSpellingPrescription(prescription.spelling) : undefined;
+    const spelling = next.domain === "spelling" && !prescription.reward && !prescription.fixIt ? validateSpellingPrescription(prescription.spelling) : undefined;
     const spellingItems = spelling?.wordIds.map(wordId => {
       const source = savedSpellingItems.get(wordId);
       if (!source) throw new Error(`spelling_successor_word_unknown:${wordId}`);
@@ -1553,7 +1558,7 @@ function prepareSuccessorBoard(
       mechanic: prescription.mechanic,
       ...(prescription.reward ? { implementationType: "mystery" as LearningCycleNodeContract["implementationType"] }
         // No implementationType: the stop launches as its role (Quest/Boss, or an ordinary step for the Classroom), served from where bindGeneratedHtml writes it.
-        : libraryGame ? { libraryGame }
+        : libraryGame ? { libraryGame, ...(prescription.fixIt ? { fixIt: { ...prescription.fixIt } } : {}) }
         : source ? { implementationType: source.implementationType, reusedFrom: source.nodeId } : fresh && freshReady ? { implementationType: fresh.type as LearningCycleNodeContract["implementationType"] }
         : builtForHer || (encounterStop && spellingItems?.length) ? { implementationType: "generated-game" as LearningCycleNodeContract["implementationType"] } : {}),
       theme: prescription.theme,
@@ -1578,7 +1583,7 @@ function prepareSuccessorBoard(
       sfxContract: ["interaction", "recovery", "progress", "completion"],
       companionContract: { events: ["completion", "frustration"] },
       evidenceContract: {
-        academic: role !== "mystery", engagement: true, companionObservations: true,
+        academic: role !== "mystery" && !prescription.fixIt, engagement: true, companionObservations: true,
         ...(mathItems && role !== "mystery" ? prescriptionEvidence(mathItems) : {}),
         ...(spellingItems ? {
           spellingItems: Object.fromEntries(spellingItems.map(item => [item.id, item])),

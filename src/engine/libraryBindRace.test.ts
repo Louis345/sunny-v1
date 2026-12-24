@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { seedSpellingLab } from "../scripts/fixtures/spellingEvidenceFirst";
 import { buildSpellingRecallItems } from "./learningCycleIngest";
 import { createLearningCycle, getLearningCycle, type LearningCycleNodeContract } from "./learningCycleRepository";
@@ -95,4 +95,26 @@ it("retries a built-in stop that lost its save, with no build and no provider ca
   const out = await retryCutOffStop({ childId: f.childId, homeworkId: f.homeworkId, nodeId: "explainer", reason: "auto-repair" }, { rootDir: f.rootDir });
   expect(out.rebuilt).toBe(true);
   expect(out.cycle.nodes.find(node => node.nodeId === "explainer")?.artifactBinding?.localArtifactPath).toBe("/games/spelling-visual-explainer.html");
+});
+
+// Contract 82: a fix-it stop's page is made from the lesson in her chart, with its recorded lines beside it. It has no
+// homework items, and a stop with none was refused ("no items matched") for every other library game.
+it("builds a fix-it stop's page from the saved lesson, with its voice files, and no homework item", async () => {
+  const { openChart } = await import("../chart/db");
+  const { saveFixIt } = await import("./fixIt");
+  const f = lab();
+  vi.stubEnv("SUNNY_CHART_DIR", path.join(f.rootDir, "charts"));
+  try {
+    openChart(f.childId).close();
+    const engine = "web/public/games/cookoff/elli-classroom/index.html";
+    fs.mkdirSync(path.dirname(path.join(f.rootDir, engine)), { recursive: true }); fs.copyFileSync(engine, path.join(f.rootDir, engine));
+    const questions = (["right_after", "next_day", "week_later"] as const).map(set => ({ id: `${set}-1`, set, kind: "number" as const, ask: `Share 12 for ${set}`, answer: "3417" }));
+    await saveFixIt({ childId: f.childId, rootDir: f.rootDir, speak: async () => Buffer.from("mp3"), made: { lessonId: "L1", subject: "any", problemId: "p1", attempt: 1, title: "Fair", story: "s", picture: "p", cause: "c", approach: "a", why: "w", sources: [], model: "lab", costUsd: 0, steps: [["say", "Hello."], ["askNumber", "How many?", 4]], questions } });
+    const cycle = getLearningCycle(f.childId, f.homeworkId, { rootDir: f.rootDir })!, lesson = cycle.nodes.find(node => node.nodeId === "lesson")!;
+    const bound = bindLibraryGame(cycle, { ...lesson, libraryGame: "elli-classroom", fixIt: { lessonId: "L1", set: "right_after" }, evidenceContract: { ...lesson.evidenceContract, academic: false, spellingItems: {} } }, { rootDir: f.rootDir });
+    const files = fs.readdirSync(f.rootDir, { recursive: true }).map(String), page = path.basename(bound.nodes.find(node => node.nodeId === "lesson")!.artifactBinding!.localArtifactPath);
+    const html = fs.readFileSync(path.join(f.rootDir, files.find(name => path.basename(name) === page)!), "utf8");
+    expect(html).toContain("Share 12 for right_after"); expect(html).not.toContain("Share 12 for next_day"); expect(html).not.toContain("3417");
+    for (const voice of new Set(html.match(/fix-it-[0-9a-f]{40}\.mp3/g))) expect(files.filter(name => name.endsWith(voice)).length, voice).toBe(2);
+  } finally { vi.unstubAllEnvs(); }
 });

@@ -53,6 +53,8 @@ export const CHILD_EVIDENCE_SOURCES: Record<string, EvidenceSource> = {
   "teaching_notes.md": { where: "teaching_notes.md (a parent or tutor, dated)", read: ["question: teaching notes, read first", "read_record: teaching_notes"] },
   "classroom": { where: "classroom/<lessonId>/{meta,lesson}.json + voice/clips: Elli's Classroom lessons made for her outside Sunny (owner, 2026-11-27)",
     read: ["question: library games on the menu (the lesson's title, concept and date)"], excluded: "the lesson itself is teaching content, not an observation of her; her answers in it reach her record through the game bridge" },
+  "fix-it": { where: "fix-it/voice/*.mp3: the narrator's recordings of her fix-it lessons (contract 82); the lessons and her answers are chart events",
+    read: ["question: what keeps going wrong (what was tried on each problem and how it went)"], excluded: "the recordings are teaching content; fix_it.made and fix_it.answered in her chart hold the lesson and her answers" },
   "engagement_theory.json": { where: "engagement_theory.json", read: ["question: child chart context (engagement evidence)"] },
   "care_plan": { where: "care_plan/current.json", read: ["read_record: prior_plan"] },
   "plans": { where: "plans/active_session_plan.json", read: ["read_record: prior_plan"] },

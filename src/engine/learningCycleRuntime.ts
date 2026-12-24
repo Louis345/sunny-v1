@@ -70,6 +70,7 @@ import { areDistinctWordsPronunciationEquivalent } from "../shared/karaokeMatchW
 import {boardDeliveries, currentBoardInstance, systemBlockedSection} from "./learningBoardInstances";
 import { readTypedSpelling } from "./imeTypedSpelling";
 import { activeOwnerNote } from "./ownerNotes";
+import { fixItStop } from "./fixIt";
 import { LIBRARY_GAMES, libraryGameOffer, type LibraryGameId } from "./libraryGames";
 
 /** Owner 2026-12-02 (Reina at 80% felt unchallenged): the goal goes past the test once her test work is solid. */
@@ -691,8 +692,9 @@ function parseNextInstrument(value: unknown): NextInstrumentPrescription | undef
   // A spelling step is an order for a built-in, a reward break is a built-in Mystery, and a game built for her recorded
   // problems is written from its story by the game builder: none carries a creator prompt.
   const reward = row.reward === true;
+  const fixIt = row.fixIt as NextInstrumentPrescription["fixIt"];
   const builtForProblems = row.mechanic === "generated-game" && Array.isArray(row.items);
-  const keys = ["nodeId", "title", "academicTarget", "mechanic", "theme", "openingPurpose", ...(row.spelling === undefined && !reward && !builtForProblems ? ["creatorPrompt"] as const : [])] as const;
+  const keys = ["nodeId", "title", "academicTarget", "mechanic", "theme", "openingPurpose", ...(row.spelling === undefined && !reward && !fixIt && !builtForProblems ? ["creatorPrompt"] as const : [])] as const;
   if (keys.some((key) => typeof row[key] !== "string" || !String(row[key]).trim())) return undefined;
   // Design decisions are optional so an older Planner response still parses,
   // but they are carried through whenever the Planner supplies them.
@@ -701,6 +703,7 @@ function parseNextInstrument(value: unknown): NextInstrumentPrescription | undef
     ...(Array.isArray(row.items) ? { items: row.items.map(parseDirectItem) } : {}),
     ...(row.spelling !== undefined && !reward ? { spelling: validateSpellingPrescription(row.spelling) } : {}),
     ...(reward ? { reward: true } : {}),
+    ...(fixIt?.lessonId && fixIt.set ? { fixIt: { lessonId: String(fixIt.lessonId), set: fixIt.set } } : {}),
     ...(row.encounter === "quest" || row.encounter === "boss" ? { encounter: row.encounter } : {}),
     ...(row.creatureEncounter && typeof (row.creatureEncounter as { reason?: unknown }).reason === "string" && String((row.creatureEncounter as { reason: string }).reason).trim()
       ? { creatureEncounter: { reason: String((row.creatureEncounter as { reason: string }).reason).trim() } } : {}),
@@ -1142,7 +1145,8 @@ export async function askPlanner(
     // The 3D games are always on the menu (owner, 2026-11-25); an owner note is only a dated fact beside them.
     const library=libraryGameOffer({subject:cycle.domain,encounterOffered,childId:cycle.childId,retired:retiredLibraryGames(childCycles(cycle.childId,opts),cycle.childId,retiredGames(cycle.childId)),rootDir:opts.rootDir});
     console.log(` 🎮 [library-game] [offered] homework=${cycle.homeworkId} subject=${cycle.domain} games=${library.games.map(game=>`${game.id}:${game.role}`).join(",")||"none"} placeable=${encounterOffered}`);
-    const libraryFacts={libraryGames:{games:library.games,...(ownerNote?{note:ownerNote.note}:{})}};
+    const fixIt=fixItStop(cycle.childId,cycle.domain??"");
+    const libraryFacts={...(fixIt?{fixIt}:{}),libraryGames:{games:library.games,...(ownerNote?{note:ownerNote.note}:{})}};
     const ownerNoteLine=`${ownerNote?`A note from her parent for this week: ${ownerNote.note}\n`:""}${library.line}`;
     // The school test as facts beside the goal (owner, 2026-11-08): how practice approaches test conditions is the Planner's call.
     const schoolTest=schoolTestFacts(chart.homework,cycle.homeworkId);
@@ -1198,6 +1202,7 @@ export async function askPlanner(
       // Stops Sunny failed to deliver stay on the page (owner 2026-11-11), so the Planner never reads them as hers.
       systemBlocked,lookSections:[...Object.keys(record),...LIVE_RECORD_SECTIONS.filter(name=>!(name in record))],
       rules:[...rules,gameLoopLine(facts).trim(),facts.playedGames?.length?`She has played ${facts.playedGames.length} games Sunny built for her on this homework: read_record played_games lists them; a new generated-game can start from one with build_from.`:"",
+        facts.fixIt?`Sunny adds one stop to this board by itself, after the first: "${facts.fixIt.title}", ${facts.fixIt.set==="right_after"?"a five-minute lesson for one problem on her list, with new questions after it":"new questions on a later day, to see whether an earlier lesson lasted"}. Do not build another lesson for that problem on this board, and leave room for it.`:"",
         eligibilityLine,ownerReplanLine(cycle).trim(),ownerNoteLine.trim(),pastWeeksLine(pastWeeks)]});
         // Math: her recorded problems exactly as saved at intake, never re-authored; the menu is the one menu minus math's stated exceptions.
     const mathQuestion=math?(()=>{
@@ -1496,7 +1501,7 @@ async function decideOnce(
   const instruments = decision.successor?.instruments ?? [];
   if (cycle.domain === "math") {
     // A reward break carries no problems (Law 16): it is play, never measured.
-    for (const instrument of instruments.filter(row => !row.reward)) {
+    for (const instrument of instruments.filter(row => !row.reward && !row.fixIt)) {
       const items = instrument.items;
       if (!items?.length || new Set(items.map(item => item.id)).size !== items.length) throw new Error("math_instrument_requires_unique_frozen_items");
       instrument.items = items.map(parseDirectItem);

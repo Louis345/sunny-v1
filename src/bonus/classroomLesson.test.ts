@@ -1,8 +1,9 @@
 import fs from "fs";
 import path from "path";
 import { describe, expect, it, vi } from "vitest";
+import { classroomScriptProblems, MAX_CLASSROOM_STEPS } from "../engine/classroomRoom";
 import {
-  CLASSROOM_CONTRACT, MAX_CLASSROOM_STEPS, classroomDue, classroomPage, classroomScriptProblems, interventionFacts, startIntervention, withTestAfter,
+  CLASSROOM_CONTRACT, classroomDue, classroomPage, interventionFacts, startIntervention, withTestAfter,
   type Intervention,
 } from "./classroomLesson";
 import type { BonusState, CheckRecord, TutorLoop } from "./bonusPhase";

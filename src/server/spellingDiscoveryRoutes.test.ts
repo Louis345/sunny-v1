@@ -218,7 +218,8 @@ it('commits Elli help on hidden practice as assisted in both canonical stores',a
 
 it.each([false,true])('completes captured post-check practice without duplicating evidence or calling the Planner (blocked=%s)',async(blocked)=>{
  const forecast=vi.fn(async()=>undefined);
- const {rootDir,origin,items}=await fixture({forecastSpelling:forecast});
+ const fixIt=vi.fn(()=>new Promise<undefined>(()=>{}));
+ const {rootDir,origin,items}=await fixture({forecastSpelling:forecast,makeFixIt:fixIt});
  const runtime=await import('../engine/learningCycleRuntime');
  const repository=await import('../engine/learningCycleRepository');
  let cycle=getLearningCycle('lab-child','hw-words',{rootDir})!;
@@ -236,6 +237,8 @@ it.each([false,true])('completes captured post-check practice without duplicatin
  expect(response.status).toBe(200);
  expect(advance).not.toHaveBeenCalled();
  expect(forecast).not.toHaveBeenCalled();
+ // Contract 82: a finished stop asks for her next fix-it lesson, once, and does not wait for it.
+ expect(fixIt).toHaveBeenCalledTimes(1);expect(fixIt).toHaveBeenCalledWith({childId:'lab-child',subject:'spelling'});
  const after=getLearningCycle('lab-child','hw-words',{rootDir})!;
  expect(after.lifecycle).toBe(cycle.lifecycle);
  expect(after.observations).toHaveLength(1);
@@ -273,4 +276,20 @@ it('saves her typed letters, not Japanese-keyboard kana, in both stores and tell
   expect(getLearningCycle('lab-child','hw-words',{rootDir})!.observations[1].result).toEqual({observedErrorType:'keyboard_ime_unscorable'});
   expect(routeFacts.join(' ')).toMatch(/Japanese/);
  }finally{db.close();}
+});
+
+// Contract 82: the page of a fix-it stop sends what she wrote; the server marks it and says nothing about right or wrong.
+it('saves her fix-it answer once, marked by the server, and refuses a child it does not know',async()=>{
+ const {rootDir,origin}=await fixture();
+ vi.stubEnv('SUNNY_CHART_DIR',path.join(rootDir,'charts'));
+ const {openChart}=await import('../chart/db'),{exportEvents}=await import('../chart/exportEvents'),{saveFixIt}=await import('../engine/fixIt');
+ openChart('lab-child').close();
+ await saveFixIt({childId:'lab-child',speak:async()=>Buffer.from('mp3'),made:{lessonId:'L1',subject:'spelling',problemId:'p1',attempt:1,title:'t',story:'s',picture:'p',cause:'c',approach:'a',why:'w',sources:[],model:'lab',costUsd:0,steps:[['askNumber','How many?',4]],questions:[{id:'q1',set:'right_after',kind:'word',ask:'',word:'cabin',answer:'cabin'}]}});
+ const send=(child:string,wrote:string)=>fetch(`${origin}/api/fix-it/${child}/answer`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lessonId:'L1',questionId:'q1',wrote,correct:true})});
+ const first=await send('lab-child','cadin');
+ expect(first.status).toBe(200);expect(await first.json()).toEqual({ok:true});
+ expect((await send('lab-child','cabin')).status).toBe(200);
+ expect((await send('someone-else','cabin')).status).toBe(404);
+ const db=openChart('lab-child');
+ try{expect(exportEvents(db).filter(row=>row.type==='fix_it.answered').map(row=>row.payload)).toEqual([{lessonId:'L1',set:'right_after',questionId:'q1',asked:'cabin',wrote:'cadin',correct:false}]);}finally{db.close();}
 });

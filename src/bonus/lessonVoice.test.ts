@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHARLOTTE_CREATOR, ELLI, MATILDA } from "../companions/loader";
 import { readChildrenConfig } from "../profiles/childrenConfig";
 import { NARRATOR_VOICE_ID } from "../server/narratorVoice";
-import { speakWithElevenLabs, speechFileName } from "./bonusRoutes";
+import { speakWithElevenLabs, speechFileName } from "../server/narratorSpeech";
 import { LESSON_CONTRACT } from "./bonusTutor";
 
 /**

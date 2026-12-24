@@ -124,3 +124,13 @@ it('asks for summarized thinking only when the caller opts in, so other callers 
   await requestPlannerMessage({messages:{stream}} as never,{...params,model:'claude-sonnet-4-5'},{thinkingDisplay:'summarized'}).catch(()=>{});
  }finally{log.mockRestore();}
 });
+
+// 2026-12-23: a lesson's web search read whole pages, and the lesson's own cost counted only the question. The provider sends the
+// full count in the last event; the pinned SDK copies only the output count from it, so the cost was too low.
+it('counts what the provider counted at the end of the call, web pages read included',async()=>{
+ let emit:(event:unknown)=>void=()=>{};
+ const finalMessage=async()=>{emit({type:'message_start'});emit({type:'message_delta',usage:{input_tokens:41000,output_tokens:9,cache_read_input_tokens:null,server_tool_use:{web_search_requests:3}}});return {id:'m1',stop_reason:'end_turn',content:[],usage:{input_tokens:7,output_tokens:9,cache_read_input_tokens:5}};};
+ const stream=vi.fn(()=>({on:(name:string,handler:(event:unknown)=>void)=>{if(name==='streamEvent')emit=handler;},finalMessage}));
+ const message=await requestPlannerMessage({messages:{stream,create:vi.fn()}} as never,{model:'claude-opus-5-6',max_tokens:100,messages:[]});
+ expect(message.usage).toMatchObject({input_tokens:41000,output_tokens:9,cache_read_input_tokens:5,server_tool_use:{web_search_requests:3}});
+});

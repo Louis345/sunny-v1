@@ -1,5 +1,5 @@
-import crypto from "crypto";
-import { NARRATOR_VOICE_ID } from "../server/narratorVoice";
+import { classroomScriptProblems } from "../engine/classroomRoom";
+import { speakWithElevenLabs, speechFileName } from "../server/narratorSpeech";
 import fs from "fs";
 import path from "path";
 import type { Express, Request, Response } from "express";
@@ -9,7 +9,7 @@ import { finishBonus, meterView, startBonusCycle } from "./bonusCycle";
 import { checkPrompts, closeLoop, currentLoop, cycleSkills, isMasteryCheckpoint, masteryMisses, scoreCheck, tutorDoorView, tutorMenu, tutorRecord, waitingLesson, withPick, writeCheck } from "./tutorDoor";
 import { READY_LESSONS } from "./readyLessons";
 import { proofVerdict } from "./classroomProof";
-import { answerLessonCheck, CLASSROOM_BROKEN_PAGE, classroomDue, classroomPage, classroomScriptProblems, interventionBroken, interventionFacts, interventionFinished, lessonCheckOpen, lessonVersion, MAX_LESSON_VERSIONS, proofRow, reworkDue, startIntervention, withLessonCheck, withTestAfter } from "./classroomLesson";
+import { answerLessonCheck, CLASSROOM_BROKEN_PAGE, classroomDue, classroomPage, interventionBroken, interventionFacts, interventionFinished, lessonCheckOpen, lessonVersion, MAX_LESSON_VERSIONS, proofRow, reworkDue, startIntervention, withLessonCheck, withTestAfter } from "./classroomLesson";
 import { answerSet, openSet, practiceOpen, prizeMeter, setView, testWait } from "./practiceLoop";
 import { settleRetentionCheck } from "./retention";
 import { raiseParentAlert } from "../engine/sunnyHealth";
@@ -46,23 +46,6 @@ export type BonusRouteDeps = {
 };
 
 const MAX_SAY_CHARS = 600;
-
-/** A lesson line in the narrator's ElevenLabs voice, never her companion's, so she does not think she can talk back to it (owner, 2026-12-20). */
-export async function speakWithElevenLabs(childId: string, text: string, env: Partial<Record<string, string | undefined>> = process.env): Promise<Buffer> {
-  const key = env.ELEVENLABS_API_KEY;
-  if (!key) throw new Error(`bonus_voice_unconfigured child=${childId}`);
-  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${NARRATOR_VOICE_ID}?output_format=mp3_44100_128`, {
-    method: "POST",
-    headers: { "xi-api-key": key, "Content-Type": "application/json" },
-    body: JSON.stringify({ text, model_id: env.SUNNY_BONUS_VOICE_ENGINE ?? "eleven_multilingual_v2" }),
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!response.ok) throw new Error(`bonus_voice_failed ${response.status}: ${(await response.text()).slice(0, 200)}`);
-  return Buffer.from(await response.arrayBuffer());
-}
-
-/** One recording per line and voice: a line kept in another voice is never replayed as the narrator's. */
-export const speechFileName = (text: string, voiceId = NARRATOR_VOICE_ID): string => `${crypto.createHash("sha1").update(`${voiceId}\n${text}`).digest("hex")}.mp3`;
 
 /** Each prize as her stage shows it. icon: its picture at the end of the road (TUTOR-04); the text form, so the stage paints it gold. */
 const PRIZE_SHOW: Record<PrizeId, { name: string; icon: string; clip: string }> = {
