@@ -19,9 +19,10 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-const hallway = (childId: string, subjects: SubjectDoor[], room: SurpriseRoom) => render(
-  <SubjectDoorsGate childId={childId} subjects={subjects} surpriseRoom={room} inGame={false} completedStops={0} companion={null}
+const gate = (childId: string, subjects: SubjectDoor[], room: SurpriseRoom, atTutor = false) => (
+  <SubjectDoorsGate childId={childId} subjects={subjects} surpriseRoom={room} inGame={false} completedStops={0} companion={null} atTutor={atTutor}
     loadPacket={async () => ({ packet: {} as ChildExperiencePacket, apply: () => {} })} sendEvent={(event) => { sent.push(event); }}><div>her map</div></SubjectDoorsGate>);
+const hallway = (childId: string, subjects: SubjectDoor[], room: SurpriseRoom) => render(gate(childId, subjects, room));
 
 describe("her big door when a battle is waiting", () => {
   it("stands there with no homework left, waits for her tap, then opens into the battle", async () => {
@@ -45,6 +46,20 @@ describe("her big door when a battle is waiting", () => {
     await waitFor(() => expect(sent.some((event) => event.action === "battle_ready")).toBe(true));
     fireEvent.click(screen.getByTestId("grand-door"));
     await waitFor(() => expect(assign).toHaveBeenCalledTimes(1), { timeout: 1000 });
+  });
+
+  // 2026-12-24: a battle was opened for a child while she was behind her tutor door. She came back to a locked door,
+  // because the hallway had asked once, before the visit; only a page reload opened it.
+  it("looks again when she comes back from her tutor door", async () => {
+    available = false;
+    const doors = [door("spelling", null, true), door("math", null)], view = hallway("battle-d", doors, today(false));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    view.rerender(gate("battle-d", doors, today(false), true));
+    available = true;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(fetch).toHaveBeenCalledTimes(1); // never in the middle of a lesson
+    view.rerender(gate("battle-d", doors, today(false)));
+    expect((await screen.findByTestId("grand-door")).getAttribute("data-ready")).toBe("true");
   });
 
   it("no battle and no homework: no door that promises nothing", async () => {

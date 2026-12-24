@@ -103,6 +103,8 @@ type Props = {
   board?: AdventureBoardJson | null;
   /** She is on her way through a door, or back to her hallway: anything standing over the hallway steps aside. */
   onTrip?: (on: boolean) => void;
+  /** She is behind a tutor door, which stands over the hallway: what waits behind the big door is asked again when she is back. */
+  atTutor?: boolean;
   /** Which kind of door she is at, shared with the tutor door: the first one accepted has it until she is done. */
   doorClaim?: { current: DoorClaim };
   sendEvent: (event: SubjectDoorEvent) => void;
@@ -140,7 +142,7 @@ async function pictureDrawable(board: AdventureBoardJson | null): Promise<boolea
 /**
  * Her subject doors (owner, 2026-12-01): the hallway first, then the board she picks, with the FaceTime door beside them. The server alone decides whether a door opens.
  */
-export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, loadPacket, arrivalKind, board = null, onTrip, doorClaim, sendEvent, onHallwayChange, getMouthLevel, surpriseRoom, onSurpriseChestOpened, children }: Props) {
+export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, loadPacket, arrivalKind, board = null, onTrip, atTutor = false, doorClaim, sendEvent, onHallwayChange, getMouthLevel, surpriseRoom, onSurpriseChestOpened, children }: Props) {
   const doors = useMemo(() => hallwayDoors(subjects), [subjects]);
   // Her one bar to the tests (REPS-01): the big door and its gems follow it, never today's goals.
   const sections = useMemo(() => barSections(doors), [doors]);
@@ -549,7 +551,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
   // The face-off behind the big door (companion swap): when the door's own ceremony is not on screen, the hallway asks
   // whether one is waiting (her full bar, or the owner opened one: the server alone decides). While one waits the big
   // door stands there, homework or not, and she opens it with a tap.
-  const mayAsk = hallwayMayAskForFaceOff({ inHallway: showHallway, onWay: onWay || linksOwed, finale: room.finale, chestShown: Boolean(room.chest), goalCardShown: Boolean(unlocked) })
+  const mayAsk = hallwayMayAskForFaceOff({ inHallway: showHallway && !atTutor, onWay: onWay || linksOwed, finale: room.finale, chestShown: Boolean(room.chest), goalCardShown: Boolean(unlocked) })
     && (room.open || !surpriseRoom?.ready);
   useEffect(() => {
     if (!mayAsk || battle) return;

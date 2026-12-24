@@ -2277,6 +2277,7 @@ function App() {
           arrivalKind={doorArrivalKind}
           board={plannerBoardPacket.activeSessionPlan?.adventureBoard ?? null}
           onTrip={setOnDoorTrip}
+          atTutor={Boolean(tutorScreen && tutorScreen.stage !== "door")}
           doorClaim={doorClaim}
           sendEvent={sendSubjectDoorEvent}
           onHallwayChange={handleSubjectHallwayChange}
