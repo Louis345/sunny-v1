@@ -31,6 +31,10 @@ export type BonusView = {
   door?: { state: "glowing" | "sleeping"; nextAt?: string };
   /** What a tap opens (contract 85): a lesson, words that come back, or the challenge. */
   visit?: "lesson" | "words" | "challenge";
+  /** The light is off: nothing here earns a star now, and a tap plays her last lesson or words again. */
+  again?: boolean;
+  /** Today's star is lit, so the light is off until tomorrow. */
+  earnedToday?: boolean;
   /** TUTOR-01: this check is the mastery test that ends a loop, or a retention check after a pass. */
   kind?: "mastery" | "retention";
   /** TUTOR-02: a practice set is open to her now. */
@@ -80,7 +84,7 @@ export function doorAction(view: BonusView | null, done: SessionDone): "check" |
  */
 export function tutorDoorLook(view: BonusView | null, done: SessionDone): "glowing" | "sleeping" | null {
   if (!view?.enabled) return null;
-  return doorAction(view, done) === "none" ? "sleeping" : "glowing";
+  return view.again || doorAction(view, done) === "none" ? "sleeping" : "glowing";
 }
 
 /** Where her marker stands on the road to the prize (TUTOR-04): her next star, the moon (done for today), the challenge, the prize. */

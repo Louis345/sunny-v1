@@ -15,12 +15,12 @@ import { lessonEvidence } from "./lessonWatch";
 
 /** Contract 85 at the routes: a subject's own tutor door, from the waiting lesson to the prize. The child and the words are invented. */
 const WORDS = Array.from("abcdefghijklmnopqrstuvwxyz").slice(0, 12).map((letter) => `bl${letter}rn`);
-let root = "", clock = new Date("2026-12-10T20:00:00.000Z"), stop: () => void = () => {};
+let root = "", clock = new Date("2027-01-10T20:00:00.000Z"), stop: () => void = () => {};
 const speak = vi.fn(async () => Buffer.from("new")), grantPrize = vi.fn(), nextLesson = vi.fn(async () => undefined);
 const lesson = { lessonId: "p:lesson-1", subject: "spelling", problemId: "p", attempt: 1, title: "The Lab Bed", story: "s", picture: "x", cause: "c", approach: "a", why: "w", sources: [], model: "m", costUsd: 1, steps: [["say", "Look here."], ["askWord", "dab", ""]],
   questions: ["dib", "bod"].map((word, i) => ({ id: `q${i}`, set: "right_after" as const, kind: "word" as const, ask: "", word, answer: word })) };
 beforeEach(() => {
-  process.env.SUNNY_FAMILY_TIME_ZONE = "America/New_York"; clock = new Date("2026-12-10T20:00:00.000Z"); grantPrize.mockClear(); speak.mockClear(); nextLesson.mockClear();
+  process.env.SUNNY_FAMILY_TIME_ZONE = "America/New_York"; clock = new Date("2027-01-10T20:00:00.000Z"); grantPrize.mockClear(); speak.mockClear(); nextLesson.mockClear();
   root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-door-")); vi.stubEnv("SUNNY_CHART_DIR", fs.mkdtempSync(path.join(os.tmpdir(), "sunny-door-chart-")));
   openChart("lab").close();
   writeBonusState({ childId: "lab", cycle: null, plan: null, checks: [], bonuses: [] } as BonusState, root);
@@ -40,8 +40,8 @@ const missed = (words: string[], at: string) => { for (const word of words) appe
 describe("the spelling tutor door", () => {
   it("is not there for a child with nothing to practise", async () => { expect(await view()).toEqual({ enabled: false }); });
 
-  it("opens the waiting lesson, saves her new answers, lights one star, and sleeps", async () => {
-    fact("fix_it.made", lesson, "2026-12-10T12:00:00.000Z");
+  it("opens the waiting lesson, saves her new answers, fills her star by the ones she got right, and sleeps", async () => {
+    fact("fix_it.made", lesson, "2027-01-10T12:00:00.000Z");
     const seen = await view();
     expect(seen).toMatchObject({ enabled: true, everyVisit: true, door: { state: "glowing" }, prize: { id: "game:sea-battle" }, meter: { filled: 0, total: 5 }, readyLesson: { kind: "classroom" } });
     const id = seen.readyLesson.bonusId as string, html = await page(id);
@@ -52,15 +52,15 @@ describe("the spelling tutor door", () => {
     // Her new questions had begun, so the teaching is not played again and her old place in it is not used.
     await post("place", { bonusId: id, state: { step: 2 } }); const back = await page(id); expect(back).not.toContain("Look here."); expect(back).not.toContain('{"step":2}');
     await post("check", { visitId: id, id: "q1", wrote: "dod" });
-    expect((await post("finish", { bonusId: id })).body).toMatchObject({ before: { filled: 0 }, meter: { filled: 1, total: 5 } });
+    expect((await post("finish", { bonusId: id })).body).toMatchObject({ before: { filled: 0 }, meter: { filled: 0, part: 0.5, total: 5 } });
     const db = openChart("lab"); expect(exportEvents(db).filter((row) => row.type === "fix_it.answered").map((row) => row.payload.correct)).toEqual([true, false]); db.close();
     expect((await view()).door.state).toBe("sleeping");
-    clock = new Date("2026-12-11T20:00:00.000Z"); // the word she missed is asked again the next day
+    clock = new Date("2027-01-11T20:00:00.000Z"); // the word she missed is asked again the next day
     const next = await view(); expect(next.door.state).toBe("glowing"); expect(await page(next.readyLesson.bonusId)).toContain('["practice",{"id":"bod","word":"bod"}]');
   });
 
   it("brings back missed words, counts only her first try, and refuses a word it did not ask", async () => {
-    missed(WORDS.slice(0, 3), "2026-12-09T20:00:00.000Z");
+    missed(WORDS.slice(0, 3), "2027-01-09T20:00:00.000Z");
     const id = (await view()).readyLesson.bonusId as string; await page(id);
     expect((await post("check", { visitId: id, id: WORDS[0], wrote: ` ${WORDS[0]!.toUpperCase()} ` })).body).toMatchObject({ saved: true });
     expect((await post("check", { visitId: id, id: WORDS[0], wrote: "zz" })).body).toMatchObject({ saved: false });
@@ -72,7 +72,7 @@ describe("the spelling tutor door", () => {
   // 2026-12-24: a child finished a lesson and its test, asked for her test, and left the words after it three times.
   // The test was drawn as more lesson, and nothing recorded that she left. Every test here asked whether steps play, never what she sees.
   it("draws the test as the tutor's test sheet, ends on it, and shows how each one went", async () => {
-    fact("fix_it.made", lesson, "2026-12-10T12:00:00.000Z");
+    fact("fix_it.made", lesson, "2027-01-10T12:00:00.000Z");
     const id = (await view()).readyLesson.bonusId as string, steps = async () => JSON.parse(/id="classroom-lesson">(.*?)<\/script>/s.exec(await page(id))![1]!).steps as unknown[][];
     const played = await steps(), sheet = played.findIndex((row) => row[0] === "sheet");
     expect(played[sheet]).toEqual(["sheet", "test", 0]); expect(played.findIndex((row) => row[0] === "check")).toBeGreaterThan(sheet); expect(played.at(-1)![0]).toBe("check");
@@ -83,7 +83,7 @@ describe("the spelling tutor door", () => {
   });
 
   it("draws words that come back as the practice sheet, with no score sheet after, and says on the door what is behind it", async () => {
-    missed(WORDS.slice(0, 3), "2026-12-09T20:00:00.000Z");
+    missed(WORDS.slice(0, 3), "2027-01-09T20:00:00.000Z");
     const seen = await view(), id = seen.readyLesson.bonusId as string; expect(seen.visit).toBe("words");
     expect(await page(id)).toContain('"steps":[["sheet","practice",0],["practice"');
     await post("check", { visitId: id, id: WORDS[0], wrote: "zz" });
@@ -94,7 +94,7 @@ describe("the spelling tutor door", () => {
   it("records that she left, how soon and with how many answers, and tells the observer", async () => {
     expect((await post("left", { bonusId: "spelling-words-1", seconds: 9, answers: 0 })).status).toBe(200);
     expect(readBonusEvents("lab", root).at(-1)).toMatchObject({ type: "bonus_left", bonusId: "spelling-words-1", seconds: 9, answers: 0 });
-    expect(lessonEvidence("lab", { from: "2026-12-10T00:00:00.000Z", to: "2026-12-11T00:00:00.000Z" }, root).rows.map((row) => row.text)).toEqual(["left tutor lesson spelling-words-1 after 9 s with no answers"]);
+    expect(lessonEvidence("lab", { from: "2027-01-10T00:00:00.000Z", to: "2027-01-11T00:00:00.000Z" }, root).rows.map((row) => row.text)).toEqual(["left tutor lesson spelling-words-1 after 9 s with no answers"]);
     expect((await fetch(`${base.replace("/door/spelling", "")}/left`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: "b1", seconds: 30, answers: 2 }) })).status).toBe(200);
     expect(readBonusEvents("lab", root).at(-1)).toMatchObject({ type: "bonus_left", bonusId: "b1", answers: 2 });
   });
@@ -109,9 +109,35 @@ describe("the spelling tutor door", () => {
     expect(await say("Another line.")).toBe("new"); expect(speak).toHaveBeenCalledTimes(1);
   });
 
-  const fillMeter = () => { for (let i = 0; i < 35; i++) appendBonusEvent("lab", { type: "practice_set_answer", skill: "spelling", setId: "s", itemId: `w${i}`, prompt: "glorp", response: "glorp", correct: true, at: "2026-12-09T20:00:00.000Z" }, root); };
+  // Owner, 2026-12-24: "if she clicks it, she can play, but only when the light lights up" is there a star to earn.
+  it("keeps the light off once today's star is lit, and a tap plays her last lesson again for no star and no mark", async () => {
+    fact("fix_it.made", lesson, "2027-01-10T12:00:00.000Z"); missed(WORDS.slice(0, 3), "2027-01-01T20:00:00.000Z");
+    const id = (await view()).readyLesson.bonusId as string; await page(id);
+    await post("check", { visitId: id, id: "q0", wrote: "dib" }); await post("check", { visitId: id, id: "q1", wrote: "bod" });
+    expect((await post("finish", { bonusId: id })).body.meter).toMatchObject({ filled: 1 });
+    const seen = await view(), again = seen.readyLesson.bonusId as string;
+    expect(seen).toMatchObject({ again: true, door: { state: "sleeping", nextAt: expect.any(String) }, meter: { filled: 1 } }); expect(seen.visit).toBeUndefined();
+    const html = await page(again); expect(html).toContain("Look here."); expect(html).not.toContain('"dib"');
+    const before = readBonusEvents("lab", root).length;
+    expect(await post("place", { bonusId: again, state: { step: 1 } })).toMatchObject({ status: 200, body: { saved: false } });
+    expect(await post("check", { visitId: again, id: "q0", wrote: "zz" })).toMatchObject({ status: 200, body: { saved: false } });
+    expect(readBonusEvents("lab", root)).toHaveLength(before);
+    clock = new Date("2027-01-11T20:00:00.000Z"); expect((await view()).door.state).toBe("glowing"); expect((await view()).again).toBeUndefined();
+  });
+
+  it("with no lesson yet, a tap with the light off plays her last words again, and they prove nothing", async () => {
+    missed(WORDS.slice(0, 7), "2027-01-01T20:00:00.000Z");
+    const id = (await view()).readyLesson.bonusId as string; await page(id);
+    for (const word of WORDS.slice(0, 7)) await post("check", { visitId: id, id: word, wrote: word });
+    const seen = await view(), before = readBonusEvents("lab", root).length; expect(seen).toMatchObject({ again: true, meter: { filled: 1 } });
+    expect(await page(seen.readyLesson.bonusId)).toContain(`["practice",{"id":"${WORDS[0]}"`);
+    expect((await post("check", { visitId: seen.readyLesson.bonusId, id: WORDS[0], wrote: "zz" })).body).toMatchObject({ saved: false });
+    expect(readBonusEvents("lab", root)).toHaveLength(before);
+  });
+
+  const fillMeter = () => { for (let i = 0; i < 35; i++) appendBonusEvent("lab", { type: "practice_set_answer", skill: "spelling", setId: "s", itemId: `w${i}`, prompt: "glorp", response: "glorp", correct: true, at: `2027-01-0${5 + Math.floor(i / 7)}T20:00:00.000Z` }, root); };
   it("wins its own prize only by passing the challenge, and says so once", async () => {
-    missed(WORDS, "2026-12-01T20:00:00.000Z"); fillMeter();
+    missed(WORDS, "2027-01-01T20:00:00.000Z"); fillMeter();
     const seen = await view(); expect(seen).toMatchObject({ challenge: true, meter: { filled: 5 } });
     const id = seen.readyLesson.bonusId as string, html = await page(id), asked = WORDS.filter((word) => html.includes(`"word":"${word}"`));
     expect(asked).toHaveLength(10); expect(html).not.toContain('["practice"'); expect(grantPrize).not.toHaveBeenCalled();
@@ -123,7 +149,7 @@ describe("the spelling tutor door", () => {
   });
 
   it("starts the stars again after a challenge she does not pass", async () => {
-    missed(WORDS, "2026-12-01T20:00:00.000Z"); fillMeter();
+    missed(WORDS, "2027-01-01T20:00:00.000Z"); fillMeter();
     const id = (await view()).readyLesson.bonusId as string, html = await page(id);
     for (const word of WORDS.filter((word) => html.includes(`"word":"${word}"`))) await post("check", { visitId: id, id: word, wrote: "zz" });
     expect((await post("finish", { bonusId: id })).body).toMatchObject({ outcome: "not-yet", unlocked: false, meter: { filled: 0 } });
@@ -131,7 +157,7 @@ describe("the spelling tutor door", () => {
   });
 
   it("never promises the prize her other tutor door plays for", async () => {
-    missed(WORDS, "2026-12-01T20:00:00.000Z");
+    missed(WORDS, "2027-01-01T20:00:00.000Z");
     writeBonusState({ ...readBonusState("lab", root), prizes: { "game:chess": { grantedAt: "x", ceremonyAt: "x" } } }, root);
     expect(await view()).toEqual({ enabled: false });
   });

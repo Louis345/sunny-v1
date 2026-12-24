@@ -41,7 +41,7 @@ export function handleBonusGameEvent(s: { bonusMomentsNoticed?: Set<string>; cha
 /** Which of her tutor doors it is, as a fact (contract 85): the first one keeps its plain name. */
 export function bonusBoardEventText(event: Record<string, unknown>): string | null {
   const text = momentText(event);
-  return event.door === "spelling" && text ? text.replace(/tutor door/g, "spelling tutor door").replace(/ on the skill her tutor taught/g, " on words she had missed before").replace(/ on the skill(?: her tutor is teaching)?/g, " on words she had missed before") : text;
+  return event.door === "spelling" && text ? text.replace(" Her tutor door stays open for more practice.", " This door gives at most one star a day; once today's is lit its light goes off until tomorrow, and she can still open it to practise.").replace("a finished tutor lesson lights one", "one star a day is the most").replace(/tutor door/g, "spelling tutor door").replace(/ on the skill her tutor taught/g, " on words she had missed before").replace(/ on the skill(?: her tutor is teaching)?/g, " on words she had missed before") : text;
 }
 
 function momentText(event: Record<string, unknown>): string | null {

@@ -38,24 +38,40 @@ const made = { type: "fix_it.made", occurred_at: at("2026-12-01"), payload: less
 const marked = (questionId: string, set: string, day: string, correct: boolean) => ({ type: "fix_it.answered", occurred_at: at(day), payload: { lessonId: "l1", set, questionId, asked: "abc", wrote: "abc", correct } }) as unknown as ChartEvent;
 const meter = (chart: ChartEvent[], events: Record<string, unknown>[], today: string) => doorMeter({ chart, events, subject: "spelling", today });
 
+/** Five stars, one a day: 4 to 8 January. */
+const fiveDays = ["04", "05", "06", "07", "08"].flatMap((day) => many(7, `2027-01-${day}`));
+
 describe("the door's stars", () => {
-  it("counts her right answers toward the next star, never her wrong ones", () => {
-    expect(meter([], [...many(5, "2026-12-02"), ...many(3, "2026-12-03", false)], "2026-12-03")).toMatchObject({ filled: 0, part: 0.71, wrapped: false, ready: false });
-    expect(meter([], many(8, "2026-12-02"), "2026-12-02")).toMatchObject({ filled: 1, part: 0.14 });
+  it("fills them with her right answers, never her wrong ones", () => {
+    expect(meter([], [...many(5, "2027-01-02"), ...many(3, "2027-01-03", false)], "2027-01-03")).toMatchObject({ filled: 0, part: 0.71, earned: false, wrapped: false, ready: false });
+    expect(meter([], many(7, "2027-01-02"), "2027-01-02")).toMatchObject({ filled: 1, part: 0, earned: true });
   });
-  it("gives a whole star for a finished lesson, and its later questions count one by one", () => {
-    expect(meter([made, marked("r1", "right_after", "2026-12-02", false)], [], "2026-12-02")).toMatchObject({ filled: 0, part: 0 });
-    const done = [made, marked("r1", "right_after", "2026-12-02", false), marked("r2", "right_after", "2026-12-02", true)];
-    expect(meter(done, [], "2026-12-02")).toMatchObject({ filled: 1, part: 0 });
-    expect(meter([...done, marked("n1", "next_day", "2026-12-03", true)], [], "2026-12-03")).toMatchObject({ filled: 1, part: 0.14 });
+  // 2026-12-24: a person saw a child rush for the prize. A finished lesson paid a whole star whatever she got right, and
+  // one sitting could fill all five. The log showed the stars, and every test here agreed with them.
+  it("pays a lesson's test by what she got right, not for finishing it, and its later checks the same way", () => {
+    const day = "2027-01-02", half = [made, marked("r1", "right_after", day, false), marked("r2", "right_after", day, true)];
+    expect(meter([made, marked("r1", "right_after", day, false), marked("r2", "right_after", day, false)], [], day)).toMatchObject({ filled: 0, part: 0 });
+    expect(meter(half, [], day)).toMatchObject({ filled: 0, part: 0.5, earned: false });
+    expect(meter([...half, marked("n1", "next_day", "2027-01-03", true)], [], "2027-01-03")).toMatchObject({ filled: 1, part: 0, earned: true });
+  });
+  it("lights one star a day, however much she does, so five take five days", () => {
+    expect(meter([], many(35, "2027-01-02"), "2027-01-02")).toMatchObject({ filled: 1, part: 0, earned: true, wrapped: false });
+    expect(meter([], many(35, "2027-01-02"), "2027-01-03")).toMatchObject({ filled: 1, earned: false });
+    expect(meter([], fiveDays, "2027-01-08")).toMatchObject({ filled: 5 });
+    expect(meter([], fiveDays.slice(0, 28), "2027-01-08")).toMatchObject({ filled: 4, ready: false });
+  });
+  it("keeps the stars she lit before that rule, and counts one lit that day as that day's star", () => {
+    const old = many(14, "2026-12-24");
+    expect(meter([], old, "2026-12-24")).toMatchObject({ filled: 2, earned: true });
+    expect(meter([], [...old, ...many(7, "2026-12-25")], "2026-12-25")).toMatchObject({ filled: 3, earned: true });
+    expect(meter([made, marked("r1", "right_after", "2026-12-02", false), marked("r2", "right_after", "2026-12-02", true)], [], "2026-12-03")).toMatchObject({ filled: 1, part: 0, earned: false });
   });
   it("sleeps when all five are lit, opens the challenge the next day, and starts again after it", () => {
-    const full = many(35, "2026-12-02");
-    expect(meter([], full, "2026-12-02")).toMatchObject({ filled: 5, wrapped: true, ready: false });
-    expect(meter([], full, "2026-12-03")).toMatchObject({ filled: 5, wrapped: false, ready: true });
-    expect(meter([], [...full, { type: "mastery_test_graded", skill: "spelling", at: at("2026-12-03") }], "2026-12-03")).toMatchObject({ filled: 0, ready: false });
+    expect(meter([], fiveDays, "2027-01-08")).toMatchObject({ filled: 5, wrapped: true, ready: false });
+    expect(meter([], fiveDays, "2027-01-09")).toMatchObject({ filled: 5, wrapped: false, ready: true });
+    expect(meter([], [...fiveDays, { type: "mastery_test_graded", skill: "spelling", at: at("2027-01-09") }], "2027-01-09")).toMatchObject({ filled: 0, ready: false });
     // Her maths challenge is another door's.
-    expect(meter([], [...full, { type: "mastery_test_graded", skill: "rounding", at: at("2026-12-03") }], "2026-12-03")).toMatchObject({ ready: true });
+    expect(meter([], [...fiveDays, { type: "mastery_test_graded", skill: "rounding", at: at("2027-01-09") }], "2027-01-09")).toMatchObject({ ready: true });
   });
 });
 
@@ -80,10 +96,14 @@ describe("what a tap on the door opens", () => {
     expect(visit([made], [], missed, "2026-12-02", { ...left, id: "c-1", kind: "challenge" })).toMatchObject({ id: "c-1", kind: "challenge" });
   });
   it("is the challenge when it is ready, and nothing on the day the last star lit", () => {
-    const full = many(35, "2026-12-02");
-    expect(visit([made], full, missed, "2026-12-02")).toBeUndefined();
-    const challenge = visit([made], full, [...missed, tried("jj", "2026-12-01", false), tried("kk", "2026-12-01", false)], "2026-12-03");
+    expect(visit([made], fiveDays, missed, "2027-01-08")).toBeUndefined();
+    const challenge = visit([made], fiveDays, [...missed, tried("jj", "2026-12-01", false), tried("kk", "2026-12-01", false)], "2027-01-09");
     expect(challenge).toMatchObject({ kind: "challenge", id: "spelling-challenge-1" }); expect(challenge).toHaveProperty("words.length", 10);
+  });
+  it("is nothing once today's star is lit, whatever is waiting, and that is there again tomorrow", () => {
+    const day = many(7, "2027-01-02"), left = { id: "words-9", kind: "words" as const, words: ["aa"], on: "2027-01-02" };
+    expect(visit([made], day, missed, "2027-01-02", left)).toBeUndefined();
+    expect(visit([made], day, missed, "2027-01-03")).toMatchObject({ kind: "lesson", lessonId: "l1" });
   });
   it("asks in the challenge for words she got right behind the door, the longest ago first, and none from today", () => {
     const rows = [tried("never", "2026-11-01", false), tried("late", "2026-11-01", false), tried("late", "2026-12-03", true), tried("early", "2026-11-01", false), tried("early", "2026-12-02", true), tried("today", "2026-11-01", false), tried("today", "2026-12-04", true)];

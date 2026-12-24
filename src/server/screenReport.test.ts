@@ -172,3 +172,20 @@ describe("the practice set on her screen record (TUTOR-02)", () => {
       .toEqual({ screen: "tutor", tutor: { stage: "check", answered: 1, total: 10 } });
   });
 });
+
+// Owner, 2026-12-24: "the companion should be able to explain that if she has questions".
+describe("the spelling door's light, as facts for her companion", () => {
+  const says = (tutor: Record<string, unknown>, screen = "hallway") => describeScreenForCompanion({ report: normalizeScreenReport({ screen, tutor }), boards: { published: [], newest: undefined }, activityContext: "", activityNodeId: undefined });
+  it("says why it is off, that she can still play, and that stars are one a day", () => {
+    const off = says({ stage: "door", spellingDoor: "sleeping", spellingLight: "earned" });
+    expect(off).toContain("already lit today's star"); expect(off).toContain("tomorrow"); expect(off).toContain("no star"); expect(off).toContain("one star a day at most");
+    expect(says({ stage: "door", spellingDoor: "glowing" })).toContain("a star to earn now");
+    expect(says({ stage: "door", spellingDoor: "sleeping", spellingLight: "nothing-new" })).toContain("nothing new is waiting");
+    expect(says({ stage: "lesson", subject: "spelling", again: true }, "tutor")).toContain("it earns no star");
+  });
+  it("describes the spelling road by its own rules, and the first door's by its own", () => {
+    const road = { stars: 2, total: 5, at: "stars", prize: "Lab Prize" };
+    expect(says({ stage: "curtain", subject: "spelling", road }, "tutor")).toContain("at most one a day"); expect(says({ stage: "curtain", subject: "spelling", road }, "tutor")).not.toContain("word problems");
+    expect(says({ stage: "curtain", road }, "tutor")).toContain("each finished practice set or tutor lesson lights one");
+  });
+});

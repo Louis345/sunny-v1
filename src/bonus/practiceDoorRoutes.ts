@@ -51,6 +51,14 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
     return { chart, door, meter: doorMeter(facts), visit: nextVisit({ ...facts, tries, open: door.open }), words: wordsDue(tries, today), any: tries.some((row) => !row.correct) || treatments(chart, subject).length > 0 };
   }
 
+  /** With the light off: her last lesson, or her last words when she has had none, to play again for no star and no mark. */
+  function againOf(subject: string, chart: readonly ChartEvent[], door: DoorFile): { id: string; steps: unknown[] } | undefined {
+    const rows = treatments(chart, subject), last = rows.map((row) => row.sets.right_after.answered > 0).lastIndexOf(true);
+    if (last >= 0) return { id: `${subject}-again-${last + 1}`, steps: rows[last]!.steps };
+    return door.open?.kind === "words" ? { id: `${subject}-again-words`, steps: [["sheet", "practice", 0], ...door.open.words.map((word) => ["practice", { id: word, word }])] } : undefined;
+  }
+  const isAgain = (subject: string, id: unknown) => String(id ?? "").startsWith(`${subject}-again-`);
+
   /** The prize this door plays for, held from the first time she can see it; a new one only when she owns that one. */
   function prizeOf(childId: string, subject: string): { id: PrizeId; owned: boolean } | null {
     const state = readBonusState(childId, root), { [subject]: held, ...others } = state.doorPrizes ?? {};
@@ -75,19 +83,21 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
   });
 
   at("get", "", (childId, subject, _req, res) => {
-    const { visit, meter, words, any, door } = look(childId, subject), prize = any ? prizeOf(childId, subject) : null;
+    const { chart, visit, meter, words, any, door } = look(childId, subject), again = visit ? undefined : againOf(subject, chart, door), prize = any ? prizeOf(childId, subject) : null;
     if (!prize) return res.json({ enabled: false });
     const today = familyDay(deps.now()), now = deps.now(), tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
-    const nextAt = meter.wrapped || (words.nextOn && words.nextOn <= familyDay(tomorrow)) ? tomorrow : undefined;
-    const lesson = visit ? { bonusId: visit.id, lessonUrl: `/api/bonus/${encodeURIComponent(childId)}/door/${subject}/lesson/${visit.id}`, kind: "classroom" as const } : null;
-    log("view", childId, `subject=${subject} day=${today} next=${visit?.kind ?? "none"} stars=${meter.filled}/${meter.total} due=${words.due.length} kept=${words.kept.length}`);
-    return res.json({ enabled: true, phase: visit ? "ready" : "waiting", everyVisit: true, readyLesson: lesson, ...(visit ? { visit: visit.kind } : {}), ...(visit?.kind === "challenge" ? { challenge: true } : {}),
+    const nextAt = meter.earned || meter.wrapped || (words.nextOn && words.nextOn <= familyDay(tomorrow)) ? tomorrow : undefined;
+    const opens = visit?.id ?? again?.id, lesson = opens ? { bonusId: opens, lessonUrl: `/api/bonus/${encodeURIComponent(childId)}/door/${subject}/lesson/${opens}`, kind: "classroom" as const } : null;
+    log("view", childId, `subject=${subject} day=${today} next=${visit?.kind ?? (again ? "again" : "none")} light=${visit ? "on" : "off"} today=${meter.earned ? "earned" : "open"} stars=${meter.filled}/${meter.total} due=${words.due.length} kept=${words.kept.length}`);
+    return res.json({ enabled: true, phase: visit ? "ready" : "waiting", everyVisit: true, readyLesson: lesson, ...(visit ? { visit: visit.kind } : {}), ...(again ? { again: true } : {}), ...(meter.earned ? { earnedToday: true } : {}), ...(visit?.kind === "challenge" ? { challenge: true } : {}),
       meter: meterView(childId, subject, meter, prize.owned), prize: deps.prizeShow(prize.id), showSeen: Boolean(door.shows?.[prize.id]), door: { state: visit ? "glowing" : "sleeping", ...(visit || !nextAt ? {} : { nextAt }) } });
   });
 
   at("get", "/lesson/:visitId", (childId, subject, req, res) => {
     const { visit, chart, meter, door } = look(childId, subject), id = String(req.params.visitId);
     res.type("html").set("Cache-Control", "no-store");
+    const again = !visit && isAgain(subject, id) ? againOf(subject, chart, door) : undefined;
+    if (again?.id === id) { log("opened", childId, `subject=${subject} visit=${id} kind=again`); return res.send(pageWithPlace(classroomPage({ childId, bonusId: id, steps: again.steps }), null)); }
     if (!visit || visit.id !== id) { console.warn(` 🎮 [practice-door] [lesson] [not-due] child=${childId} asked=${id} due=${visit?.id ?? "none"}`); return res.send(CLASSROOM_BROKEN_PAGE); }
     const { open: _left, lesson: _last, ...kept } = door;
     writeDoor(childId, subject, { ...kept, before: door.before?.id === id ? door.before : { id, filled: meter.filled },
@@ -101,6 +111,7 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
   // Her first try at one question. Code marks it; the page is not told how it went.
   at("post", "/check", (childId, subject, req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>, visitId = String(body.visitId ?? ""), id = String(body.id ?? ""), wrote = String(body.wrote ?? "").normalize("NFC").trim().slice(0, 200), door = readDoor(childId, subject);
+    if (isAgain(subject, visitId)) return res.json({ saved: false, reason: "again" });
     if (door.lesson?.id === visitId) return res.json(answerFixIt({ childId, lessonId: door.lesson.lessonId, questionId: id, wrote, now: deps.now() }));
     if (door.open?.id !== visitId || !door.open.words.includes(id) || !wrote) return res.status(404).json({ error: "door_question_unknown" });
     if (readBonusEvents(childId, root).some((row) => row.type === "practice_set_answer" && row.setId === visitId && row.itemId === id)) return res.json({ saved: false, reason: "already_answered" });
@@ -138,6 +149,7 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
   at("post", "/show-seen", (childId, subject, req, res) => { const door = readDoor(childId, subject); writeDoor(childId, subject, { ...door, shows: { ...door.shows, [String((req.body ?? {}).prizeId ?? "").slice(0, 80)]: deps.now().toISOString() } }); return res.json({ ok: true }); });
   at("post", "/place", (childId, subject, req, res) => {
     const { bonusId, state } = (req.body ?? {}) as { bonusId?: unknown; state?: unknown }, text = JSON.stringify(state ?? null);
+    if (isAgain(subject, bonusId)) return res.json({ saved: false });
     if (typeof bonusId !== "string" || readDoor(childId, subject).before?.id !== bonusId) return res.status(404).json({ error: "door_visit_unknown" });
     if (text.length > MAX_PLACE) return res.status(413).json({ error: "bonus_place_too_big" });
     writePlace(childId, bonusId, text, root); return res.json({ saved: true });

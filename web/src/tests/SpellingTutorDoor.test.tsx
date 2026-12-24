@@ -60,6 +60,23 @@ describe("the spelling tutor door", () => {
     expect((await screen.findByRole("button", { name: "spelling tutor door" })).getAttribute("data-state")).toBe("glowing");
   });
 
+  // Owner, 2026-12-24: the light means a star to earn; with it off she may still play her last lesson again.
+  it("with the light off, a tap plays her last lesson again: no stage, no star, and back to her doors", async () => {
+    over = { again: true, earnedToday: true, phase: "waiting", door: { state: "sleeping" }, readyLesson: visit("spelling-again-1") };
+    const mock = stub(), screens: (TutorScreen | null)[] = [], onCompanion = vi.fn();
+    render(<BonusLayer childId="demo-child" subject="spelling" inHallway onCompanion={onCompanion} onScreen={(row) => screens.push(row)} />);
+    const door = await screen.findByRole("button", { name: "spelling tutor door" });
+    expect(door.getAttribute("data-state")).toBe("sleeping"); expect(door.style.cursor).toBe("pointer");
+    await waitFor(() => expect(screens.at(-1)).toMatchObject({ stage: "door", door: "sleeping", light: "earned" }));
+    await act(async () => { fireEvent.click(door); });
+    const frame = (await screen.findByTitle("Bonus")) as HTMLIFrameElement; expect(frame.getAttribute("src")).toContain("spelling-again-1");
+    expect(screens.at(-1)).toMatchObject({ stage: "lesson", again: true });
+    await act(async () => { window.dispatchEvent(new MessageEvent("message", { data: { type: "bonus_complete", right: 1, total: 1 }, source: frame.contentWindow })); });
+    await waitFor(() => expect(screen.queryByTitle("Bonus")).toBeNull());
+    expect(sentTo(mock, `${BASE}/finish`)).toHaveLength(0);
+    expect(onCompanion.mock.calls.map(([row]) => (row as { moment: string }).moment).filter((row) => ["door", "reveal", "progress", "bar"].includes(row))).toEqual([]);
+  });
+
   it("shows the challenge on the door, and a pass wins this door's prize", async () => {
     over = { challenge: true }; finish = { outcome: "passed", unlocked: true, owned: false, prize: prize("game:sea-battle"), before: { filled: 5 }, meter: { filled: 0, total: 5, unlocked: true } };
     stub(); const { say, onCompanion } = await open();
