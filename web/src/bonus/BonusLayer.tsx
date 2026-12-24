@@ -135,6 +135,10 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
   const [lessonLine, setLessonLine] = useState("");
   useEffect(() => { if (stage !== "lesson") setLessonLine(""); }, [stage]);
 
+  // Her score sheet after a test behind this door; she taps on to her star. Leaving puts it away.
+  const [testSheet, setTestSheet] = useState<{ rows: SheetRow[]; next: () => void } | null>(null);
+  useEffect(() => { if (stage !== "lesson") setTestSheet(null); }, [stage]);
+
   const refresh = useCallback(async (): Promise<BonusView | null> => {
     try {
       const res = await fetch(base, { signal: AbortSignal.timeout(ANSWER_LIMIT_MS) });
@@ -324,7 +328,8 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
       const res = await fetch(`${base}/finish`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: lesson.bonusId, right, total }), signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
       });
-      const finished = (await res.json()) as { before?: { filled: number }; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean; part?: number } } & CheckResult;
+      const finished = (await res.json()) as { before?: { filled: number }; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean; part?: number }; sheet?: SheetRow[] } & CheckResult;
+      if (finished.sheet?.length) { const rows = finished.sheet; await new Promise<void>((next) => setTestSheet({ rows, next })); }
       // Contract 85: the visit was her challenge, so what follows is the win, or her stars starting again.
       if (finished.outcome) { await afterCheck(finished); return; }
       if (!hold()) return;
@@ -370,6 +375,7 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
     : prizeOn ? { stage: "prize" }
     : checkOpen ? (checkProgress === "sheet" ? { stage: "score_sheet" } : { stage: "check", ...(checkProgress ?? { answered: view.answered?.length ?? 0, total: view.items?.length ?? 0 }) })
     : stage === "waiting" ? { stage: "waiting" }
+    : stage === "lesson" && testSheet ? { stage: "score_sheet" }
     : stage === "lesson" && lesson ? { stage: "lesson", ...(lessonLine ? { question: lessonLine } : {}) }
     : stage === "practice" ? { stage: "practice", ...(question ?? {}) }
     : inHallway && stage === "door" && look ? { stage: "door", door: look } : null;
@@ -394,13 +400,13 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
   return (
     <>
       {prizeOn ? <CallGamePlayer game={prizeOn} from="prize" childId={childId} childName={childName} companionName={companionName} backLabel="Back to my doors" onBack={closePrize} onFinished={closePrize} /> : null}
-      {inHallway && stage === "door" && look ? <TutorDoorButton subject={subject} state={look} challenge={view.challenge === true || (view.phase === "check" && (view.kind === "mastery" || view.kind === "retention"))} roadOnly={doneForToday(view)} away={doorAway} tapped={tapped} onStill={() => setTapped((now) => (now === "shake" ? null : now))} onTap={() => void tapDoor()} /> : null}
+      {inHallway && stage === "door" && look ? <TutorDoorButton subject={subject} state={look} challenge={view.challenge === true || (view.phase === "check" && (view.kind === "mastery" || view.kind === "retention"))} words={view.visit === "words"} roadOnly={doneForToday(view)} away={doorAway} tapped={tapped} onStill={() => setTapped((now) => (now === "shake" ? null : now))} onTap={() => void tapDoor()} /> : null}
       {stage === "check" && view.phase === "check" && view.items ? (
         <><BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onProgress={setCheckProgress} onDone={(result) => void afterCheck(result)} /><WayOut onLeave={leave} /></>
       ) : null}
       {stage === "waiting" ? <><MakingBonus /><WayOut onLeave={leave} /></> : null}
       {stage === "lesson" && lesson ? (
-        <><BonusLesson childId={childId} base={base} bonusId={lesson.bonusId} url={lesson.lessonUrl} classroom={lesson.kind === "classroom"} onComplete={(r, t) => void finishLesson(r, t)} onLine={setLessonLine} onBroken={(reason) => void brokenLesson(reason)} /><WayOut onLeave={leave} /></>
+        <><BonusLesson childId={childId} base={base} bonusId={lesson.bonusId} url={lesson.lessonUrl} classroom={lesson.kind === "classroom"} onComplete={(r, t) => void finishLesson(r, t)} onLine={setLessonLine} onBroken={(reason) => void brokenLesson(reason)} />{testSheet ? <ScoreSheet rows={testSheet.rows} onNext={testSheet.next} /> : null}<WayOut onLeave={leave} /></>
       ) : null}
       {stage === "practice" ? (
         <><PracticeSet childId={childId} onQuestion={setQuestion} onDone={(result) => void finishSet(result)} onClosed={leave} /><WayOut onLeave={leave} /></>
@@ -410,7 +416,7 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
 }
 
 /** The tutor door: a picture door, no words. Glowing: gold light and a bob, with a star (practice) or her challenge. Sleeping: dim, with a moon. */
-function TutorDoorButton({ subject, state, challenge, roadOnly, away, tapped, onStill, onTap }: { subject?: "spelling"; state: "glowing" | "sleeping"; challenge: boolean; roadOnly: boolean; away: boolean; tapped: "opening" | "shake" | null; onStill: () => void; onTap: () => void }) {
+function TutorDoorButton({ subject, state, challenge, words, roadOnly, away, tapped, onStill, onTap }: { subject?: "spelling"; state: "glowing" | "sleeping"; challenge: boolean; words: boolean; roadOnly: boolean; away: boolean; tapped: "opening" | "shake" | null; onStill: () => void; onTap: () => void }) {
   const glowing = state === "glowing";
   // Each door has its subject's own color and picture: letters on one, a sum on the other.
   const paint = subject ? { frame: "#b83f2a", door: "#ff7a59", at: { left: "1.5vw", bottom: "5vh" } } : { frame: "#5a3399", door: "#7b4fd6", at: { right: "5vw", bottom: "12vh" } };
@@ -433,6 +439,10 @@ function TutorDoorButton({ subject, state, challenge, roadOnly, away, tapped, on
             <circle cx="50" cy="38" r="24" fill="#5b1f52" stroke="#ff5fb8" strokeWidth="4" />
             <rect x="38" y="24" width="24" height="29" rx="3" fill="#fff" />
             {[0, 1, 2].map((i) => <path key={i} d={`M42 ${31 + i * 8} l3 3 l6 -6`} stroke="#ff5fb8" strokeWidth="2.6" fill="none" />)}
+          </g>
+        ) : glowing && words ? (
+          <g data-testid="tutor-door-pencil" className="tutor-door-star" transform="translate(50 50) rotate(40)" stroke="#fff" strokeWidth="2.5" strokeLinejoin="round">
+            <rect x="-8" y="-20" width="16" height="32" fill="#ffd23f" /><path d="M-8 12 L0 28 L8 12Z" fill="#ffe9c7" /><rect x="-8" y="-30" width="16" height="10" rx="3" fill="#ff6f91" /><path d="M-3 22 L0 28 L3 22Z" fill="#241332" stroke="none" />
           </g>
         ) : <polygon className="tutor-door-star" points="50,14 57,32 76,32 61,44 66,62 50,51 34,62 39,44 24,32 43,32" fill={glowing ? "#b6ff3b" : "#9a93ad"} stroke="#ff4fd8" strokeWidth={glowing ? 3 : 0} strokeLinejoin="round" transform="translate(0 12)" />}
         {glowing ? null : <path data-testid="tutor-door-moon" d="M50 72 A14 14 0 1 0 62 95 A15 15 0 0 1 50 72Z" fill="#f4e7a1" />}
@@ -655,7 +665,7 @@ function ScoreSheet({ rows, onNext }: { rows: SheetRow[]; onNext: () => void }) 
           {rows.map((row, i) => (
             <li key={i} style={{ display: "grid", gridTemplateColumns: "60px 1fr auto", alignItems: "center", gap: 14, padding: "10px 16px", borderRadius: 16, background: row.correct ? "rgba(182,255,59,.16)" : "rgba(255,90,90,.16)" }}>
               <span aria-label={row.correct ? "right" : "wrong"} style={{ fontSize: 40, fontWeight: 900, color: row.correct ? "#b6ff3b" : "#ff6b6b" }}>{row.correct ? "✓" : "✗"}</span>
-              <span style={{ fontSize: 20, lineHeight: 1.3 }}>{row.prompt}</span>
+              <span style={{ fontSize: row.prompt.length < 16 ? 30 : 20, fontWeight: row.prompt.length < 16 ? 800 : 400, lineHeight: 1.3 }}>{row.prompt}</span>
               <span style={{ fontSize: 30, fontWeight: 900, minWidth: 70, textAlign: "center", background: "#fff", color: "#241332", borderRadius: 12, padding: "4px 10px" }}>{row.response || "–"}</span>
             </li>
           ))}
@@ -686,7 +696,7 @@ function WayOut({ onLeave }: { onLeave: () => void }) {
 function MakingBonus() {
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(18,6,31,.92)", display: "grid", placeItems: "center" }}>
-      <svg viewBox="0 0 100 100" width="180" height="180" style={{ animation: "bonusMake 1.6s linear infinite", filter: "drop-shadow(0 0 22px rgba(182,255,59,.8))" }}>
+      <svg role="img" aria-label="getting ready" viewBox="0 0 100 100" width="180" height="180" style={{ animation: "bonusMake 1.6s linear infinite", filter: "drop-shadow(0 0 22px rgba(182,255,59,.8))" }}>
         <polygon points="50,4 61,37 96,37 68,58 78,92 50,71 22,92 32,58 4,37 39,37" fill="#b6ff3b" />
       </svg>
       <style>{"@keyframes bonusMake{to{transform:rotate(360deg)}}"}</style>
@@ -701,6 +711,7 @@ function MakingBonus() {
  */
 function BonusLesson({ childId, base, bonusId, url, classroom, onComplete, onLine, onBroken }: { childId: string; base: string; bonusId: string; url: string; classroom: boolean; onComplete: (right: number, total: number) => void; onLine: (line: string) => void; onBroken: (reason: string) => void }) {
   const done = useRef(false);
+  const [loaded, setLoaded] = useState(false); // until then the frame is empty: she sees the spinning star, never a blank screen
   // The latest callbacks, so a new line on her screen never restarts the lesson's listeners or cuts off its voice.
   const on = useRef({ onComplete, onLine, onBroken });
   on.current = { onComplete, onLine, onBroken };
@@ -714,6 +725,7 @@ function BonusLesson({ childId, base, bonusId, url, classroom, onComplete, onLin
     const reply = (id: unknown, failed: boolean) => frame.current?.contentWindow?.postMessage({ type: "bonus_said", id, ...(failed ? { failed: true } : {}) }, "*");
     // Every line the lesson says plays in the narrator's ElevenLabs voice, one at a time (no robotic voices, ever).
     let left = false; // she left the lesson: queued lines stay silent
+    const openedAt = Date.now(); let answers = 0;
     const say = (id: unknown, text: string) => {
       speech.current = speech.current.then(async () => {
         if (left) return;
@@ -765,6 +777,7 @@ function BonusLesson({ childId, base, bonusId, url, classroom, onComplete, onLin
         }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [place] [failed]", error));
         return;
       }
+      if (data?.type === "bonus_check" || data?.type === "bonus_answer") answers++;
       if (data?.type === "bonus_check") {
         // Her first try at a question Sunny marks (contract 85): saved in order, tried three times, and in before the finish.
         const body = JSON.stringify({ visitId: bonusId, id: String(data.id ?? ""), wrote: String((data as { wrote?: unknown }).wrote ?? "") });
@@ -793,10 +806,14 @@ function BonusLesson({ childId, base, bonusId, url, classroom, onComplete, onLin
       void saving.current.then(() => { if (!left) on.current.onComplete(right, total); });
     };
     window.addEventListener("message", onMessage);
-    return () => { left = true; if (watch) clearInterval(watch); window.removeEventListener("message", onMessage); audio.current?.pause(); };
+    return () => {
+      if (!done.current) void fetch(`${base}/left`, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId, seconds: Math.round((Date.now() - openedAt) / 1000), answers }) })
+        .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [left] [record-failed]", error));
+      left = true; if (watch) clearInterval(watch); window.removeEventListener("message", onMessage); audio.current?.pause();
+    };
   }, [base, bonusId, childId, classroom]);
   return (
-    <iframe ref={frame} title="Bonus" src={url} sandbox="allow-scripts"
-      style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0, zIndex: 300, background: "#fff" }} />
+    <><iframe ref={frame} title="Bonus" src={url} sandbox="allow-scripts" onLoad={() => setLoaded(true)}
+      style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0, zIndex: 300, background: "#12061f" }} />{loaded ? null : <MakingBonus />}</>
   );
 }

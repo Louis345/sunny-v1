@@ -14,7 +14,7 @@ function stub() {
     void init;
     if (url.endsWith("/check") && failChecks-- > 0) return new Response("{}", { status: 503 });
     if (url.endsWith("/finish")) return new Response(JSON.stringify(finish), { status: 200 });
-    if (/\/(start|say|practice|place|door-opened|show-seen|check|lesson-broken)$/.test(url)) return new Response("{}", { status: 200 });
+    if (/\/(start|say|practice|place|door-opened|show-seen|check|lesson-broken|left)$/.test(url)) return new Response("{}", { status: 200 });
     if (url.endsWith("/door/spelling")) return new Response(JSON.stringify({ enabled: true, phase: "ready", everyVisit: true, showSeen: true, meter: { filled: 1, total: 5, unlocked: false }, prize: prize("game:sea-battle"), door: { state: "glowing" }, readyLesson: visit("spelling-words-1"), ...over }), { status: 200 });
     return new Response(JSON.stringify({ enabled: true, phase: "complete", practice: true, showSeen: true, meter: { filled: 2, total: 5, unlocked: false }, prize: prize("game:lab"), door: { state: "glowing" } }), { status: 200 });
   });
@@ -66,6 +66,47 @@ describe("the spelling tutor door", () => {
     await say({ type: "bonus_complete", right: 0, total: 0 });
     await waitFor(() => expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "unlock", door: "spelling" })));
     expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "prize-play" }));
+  });
+
+  it("shows the score sheet after a test, and her star only once she has seen it", async () => {
+    finish = { before: { filled: 1 }, meter: { filled: 2, total: 5, unlocked: false }, sheet: [{ prompt: "blorn", response: "blorn", correct: true }, { prompt: "glim", response: "glin", correct: false }] };
+    stub(); const { say, onCompanion } = await open();
+    await say({ type: "bonus_complete", right: 0, total: 0 });
+    const sheet = await screen.findByRole("list", { name: "score sheet" });
+    expect(sheet.querySelectorAll("[aria-label=right]")).toHaveLength(1); expect(sheet.textContent).toContain("glin");
+    expect(onCompanion).not.toHaveBeenCalledWith(expect.objectContaining({ moment: "bar" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Next" })); });
+    await waitFor(() => expect(onCompanion).toHaveBeenCalledWith(expect.objectContaining({ moment: "bar" })));
+    await waitFor(() => expect(screen.queryByTitle("Bonus")).toBeNull()); expect(screen.queryByRole("list", { name: "score sheet" })).toBeNull();
+  });
+
+  it("says when she leaves, with what she answered, and says nothing when she finishes", async () => {
+    const mock = stub(), { say } = await open();
+    await say({ type: "bonus_check", id: "blorn", wrote: "blorn" });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Leave" })); });
+    expect(sentTo(mock, `${BASE}/left`)).toEqual([{ bonusId: "spelling-words-1", seconds: 0, answers: 1 }]);
+    finish = { before: { filled: 1 }, meter: { filled: 1, total: 5, unlocked: false } };
+    await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "spelling tutor door" })); });
+    const frame = (await screen.findByTitle("Bonus")) as HTMLIFrameElement;
+    await act(async () => { window.dispatchEvent(new MessageEvent("message", { data: { type: "bonus_complete", right: 0, total: 0 }, source: frame.contentWindow })); });
+    await waitFor(() => expect(screen.queryByTitle("Bonus")).toBeNull());
+    expect(sentTo(mock, `${BASE}/left`)).toHaveLength(1);
+  });
+
+  // 2026-12-24: the frame was plain white for about nine seconds while its page loaded, and a child left twice in that time.
+  it("shows the spinning star, never a white screen, until the page is there", async () => {
+    stub(); const { frame } = await open();
+    expect(screen.getByRole("img", { name: "getting ready" })).toBeTruthy(); expect(screen.getByRole("button", { name: "Leave" })).toBeTruthy();
+    fireEvent.load(frame);
+    expect(screen.queryByRole("img", { name: "getting ready" })).toBeNull();
+  });
+
+  it("shows a pencil on the door for words that come back, and a star for a lesson", async () => {
+    over = { visit: "words" }; stub();
+    const { unmount } = render(<BonusLayer childId="demo-child" subject="spelling" inHallway onCompanion={() => {}} />);
+    expect((await screen.findByRole("button", { name: "spelling tutor door" })).querySelector("[data-testid=tutor-door-pencil]")).not.toBeNull(); unmount();
+    over = { visit: "lesson" }; render(<BonusLayer childId="demo-child" subject="spelling" inHallway onCompanion={() => {}} />);
+    expect((await screen.findByRole("button", { name: "spelling tutor door" })).querySelector("[data-testid=tutor-door-pencil]")).toBeNull();
   });
 
   it("the screen report names the door she is behind, and both doors in her hallway", () => {

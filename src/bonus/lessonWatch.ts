@@ -62,6 +62,14 @@ export function writePlace(childId: string, bonusId: string, place: string, root
   fs.writeFileSync(`${file}.tmp`, place); fs.renameSync(`${file}.tmp`, file);
 }
 
+/** She left a lesson, words or a test before its end: how soon, and with how many answers. A screen she leaves at once with none is one she did not understand. */
+export function leftRow(childId: string, body: unknown, now: Date): Record<string, unknown> {
+  const { bonusId, seconds, answers } = (body ?? {}) as Record<string, unknown>, count = (value: unknown) => Math.min(86_400, Math.max(0, Math.round(Number(value)) || 0));
+  const row = { at: now.toISOString(), type: "bonus_left", bonusId: String(bonusId ?? "").slice(0, 80), seconds: count(seconds), answers: count(answers) };
+  console[row.answers ? "log" : "warn"](` 🎮 [bonus] [lesson] [left] child=${childId} bonus=${row.bonusId} seconds=${row.seconds} answers=${row.answers}`);
+  return row;
+}
+
 /** Everything in the tutor door during one session, for the observer. */
 export function lessonEvidence(childId: string, window: { from: string; to: string }, root?: string): LookEvidence {
   const events = readBonusEvents(childId, root), state = readBonusState(childId, root), quoted = (value: unknown) => typeof value === "string" && value ? `"${value}"` : "not saved";
@@ -72,6 +80,7 @@ export function lessonEvidence(childId: string, window: { from: string; to: stri
     : row.type === "practice_answer" ? [{ at: at(row), text: `tutor lesson ${String(row.bonusId)}: answered ${quoted(row.prompt)} -> ${quoted(row.response)} ${row.correct ? "right" : "wrong"}`, answer: { id: `${String(row.bonusId)}:${at(row)}:${index}`, right: row.correct === true } }]
     : row.type === "bonus_started" || row.type === "bonus_opened" ? [{ at: at(row), text: `opened tutor lesson ${String(row.bonusId)}${row.resumed ? " and went on from her saved place" : ""}` }]
     : row.type === "bonus_finished" ? [{ at: at(row), text: `finished tutor lesson ${String(row.bonusId)}` }]
+    : row.type === "bonus_left" ? [{ at: at(row), text: `left tutor lesson ${String(row.bonusId)} after ${String(row.seconds)} s with ${row.answers ? `${String(row.answers)} answer${row.answers === 1 ? "" : "s"}` : "no answers"}` }]
     : row.type === "tutor_door_opened" ? [{ at: at(row), text: "opened the tutor door" }] : []);
   const ids = [...new Set(mine.filter(row => ["practice_answer", "bonus_started", "bonus_opened"].includes(String(row.type))).map(row => String(row.bonusId)))];
   const given = ids.flatMap(id => [lessonPath(childId, id, root), classroomScriptPath(childId, id, root)].filter(file => fs.existsSync(file)).map(file => `Tutor lesson ${id}, the whole lesson as it was made:\n${fs.readFileSync(file, "utf8")}`));

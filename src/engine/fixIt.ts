@@ -224,7 +224,9 @@ export async function makeFixIt(input: FixItInput): Promise<Lesson | undefined> 
 }
 
 // ---- her page ----
-const NEW_ONES = "Now some new ones, all by yourself.", HELLO_AGAIN = "Let's see what stuck. All by yourself!", DONE = "All done. Thank you for showing me!";
+/** How a stop on her board ends. Behind her tutor door the test is the last thing: her score sheet and her star follow. */
+const BOARD_END = [["sheet", null], ["say", "All done. Thank you for showing me!", "proud"], ["celebrate"]];
+const NEW_ONES = "Now some new ones, all by yourself.", HELLO_AGAIN = "Let's see what stuck. All by yourself!";
 /** How a word is asked: said, used, said again. The page builds the same line (a test runs both). */
 export const wordLine = (word: string, sentence = "") => [`${word}.`, sentence.trim(), `${word}.`].filter(Boolean).join(" ");
 const linesOf = (steps: readonly unknown[]): string[] => steps.flatMap(step => {
@@ -241,7 +243,7 @@ export async function saveFixIt(input: { childId: string; made: Lesson; now?: Da
   const { childId, made } = input, problems = writtenLessonProblems(made.steps);
   if (problems.length) throw new Error(`fix_it_lesson_unusable:${problems[0]}`);
   const speak: Speak = input.speak ?? speakWithElevenLabs;
-  const dir = voiceDir(childId, input.rootDir), lines = [...new Set([...linesOf(made.steps), ...made.questions.map(questionLine), NEW_ONES, HELLO_AGAIN, DONE])].filter(text => !fs.existsSync(path.join(dir, voiceFile(text))));
+  const dir = voiceDir(childId, input.rootDir), lines = [...new Set([...linesOf(made.steps), ...made.questions.map(questionLine), NEW_ONES, HELLO_AGAIN, ...linesOf(BOARD_END)])].filter(text => !fs.existsSync(path.join(dir, voiceFile(text))));
   fs.mkdirSync(dir, { recursive: true });
   let lost = 0;
   const work = async () => { for (let text = lines.pop(); text; text = lines.pop()) { try { const audio = await speak(childId, text); fs.writeFileSync(path.join(dir, voiceFile(text)), audio); } catch (error) { if (!lost++) console.warn(` 🎮 [fix-it] [voice] [not-recorded] child=${childId} reason=${reasonOf(error)}`); } } };
@@ -265,16 +267,17 @@ export function fixItStop(childId: string, subject: string, now = new Date()): F
 /** What she plays: the lesson and its new questions, or a later day's questions alone. The same on her board and behind her tutor door, where the ones she answered before she left are not asked again. */
 export function fixItSteps(lesson: Lesson, set: CheckSet, answered: ReadonlySet<string> = new Set()): unknown[] {
   const asked = lesson.questions.filter(row => row.set === set && !answered.has(row.id));
-  const begun = lesson.questions.some(row => row.set === set && answered.has(row.id)); // she was past the teaching when she left
-  return [...(set === "right_after" ? [...(begun ? [] : lesson.steps), ["quiet", true], ["clearBoard"], ["say", NEW_ONES]] : [["quiet", true], ["say", HELLO_AGAIN]]),
-    ...asked.map(({ set: _set, answer: _answer, ...question }) => ["check", question]), ["quiet", false], ["say", DONE, "proud"], ["celebrate"]];
+  const done = lesson.questions.filter(row => row.set === set).length - asked.length, sheet = ["sheet", "test", done]; // the tutor's own test screen, never more classroom
+  const begun = done > 0; // she was past the teaching when she left
+  return [...(set === "right_after" ? [...(begun ? [] : lesson.steps), sheet, ["say", NEW_ONES]] : [sheet, ["say", HELLO_AGAIN]]),
+    ...asked.map(({ set: _set, answer: _answer, ...question }) => ["check", question])];
 }
 
 /** The page for one stop: the Classroom with this lesson and its questions inside, or a later day's questions alone. No answer to a number or card is in it. */
 export function fixItPage(input: { childId: string; homeworkId: string; nodeId: string; lessonId: string; set: CheckSet; rootDir?: string }): { html: string; assets: { from: string; name: string }[] } {
   const lesson = treatments(chart(input.childId) ?? []).find(row => row.lessonId === input.lessonId);
   if (!lesson) throw new Error(`fix_it_lesson_missing:${input.lessonId}`);
-  const asked = lesson.questions.filter(row => row.set === input.set), steps = fixItSteps(lesson, input.set);
+  const asked = lesson.questions.filter(row => row.set === input.set), steps = [...fixItSteps(lesson, input.set), ...BOARD_END];
   const dir = voiceDir(input.childId, input.rootDir), lines = [...new Set([...linesOf(steps), ...asked.map(questionLine)])].filter(text => fs.existsSync(path.join(dir, voiceFile(text))));
   const voice = Object.fromEntries(lines.map(text => [text, `/api/homework/game/${encodeURIComponent(input.childId)}/${encodeURIComponent(input.homeworkId)}/${voiceFile(text)}`]));
   const { html } = libraryGameHtml({ id: "elli-classroom", childId: input.childId, nodeId: input.nodeId, homeworkId: input.homeworkId, items: [], rootDir: input.rootDir, lessonJson: JSON.stringify({ lessonId: lesson.lessonId, title: lesson.title, fixIt: true, steps, voice }) });

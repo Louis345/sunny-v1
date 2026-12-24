@@ -73,6 +73,12 @@ describe("what a tap on the door opens", () => {
     expect(visit([], [word("aa", "2026-12-02", true, "words-9")], missed, "2026-12-02", open)).toMatchObject({ id: "words-9", words: ["bb"] });
     expect(visit([], [word("aa", "2026-12-02", true, "words-9")], missed, "2026-12-05", open)!.id).not.toBe("words-9");
   });
+  // 2026-12-24: a child's next lesson waited behind words she had left. The log showed it; no test had both waiting at once.
+  it("puts a waiting lesson before the words she left, but never before a challenge she left", () => {
+    const left = { id: "words-9", kind: "words" as const, words: ["aa", "bb"], on: "2026-12-02" };
+    expect(visit([made], [], missed, "2026-12-02", left)).toMatchObject({ kind: "lesson", lessonId: "l1" });
+    expect(visit([made], [], missed, "2026-12-02", { ...left, id: "c-1", kind: "challenge" })).toMatchObject({ id: "c-1", kind: "challenge" });
+  });
   it("is the challenge when it is ready, and nothing on the day the last star lit", () => {
     const full = many(35, "2026-12-02");
     expect(visit([made], full, missed, "2026-12-02")).toBeUndefined();

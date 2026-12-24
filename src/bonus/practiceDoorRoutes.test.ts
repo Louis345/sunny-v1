@@ -10,6 +10,7 @@ import { recordFact } from "../chart/spelling/record";
 import { registerBonusRoutes, type BonusRouteDeps } from "./bonusRoutes";
 import { appendBonusEvent, readBonusEvents, readBonusState, writeBonusState } from "./bonusStore";
 import type { BonusState } from "./bonusPhase";
+import { lessonEvidence } from "./lessonWatch";
 
 /** Contract 85 at the routes: a subject's own tutor door, from the waiting lesson to the prize. The child and the words are invented. */
 const WORDS = Array.from("abcdefghijklmnopqrstuvwxyz").slice(0, 12).map((letter) => `bl${letter}rn`);
@@ -67,6 +68,36 @@ describe("the spelling tutor door", () => {
     expect((await view()).meter.part).toBe(0.14);
   });
 
+  // 2026-12-24: a child finished a lesson and its test, asked for her test, and left the words after it three times.
+  // The test was drawn as more lesson, and nothing recorded that she left. Every test here asked whether steps play, never what she sees.
+  it("draws the test as the tutor's test sheet, ends on it, and shows how each one went", async () => {
+    fact("fix_it.made", lesson, "2026-12-10T12:00:00.000Z");
+    const id = (await view()).readyLesson.bonusId as string, steps = async () => JSON.parse(/id="classroom-lesson">(.*?)<\/script>/s.exec(await page(id))![1]!).steps as unknown[][];
+    const played = await steps(), sheet = played.findIndex((row) => row[0] === "sheet");
+    expect(played[sheet]).toEqual(["sheet", "test", 0]); expect(played.findIndex((row) => row[0] === "check")).toBeGreaterThan(sheet); expect(played.at(-1)![0]).toBe("check");
+    await post("check", { visitId: id, id: "q0", wrote: "dib" });
+    expect(await steps()).toContainEqual(["sheet", "test", 1]);
+    await post("check", { visitId: id, id: "q1", wrote: "dod" });
+    expect((await post("finish", { bonusId: id })).body.sheet).toEqual([{ prompt: "dib", response: "dib", correct: true }, { prompt: "bod", response: "dod", correct: false }]);
+  });
+
+  it("draws words that come back as the practice sheet, with no score sheet after, and says on the door what is behind it", async () => {
+    missed(WORDS.slice(0, 3), "2026-12-09T20:00:00.000Z");
+    const seen = await view(), id = seen.readyLesson.bonusId as string; expect(seen.visit).toBe("words");
+    expect(await page(id)).toContain('"steps":[["sheet","practice",0],["practice"');
+    await post("check", { visitId: id, id: WORDS[0], wrote: "zz" });
+    expect(await page(id)).toContain('["sheet","practice",1]');
+    expect((await post("finish", { bonusId: id })).body.sheet).toBeUndefined();
+  });
+
+  it("records that she left, how soon and with how many answers, and tells the observer", async () => {
+    expect((await post("left", { bonusId: "spelling-words-1", seconds: 9, answers: 0 })).status).toBe(200);
+    expect(readBonusEvents("lab", root).at(-1)).toMatchObject({ type: "bonus_left", bonusId: "spelling-words-1", seconds: 9, answers: 0 });
+    expect(lessonEvidence("lab", { from: "2026-12-10T00:00:00.000Z", to: "2026-12-11T00:00:00.000Z" }, root).rows.map((row) => row.text)).toEqual(["left tutor lesson spelling-words-1 after 9 s with no answers"]);
+    expect((await fetch(`${base.replace("/door/spelling", "")}/left`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: "b1", seconds: 30, answers: 2 }) })).status).toBe(200);
+    expect(readBonusEvents("lab", root).at(-1)).toMatchObject({ type: "bonus_left", bonusId: "b1", answers: 2 });
+  });
+
   const fillMeter = () => { for (let i = 0; i < 35; i++) appendBonusEvent("lab", { type: "practice_set_answer", skill: "spelling", setId: "s", itemId: `w${i}`, prompt: "glorp", response: "glorp", correct: true, at: "2026-12-09T20:00:00.000Z" }, root); };
   it("wins its own prize only by passing the challenge, and says so once", async () => {
     missed(WORDS, "2026-12-01T20:00:00.000Z"); fillMeter();
@@ -74,7 +105,7 @@ describe("the spelling tutor door", () => {
     const id = seen.readyLesson.bonusId as string, html = await page(id), asked = WORDS.filter((word) => html.includes(`"word":"${word}"`));
     expect(asked).toHaveLength(10); expect(html).not.toContain('["practice"'); expect(grantPrize).not.toHaveBeenCalled();
     for (const [i, word] of asked.entries()) await post("check", { visitId: id, id: word, wrote: i < 2 ? "zz" : word });
-    expect((await post("finish", { bonusId: id })).body).toMatchObject({ outcome: "passed", unlocked: true, prize: { id: "game:sea-battle" } });
+    expect((await post("finish", { bonusId: id })).body).toMatchObject({ outcome: "passed", unlocked: true, prize: { id: "game:sea-battle" }, sheet: expect.arrayContaining([{ prompt: asked[0], response: "zz", correct: false }]) });
     expect((await post("finish", { bonusId: id })).body).toMatchObject({ outcome: "passed", unlocked: false });
     expect(grantPrize.mock.calls).toEqual([["lab", "game:sea-battle"]]); expect(readBonusState("lab", root).prizes).toHaveProperty(["game:sea-battle"]);
     expect((await view()).meter).toMatchObject({ filled: 0, unlocked: true });

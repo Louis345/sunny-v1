@@ -19,7 +19,7 @@ import { lessonContractProblems, lessonWishes, practiceFacts, runSkillPick, runT
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
 import { grantBonusPrize, prizeGameInstalled } from "./bonusPrize";
 import { allTransferChecks, answerTransferItem, finishFocusLesson, nextFocusLessonId, numbersSeen, startTransferCheck, urgentBrief } from "./bonusFocus";
-import { lessonEvidence, lessonHistory, MAX_PLACE, pageWithPlace, readPlace, setLessonAside, writePlace, reviewOwed } from "./lessonWatch";
+import { leftRow, lessonEvidence, lessonHistory, MAX_PLACE, pageWithPlace, readPlace, setLessonAside, writePlace, reviewOwed } from "./lessonWatch";
 import { noticedForTeachers, registerLookHelper } from "../engine/sessionLook";
 import { exportEvents } from "../chart/exportEvents";
 import { withLedgerChart } from "../chart/ledgerWrite";
@@ -601,6 +601,13 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       appendBonusEvent(childId, { type: "bonus_started", bonusId }, root);
     } else appendBonusEvent(childId, { type: "bonus_opened", bonusId, resumed: readPlace(childId, bonusId, root) !== null }, root);
     res.json({ ok: true });
+  });
+
+  app.post("/api/bonus/:childId/left", (req: Request, res: Response) => {
+    const childId = String(req.params.childId ?? "").trim().toLowerCase();
+    if (!enabled(childId)) return res.status(404).json({ error: "bonus_off" });
+    appendBonusEvent(childId, leftRow(childId, req.body, deps.now()), root);
+    return res.json({ ok: true });
   });
 
   app.post("/api/bonus/:childId/finish", (req: Request, res: Response) => {

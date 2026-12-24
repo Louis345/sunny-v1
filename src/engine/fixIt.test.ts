@@ -207,7 +207,7 @@ describe("the fix-it stop", () => {
     const problem = { name: "n", seemsTo: "s", subject: "x", wrong: [], tries: 1, questions: 1, days: 1, first: "", last: "" } as never;
     const steps = [...lessonQuestion({ problem, grade: 3, tried: [], learned: [], research: "", seen: [] }).matchAll(/^ {2}\["(\w+)"/gm)].map(match => match[1]);
     expect(steps).toEqual(expect.arrayContaining(["say", "askNumber", "showText", "askWord"]));
-    for (const step of [...steps, "check", "quiet"]) expect(engine).toMatch(new RegExp(`async ${step}\\(`));
+    for (const step of [...steps, "check", "sheet"]) expect(engine).toMatch(new RegExp(`async ${step}\\(`));
     const inPage = Function(`return ${/const wordLine = (.*);/.exec(engine)![1]}`)() as typeof wordLine;
     for (const [word, sentence] of [["tub", "A tub of water."], ["tub", ""], ["tub", undefined]] as const) expect(inPage(word, sentence)).toBe(wordLine(word, sentence));
   });

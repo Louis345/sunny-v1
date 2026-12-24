@@ -76,19 +76,18 @@ export function doorMeter(facts: Facts): { filled: number; total: number; part: 
   return { filled, total: METER_BARS, part: filled < METER_BARS ? Math.round((sum % BAR_RIGHT) / BAR_RIGHT * 100) / 100 : 0, wrapped: Boolean(fullOn) && fullOn >= facts.today, ready: Boolean(fullOn) && fullOn < facts.today };
 }
 
-/** What a tap on the door opens now, or nothing: what she left, her challenge, the waiting lesson or its later check, the words that are due. */
+/** What a tap on the door opens now, or nothing: a challenge she left, her challenge, the waiting lesson or its later check, words she left, the words that are due. */
 export function nextVisit(facts: Facts & { tries: readonly Tried[]; open?: OpenVisit }): Visit | undefined {
-  const { open, today, subject } = facts, meter = doorMeter(facts);
+  const { open, today, subject } = facts, meter = doorMeter(facts), stop = nextStop(treatments(facts.chart, subject), today);
   if (open && (open.kind === "challenge" || open.on === today)) {
     const answered = new Set(facts.events.filter((row) => row.setId === open.id).map((row) => row.itemId)), words = open.words.filter((word) => !answered.has(word));
-    if (words.length) return { id: open.id, kind: open.kind, words };
+    if (words.length && (open.kind === "challenge" || meter.wrapped || meter.ready || !stop)) return { id: open.id, kind: open.kind, words };
   }
   if (meter.wrapped) return undefined;
   if (meter.ready) {
     const words = challengeWords(facts.tries, today);
     if (words.length) return { id: `${subject}-challenge-${challenges(facts).length + 1}`, kind: "challenge", words };
   }
-  const stop = nextStop(treatments(facts.chart, subject), today);
   if (stop) return { id: `${subject}-${stop.set.replace(/_/g, "-")}-${treatments(facts.chart, subject).findIndex((row) => row.lessonId === stop.lesson.lessonId) + 1}`, kind: "lesson", lessonId: stop.lesson.lessonId, set: stop.set };
   const words = wordsDue(facts.tries, today).due.slice(0, WORDS_A_VISIT).map((row) => row.word);
   const sets = new Set(facts.events.filter((row) => row.type === "practice_set_answer" && row.skill === subject).map((row) => row.setId));

@@ -12,7 +12,7 @@ import { familyDay } from "../utils/familyCalendar";
 import { doorPrize, type PrizeId } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, readBonusEvents, readBonusState, writeBonusState } from "./bonusStore";
 import { CLASSROOM_BROKEN_PAGE, classroomPage } from "./classroomLesson";
-import { MAX_PLACE, pageWithPlace, readPlace, writePlace } from "./lessonWatch";
+import { leftRow, MAX_PLACE, pageWithPlace, readPlace, writePlace } from "./lessonWatch";
 import { DOOR_SUBJECTS, doorMeter, nextVisit, wordsDue, type DoorSubject, type OpenVisit, type Tried, type Visit } from "./practiceDoor";
 
 /**
@@ -60,10 +60,10 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
   }
   const meterView = (childId: string, subject: DoorSubject, meter: ReturnType<typeof doorMeter>, owned: boolean) => ({ filled: meter.filled, total: meter.total, unlocked: owned, wrapped: meter.wrapped, ...(meter.part ? { part: meter.part } : {}) });
 
-  const stepsOf = (visit: Visit, chart: readonly ChartEvent[]): unknown[] => {
+  const stepsOf = (visit: Visit, chart: readonly ChartEvent[], door: DoorFile): unknown[] => {
     if (visit.kind === "lesson") return fixItSteps(treatments(chart).find((row) => row.lessonId === visit.lessonId)!, visit.set, new Set(chart.filter((row) => row.type === "fix_it.answered" && row.payload.lessonId === visit.lessonId).map((row) => String(row.payload.questionId))));
-    const words = visit.words.map((word) => ({ id: word, word }));
-    return visit.kind === "words" ? [...words.map((row) => ["practice", row]), ["celebrate"]] : [["quiet", true], ...words.map((row) => ["check", { ...row, kind: "word" }]), ["quiet", false]];
+    const words = visit.words.map((word) => ({ id: word, word })), done = door.open?.id === visit.id ? door.open.words.length - words.length : 0;
+    return visit.kind === "words" ? [["sheet", "practice", done], ...words.map((row) => ["practice", row])] : [["sheet", "test", done], ...words.map((row) => ["check", { ...row, kind: "word" }])];
   };
 
   /** One route: the child and subject checked, and a failure said and logged. */
@@ -81,7 +81,7 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
     const nextAt = meter.wrapped || (words.nextOn && words.nextOn <= familyDay(tomorrow)) ? tomorrow : undefined;
     const lesson = visit ? { bonusId: visit.id, lessonUrl: `/api/bonus/${encodeURIComponent(childId)}/door/${subject}/lesson/${visit.id}`, kind: "classroom" as const } : null;
     log("view", childId, `subject=${subject} day=${today} next=${visit?.kind ?? "none"} stars=${meter.filled}/${meter.total} due=${words.due.length} kept=${words.kept.length}`);
-    return res.json({ enabled: true, phase: visit ? "ready" : "waiting", everyVisit: true, readyLesson: lesson, ...(visit?.kind === "challenge" ? { challenge: true } : {}),
+    return res.json({ enabled: true, phase: visit ? "ready" : "waiting", everyVisit: true, readyLesson: lesson, ...(visit ? { visit: visit.kind } : {}), ...(visit?.kind === "challenge" ? { challenge: true } : {}),
       meter: meterView(childId, subject, meter, prize.owned), prize: deps.prizeShow(prize.id), showSeen: Boolean(door.shows?.[prize.id]), door: { state: visit ? "glowing" : "sleeping", ...(visit || !nextAt ? {} : { nextAt }) } });
   });
 
@@ -95,7 +95,7 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
     // A saved place counts the steps of the teaching. Once she is on its new questions, the answers themselves say where she is.
     const begun = visit.kind !== "lesson" || chart.some((row) => row.type === "fix_it.answered" && row.payload.lessonId === visit.lessonId);
     log("opened", childId, `subject=${subject} visit=${id} kind=${visit.kind}`);
-    return res.send(pageWithPlace(classroomPage({ childId, bonusId: id, steps: stepsOf(visit, chart) }), begun ? null : readPlace(childId, id, root)));
+    return res.send(pageWithPlace(classroomPage({ childId, bonusId: id, steps: stepsOf(visit, chart, door) }), begun ? null : readPlace(childId, id, root)));
   });
 
   // Her first try at one question. Code marks it; the page is not told how it went.
@@ -123,12 +123,17 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
       result = { outcome, unlocked, owned: prize.owned, prize: deps.prizeShow(prize.id) };
       log("challenge", childId, `subject=${subject} right=${right}/${total} outcome=${outcome} unlocked=${unlocked}`);
     }
-    const { meter } = look(childId, subject);
+    const { meter, chart } = look(childId, subject);
+    // After a test she sees each one with her answer, right or wrong, as after the tutor's checks. Practice marked each as she went.
+    const taken = door.lesson?.id === id ? treatments(chart, subject).find((row) => row.lessonId === door.lesson!.lessonId) : undefined, asked = new Set(taken?.questions.filter((row) => id.includes(`-${row.set.replace(/_/g, "-")}-`)).map((row) => row.id));
+    const sheet = taken ? chart.filter((row) => row.type === "fix_it.answered" && row.payload.lessonId === taken.lessonId && asked.has(String(row.payload.questionId))).map((row) => ({ prompt: row.payload.asked, response: row.payload.wrote, correct: row.payload.correct === true }))
+      : door.open?.id === id && door.open.kind === "challenge" ? answers.map((row) => ({ prompt: row.prompt, response: row.response, correct: row.correct === true })) : [];
     log("finished", childId, `subject=${subject} visit=${id} stars=${meter.filled}/${meter.total}`);
-    return res.json({ before: { filled: door.before.filled }, meter: meterView(childId, subject, meter, prize.owned || result.unlocked === true), ...result });
+    return res.json({ before: { filled: door.before.filled }, meter: meterView(childId, subject, meter, prize.owned || result.unlocked === true), ...result, ...(sheet.length ? { sheet } : {}) });
   });
 
   at("post", "/start", (childId, _subject, req, res) => { appendBonusEvent(childId, { at: deps.now().toISOString(), type: "bonus_opened", bonusId: String((req.body ?? {}).bonusId ?? "").slice(0, 80) }, root); return res.json({ ok: true }); });
+  at("post", "/left", (childId, _subject, req, res) => { appendBonusEvent(childId, leftRow(childId, req.body, deps.now()), root); return res.json({ ok: true }); });
   at("post", "/door-opened", (childId, subject, _req, res) => { appendBonusEvent(childId, { at: deps.now().toISOString(), type: "tutor_door_opened", door: subject }, root); return res.json({ ok: true }); });
   at("post", "/show-seen", (childId, subject, req, res) => { const door = readDoor(childId, subject); writeDoor(childId, subject, { ...door, shows: { ...door.shows, [String((req.body ?? {}).prizeId ?? "").slice(0, 80)]: deps.now().toISOString() } }); return res.json({ ok: true }); });
   at("post", "/place", (childId, subject, req, res) => {

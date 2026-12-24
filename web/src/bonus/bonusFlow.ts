@@ -29,6 +29,8 @@ export type BonusView = {
   prize?: { id: string; name: string; previewVideo: string; poster: string; icon?: string };
   /** TUTOR-01: the tutor door's look, from the server: glowing (a visit is due) or sleeping until nextAt. */
   door?: { state: "glowing" | "sleeping"; nextAt?: string };
+  /** What a tap opens (contract 85): a lesson, words that come back, or the challenge. */
+  visit?: "lesson" | "words" | "challenge";
   /** TUTOR-01: this check is the mastery test that ends a loop, or a retention check after a pass. */
   kind?: "mastery" | "retention";
   /** TUTOR-02: a practice set is open to her now. */
