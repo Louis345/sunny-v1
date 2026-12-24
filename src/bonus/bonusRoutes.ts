@@ -19,7 +19,7 @@ import { lessonContractProblems, lessonWishes, practiceFacts, runSkillPick, runT
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
 import { grantBonusPrize, prizeGameInstalled } from "./bonusPrize";
 import { allTransferChecks, answerTransferItem, finishFocusLesson, nextFocusLessonId, numbersSeen, startTransferCheck, urgentBrief } from "./bonusFocus";
-import { lessonEvidence, lessonHistory, MAX_PLACE, pageWithPlace, readPlace, setLessonAside, writePlace } from "./lessonWatch";
+import { lessonEvidence, lessonHistory, MAX_PLACE, pageWithPlace, readPlace, setLessonAside, writePlace, reviewOwed } from "./lessonWatch";
 import { noticedForTeachers, registerLookHelper } from "../engine/sessionLook";
 import { exportEvents } from "../chart/exportEvents";
 import { withLedgerChart } from "../chart/ledgerWrite";
@@ -47,6 +47,8 @@ export type BonusRouteDeps = {
   speak?: (childId: string, text: string) => Promise<Buffer>;
   /** The existing parent-alert path: one alert when a skill used all its loops (TUTOR-01), one when no next prize is ready (TUTOR-02). Missing = no alert (logged). */
   alertParent?: (input: { childId: string; kind: string; text: string }, once: string) => Promise<void>;
+  /** The next lesson waits until the observer has looked at the work she just did (contract 84). Missing = it is made at once. */
+  reviewFirst?: boolean;
 };
 
 const MAX_SAY_CHARS = 600;
@@ -76,6 +78,7 @@ export function defaultBonusDeps(): BonusRouteDeps {
     prizeReady: prizeGameInstalled,
     speak: (childId, text) => speakWithElevenLabs(childId, text),
     alertParent: (input, once) => raiseParentAlert(input, { once }),
+    reviewFirst: true,
   };
 }
 
@@ -387,6 +390,9 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     building.set(childId, job);
   }
 
+  /** Never for an urgent homework focus: that lesson cannot wait. */
+  const waitsForLook = (childId: string, state: BonusState) => Boolean(deps.reviewFirst && !state.focus && !building.has(childId) && reviewOwed(readBonusEvents(childId, root), deps.now()));
+
   const owns = (state: BonusState, prizeId: string) => Boolean(state.prizes?.[prizeId]);
   /** Her 5 bars; unlocked = she already owns the prize (it is won only by passing its test, never by a full meter). */
   const meterOf = (state: BonusState) => prizeMeter(state, deps.now(), owns(state, nextPrize(state)));
@@ -430,7 +436,8 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       console.log(` 🎮 [bonus] [skills] [none-left] child=${childId} run=${runId(state)} no skill is left to pick; her door rests until a check on a passed skill is due`);
     }
     if (phase.phase === "needs-tutor") {
-      if (isNotReady(childId, state)) return withDoor({ ...base, phase: "not-ready" as const });
+      // Practice goes on meanwhile. The look's end starts the build; so does her next visit once the wait is over.
+      if (isNotReady(childId, state) || waitsForLook(childId, state)) return withDoor({ ...base, phase: "not-ready" as const });
       kick(childId, state);
       return withDoor({ ...base, phase: "building" as const });
     }
@@ -918,6 +925,13 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     appendBonusEvent(childId, { type: "bonus_set_aside", bonusId: id, by: "observer", reason: look.why }, root);
     console.log(` 🎮 [bonus] [lesson] [set-aside] child=${childId} bonus=${id} by=observer`);
     if (bonusPhase(next, deps.now()).phase === "needs-tutor") kick(childId, next);
+  }, looked: (childId, until) => {
+    if (!enabled(childId)) return;
+    appendBonusEvent(childId, { type: "session_looked", until }, root);
+    const state = readBonusState(childId, root);
+    if (bonusPhase(state, deps.now()).phase !== "needs-tutor") return;
+    console.log(` 🎮 [bonus] [tutor] [reviewed-first] child=${childId} until=${until}`);
+    kick(childId, state);
   } });
 
   app.get("/api/bonus/:childId/lesson/:bonusId", (req: Request, res: Response) => {

@@ -30,7 +30,9 @@ export type LookRow = { at: string; text: string; heard?: boolean; answer?: { id
 /** What one part of Sunny knows about a session that is not in her chart or her homework (the tutor door keeps its own files). */
 export type LookEvidence = { rows: LookRow[]; given: string[]; subject?: string; openLesson?: string; lessons?: Look["lessons"] };
 export type LookHelper = { name: string; evidence: (childId: string, window: { from: string; to: string }) => LookEvidence;
-  act: (childId: string, look: { lesson: Look["lesson"]; why: string; lookedUntil: string }) => Promise<void> };
+  act: (childId: string, look: { lesson: Look["lesson"]; why: string; lookedUntil: string }) => Promise<void>;
+  /** The look at her session has ended, with or without an answer: whoever waited for it before making her next lesson may go on. */
+  looked?: (childId: string, until: string) => void };
 export type LookReply = { feeling: Look["feeling"]; feeling_why: string;
   notices: { same_as: string; what: string; quote: string; rows: number[]; sure: "sure" | "likely" | "guess"; who: "teaching" | "app" | "person"; subject: string; change: string; expect: string }[];
   earlier: { id: string; verdict: "helped" | "did_not_help" | "no_chance_yet"; because: string }[]; helped_rows: number[]; lesson: Look["lesson"]; for_parent: string; could_not_tell: string };
@@ -138,6 +140,7 @@ export async function lookAtSession(input: { childId: string; sessionId: string;
   const { childId, sessionId } = input, who = `child=${childId} session=${sessionId}`, now = input.now ?? new Date(), started = Date.now();
   if (running.has(sessionId)) return undefined;
   running.add(sessionId);
+  let asked = false;
   try {
     const events = withLedgerChart(childId, "session-look", exportEvents);
     const start = events?.find(event => event.type === "session.started" && event.payload.sessionId === sessionId);
@@ -155,6 +158,7 @@ export async function lookAtSession(input: { childId: string; sessionId: string;
     const rows: LookRow[] = [{ at: from, text: "session opened" }, ...[...work, ...input.heard.map(row => ({ ...row, heard: true }))].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))];
     const known = notices(events), earlier = known.slice(-EARLIER_SHOWN);
     console.log(` 🎮 [session-look] [asked] ${who} rows=${rows.length} heard=${input.heard.length} earlier=${earlier.length}`);
+    asked = true;
     const { reply, model, costUsd } = await runWithUsageContext({ childId }, () => (input.ask ?? askTwice)(lookQuestion({ rows, given, earlier, subjects: [...subjects], ...(openLesson ? { openLesson } : {}) })));
 
     const said = plain(rows.map(row => row.text).join(" ")), before = (id: unknown) => earlier[Number(/^N(\d+)$/.exec(String(id ?? "").trim())?.[1]) - 1];
@@ -184,7 +188,10 @@ export async function lookAtSession(input: { childId: string; sessionId: string;
     console.error(` 🎮 [session-look] [failed] ${who} ms=${Date.now() - started} reason=${reasonOf(error)}`);
     withLedgerChart(childId, "session-look", db => recordFact(db, "session_look.failed", { sessionId, reason: clean(reasonOf(error)) || "unknown" }));
     return undefined;
-  } finally { running.delete(sessionId); }
+  } finally {
+    running.delete(sessionId);
+    if (asked) for (const helper of helpers.values()) try { helper.looked?.(childId, now.toISOString()); } catch (error) { console.error(` 🎮 [session-look] [looked] [failed] ${who} part=${helper.name} reason=${reasonOf(error)}`); }
+  }
 }
 
 /** Sessions where she worked and nobody looked, since the first look ever (the daily check's question). */

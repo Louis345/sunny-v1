@@ -22,6 +22,16 @@ export function lessonHistory(events: readonly Row[], bonusId: string): { answer
   return { answered: rows.length, firstTryRight: rows.filter(row => row.correct === true).length, minutes: Math.round(minutes) };
 }
 
+/** Her work that the observer reads before the next lesson is made, and how long that lesson waits for a look that never comes. */
+const REVIEWED = new Set(["practice_answer", "practice_set_answer", "bonus_finished", "lesson_check_graded", "mastery_test_graded"]);
+export const REVIEW_WAIT_MS = 30 * 60_000;
+/** She worked, and nobody has looked at it yet (2026-12-24: a lesson was made while the observer was still reading, and had to be thrown away). */
+export function reviewOwed(events: readonly Row[], now: Date): boolean {
+  const work = events.filter(row => REVIEWED.has(String(row.type))).at(-1), looked = events.filter(row => row.type === "session_looked").at(-1);
+  if (!work || now.getTime() - Date.parse(at(work)) >= REVIEW_WAIT_MS) return false;
+  return !looked || Date.parse(String(looked.until)) < Date.parse(at(work));
+}
+
 /** The lesson she has open is put away and another is made now. Null when it must stay: she went on with it, never opened it, or two were changed today. */
 export function setLessonAside(state: BonusState, input: { now: Date; lastAnswerAt: string | null; lookedUntil: string; why: string }): BonusState | null {
   const open = openLesson(state), today = input.now.toDateString();
@@ -54,7 +64,11 @@ export function writePlace(childId: string, bonusId: string, place: string, root
 export function lessonEvidence(childId: string, window: { from: string; to: string }, root?: string): LookEvidence {
   const events = readBonusEvents(childId, root), state = readBonusState(childId, root), quoted = (value: unknown) => typeof value === "string" && value ? `"${value}"` : "not saved";
   const mine = events.filter(row => Date.parse(at(row)) >= Date.parse(window.from) && Date.parse(at(row)) <= Date.parse(window.to));
-  const rows = mine.flatMap((row, index): LookRow[] => row.type === "practice_answer" ? [{ at: at(row), text: `tutor lesson ${String(row.bonusId)}: answered ${quoted(row.prompt)} -> ${quoted(row.response)} ${row.correct ? "right" : "wrong"}`, answer: { id: `${String(row.bonusId)}:${at(row)}:${index}`, right: row.correct === true } }]
+  type Asked = { prompt?: unknown; response?: unknown; correct?: unknown };
+  const answered = (row: Row, where: string, asked: Asked, id: string): LookRow => ({ at: at(row), text: `${where}: answered ${quoted(asked.prompt)} -> ${quoted(asked.response)} ${asked.correct ? "right" : "wrong"}`, answer: { id, right: asked.correct === true } });
+  const rows = mine.flatMap((row, index): LookRow[] => row.type === "lesson_check_graded" && Array.isArray(row.answers) ? (row.answers as Asked[]).map((asked, n) => answered(row, `new questions on her own after tutor lesson ${String(row.bonusId)}`, asked, `${String(row.bonusId)}:check:${n}`))
+    : row.type === "practice_set_answer" ? [answered(row, "practice set", row, `set:${at(row)}:${index}`)]
+    : row.type === "practice_answer" ? [{ at: at(row), text: `tutor lesson ${String(row.bonusId)}: answered ${quoted(row.prompt)} -> ${quoted(row.response)} ${row.correct ? "right" : "wrong"}`, answer: { id: `${String(row.bonusId)}:${at(row)}:${index}`, right: row.correct === true } }]
     : row.type === "bonus_started" || row.type === "bonus_opened" ? [{ at: at(row), text: `opened tutor lesson ${String(row.bonusId)}${row.resumed ? " and went on from her saved place" : ""}` }]
     : row.type === "bonus_finished" ? [{ at: at(row), text: `finished tutor lesson ${String(row.bonusId)}` }]
     : row.type === "tutor_door_opened" ? [{ at: at(row), text: "opened the tutor door" }] : []);
