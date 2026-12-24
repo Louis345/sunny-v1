@@ -272,7 +272,7 @@ describe("useDeepgramVideoCallStt", () => {
   it("paused, it sends none of her voice; a short silence closes the open sentence, then nothing at all", async () => {
     const onBargeIn = vi.fn();
     const { result } = renderHook(() => useDeepgramVideoCallStt({ assistantAudioPlaying: false, onFinalTranscript: vi.fn(), onBargeIn }));
-    await act(async () => { await result.current.start({ childName: "Demo", chartChildId: "demo-child" }); await Promise.resolve(); });
+    await act(async () => { await result.current.start({ childName: "Demo" as never, chartChildId: "demo-child" }); await Promise.resolve(); });
     const ws = wsInstances[0]!;
     const audio = () => ws.send.mock.calls.map((call) => JSON.parse(String(call[0]))).filter((message) => message.type === "audio");
     act(() => { processors[0]!.onaudioprocess!(audioEventWithRms(0.2)); });
