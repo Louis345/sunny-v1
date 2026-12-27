@@ -110,12 +110,12 @@ describe("closet and store on her real coins", () => {
     expect(calls.some(call => call.url.startsWith("/api/rewards/wearing/"))).toBe(false);
   });
 
-  it("never sells an item awaiting a grown-up's try-on", async () => {
+  it("sells the ribbon dresses released on 2026-12-27, once her coins reach their price", async () => {
     serve({ coins: 240, ownedRewardIds: [] });
     mount();
     await waitFor(() => expect(screen.getByTestId("coins").textContent).toBe("240"));
     openStore();
-    expect(screen.queryByRole("button", { name: "Mint Ribbon Dress" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Mint Ribbon Dress" })).toBeTruthy();
   });
 
   it("wearing an owned item redraws the board portrait (BUGS.md 2026-11-13 invariant)", async () => {

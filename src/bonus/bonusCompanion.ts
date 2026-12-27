@@ -51,7 +51,9 @@ function momentText(event: Record<string, unknown>): string | null {
   // She already owns the prize and no next one is ready (TUTOR-02): nothing new is promised to her.
   const owned = event.owned === true;
   const noNew = ` She already won ${prize}, and no new prize is ready yet, so nothing new is promised.`;
-  const shown = owned ? `${prize}, which she already won` : `the prize she is practising for (${prize})`;
+  // Until she has seen its curtain show the prize is a surprise, so the greeting is never handed its name (2026-12-27).
+  const surprise = event.moment === "door" && !owned && event.seen !== true;
+  const shown = owned ? `${prize}, which she already won` : surprise ? "a new prize she has not seen yet, a surprise that opening the door reveals (you are not told what it is)" : `the prize she is practising for (${prize})`;
   switch (event.moment) {
     case "door":
       return `[board_event] Her tutor door in the hallway, beside her subject doors, is glowing: ${total > 0 && filled >= total && !owned ? "her challenge is ready, the test that wins the prize. It has a checklist on it" : "a tutor visit is ready. It has a star on it"}. Behind it is ${shown} and a meter with ${filled} of ${total} bars lit.`;

@@ -17,7 +17,7 @@ import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForTod
  * /api/bonus. Off unless the server enables it.
  */
 type Stage = "door" | "curtain" | "check" | "waiting" | "lesson" | "practice";
-export type CompanionMoment = { moment: "door" | "reveal" | "progress" | "bar" | "wrapped" | "unlock" | "passed" | "not-yet"; prize: string; filled: number; total: number; /** She already owns the prize: nothing new is promised. */ owned?: boolean; /** How full her next star is. */ part?: number } | { moment: "check-open" | "check-closed" | "tutor-open" | "tutor-closed" } | { moment: "prize-play"; prize: string };
+export type CompanionMoment = { moment: "door" | "reveal" | "progress" | "bar" | "wrapped" | "unlock" | "passed" | "not-yet"; prize: string; /** She has seen this prize's curtain show; until then its name is a surprise. */ seen?: boolean; filled: number; total: number; /** She already owns the prize: nothing new is promised. */ owned?: boolean; /** How full her next star is. */ part?: number } | { moment: "check-open" | "check-closed" | "tutor-open" | "tutor-closed" } | { moment: "prize-play"; prize: string };
 type DoorMoment = CompanionMoment & { door?: "spelling" };
 
 const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [${action}] ${result}`);
@@ -173,7 +173,7 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
       if (look !== "glowing" || memory.announced) return;
       remember({ announced: true });
       const data = curtainData(next, "reveal");
-      companionNow.current({ moment: "door", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
+      companionNow.current({ moment: "door", prize: data.prizeName, seen: next.showSeen === true, filled: data.filled, total: data.total, ...ownedFact(data) });
     }).catch((error: unknown) => console.error(" 🎮 [bonus-layer] [door] [refresh-failed]", error));
     return () => { cancelled = true; };
   }, [inHallway, key, refresh, remember]);

@@ -35,7 +35,7 @@ describe("bonusBoardEventText", () => {
 
 describe("the tutor door's moments (TUTOR-01)", () => {
   it("tells her the door in her hallway is glowing, not that a star dropped on her board", () => {
-    const text = bonusBoardEventText({ type: "bonus_event", moment: "door", prize: "Chess", filled: 1, total: 3 }) ?? "";
+    const text = bonusBoardEventText({ type: "bonus_event", moment: "door", prize: "Chess", seen: true, filled: 1, total: 3 }) ?? "";
     expect(text).toContain("door");
     expect(text).toContain("Chess");
     expect(text).not.toMatch(/star onto her board/);
@@ -119,4 +119,18 @@ describe("after the test (TUTOR-02 part 2): what her companion is told", () => {
     // Not owned: the promise stays as it was.
     expect(bonusBoardEventText({ type: "bonus_event", moment: "reveal", prize: "Chess", filled: 2, total: 5 })).toMatch(/when she passes it, Chess is hers/);
   });
+});
+
+// 2026-12-27, human-caught: her companion's greeting named the new prize before the curtain that was meant to reveal it.
+// The logs held the whole line, but nothing knew it was a spoiler; the lab only checked that the fact named the prize.
+// Invariant: until she has seen a prize's curtain show, its name reaches no companion.
+it("never tells the companion a prize she has not seen revealed", () => {
+  const at = { type: "bonus_event", moment: "door", prize: "Moon Kite", filled: 0, total: 5 };
+  for (const door of [undefined, "spelling"]) {
+    const unseen = bonusBoardEventText({ ...at, door }) ?? "";
+    expect(unseen).not.toContain("Moon Kite");
+    expect(unseen).toContain("a surprise");
+    expect(bonusBoardEventText({ ...at, door, seen: true })).toContain("Moon Kite");
+  }
+  expect(bonusBoardEventText({ ...at, moment: "reveal" })).toContain("Moon Kite");
 });

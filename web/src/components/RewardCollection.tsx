@@ -8,6 +8,8 @@ const SECTIONS: Array<{ key: string; kind: RewardItem["kind"] | "season"; title:
   { key: "game", kind: "game", title: "8-bit games", holds: entry => !entry.item.season && entry.item.kind === "game" },
   { key: "outfit", kind: "outfit", title: "Outfits", holds: entry => !entry.item.season && entry.item.kind === "outfit" },
 ];
+/** A tutor prize is a surprise until its own curtain opens (2026-12-27). */
+const hidden = (item: RewardItem, owned: boolean) => !owned && item.prize === true;
 const percent = (chance: number) => `${(Math.round(chance * 1000) / 10).toString()}%`;
 
 /** Everything she can earn (owner, 2026-11-07): owned in colour with Play or Wear, the rest greyed out with the
@@ -31,10 +33,10 @@ export function RewardCollection({ ownedIds, onUse, kinds, nowIso }: {
           <div className="reward-collection__grid">
             {entries.filter(section.holds).map(({ item, owned, bestChest, bestChance }) => (
               <div key={item.id} className="reward-tile" data-testid={`reward-tile-${item.id}`} data-rarity={item.rarity} data-locked={owned ? "false" : "true"}>
-                <span className="reward-tile__icon" aria-hidden="true">{item.icon}</span>
+                <span className="reward-tile__icon" aria-hidden="true">{hidden(item, owned) ? "❓" : item.icon}</span>
                 {owned ? null : <span className="reward-tile__lock" aria-hidden="true">{bestChance ? "🎁" : "🔒"}</span>}
                 <span className="reward-tile__rarity">{RARITY_NAME[item.rarity]}</span>
-                <span className="reward-tile__name">{item.name}</span>
+                <span className="reward-tile__name">{hidden(item, owned) ? "Surprise" : item.name}</span>
                 {owned ? (
                   <button type="button" className="reward-tile__use" onClick={() => onUse?.(item)}>{item.kind === "game" ? "Play" : "Wear"}</button>
                 ) : (

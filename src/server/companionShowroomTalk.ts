@@ -323,8 +323,8 @@ export function ownedCallGames(ownedRewardIds: readonly string[] | undefined): A
 
 /** The games she has not won and where each comes from, so her companion can answer "why can't I play it?" (owner, 2026-12-27). */
 function gamesToWin(ownedRewardIds: readonly string[] | undefined): string {
-  const left = REWARD_CATALOG.filter((item) => item.kind === "game" && !ownedRewardIds?.includes(item.id)), names = (prize: boolean) => left.filter((item) => Boolean(item.prize) === prize).map((item) => item.name).join(", ");
-  const from = [names(false) && `${names(false)} (each can be in the treasure chest after a finished stop)`, names(true) && `${names(true)} (a prize behind a tutor door)`].filter(Boolean);
+  const left = REWARD_CATALOG.filter((item) => item.kind === "game" && !ownedRewardIds?.includes(item.id)), names = left.filter((item) => !item.prize).map((item) => item.name).join(", ");
+  const from = [names && `${names} (each can be in the treasure chest after a finished stop)`, left.some((item) => item.prize) && "surprise prize games behind her tutor doors (what they are is not told to you)"].filter(Boolean);
   return from.length ? ` Not won yet, so they cannot be opened: ${from.join("; ")}.` : "";
 }
 

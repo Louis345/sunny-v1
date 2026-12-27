@@ -30,6 +30,8 @@ describe("her companion opens a game she owns", () => {
 it("tells the companion which games are still to be won and where they come from", () => {
   const said = (owned?: string[]) => getShowroomCompanionActivityTools(owned)[0]!.input_schema.properties.activityId.description;
   expect(said(["game:asteroid"])).toContain("Not won yet, so they cannot be opened: Space Frogger, Space Invaders (each can be in the treasure chest after a finished stop)");
-  expect(said(["game:asteroid"])).toContain("Air Hockey (a prize behind a tutor door)");
+  // Same day: a prize game is a surprise until its curtain opens, so its name is never here.
+  for (const prize of ["Chess", "Sea Battle", "Air Hockey"]) expect(said(["game:asteroid"])).not.toContain(prize);
+  expect(said(["game:asteroid"])).toContain("surprise prize games behind her tutor doors");
   expect(said(["game:asteroid", "game:space-frogger", "game:space-invaders", "game:chess", "game:sea-battle", "game:air-hockey"])).not.toContain("Not won yet");
 });

@@ -28,3 +28,11 @@ it("lets her play a game or wear an outfit she owns", () => {
 
 // The closet's invariants that lived here (a dimmed owned item shows who can wear it; a dress in its real colour) moved
 // to ClosetStore.test.tsx with the closet (wardrobe PR 2, 2026-12-07).
+
+// 2026-12-27: the games screen listed the tutor's next prizes by name and picture before their curtain had opened.
+it("keeps a prize game she has not won a surprise", () => {
+  render(<RewardCollection ownedIds={["game:chess"]} kinds={["game"]} />);
+  expect(screen.getByText("Chess")).toBeTruthy();
+  for (const name of ["Sea Battle", "Air Hockey", "🏒"]) expect(screen.queryByText(name)).toBeNull();
+  expect(screen.getAllByText("Surprise").length).toBeGreaterThan(0);
+});
