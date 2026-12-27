@@ -72,9 +72,10 @@ describe("loot drops often enough to hook her", () => {
     expect(itemChance("rare")).toBeCloseTo(1 / 2, 1);
     expect(itemChance("epic")).toBeCloseTo(3 / 4, 1);
   });
-  it("keeps dresses rare: only epic and legendary chests can drop one", () => {
+  // Owner, 2026-12-27: ordinary chests had run dry for both children, so everyday dresses drop there; the grand ones do not.
+  it("drops everyday dresses in ordinary chests and keeps the grand ones for epic and legendary", () => {
     const dresses = (chest: "common" | "rare") => eligibleDrops(chest, [], NOW).filter(item => item.name.includes("Dress"));
-    expect(dresses("common")).toEqual([]);
-    expect(dresses("rare")).toEqual([]);
+    expect(dresses("common").length).toBeGreaterThan(0);
+    expect([...dresses("common"), ...dresses("rare")].filter(item => item.rarity === "epic" || item.rarity === "legendary")).toEqual([]);
   });
 });
