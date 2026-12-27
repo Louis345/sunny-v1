@@ -1,5 +1,6 @@
 import { grantBossDrop, grantNodeChest, nodeChestKind } from "../engine/companionCareEngine";
 import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
+import { watchRewardStock } from "../engine/sunnyHealth";
 import { getChildChart } from "../profiles/childChart";
 import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
 import type { BossDrop, NodeChest } from "../shared/companionCareTypes";
@@ -43,6 +44,7 @@ export function awardNodeChestOnCompletion(cycle: LearningCycleRecordV2, nodeId:
     if (opened.granted) {
       saveCompanionCarePlan(chart, opened.plan);
       mirrorCompanionCareToLearningProfile(chart, opened.plan);
+      void watchRewardStock(opened.plan);
     }
     console.log(` 🎮 [learning-cycle-route] [node-chest] [${opened.granted ? "granted" : "shown-again"}] child=${cycle.childId} node=${nodeId} kind=${opened.chest.kind} rarity=${opened.chest.rarity} coins=${opened.chest.coins} bonus=${opened.chest.bonus ? (opened.chest.bonus.kind === "item" ? opened.chest.bonus.itemId : `${opened.chest.bonus.minutes}min`) : "none"}`);
     return { chest: opened.chest, balance: opened.plan.economy.coins };
