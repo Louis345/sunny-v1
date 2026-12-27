@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BonusRecord, BonusState } from "./bonusPhase";
-import { answerSet, loopBars, METER_BARS, openSet, practiceOf, prizeMeter, testWait, type FinishedSet } from "./practiceLoop";
+import { answerSet, mathStars, METER_BARS, openSet, practiceOf, prizeMeter, testWait, type FinishedSet } from "./practiceLoop";
 import { bonusBoardEventText } from "./bonusCompanion";
 
 /**
@@ -49,7 +49,7 @@ describe("right answers fill her next star and stay there", () => {
       if (i < 9) expect(meter(state)).toMatchObject({ filled: 0, part: 0.86 }); // never drawn full before it is lit
     }
     expect(last).toMatchObject({ finished: true, lit: true });
-    expect(loopBars(state, now).filled).toBe(1);
+    expect(mathStars(state, now).filled).toBe(1);
     expect(meter(state)).not.toHaveProperty("part");
   });
 });

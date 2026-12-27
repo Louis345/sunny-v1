@@ -558,6 +558,8 @@ What she does alone never looks like a lesson. A test, behind the door or on a b
 
 Why the sheet: a child finished a lesson and its test, asked for her test, and left the words after it three times without an answer (2026-12-24). A person saw it because she said so. The log showed the door opening but never that she left; the lab checked that every step played, never whether a child could tell a test from a lesson.
 
+One rule for stars, for every tutor door (2026-12-27, `src/bonus/doorStars.ts`): a door says what she earned and when, and the shared rule decides the rest: one star a day at most, nothing piles up for tomorrow, the light goes off once today's star is lit, five stars open the challenge on a later day. A new door gets the rule and its checks by joining the list of doors. A check that is due still opens. Why: the rule was first written for one door, the other kept its own, and a child went on for star after star until she was worn out, because that door stayed lit and every set paid. A person saw it; the log showed each door keeping its own rule, and no test ran one rule on every door. `doorStars.test.ts` now does.
+
 Why one star a day: a child rushed for the prize (2026-12-24). A lesson paid a whole star whatever she got right, and one sitting could light all five. A person saw it; the log showed only that the stars lit, and the tests agreed with the rule. Spacing practice over days is what makes it last, so the prize is spaced and the practice stays open. Measured: words kept on later days, and visits with the light off. Look again after 30 days.
 
 Why: a lesson made for one lasting mistake waited weeks for the next homework board, and words she had missed came back only when a new list happened to hold them.

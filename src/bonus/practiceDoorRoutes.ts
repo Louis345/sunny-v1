@@ -13,6 +13,7 @@ import { doorPrize, type PrizeId } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, readBonusEvents, readBonusState, writeBonusState } from "./bonusStore";
 import { CLASSROOM_BROKEN_PAGE, classroomPage } from "./classroomLesson";
 import { leftRow, MAX_PLACE, pageWithPlace, readPlace, writePlace } from "./lessonWatch";
+import { tomorrow } from "./doorStars";
 import { DOOR_SUBJECTS, doorMeter, nextVisit, wordsDue, type DoorSubject, type OpenVisit, type Tried, type Visit } from "./practiceDoor";
 
 /**
@@ -85,8 +86,8 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
   at("get", "", (childId, subject, _req, res) => {
     const { chart, visit, meter, words, any, door } = look(childId, subject), again = visit ? undefined : againOf(subject, chart, door), prize = any ? prizeOf(childId, subject) : null;
     if (!prize) return res.json({ enabled: false });
-    const today = familyDay(deps.now()), now = deps.now(), tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
-    const nextAt = meter.earned || meter.wrapped || (words.nextOn && words.nextOn <= familyDay(tomorrow)) ? tomorrow : undefined;
+    const today = familyDay(deps.now()), next = tomorrow(deps.now());
+    const nextAt = meter.earned || meter.wrapped || (words.nextOn && words.nextOn <= familyDay(next)) ? next : undefined;
     const opens = visit?.id ?? again?.id, lesson = opens ? { bonusId: opens, lessonUrl: `/api/bonus/${encodeURIComponent(childId)}/door/${subject}/lesson/${opens}`, kind: "classroom" as const } : null;
     log("view", childId, `subject=${subject} day=${today} next=${visit?.kind ?? (again ? "again" : "none")} light=${visit ? "on" : "off"} today=${meter.earned ? "earned" : "open"} stars=${meter.filled}/${meter.total} due=${words.due.length} kept=${words.kept.length}`);
     return res.json({ enabled: true, phase: visit ? "ready" : "waiting", everyVisit: true, readyLesson: lesson, ...(visit ? { visit: visit.kind } : {}), ...(again ? { again: true } : {}), ...(meter.earned ? { earnedToday: true } : {}), ...(visit?.kind === "challenge" ? { challenge: true } : {}),

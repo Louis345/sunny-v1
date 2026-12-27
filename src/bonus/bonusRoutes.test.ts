@@ -134,7 +134,7 @@ describe("bonus routes", () => {
     const { get, post, deps } = ctx;
     await answerDay0(post, get);
     await playLessons(get, post, 3);
-    expect((await settle(get)).body).toMatchObject({ phase: "complete", practice: true, meter: { filled: 3, total: 5, unlocked: false }, door: { state: "glowing" } });
+    expect((await settle(get)).body).toMatchObject({ phase: "complete", practice: true, meter: { filled: 3, total: 5, unlocked: false } });
     expect(deps.deliver).toHaveBeenCalledTimes(3); // no lesson beyond the tutor's plan
     await fillMeter(ctx);
     const end = await get("/api/bonus/demo-child");

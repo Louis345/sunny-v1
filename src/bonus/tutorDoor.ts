@@ -3,7 +3,7 @@ import {
   type BlindCheckItem, type BlindCheckSkill, type CheckpointId, type MasteryCheckpoint,
 } from "./blindCheck";
 import { bonusSkills, runCheckpoint, runId, withLessonsSetAside, type BonusPhase, type BonusState, type CheckRecord, type SkillPick, type TutorLoop } from "./bonusPhase";
-import { localDay, loopBars } from "./practiceLoop";
+import { localDay, mathStars } from "./practiceLoop";
 import { startRetention } from "./retention";
 import { proofRows } from "./classroomLesson";
 import { renderProofScoreboard, type LessonProof } from "./classroomProof";
@@ -165,7 +165,7 @@ export function closeLoop(state: BonusState, record: CheckRecord, now: Date): { 
   const skills = bonusSkills(state);
   if (!skills) throw new Error("tutor_door_no_skill_to_close");
   const run = runId(state);
-  const { fullAt } = loopBars(state, now);
+  const { fullAt } = mathStars(state, now);
   const startedAt = cycle?.startedAt ?? state.practice?.sets[0]?.finishedAt ?? now.toISOString();
   const score = recordScore(state, record);
   const outcome = masteryPassed(score) ? "passed" as const : "not-yet" as const;

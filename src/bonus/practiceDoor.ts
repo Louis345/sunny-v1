@@ -2,7 +2,7 @@ import type { ChartEvent } from "../chart/eventTypes";
 import { nextStop, treatments, type CheckSet } from "../engine/fixItRecord";
 import { familyDay } from "../utils/familyCalendar";
 import { BAR_RIGHT } from "./bonusPhase";
-import { METER_BARS } from "./practiceLoop";
+import { doorStars, type DoorStars, type Earned } from "./doorStars";
 
 /**
  * A subject's own tutor door (contract 85, owner 2026-12-24: "each domain gets its own independent tutor door"). Pure:
@@ -57,11 +57,10 @@ const challenges = (facts: Facts) => facts.events.filter((row) => row.type === "
 
 /** Owner, 2026-12-24: the prize is spaced out, so a star is lit by right answers and only one a day. Before this moment a finished lesson was a star and there was no daily end; those stars stay hers. */
 const ONE_A_DAY_FROM = "2026-12-24T19:00:00.000Z";
-const whole = (stars: number) => Math.floor(stars + 1e-6);
 
 /** Her stars since her last challenge: seven words she got right, or every new question of one lesson's test. earned: today's star is lit, so the door's light is off. */
-export function doorMeter(facts: Facts): { filled: number; total: number; part: number; earned: boolean; wrapped: boolean; ready: boolean } {
-  const since = String(challenges(facts).at(-1)?.at ?? ""), credits: { at: string; credit: number }[] = [];
+export function doorMeter(facts: Facts): DoorStars {
+  const since = String(challenges(facts).at(-1)?.at ?? ""), credits: Earned[] = [];
   for (const row of facts.events) if (row.type === "practice_set_answer" && row.skill === facts.subject && row.correct === true && row.challenge !== true) credits.push({ at: String(row.at), credit: 1 / BAR_RIGHT });
   const lessons = new Map(treatments(facts.chart, facts.subject).map((row) => [row.lessonId, row])), done = new Map<string, number>();
   for (const event of facts.chart) {
@@ -73,14 +72,7 @@ export function doorMeter(facts: Facts): { filled: number; total: number; part: 
     done.set(lesson.lessonId, count);
     if (count === lesson.sets.right_after.of) credits.push({ at: event.occurred_at, credit: 1 });
   }
-  let sum = 0, day = "", next = 1, fullOn = "";
-  for (const row of credits.filter((credit) => credit.at > since).sort((a, b) => a.at.localeCompare(b.at))) {
-    if (familyDay(row.at) !== day) { day = familyDay(row.at); next = whole(sum) + 1; }
-    sum = row.at >= ONE_A_DAY_FROM ? Math.max(sum, Math.min(sum + row.credit, next)) : sum + row.credit;
-    if (!fullOn && whole(sum) >= METER_BARS) fullOn = day;
-  }
-  const filled = Math.min(METER_BARS, whole(sum));
-  return { filled, total: METER_BARS, part: filled < METER_BARS ? Math.round(Math.max(0, sum - filled) * 100) / 100 : 0, earned: day === facts.today && whole(sum) >= next, wrapped: Boolean(fullOn) && fullOn >= facts.today, ready: Boolean(fullOn) && fullOn < facts.today };
+  return doorStars(credits.filter((credit) => credit.at > since), facts.today, { oneADayFrom: ONE_A_DAY_FROM });
 }
 
 /** What a tap on the door opens now, or nothing once today's star is lit: a challenge she left, her challenge, the waiting lesson or its later check, words she left, the words that are due. */

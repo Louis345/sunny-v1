@@ -244,7 +244,7 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
   // five stars a tap on it shows her the road (her marker on the moon), so she sees why, and nothing else opens.
   const tapDoor = useCallback(async () => {
     const asleep = tutorDoorLook(view, done) !== "glowing";
-    const again = Boolean(view?.again && lessonOf(view));
+    const again = Boolean(view?.again && (lessonOf(view) || view.practice));
     if (asleep && !again && !doneForToday(view)) { log("door", "[sleeping-tap]"); return; }
     if (claim.current) {
       log("door", `[tap-refused] ${claim.current} door first`);
@@ -261,7 +261,7 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
     if (!next) { release(); return; }
     if (!inHallwayNow.current) { log("door", "[tap-ignored-off-hallway]"); release(); return; } // a subject door opened while the tap loaded
     // The light is off and she wants to play it again: straight in, no stage, so no prize is dangled in front of her.
-    if (next.again && lessonOf(next)) { setStage("lesson"); return; }
+    if (next.again && (lessonOf(next) || next.practice)) { setStage(lessonOf(next) ? "lesson" : "practice"); return; }
     // The big curtain show plays once per prize (the server remembers); after that the stage appears at once with her bars.
     const bigShow = !next.showSeen;
     const data = curtainData(next, "reveal", !bigShow);
@@ -312,6 +312,7 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
   const finishSet = useCallback(async (result: SetResult) => {
     const next = (await refresh()) ?? view;
     if (!hold()) return;
+    if (view?.again) { log("practice", "extra set finished; no star"); toDoor(); return; }
     if (next) {
       const data = { ...curtainData({ ...next, meter: result.meter }, result.lit ? "progress" : "reveal", true), home: true };
       log("practice", `[set-finished] bar=${result.lit ? "lit" : "none"} meter=${data.filled}/${data.total} wrapped=${data.wrapped}`);
@@ -381,7 +382,7 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
     : stage === "waiting" ? { stage: "waiting" }
     : stage === "lesson" && testSheet ? { stage: "score_sheet" }
     : stage === "lesson" && lesson ? { stage: "lesson", ...(view.again ? { again: true as const } : {}), ...(lessonLine ? { question: lessonLine } : {}) }
-    : stage === "practice" ? { stage: "practice", ...(question ?? {}) }
+    : stage === "practice" ? { stage: "practice", ...(view.again ? { again: true as const } : {}), ...(question ?? {}) }
     : inHallway && stage === "door" && look ? { stage: "door", door: look, ...(look === "sleeping" && view.again ? { light: view.earnedToday ? "earned" as const : "nothing-new" as const } : {}) } : null;
   const shownKey = JSON.stringify(shown && subject ? { ...shown, subject } : shown);
   // Nothing of her visit is drawn (the bonus turned off, or its check or lesson is gone): the visit is over. A moment's

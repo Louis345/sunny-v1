@@ -41,7 +41,7 @@ export function handleBonusGameEvent(s: { bonusMomentsNoticed?: Set<string>; cha
 /** Which of her tutor doors it is, as a fact (contract 85): the first one keeps its plain name. */
 export function bonusBoardEventText(event: Record<string, unknown>): string | null {
   const text = momentText(event);
-  return event.door === "spelling" && text ? text.replace(" Her tutor door stays open for more practice.", " This door gives at most one star a day; once today's is lit its light goes off until tomorrow, and she can still open it to practise.").replace("a finished tutor lesson lights one", "one star a day is the most").replace(/tutor door/g, "spelling tutor door").replace(/ on the skill her tutor taught/g, " on words she had missed before").replace(/ on the skill(?: her tutor is teaching)?/g, " on words she had missed before") : text;
+  return event.door === "spelling" && text ? text.replace(/tutor door/g, "spelling tutor door").replace(/ on the skill her tutor taught/g, " on words she had missed before").replace(/ on the skill(?: her tutor is teaching)?/g, " on words she had missed before") : text;
 }
 
 function momentText(event: Record<string, unknown>): string | null {
@@ -58,11 +58,11 @@ function momentText(event: Record<string, unknown>): string | null {
     case "door":
       return `[board_event] Her tutor door in the hallway, beside her subject doors, is glowing: ${total > 0 && filled >= total && !owned ? "her challenge is ready, the test that wins the prize. It has a checklist on it" : "a tutor visit is ready. It has a star on it"}. Behind it is ${shown} and a meter with ${filled} of ${total} bars lit.`;
     case "reveal":
-      return `[board_event] She opened her tutor door. Curtains opened on a stage and showed ${shown}. Under it is a meter with ${total} bars, ${filled} of ${total} lit. Her right answers in a practice set fill the next bar and stay there; a finished tutor lesson lights one. A full meter opens a short test on the skill on a later day${owned ? `.${noNew}` : `, and when she passes it, ${prize} is hers.`}`;
+      return `[board_event] She opened her tutor door. Curtains opened on a stage and showed ${shown}. Under it is a meter with ${total} bars, ${filled} of ${total} lit. Her right answers in a practice set fill the next bar and stay there; so does a finished tutor lesson, and one star a day is the most. A full meter opens a short test on the skill on a later day${owned ? `.${noNew}` : `, and when she passes it, ${prize} is hers.`}`;
     case "progress":
       return `[board_event] She opened her tutor door. The stage shows ${prize} and her meter: ${filled} of ${total} bars lit.${Number(event.part) > 0 ? " The next bar is partly filled by right answers she already gave, and it stays filled." : ""}${owned ? noNew : ""}`;
     case "bar":
-      return `[board_event] She just finished a practice set or a tutor lesson and one more bar lit up: ${filled} of ${total}${owned ? "" : ` toward ${prize}`}. Her tutor door stays open for more practice.${owned ? noNew : ""}`;
+      return `[board_event] She just finished a practice set or a tutor lesson and one more bar lit up: ${filled} of ${total}${owned ? "" : ` toward ${prize}`}. This door gives at most one star a day; once today's is lit its light goes off until tomorrow, and she can still open it to practise.${owned ? noNew : ""}`;
     case "wrapped":
       return `[board_event] All ${total} bars of her meter are lit. On the stage ${prize} is wrapped up with a sleeping moon on it: it is not hers yet. She is done for today: more practice cannot bring it closer, and her tutor door sleeps. Tomorrow the door opens her challenge, a test on the skill, and passing it is what wins ${prize}.`;
     case "unlock":

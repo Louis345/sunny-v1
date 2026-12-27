@@ -9,7 +9,7 @@ import { BLIND_CHECK_SKILLS, factKey, generateFreshCheck, practiceDraft, type Bl
 import { bonusPhase, bonusSkills, runCheckpoint, type BonusState, type CheckRecord } from "./bonusPhase";
 import { readBonusEvents, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
 import { checkItems, missedPrompts, tutorMenu, withPick } from "./tutorDoor";
-import { loopBars, openSet, SET_SIZE, testWait } from "./practiceLoop";
+import { mathStars, openSet, SET_SIZE, testWait } from "./practiceLoop";
 import { REVIEW_SIZE, reviewDue, startRetention, upgradeBonusState, type SkillRetention } from "./retention";
 
 /**
@@ -111,7 +111,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     const loop = async (childId: string, right: boolean) => {
       const before = await view(childId);
       if (before.readyLesson) await post(`/api/bonus/${childId}/finish`, { bonusId: before.readyLesson.bonusId, right: 1, total: 1 });
-      for (let n = 0; n < 6 && (await view(childId)).meter.filled < 5; n++) await playSet(childId);
+      for (let n = 0; n < 12 && (await view(childId)).meter.filled < 5; n++) (await view(childId)).earnedToday ? clock.now = new Date(clock.now.getTime() + DAY) : await playSet(childId); // one star a day
       clock.now = new Date(clock.now.getTime() + DAY);
       const due = await view(childId);
       expect(due).toMatchObject({ phase: "check", kind: "mastery" });
@@ -353,8 +353,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(s.loops!.map((row) => `${row.runId}:${row.loop}:${row.outcome}`)).toEqual(["r1:1:not-yet", "r1:2:not-yet", "r1:3:not-yet"]);
     expect(s.retention ?? []).toEqual([]);
     await ctx.take("child-a", next);
-    for (let n = 1; n <= 5; n++) expect(await ctx.playSet("child-a")).toMatchObject({ lit: true, meter: { filled: n } }); // 5 of 5 by practice alone
-    ctx.clock.now = new Date(ctx.clock.now.getTime() + DAY);
+    for (let n = 1; n <= 5; n++) { expect(await ctx.playSet("child-a")).toMatchObject({ lit: true, meter: { filled: n } }); ctx.clock.now = new Date(ctx.clock.now.getTime() + DAY); } // 5 of 5 by practice alone, a star a day
     expect(await ctx.view("child-a")).toMatchObject({ phase: "check", kind: "mastery", checkpoint: "mastery-1@r2", skill: "elapsed-time" });
     expect(ctx.alertParent).toHaveBeenCalledTimes(1);
   });
@@ -573,15 +572,15 @@ describe("after the test: the rules on their own (pure)", () => {
     const sets = (n: number) => Array.from({ length: n }, (_, i) => ({ setId: `s${i + 1}`, skill: "rounding" as const, finishedAt: day(0).toISOString(), right: 10, total: 10, lit: true, last: { itemId: "x", correct: true } }));
     const practice = { started: 5, sets: sets(5), open: null, carry: [], prompts: {}, reused: 0 };
     const notYet = { skill: "rounding" as const, control: "three-digit-subtraction" as const, loop: 1, why: "", startedAt: "", endedAt: "", outcome: "not-yet" as const, test: { checkpoint: "mastery-1" as const, right: 1, total: 10, nearRight: 1, nearTotal: 6, farRight: 0, farTotal: 4 }, bets: [], items: [] };
-    expect(loopBars({ ...fresh("child-a"), practice }).filled).toBe(5);
-    expect(loopBars({ ...fresh("child-a"), practice, loops: [notYet] }).filled).toBe(4);
+    expect(mathStars({ ...fresh("child-a"), practice }).filled).toBe(5);
+    expect(mathStars({ ...fresh("child-a"), practice, loops: [notYet] }).filled).toBe(4);
     expect(testWait({ ...fresh("child-a"), practice, loops: [notYet] }, day(3))).toBeNull();
     // The same history, but she is now on a fresh skill in run 2.
-    expect(loopBars({ ...inRunTwo("child-a", []), practice, loops: [notYet, notYet, notYet] }).filled).toBe(5);
+    expect(mathStars({ ...inRunTwo("child-a", []), practice, loops: [notYet, notYet, notYet] }).filled).toBe(5);
     // A lesson she opened on an earlier day and could not finish (a broken page) no longer holds the bar.
     const broken = { ...fresh("child-a"), practice, loops: [notYet], bonuses: [{ bonusId: "b1", builtAt: day(0).toISOString(), startedAt: day(0).toISOString(), finishedAt: null, costUsd: 1 }] };
-    expect(loopBars(broken, day(0)).filled).toBe(4);
-    expect(loopBars(broken, day(1)).filled).toBe(5);
+    expect(mathStars(broken, day(0)).filled).toBe(4);
+    expect(mathStars(broken, day(1)).filled).toBe(5);
   });
 
   it("a question she missed on a test never comes back, even when the skill has no new facts left; same-fact reuse is counted on its own", () => {

@@ -10,7 +10,7 @@ import { bonusPhase, type BonusState, type CheckRecord } from "./bonusPhase";
 import { bonusDir, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
 import { startRetention } from "./retention";
 import { checkItems, masteryCheckpoint } from "./tutorDoor";
-import { BAR_RIGHT, loopBars, METER_BARS, SET_SIZE, testWait } from "./practiceLoop";
+import { BAR_RIGHT, mathStars, METER_BARS, SET_SIZE, testWait } from "./practiceLoop";
 
 /**
  * TUTOR-02 part 1 (docs/tickets/session-2026-12-19/TUTOR-02-practice-as-much-as-she-wants.md): the door stays open for
@@ -124,7 +124,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
       expect(done).toMatchObject({ finished: true, lit: n === 3, meter: { filled: n === 3 ? 2 : 1, total: 5, unlocked: false } }); // the lesson's bar, then the 8 right of 40
     }
     expect(ctx.state("child-a").practice!.sets.map((row) => row.lit)).toEqual([false, false, false, true]);
-    expect(loopBars(ctx.state("child-a")).filled).toBe(2);
+    expect(mathStars(ctx.state("child-a")).filled).toBe(2);
     ctx.clock.now = new Date(NEXT_MORNING);
     expect((await ctx.view("child-a")).kind).toBeUndefined(); // no test the next day
   });
@@ -223,7 +223,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
   it("sets saved before the rule that were low count only their right answers, whatever they were marked", () => {
     const low = (n: number) => ({ setId: `s${n}`, skill: "rounding" as const, finishedAt: `2026-12-19T2${n}:00:00.000Z`, right: 2, total: 10, lit: true, last: { itemId: "x", correct: false } });
     const state: BonusState = { ...planDone("child-a"), practice: { started: 4, sets: [low(1), low(2), low(3), low(4)], open: null, carry: [], prompts: {}, reused: 0 } } as BonusState;
-    expect(loopBars(state).filled).toBe(2); // the lesson's bar, and one for 8 right of 40
+    expect(mathStars(state).filled).toBe(2); // the lesson's bar, and one for 8 right of 40
     expect(testWait(state, new Date(NEXT_MORNING))).not.toBe("open");
   });
 
@@ -507,9 +507,9 @@ describe("the meter and the clocks (pure)", () => {
 
   it("always has 5 bars: finished sets plus finished lessons of the current loop, and never more than 5", () => {
     expect(METER_BARS).toBe(5);
-    expect(loopBars(childB())).toMatchObject({ filled: 0, total: 5, fullAt: null });
+    expect(mathStars(childB())).toMatchObject({ filled: 0, total: 5, fullAt: null });
     const seven = withSets(Array.from({ length: 7 }, (_, i) => `2026-12-19T1${i}:00:00.000Z`));
-    expect(loopBars(seven)).toMatchObject({ filled: 5, total: 5, fullAt: "2026-12-19T14:00:00.000Z" });
+    expect(mathStars(seven)).toMatchObject({ filled: 5, total: 5, fullAt: "2026-12-19T14:00:00.000Z" });
   });
 
   it("the test waits for a later local day than the one the meter filled", () => {

@@ -2,6 +2,7 @@ import { BLIND_CHECKPOINTS, generateBlindCheck, gradeBlindAnswer, practiceDraft,
 import { bonusSkills, openLesson, prizeLocked, runCheckpoint, runId, taken, type BonusRecord, type BonusState, BAR_RIGHT, setLightsBar } from "./bonusPhase";
 export { BAR_RIGHT };
 import { REVIEW_PLACES, REVIEW_TYPES, retentionDue, reviewDue, settleReview, type ReviewRow } from "./retention";
+import { ALMOST, doorStars, METER_BARS, type DoorStars, type Earned } from "./doorStars";
 import { lessonCheckOpen } from "./classroomLesson";
 import { checkPrompts, currentLoop, missedPrompts, notYets } from "./tutorDoor";
 
@@ -15,7 +16,9 @@ import { checkPrompts, currentLoop, missedPrompts, notYets } from "./tutorDoor";
  * After a not-yet, practice lights only 4 of the 5 bars: one waits for a finished lesson (lessonOwed). When a passed
  * skill's review is due, 3 of a set's 10 questions are on that skill (retention.ts).
  */
-export const METER_BARS = 5;
+export { METER_BARS };
+/** The math door has had one star a day from this moment (contract 85); stars lit before stay. */
+const ONE_A_DAY_FROM = "2026-12-27T23:30:00.000Z";
 export const SET_SIZE = 10;
 /** A set's question types in order: drill (slots 0-5) with the word problems (6-9) mixed in. */
 const SLOT_ORDER = [0, 1, 6, 2, 3, 7, 4, 8, 5, 9];
@@ -77,53 +80,34 @@ export function lessonOwed(state: BonusState, now?: Date): boolean {
   return !(left && now && localDay(new Date(left)) < localDay(now));
 }
 
-/** What fills a bar: 7 right in practice, on her own. In a lesson she is being helped, so a right answer there counts a third, and never a whole bar. */
-const SOLO = 3, HELPED = 1;
-// Asked for when used: this file and bonusPhase.ts load each other, so at load time BAR_RIGHT may not be there yet.
-const bar = () => BAR_RIGHT * SOLO, almost = () => bar() - SOLO;
-const lessonCredit = (row: BonusRecord) => Math.min(almost(), (row.right ?? 0) * HELPED);
+/** A star is 7 right in practice, on her own. In a lesson she is being helped, so a right answer there counts a third, and never a whole star. */
+const alone = (right: number) => right / BAR_RIGHT;
+const helped = (row: BonusRecord) => Math.min(ALMOST, alone(row.right ?? 0) / 3);
 
-/**
- * The bars her practice lit, in order, and what is left toward the next. A low set adds its right answers; the set that
- * makes up a whole bar lights it. A lesson that was put away keeps what she earned in it, from that day on.
- */
-function earned(state: BonusState): { lit: string[]; left: number } {
-  const lit: string[] = [];
-  let left = 0;
+/** What she earned in this loop: each practice set, each finished lesson, and what she had right in a lesson that was put away. */
+function earned(state: BonusState): Earned[] {
   const away = state.cycle ? state.bonuses.filter((row) => row.setAsideAt && !row.finishedAt && row.builtAt >= state.cycle!.startedAt) : [];
-  const steps = [...practiceOf(state).sets.filter((row) => !row.reviewOnly).map((row) => ({ at: row.finishedAt, row })), ...away.map((row) => ({ at: row.setAsideAt!, credit: lessonCredit(row) }))]
-    .sort((a, b) => a.at.localeCompare(b.at));
-  for (const step of steps) {
-    if ("credit" in step) { left += step.credit; continue; }
-    if (setLightsBar(step.row)) { if (step.row.lit) lit.push(step.at); continue; }
-    left += (step.row.overall ?? step.row).right * SOLO;
-    if (left >= bar()) { lit.push(step.at); left -= bar(); }
-  }
-  return { lit, left };
+  return [
+    ...practiceOf(state).sets.filter((row) => !row.reviewOnly).map((row) => ({ at: row.finishedAt, credit: setLightsBar(row) ? Number(row.lit) : alone((row.overall ?? row).right) })),
+    ...(state.cycle?.finished ?? []).map((row) => ({ at: row.finishedAt, credit: 1, lesson: true })),
+    ...away.map((row) => ({ at: row.setAsideAt!, credit: helped(row), helped: true })),
+  ];
 }
 
-/** How full her next bar is, 0 to just under 1: it is drawn full only once it is lit. While the last bar waits for a lesson, only the lesson fills it. */
-function nextBarPart(state: BonusState, now: Date, filled: number): number {
-  if (filled >= METER_BARS) return 0;
+/** Her stars behind the math door, by the one rule every door has (doorStars.ts). */
+export function mathStars(state: BonusState, now = new Date()): DoorStars {
+  const skills = bonusSkills(state);
+  return doorStars(earned(state), now, { oneADayFrom: ONE_A_DAY_FROM, lastNeedsLesson: Boolean(skills && notYets(state, skills.taught)) && (lessonOwed(state, now) || Boolean(state.cycle?.finished.length)) });
+}
+
+/** How full her next star is drawn: what she has, and what she has right in the set or lesson that is open. Never drawn full before it is lit. */
+function nextStarPart(state: BonusState, now: Date, stars: DoorStars): number {
   const lesson = openLesson(state), open = practiceOf(state).open;
-  const inLesson = lesson ? lessonCredit(lesson) : 0;
-  const inPractice = lessonOwed(state, now) && filled === METER_BARS - 1 ? 0 : earned(state).left + (open && !open.reviewOnly ? open.answers.filter((row) => row.correct).length * SOLO : 0);
-  return Math.round(Math.min(almost(), inLesson + inPractice) / bar() * 100) / 100;
+  if (stars.filled >= METER_BARS || stars.earned) return stars.part;
+  const waits = lessonOwed(state, now) && stars.filled === METER_BARS - 1;
+  const inSet = !waits && open && !open.reviewOnly ? alone(open.answers.filter((row) => row.correct).length) : 0;
+  return Math.round(Math.min(ALMOST, stars.part + inSet + (lesson ? helped(lesson) : 0)) * 100) / 100;
 }
-
-/** Her bars in the current loop: finished lessons plus the bars her practice lit, 5 at most; fullAt = when the fifth one lit. */
-export function loopBars(state: BonusState, now?: Date): { filled: number; total: number; lessons: number; sets: number; fullAt: string | null } {
-  const lessons = (state.cycle?.finished ?? []).map((row) => row.finishedAt);
-  const { lit } = earned(state);
-  const sets = lessonOwed(state, now) ? lit.slice(0, METER_BARS - 1) : lit;
-  // After a not-yet the meter is full only once the lesson is in: sets finished before it fill 4 bars at most.
-  const first = lessons.length && skillNotYets(state) > 0 ? [...lessons].sort()[0]! : null;
-  const counted = first ? [...sets.filter((at) => at <= first).slice(0, METER_BARS - 1), ...sets.filter((at) => at > first)] : sets;
-  const times = [...lessons, ...counted].sort();
-  return { filled: Math.min(METER_BARS, times.length), total: METER_BARS, lessons: lessons.length, sets: counted.length, fullAt: times[METER_BARS - 1] ?? null };
-}
-
-const skillNotYets = (state: BonusState) => { const skills = bonusSkills(state); return skills ? notYets(state, skills.taught) : 0; };
 
 /**
  * Only a full meter opens the test. null = not full (or no test here: urgent focus, no skill); "tomorrow" = full today,
@@ -131,15 +115,14 @@ const skillNotYets = (state: BonusState) => { const skills = bonusSkills(state);
  */
 export function testWait(state: BonusState, now: Date): "open" | "tomorrow" | null {
   if (!bonusSkills(state) || state.focus) return null;
-  const bars = loopBars(state, now);
-  if (bars.filled < METER_BARS || !bars.fullAt) return null;
-  return localDay(now) > localDay(new Date(bars.fullAt)) || state.earlyTest?.fullAt === bars.fullAt ? "open" : "tomorrow";
+  const { fullAt, ready } = mathStars(state, now);
+  return !fullAt ? null : ready || state.earlyTest?.fullAt === fullAt ? "open" : "tomorrow";
 }
 
 /** What her stage shows: always 5 bars; unlocked = she already owns this prize; wrapped = full, waiting for tomorrow's test (never the win); part = how full her next bar is, when she has earned some of it. */
 export function prizeMeter(state: BonusState, now: Date, owned: boolean): { filled: number; total: number; unlocked: boolean; wrapped: boolean; part?: number } {
-  const { filled } = loopBars(state, now), part = nextBarPart(state, now, filled);
-  return { filled, total: METER_BARS, unlocked: owned, wrapped: testWait(state, now) === "tomorrow", ...(part ? { part } : {}) };
+  const stars = mathStars(state, now), part = nextStarPart(state, now, stars);
+  return { filled: stars.filled, total: METER_BARS, unlocked: owned, wrapped: testWait(state, now) === "tomorrow", ...(part ? { part } : {}) };
 }
 
 /**
@@ -154,7 +137,7 @@ export function practiceOpen(state: BonusState, now?: Date): boolean {
 
 function ordinaryPracticeOpen(state: BonusState, now?: Date): boolean {
   const skills = bonusSkills(state);
-  if (prizeLocked(state) || loopBars(state, now).filled >= METER_BARS) return false;
+  if (prizeLocked(state) || mathStars(state, now).filled >= METER_BARS) return false;
   // The six questions after a Classroom lesson come first: practice in between would hide whether the lesson taught it.
   return Boolean(skills && !state.focus && !state.partial && !lessonCheckOpen(state) && taken(state, runCheckpoint("day0", runId(state)), skills.taught));
 }
@@ -278,7 +261,7 @@ export function answerSet(state: BonusState, input: { setId: string; itemId: str
   const reviewed = open.review
     ? settleReview(state, { runId: open.review.runId, id: open.review.id, setId: open.setId, answers: open.review.at.map((i) => ({ prompt: open.items[i]!.prompt, response: answers[i]!.response, correct: answers[i]!.correct })) }, now)
     : null;
-  const barsBefore = loopBars(state, now).filled;
+  const barsBefore = mathStars(state, now).filled;
   const row: FinishedSet = {
     setId: open.setId, skill: open.skill, finishedAt: now.toISOString(), right: taught.filter((a) => a.correct).length, total: taught.length,
     overall: { right: answers.filter((a) => a.correct).length, total: answers.length },
@@ -287,8 +270,8 @@ export function answerSet(state: BonusState, input: { setId: string; itemId: str
     ...(open.reviewOnly ? { reviewOnly: true } : {}),
   };
   const next = (lit: boolean): BonusState => ({ ...(reviewed?.state ?? state), practice: { ...practice, carry, open: null, sets: [...practice.sets, { ...row, lit }] } });
-  // One rule for the bar (loopBars): the set lit one if the meter grew with it.
-  const lit = !open.reviewOnly && loopBars(next(true), now).filled > barsBefore;
+  // One rule for the star (doorStars.ts): the set lit one if the meter grew with it.
+  const lit = !open.reviewOnly && mathStars(next(true), now).filled > barsBefore;
   return {
     ok: true, state: next(lit), changed: true, correct, finished: true, lit, done: { ...row, lit },
     ...(reviewed?.row ? { review: { row: reviewed.row, skill: open.review!.skill, waitDays: reviewed.waitDays! } } : {}),
