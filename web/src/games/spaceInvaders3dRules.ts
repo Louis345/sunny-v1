@@ -109,7 +109,7 @@ export function step(g: Game, input: Input, chance: () => number): Happening[] {
   g.t += dt; for (const k of ["team", "triple", "frozen", "comet"] as const) g[k] = Math.max(0, g[k] - dt);
   g.still = input.fire || input.steer || (input.x !== undefined && Math.abs(input.x - g.child.x) > 0.15) ? 0 : g.still + dt; steer(g, input, dt); if (g.phase !== "play") { mateFlies(g, dt, chance); waiting(g, dt, out); move(g, dt, out, chance); return out; }
   g.colour = Math.min(1, g.colour + dt * 0.006); mateFlies(g, dt, chance); help(g, dt, out); shoot(g, input, dt, out);
-  if (!g.frozen) { march(g, dt, out); if (g.boss) bossMoves(g, dt, out, chance); dives(g, dt, out, chance); if (!g.calm) mischief(g, dt, out, chance); }
+  if (!g.frozen) { march(g, dt, out); if (g.boss) bossMoves(g, dt, out, chance); dives(g, dt, out, chance); if (!g.calm && g.boss?.stage !== 3) mischief(g, dt, out, chance); }
   move(g, dt, out, chance); gifts(g, dt, out); pets(g, dt, out);
   if (g.boss?.stage === 3) { meeting(g, dt, out); return out; }
   if (!g.boss && !g.invaders.length && g.squad + 1 < WAVES[g.wave].squads) { lay(g, g.squad + 1); g.phase = "arrive"; g.wait = 2; g.drops = []; out.push({ kind: "squad", wave: g.wave }); return out; }
