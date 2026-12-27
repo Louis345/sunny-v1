@@ -10,7 +10,8 @@ import { checkPrompts, closeLoop, currentLoop, cycleSkills, isMasteryCheckpoint,
 import { READY_LESSONS } from "./readyLessons";
 import { proofVerdict } from "./classroomProof";
 import { answerLessonCheck, CLASSROOM_BROKEN_PAGE, classroomDue, classroomPage, interventionBroken, interventionFacts, interventionFinished, lessonCheckOpen, lessonVersion, MAX_LESSON_VERSIONS, proofRow, reworkDue, startIntervention, withLessonCheck, withTestAfter } from "./classroomLesson";
-import { answerSet, openSet, practiceOpen, prizeMeter, setView, testWait } from "./practiceLoop";
+import { mathStars, answerSet, openSet, practiceOpen, prizeMeter, setView, testWait } from "./practiceLoop";
+import { lightOff } from "./doorStars";
 import { settleRetentionCheck } from "./retention";
 import { raiseParentAlert } from "../engine/sunnyHealth";
 import { nextPrize, PRIZES, type PrizeId, prizeLocked, rescueDue, setLightsBar, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
@@ -437,8 +438,9 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       ? { ...(state.focus.meter ? meterView(state.focus.meter) : { filled: 0, total: 0 }), unlocked: owns(state, state.focus.meter?.prizeId ?? nextPrize(state)) }
       : meterOf(state);
     const practice = practiceOpen(state, deps.now());
+    const off = !state.focus && practice ? lightOff(mathStars(state, deps.now()), deps.now()) : {};
     // TUTOR-04: five stars or a won prize: the door rests, so a lesson that is ready waits too.
-    const resting = prizeLocked(state) || testWait(state, deps.now()) === "tomorrow";
+    const resting = "again" in off || prizeLocked(state) || testWait(state, deps.now()) === "tomorrow";
     const waiting = state.focus || resting ? undefined : openLesson(state);
     const base = {
       enabled: true, meter, prize: prizeShow(nextPrize(state)), practice, urgent: Boolean(state.focus), showSeen: showSeen(state, nextPrize(state)),
@@ -447,7 +449,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       ...(owed ? { prizeCeremony: true, prizeCeremonyId: owed, ...(isPrize(owed) ? { ceremonyPrize: prizeShow(owed) } : {}) } : {}),
     };
     // The door glows whenever there is something for her to do, and practice is something to do.
-    const withDoor = <T extends { phase: string }>(out: T) => ({ ...out, door: practice ? { state: "glowing" as const } : tutorDoorView(out as Parameters<typeof tutorDoorView>[0]) });
+    const withDoor = <T extends { phase: string }>(out: T) => ({ ...out, door: practice ? { state: "glowing" as const } : tutorDoorView(out as Parameters<typeof tutorDoorView>[0]), ...(out.phase === "check" ? {} : off) });
     if (building.has(childId) && !resting) return withDoor({ ...base, phase: "building" as const });
     const phase = bonusPhase(state, deps.now());
     if (!state.focus && !prizeLocked(state) && !bonusSkills(state) && phase.phase !== "needs-tutor" && phase.phase !== "check" && !said.has(`none-left:${childId}`)) {

@@ -6,13 +6,26 @@ import type {
   Domain,
   AttemptInput,
 } from "./types";
+import { familyDay } from "../utils/familyCalendar";
 
+export const SM2_DEFAULTS: SM2Params = { defaultEasinessFactor: 2.5, minEasinessFactor: 1.3, intervalModifier: 1.0, maxNewWordsPerSession: 5, maxReviewWordsPerSession: 12 };
+
+export const freshTrack = (today: string): SM2Track => ({
+  quality: 0, easinessFactor: SM2_DEFAULTS.defaultEasinessFactor, interval: 0, repetition: 0, nextReviewDate: today, lastReviewDate: today,
+  scaffoldLevel: 0, history: [], mastered: false, regressionCount: 0,
+});
+
+/**
+ * The one spacing engine: homework words and facts, and what comes back behind every tutor door (contract 85).
+ * A right answer before its review is due proves nothing about remembering, so it never makes the wait longer.
+ */
 export function computeSM2(
   track: SM2Track,
   quality: ChildQuality,
   params: SM2Params,
+  today: string = familyDay(new Date()),
 ): SM2Track {
-  const today = new Date().toISOString().slice(0, 10);
+  if (quality >= 3 && track.interval > 0 && track.nextReviewDate > today) return { ...track, quality, lastReviewDate: today };
   let { easinessFactor, interval, repetition, mastered, masteredDate, regressionCount } = track;
 
   // EF update (standard SM-2 formula)
@@ -42,7 +55,7 @@ export function computeSM2(
 
   interval = Math.min(interval, 60);
 
-  if (!mastered && interval > 21) {
+  if (!mastered && interval > LONG_WAIT) {
     mastered = true;
     masteredDate = today;
   }
@@ -62,6 +75,19 @@ export function computeSM2(
     masteredDate,
     regressionCount,
   };
+}
+
+/** Mastered here means remembered after a wait of more than this many days. */
+const LONG_WAIT = 21;
+
+/** When something comes back, from her tries on her own in order: kept once she had it right after a long wait. */
+export function reviewSchedule(tries: readonly { day: string; correct: boolean }[]): { wait: number; dueOn?: string; kept: boolean } {
+  let track = freshTrack(tries[0]?.day ?? ""), kept = false;
+  for (const { day, correct } of tries) {
+    kept = correct && (kept || (track.interval > LONG_WAIT && day >= track.nextReviewDate));
+    track = computeSM2(track, correct ? 5 : 0, SM2_DEFAULTS, day);
+  }
+  return { wait: track.interval, kept, ...(kept ? {} : { dueOn: track.nextReviewDate }) };
 }
 
 export function getWordsDueForReview(

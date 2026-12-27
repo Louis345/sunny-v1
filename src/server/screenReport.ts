@@ -15,7 +15,7 @@ export type TutorScreen = { stage: TutorStage; door?: "glowing" | "sleeping"; an
   /** Contract 85: the visit is behind her spelling tutor door; and that door's look in her hallway, beside the first one. */
   subject?: "spelling"; spellingDoor?: "glowing" | "sleeping";
   /** Why that door's light is off while it still opens (today's star is lit, or nothing new waits), and that what is open is her last lesson again. */
-  spellingLight?: "earned" | "nothing-new"; again?: true };
+  light?: "earned"; spellingLight?: "earned" | "nothing-new"; again?: true };
 export type TutorRoad = { stars: number; total: number; at: "stars" | "moon" | "challenge" | "prize"; prize: string };
 
 export type ScreenReport = {
@@ -66,8 +66,9 @@ export function normalizeScreenReport(raw: unknown): ScreenReport | null {
     ...(stage ? { tutor: { stage, ...(road ? { road } : {}),
       ...(stage === "door" && (tutor!.door === "glowing" || tutor!.door === "sleeping") ? { door: tutor!.door } : {}),
       ...(stage === "door" && (tutor!.spellingDoor === "glowing" || tutor!.spellingDoor === "sleeping") ? { spellingDoor: tutor!.spellingDoor } : {}),
+      ...(stage === "door" && tutor!.light === "earned" ? { light: "earned" as const } : {}),
       ...(stage === "door" && (tutor!.spellingLight === "earned" || tutor!.spellingLight === "nothing-new") ? { spellingLight: tutor!.spellingLight } : {}),
-      ...(stage === "lesson" && tutor!.again === true ? { again: true as const } : {}),
+      ...((stage === "lesson" || stage === "practice") && tutor!.again === true ? { again: true as const } : {}),
       ...(tutor!.subject === "spelling" ? { subject: "spelling" as const } : {}),
       ...((stage === "practice" || stage === "lesson") && typeof tutor!.question === "string" && name(tutor!.question) ? { question: tutor!.question.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) } : {}),
       ...((stage === "check" || stage === "practice") && count(tutor!.answered) !== undefined && count(tutor!.total) ? { answered: count(tutor!.answered), total: count(tutor!.total) } : {}) } } : {}),
@@ -152,7 +153,7 @@ export function noteScreenMoment(s: MomentSession, fact: string, tutorMode = fal
 /** The whole road to her prize, as her screen draws it, and what is next from where she stands (TUTOR-04). */
 function roadFacts({ stars, total, at, prize }: TutorRoad, spelling = false): string {
   const next = {
-    stars: `Next: ${total - stars} more ${total - stars === 1 ? "star" : "stars"}; ${spelling ? "right answers light one, at most one a day" : "each finished practice set or tutor lesson lights one"}.`,
+    stars: `Next: ${total - stars} more ${total - stars === 1 ? "star" : "stars"}; ${spelling ? "right answers light one, at most one a day" : "a practice set with enough right answers or a finished tutor lesson lights one, at most one a day"}.`,
     moon: "She is done for today. More practice cannot bring the prize closer, and the tutor door sleeps until tomorrow, when it opens the challenge.",
     challenge: "Next: the challenge. It is ready for her.",
     prize: `She passed the challenge and ${prize} is hers. She plays it from the big Play button now, and later from Games on a FaceTime call. The tutor door sleeps until there is a new prize.`,
@@ -164,7 +165,8 @@ ${next}`;
 
 /** Her spelling door, as facts for when she asks why its light is off (owner, 2026-12-24): the star is spaced out, the practice is not. */
 const SPELLING_STARS = "Its stars come from right answers, one star a day at most, because coming back on another day is what makes a word stay.";
-const SPELLING_LIGHT = { earned: "its light is off because she already lit today's star; the light comes back tomorrow. She can still open it and play her last lesson again, for practice and no star", "nothing-new": "its light is off because nothing new is waiting now. She can still open it and play her last lesson again, for practice and no star", none: "sleeping, nothing is ready now" };
+/** Why any tutor door's light is off, one wording for every door. */
+const LIGHT_OFF = { earned: "its light is off because she already lit today's star, and one a day is the most; the light comes back tomorrow. She can still open it to practise, for no star", "nothing-new": "its light is off because nothing new is waiting now. She can still open it to practise, for no star", none: "sleeping, nothing is ready now" };
 
 /** Her companion's part in tutor mode (owner, 2026-12-20): it finds out what she knows on her own. */
 const PROCTOR = `[Tutor mode: you are the proctor]
@@ -179,7 +181,7 @@ const TUTOR_FACTS: Record<TutorStage, (tutor?: TutorScreen) => string> = {
   waiting: () => "The tutor is still making her lesson; a waiting star is showing over her hallway.",
   lesson: tutor => `Her tutor's lesson is open over her hallway; it speaks its own lines.${tutor?.again ? " She has done this one before and chose to play it again; it earns no star." : ""}${tutor?.question ? ` The line on her screen now: ${JSON.stringify(tutor.question)}.` : ""}`,
   prize: () => "She has left the tutor room and is playing the prize she won, full screen over her hallway. This first game uses no call time.",
-  practice: tutor => `Her practice set is open over her hallway${tutor?.total ? ` (${tutor.answered ?? 0} of ${tutor.total} answered)` : ""}. It is practice, not a check or a test.${tutor?.question ? ` The question on her screen: ${JSON.stringify(tutor.question)}.` : ""} Its answer is not on her screen and is not shown to you; her screen marks each answer right or wrong after she gives it.`,
+  practice: tutor => `Her practice set is open over her hallway${tutor?.total ? ` (${tutor.answered ?? 0} of ${tutor.total} answered)` : ""}. It is practice, not a check or a test.${tutor?.again ? " Today's star is already lit, so this one earns no star." : ""}${tutor?.question ? ` The question on her screen: ${JSON.stringify(tutor.question)}.` : ""} Its answer is not on her screen and is not shown to you; her screen marks each answer right or wrong after she gives it.`,
 };
 
 function describeScreen(input: {
@@ -201,8 +203,8 @@ function describeScreen(input: {
     case "unavailable": return `${header}\nThe board could not be loaded.`;
     case "resting": return `${header}\nThe session has ended and the kiosk is resting.`;
     case "hallway": return [header, "Her subject doors are showing, one picture door per subject. No board is open.",
-      report.tutor?.door && `Her tutor door is there too: ${report.tutor.door === "glowing" ? "glowing, a tutor visit is ready" : "sleeping, no tutor visit is ready now"}.`,
-      report.tutor?.spellingDoor && `Her spelling tutor door is there: ${report.tutor.spellingDoor === "glowing" ? "its light is on, so there is a star to earn now" : SPELLING_LIGHT[report.tutor.spellingLight ?? "none"]}. ${SPELLING_STARS}`].filter(Boolean).join("\n");
+      report.tutor?.door && `Her tutor door is there too: ${report.tutor.door === "glowing" ? "glowing, a tutor visit is ready" : LIGHT_OFF[report.tutor.light ?? "none"]}.`,
+      report.tutor?.spellingDoor && `Her spelling tutor door is there: ${report.tutor.spellingDoor === "glowing" ? "its light is on, so there is a star to earn now" : LIGHT_OFF[report.tutor.spellingLight ?? "none"]}. ${SPELLING_STARS}`].filter(Boolean).join("\n");
     case "tutor": return `${header}\n${TUTOR_FACTS[report.tutor?.stage ?? "door"](report.tutor)}${report.tutor?.subject ? " This is behind her spelling tutor door." : ""} No board is open.`;
     case "farm": return `${header}\nHer pet farm is open, full screen: her pets on their island, their food, and the pet shop. No board is open. How the farm works and how a pet is won: look up pets.`;
     case "session": return [header, "Her talk session screen is showing (no homework board).", input.activityContext].filter(Boolean).join("\n\n");

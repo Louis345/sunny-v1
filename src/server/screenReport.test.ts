@@ -186,6 +186,6 @@ describe("the spelling door's light, as facts for her companion", () => {
   it("describes the spelling road by its own rules, and the first door's by its own", () => {
     const road = { stars: 2, total: 5, at: "stars", prize: "Lab Prize" };
     expect(says({ stage: "curtain", subject: "spelling", road }, "tutor")).toContain("at most one a day"); expect(says({ stage: "curtain", subject: "spelling", road }, "tutor")).not.toContain("word problems");
-    expect(says({ stage: "curtain", road }, "tutor")).toContain("each finished practice set or tutor lesson lights one");
+    expect(says({ stage: "curtain", road }, "tutor")).toContain("a finished tutor lesson lights one, at most one a day");
   });
 });

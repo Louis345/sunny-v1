@@ -1,13 +1,13 @@
 import { bonusPhase, type BonusState } from "./bonusPhase";
 import { appendBonusEvent, readBonusState, writeBonusState } from "./bonusStore";
-import { loopBars, testWait } from "./practiceLoop";
+import { mathStars, testWait } from "./practiceLoop";
 
 /**
  * The owner opens one waiting challenge on the day the meter filled:  npx tsx src/bonus/openChallengeEarly.ts <childId>
  * It fits that one meter only (earlyTest.fullAt), and the test is recorded as same-day, not next-day, evidence.
  */
 export function openEarly(state: BonusState, now: Date): BonusState {
-  const { fullAt } = loopBars(state, now);
+  const { fullAt } = mathStars(state, now);
   if (!fullAt || testWait(state, now) !== "tomorrow") throw new Error("open_early_refused: her challenge is not waiting for tomorrow");
   return { ...state, earlyTest: { fullAt, at: now.toISOString(), by: "owner" } };
 }

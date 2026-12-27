@@ -17,7 +17,7 @@ export const BLIND_CHECKPOINTS = ["day0", "day7", "day14", "day30"] as const;
 export type BlindCheckpoint = (typeof BLIND_CHECKPOINTS)[number];
 /** TUTOR-01: the mastery test of each loop, and the retention checks at day 30 and day 60 after a pass. */
 export type MasteryCheckpoint = `mastery-${number}`;
-export const RETENTION_CHECKPOINTS = ["retain30", "retain60"] as const;
+export const RETENTION_CHECKPOINTS = ["retain30", "retain60", "retain180"] as const;
 export type RetentionCheckpoint = (typeof RETENTION_CHECKPOINTS)[number];
 export type BaseCheckpoint = BlindCheckpoint | MasteryCheckpoint | RetentionCheckpoint;
 /** A check of a later run, or of a repeat round after a missed day-30/60 check, carries a tag after "@" (TUTOR-02), so no two checks ever share an identity. */

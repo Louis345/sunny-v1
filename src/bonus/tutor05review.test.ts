@@ -56,15 +56,15 @@ describe("old saved work loads safely", () => {
 });
 
 describe("a review respects everything else going on", () => {
-  const reviewing = () => openSet(won(), at(3)).state;
+  const reviewing = () => openSet(won(), at(4)).state;
   it("a half-done review does not open past urgent homework help or a half-done check", () => {
-    expect(practiceOpen(reviewing(), at(3))).toBe(true);
-    expect(practiceOpen({ ...reviewing(), focus: { homeworkId: "h" } } as unknown as BonusState, at(3))).toBe(false);
-    expect(practiceOpen({ ...reviewing(), partial: { skill: "elapsed-time", checkpoint: "retain30", answers: [] } }, at(3))).toBe(false);
+    expect(practiceOpen(reviewing(), at(4))).toBe(true);
+    expect(practiceOpen({ ...reviewing(), focus: { homeworkId: "h" } } as unknown as BonusState, at(4))).toBe(false);
+    expect(practiceOpen({ ...reviewing(), partial: { skill: "elapsed-time", checkpoint: "retain30", answers: [] } }, at(4))).toBe(false);
   });
   it("a half-done review on a skill that is now mastered does not open", () => {
     const state = reviewing();
-    expect(practiceOpen({ ...state, retention: state.retention!.map((r) => ({ ...r, status: "mastered" as const })) }, at(3))).toBe(false);
+    expect(practiceOpen({ ...state, retention: state.retention!.map((r) => ({ ...r, status: "mastered" as const })) }, at(4))).toBe(false);
   });
   it("a missed day-30 check with the prize won still gets its new day-30 and day-60 checks (contract 80 needs day-60 evidence)", () => {
     const missed = won({ retention: [{ ...won().retention![0]!, round: 2, from: at(30).toISOString() }], checks: [...won().checks, check("elapsed-time", "retain30", 2, at(30).toISOString())] });

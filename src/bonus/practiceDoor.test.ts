@@ -10,14 +10,13 @@ const tried = (word: string, day: string, correct: boolean, alone = true): Tried
 const due = (rows: Tried[], today: string) => wordsDue(rows, today).due.map((row) => row.word);
 
 describe("a missed word comes back", () => {
-  it("after a day, then a week, then a month, and is kept after that", () => {
+  it("when the spacing engine says, each wait longer, and is kept after a long one", () => {
     const rows = [tried("blorn", "2026-12-01", false)];
     expect(due(rows, "2026-12-01")).toEqual([]); expect(due(rows, "2026-12-02")).toEqual(["blorn"]);
     rows.push(tried("blorn", "2026-12-02", true));
-    expect(due(rows, "2026-12-08")).toEqual([]); expect(due(rows, "2026-12-09")).toEqual(["blorn"]);
-    rows.push(tried("blorn", "2026-12-09", true));
-    expect(due(rows, "2027-01-07")).toEqual([]); expect(due(rows, "2027-01-08")).toEqual(["blorn"]);
-    rows.push(tried("blorn", "2027-01-08", true));
+    const asked = ["2026-12-02"];
+    for (let i = 0; i < 9 && !wordsDue(rows, asked.at(-1)!).kept.length; i++) { const on = wordsDue(rows, asked.at(-1)!).nextOn!; expect(due(rows, on)).toEqual(["blorn"]); rows.push(tried("blorn", on, true)); asked.push(on); }
+    expect(asked).toEqual(["2026-12-02", "2026-12-03", "2026-12-07", "2026-12-15", "2027-01-01", "2027-02-07"]);
     expect(wordsDue(rows, "2028-01-01")).toMatchObject({ due: [], kept: ["blorn"] });
   });
   it("starts over after a miss, and help or a second go on the same day proves nothing", () => {

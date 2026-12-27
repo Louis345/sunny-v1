@@ -75,7 +75,7 @@ describe("after she wins: the door sleeps until there is a new prize", () => {
   it("no practice, no new skill is picked (no paid call), and it rests until her first review (TUTOR-05), then day 30", () => {
     expect(prizeLocked(won())).toBe(true);
     expect(practiceOpen(won(), NEXT_MORNING)).toBe(false);
-    expect(bonusPhase(won(), NEXT_MORNING)).toEqual({ phase: "waiting", nextAt: new Date(EVENING.getTime() + 3 * DAY).toISOString() });
+    expect(bonusPhase(won(), NEXT_MORNING)).toEqual({ phase: "waiting", nextAt: new Date(EVENING.getTime() + 4 * DAY).toISOString() });
     const reviewed = won();
     reviewed.retention = [{ ...reviewed.retention![0]!, reviewDueAt: new Date(EVENING.getTime() + 60 * DAY).toISOString() }];
     expect(bonusPhase(reviewed, NEXT_MORNING)).toEqual({ phase: "waiting", nextAt: new Date(EVENING.getTime() + 30 * DAY).toISOString() });

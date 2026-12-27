@@ -9,7 +9,7 @@ import { BLIND_CHECK_SKILLS, factKey, generateFreshCheck, practiceDraft, type Bl
 import { bonusPhase, bonusSkills, runCheckpoint, type BonusState, type CheckRecord } from "./bonusPhase";
 import { readBonusEvents, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
 import { checkItems, missedPrompts, tutorMenu, withPick } from "./tutorDoor";
-import { loopBars, openSet, SET_SIZE, testWait } from "./practiceLoop";
+import { mathStars, openSet, SET_SIZE, testWait } from "./practiceLoop";
 import { REVIEW_SIZE, reviewDue, startRetention, upgradeBonusState, type SkillRetention } from "./retention";
 
 /**
@@ -111,7 +111,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     const loop = async (childId: string, right: boolean) => {
       const before = await view(childId);
       if (before.readyLesson) await post(`/api/bonus/${childId}/finish`, { bonusId: before.readyLesson.bonusId, right: 1, total: 1 });
-      for (let n = 0; n < 6 && (await view(childId)).meter.filled < 5; n++) await playSet(childId);
+      for (let n = 0; n < 12 && (await view(childId)).meter.filled < 5; n++) (await view(childId)).earnedToday ? clock.now = new Date(clock.now.getTime() + DAY) : await playSet(childId); // one star a day
       clock.now = new Date(clock.now.getTime() + DAY);
       const due = await view(childId);
       expect(due).toMatchObject({ phase: "check", kind: "mastery" });
@@ -121,7 +121,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     return { deps, get, post, seed, state, events, view, clock, contextRoot, playSet, take, loop, reviewAnswers, alertParent, pickSkills, deliver };
   }
 
-  it("END TO END: pass -> next skill -> practice the same session -> reviews at 3, 7 and 14 days -> day 30 -> day 60 -> mastered", async () => {
+  it("END TO END: pass -> next skill -> practice the same session -> reviews with longer waits -> day 30 -> day 60 -> day 180 -> mastered", async () => {
     const log = vi.spyOn(console, "log");
     const ctx = start({ prizeReady: () => false }); // a prize is still to come; with it won the door locks (TUTOR-04, below)
     ctx.seed(fresh("child-a"));
@@ -133,7 +133,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     // The passed skill has its own retention record, tied to run 1; run 2 starts with nothing carried over.
     let s = ctx.state("child-a");
     expect(s.retention).toHaveLength(1);
-    expect(s.retention![0]).toMatchObject({ runId: "r1", skill: "rounding", control: "three-digit-subtraction", status: "reviewing", round: 1, waitDays: 3 });
+    expect(s.retention![0]).toMatchObject({ runId: "r1", skill: "rounding", control: "three-digit-subtraction", status: "reviewing", round: 1, waitDays: 4 });
     expect(s.run).toBe(2);
     expect(s.loops![0]).toMatchObject({ runId: "r1", outcome: "passed" });
     expect(s.practice!.sets).toEqual([]);
@@ -158,8 +158,8 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(s.checks.map((row) => `${row.skill}:${row.checkpoint}`)).toEqual(expect.arrayContaining(["rounding:day0", "rounding:mastery-1", "elapsed-time:day0@r2"]));
     expect(bonusSkills(s)).toEqual({ taught: "elapsed-time" });
 
-    // Reviews: 3 questions on the passed skill inside a normal set, at 3 days, then 7, then 14.
-    const waits = [[3, 7], [10, 14], [24, 14]] as const;
+    // Reviews: 3 questions on the passed skill inside a normal set, each wait longer than the last (the one spacing engine).
+    const waits = [[4, 11], [15, 32]] as const;
     for (const [n, [at, nextWait]] of waits.entries()) {
       ctx.clock.now = day(at - 1);
       expect(reviewDue(ctx.state("child-a"), ctx.clock.now)).toBeNull(); // not a day early
@@ -176,7 +176,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
       expect(row.waitDays).toBe(nextWait);
       expect(Date.parse(row.reviewDueAt)).toBe(day(at + nextWait).getTime());
     }
-    expect(new Set(ctx.state("child-a").retention![0]!.reviews.map((r) => r.id)).size).toBe(3);
+    expect(new Set(ctx.state("child-a").retention![0]!.reviews.map((r) => r.id)).size).toBe(2);
 
     // Day 30 after the pass: a full check on the passed skill, ahead of anything else due (no comparison check: TUTOR-05).
     ctx.clock.now = day(30);
@@ -187,21 +187,26 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(ctx.state("child-a").retention![0]!.status).toBe("reviewing");
     expect((await ctx.view("child-a")).skill).not.toBe("three-digit-subtraction");
 
-    // Day 60: passed too, so the skill is mastered and its reviews stop.
+    // Day 60 passed too: held, and not called mastered before six months (owner, 2026-12-27).
     ctx.clock.now = day(60);
     const d60 = await ctx.view("child-a");
     expect(d60).toMatchObject({ phase: "check", kind: "retention", checkpoint: "retain60", skill: "rounding" });
     await ctx.take("child-a", d60);
+    expect(ctx.state("child-a").retention![0]).toMatchObject({ status: "reviewing", round: 1 });
+    ctx.clock.now = day(180);
+    const d180 = await ctx.view("child-a");
+    expect(d180).toMatchObject({ phase: "check", kind: "retention", checkpoint: "retain180", skill: "rounding" });
+    await ctx.take("child-a", d180);
     expect(ctx.state("child-a").retention![0]).toMatchObject({ status: "mastered", round: 1 });
     expect(log.mock.calls.map((c) => String(c[0])).some((l) => l.includes("[retention] [mastered] child=child-a skill=rounding run=r1"))).toBe(true);
     expect(reviewDue(ctx.state("child-a"), day(200))).toBeNull();
-    ctx.clock.now = day(61);
+    ctx.clock.now = day(181);
     await ctx.playSet("child-a");
-    expect(ctx.reviewAnswers("child-a", "s10")).toHaveLength(0);
+    expect(ctx.reviewAnswers("child-a", "s9")).toHaveLength(0);
     expect(tutorMenu(ctx.state("child-a"))).not.toContain("rounding"); // mastered: never picked again
   });
 
-  it("a missed review goes back to the wait before, never under 3 days, and never enters the taught skill's carried misses", async () => {
+  it("a missed review comes back the next day, and never enters the taught skill's carried misses", async () => {
     const ctx = start();
     ctx.clock.now = day(20);
     ctx.seed(inRunTwo("child-b", [retained({ waitDays: 14, reviewDueAt: day(19).toISOString() }, 20)]));
@@ -212,15 +217,15 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(opened.status).toBe(200);
     await ctx.playSet("child-b", [places[0]!]);
     let s = ctx.state("child-b");
-    expect(s.retention![0]).toMatchObject({ waitDays: 7, status: "reviewing" });
+    expect(s.retention![0]).toMatchObject({ waitDays: 1, status: "reviewing" });
     expect(s.retention![0]!.reviews[0]).toMatchObject({ right: 2, total: 3 });
-    expect(Date.parse(s.retention![0]!.reviewDueAt)).toBe(day(27).getTime());
+    expect(Date.parse(s.retention![0]!.reviewDueAt)).toBe(day(21).getTime());
     expect(s.practice!.carry).toEqual([]); // the review miss is not a miss on the skill being taught
     const asked = ctx.events("child-b").filter((e) => e.type === "practice_set_answer" && e.setId === "s1");
     expect(asked.map((e) => Boolean(e.review))).toEqual(slotsBefore.map((_, i) => places.includes(i))); // and it did not come back later in the set
 
-    // Twice more wrong: 7 -> 3, then it stays at 3.
-    for (const [at, wait] of [[27, 3], [30, 3]] as const) {
+    // Twice more wrong: the next day each time.
+    for (const [at, wait] of [[21, 1], [22, 1]] as const) {
       ctx.clock.now = day(at);
       await ctx.post("/api/bonus/child-b/set");
       await ctx.playSet("child-b", [ctx.state("child-b").practice!.open!.review!.at[1]!]);
@@ -230,7 +235,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(s.retention![0]!.reviews.map((r) => r.id)).toEqual(["review-1@r1", "review-2@r1", "review-3@r1"]);
   });
 
-  it("a missed day-60 check restarts the reviews at 3 days with new day-30 and day-60 checks counted from the miss", async () => {
+  it("a missed day-60 check restarts the reviews the next day with new day-30 and day-60 checks counted from the miss", async () => {
     const ctx = start();
     ctx.clock.now = day(0);
     const state = inRunTwo("child-c", [retained({ waitDays: 14, reviewDueAt: day(5).toISOString() }, 60)]);
@@ -239,7 +244,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(d60).toMatchObject({ phase: "check", kind: "retention", checkpoint: "retain60", skill: "rounding" });
     await ctx.take("child-c", d60, false);
     let row = ctx.state("child-c").retention![0]!;
-    expect(row).toMatchObject({ status: "reviewing", round: 2, waitDays: 3, from: day(0).toISOString(), reviewDueAt: day(3).toISOString() });
+    expect(row).toMatchObject({ status: "reviewing", round: 2, waitDays: 1, from: day(0).toISOString(), reviewDueAt: day(1).toISOString() });
     expect(tutorMenu(ctx.state("child-c"))).toContain("rounding"); // the tutor may pick it again
     expect((await ctx.view("child-c")).kind).toBeUndefined(); // the old round's checks are not asked again, nor a comparison's
 
@@ -259,6 +264,8 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     const again60 = await ctx.view("child-c");
     expect(again60).toMatchObject({ phase: "check", kind: "retention", checkpoint: "retain60@r1.2", skill: "rounding" });
     await ctx.take("child-c", again60);
+    ctx.clock.now = day(180);
+    await ctx.take("child-c", await ctx.view("child-c"));
     row = ctx.state("child-c").retention![0]!;
     expect(row).toMatchObject({ status: "mastered", round: 2 });
     const ids = ctx.state("child-c").checks.map((r) => `${r.skill}:${r.checkpoint}`);
@@ -353,8 +360,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(s.loops!.map((row) => `${row.runId}:${row.loop}:${row.outcome}`)).toEqual(["r1:1:not-yet", "r1:2:not-yet", "r1:3:not-yet"]);
     expect(s.retention ?? []).toEqual([]);
     await ctx.take("child-a", next);
-    for (let n = 1; n <= 5; n++) expect(await ctx.playSet("child-a")).toMatchObject({ lit: true, meter: { filled: n } }); // 5 of 5 by practice alone
-    ctx.clock.now = new Date(ctx.clock.now.getTime() + DAY);
+    for (let n = 1; n <= 5; n++) { expect(await ctx.playSet("child-a")).toMatchObject({ lit: true, meter: { filled: n } }); ctx.clock.now = new Date(ctx.clock.now.getTime() + DAY); } // 5 of 5 by practice alone, a star a day
     expect(await ctx.view("child-a")).toMatchObject({ phase: "check", kind: "mastery", checkpoint: "mastery-1@r2", skill: "elapsed-time" });
     expect(ctx.alertParent).toHaveBeenCalledTimes(1);
   });
@@ -372,8 +378,8 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect((await ctx.post("/api/bonus/child-a/set")).status).toBe(409);
     ctx.clock.now = day(2);
     expect((await ctx.view("child-a")).door.state).toBe("sleeping");
-    // TUTOR-05: her 3-day review opens the door for the review alone: 3 questions, no bar, the same owned prize.
-    ctx.clock.now = day(3);
+    // TUTOR-05: her first review opens the door for the review alone: 3 questions, no bar, the same owned prize.
+    ctx.clock.now = day(4);
     expect(await ctx.view("child-a")).toMatchObject({ practice: true, meter: { filled: 0, unlocked: true }, door: { state: "glowing" } });
     const review = await ctx.playSet("child-a");
     expect(review).toMatchObject({ finished: true, lit: false, meter: { filled: 0, unlocked: true } });
@@ -573,15 +579,15 @@ describe("after the test: the rules on their own (pure)", () => {
     const sets = (n: number) => Array.from({ length: n }, (_, i) => ({ setId: `s${i + 1}`, skill: "rounding" as const, finishedAt: day(0).toISOString(), right: 10, total: 10, lit: true, last: { itemId: "x", correct: true } }));
     const practice = { started: 5, sets: sets(5), open: null, carry: [], prompts: {}, reused: 0 };
     const notYet = { skill: "rounding" as const, control: "three-digit-subtraction" as const, loop: 1, why: "", startedAt: "", endedAt: "", outcome: "not-yet" as const, test: { checkpoint: "mastery-1" as const, right: 1, total: 10, nearRight: 1, nearTotal: 6, farRight: 0, farTotal: 4 }, bets: [], items: [] };
-    expect(loopBars({ ...fresh("child-a"), practice }).filled).toBe(5);
-    expect(loopBars({ ...fresh("child-a"), practice, loops: [notYet] }).filled).toBe(4);
+    expect(mathStars({ ...fresh("child-a"), practice }).filled).toBe(5);
+    expect(mathStars({ ...fresh("child-a"), practice, loops: [notYet] }).filled).toBe(4);
     expect(testWait({ ...fresh("child-a"), practice, loops: [notYet] }, day(3))).toBeNull();
     // The same history, but she is now on a fresh skill in run 2.
-    expect(loopBars({ ...inRunTwo("child-a", []), practice, loops: [notYet, notYet, notYet] }).filled).toBe(5);
+    expect(mathStars({ ...inRunTwo("child-a", []), practice, loops: [notYet, notYet, notYet] }).filled).toBe(5);
     // A lesson she opened on an earlier day and could not finish (a broken page) no longer holds the bar.
     const broken = { ...fresh("child-a"), practice, loops: [notYet], bonuses: [{ bonusId: "b1", builtAt: day(0).toISOString(), startedAt: day(0).toISOString(), finishedAt: null, costUsd: 1 }] };
-    expect(loopBars(broken, day(0)).filled).toBe(4);
-    expect(loopBars(broken, day(1)).filled).toBe(5);
+    expect(mathStars(broken, day(0)).filled).toBe(4);
+    expect(mathStars(broken, day(1)).filled).toBe(5);
   });
 
   it("a question she missed on a test never comes back, even when the skill has no new facts left; same-fact reuse is counted on its own", () => {

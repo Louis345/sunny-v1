@@ -13,7 +13,7 @@ import fs from "fs";
 import path from "path";
 import type { PlannedActivity, OrderedSession } from "./sessionPlanner";
 
-import { computeSM2, computeQualityFromAttempt } from "../algorithms/spacedRepetition";
+import { computeSM2, computeQualityFromAttempt, SM2_DEFAULTS } from "../algorithms/spacedRepetition";
 import { assessDifficulty } from "../algorithms/desirableDifficulty";
 import { evaluateRewards } from "./rewardEngine";
 import { planOrderedSession } from "./sessionPlanner";
@@ -424,13 +424,7 @@ function todayIso(): string {
 
 export function recordAttempt(childId: string, attempt: AttemptInput): AttemptResult {
   const profile = readLearningProfile(childId);
-  const sm2Params = profile?.algorithmParams.sm2 ?? {
-    defaultEasinessFactor: 2.5,
-    minEasinessFactor: 1.3,
-    intervalModifier: 1.0,
-    maxNewWordsPerSession: 5,
-    maxReviewWordsPerSession: 12,
-  };
+  const sm2Params = profile?.algorithmParams.sm2 ?? SM2_DEFAULTS;
 
   const preview = sunnyPreviewBlocksPersistence();
 

@@ -179,6 +179,8 @@ describe("a very low first check opens the Classroom, and the lesson is judged a
     await ctx.play();
     await ctx.six((way) => way === "same");
     expect(proofVerdict(proofRows(ctx.now())[0]!)).toBe("no-transfer");
+    expect(await ctx.view()).toMatchObject({ readyLesson: null, earnedToday: true, door: { state: "sleeping" } }); // contract 85: the new lesson waits for tomorrow
+    ctx.clock.now = new Date(ctx.clock.now.getTime() + DAY);
     const ready = await ctx.view();
     expect(ready).toMatchObject({ readyLesson: { bonusId: "b2", kind: "classroom" }, practice: true });
     expect(ctx.deliver).toHaveBeenCalledTimes(1);
@@ -191,7 +193,7 @@ describe("a very low first check opens the Classroom, and the lesson is judged a
 
   it("three lessons that did not teach it: no fourth, one alert to the parent", async () => {
     const ctx = start(state(0));
-    for (let n = 1; n <= 3; n++) { expect(await ctx.play()).toBe(`b${n}`); await ctx.six(() => false); }
+    for (let n = 1; n <= 3; n++) { expect(await ctx.play()).toBe(`b${n}`); await ctx.six(() => false); await ctx.view(); ctx.clock.now = new Date(ctx.clock.now.getTime() + DAY); }
     await ctx.view();
     await ctx.view();
     expect(ctx.now().interventions).toHaveLength(3);
