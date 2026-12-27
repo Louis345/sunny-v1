@@ -52,11 +52,13 @@ describe("the prizes, one after another", () => {
     return { view, pass, grantPrize, state: () => readBonusState("child-a", contextRoot) };
   }
 
-  it("chess first, then sea battle; her door rests only when she owns them all", () => {
-    expect(PRIZES).toEqual(["game:chess", "game:sea-battle"]);
+  it("chess first, then sea battle, then air hockey; her door rests only when she owns them all", () => {
+    expect(PRIZES).toEqual(["game:chess", "game:sea-battle", "game:air-hockey"]);
     expect(nextPrize({})).toBe("game:chess");
     expect(nextPrize({ prizes: { "game:chess": won } })).toBe("game:sea-battle");
+    expect(nextPrize({ prizes: { "game:chess": won, "game:sea-battle": won } })).toBe("game:air-hockey");
     expect(prizeLocked({ prizes: { "game:chess": won } } as unknown as BonusState)).toBe(false);
+    expect(prizeLocked({ prizes: { "game:chess": won, "game:sea-battle": won } } as unknown as BonusState)).toBe(false);
     expect(prizeLocked({ prizes: Object.fromEntries(PRIZES.map((id) => [id, won])) } as unknown as BonusState)).toBe(true);
   });
 
@@ -86,6 +88,33 @@ describe("the prizes, one after another", () => {
     const ctx = start(ready({ prizes: { "game:chess": won }, loops: [passedLoop(0)] }));
     expect(await ctx.pass()).toMatchObject({ outcome: "passed", unlocked: true, prize: { id: "game:sea-battle" } });
     expect(ctx.grantPrize).toHaveBeenCalledWith("child-a", "game:sea-battle");
+  });
+
+  // Air hockey, the third prize (owner, 2026-12-27): saved files from before it, opened with it.
+  const both = { "game:chess": won, "game:sea-battle": won };
+  it("a door asleep because both prizes were won wakes up for air hockey, and nothing she earned changes", async () => {
+    const before = ready({ prizes: both, loops: [passedLoop(0), passedLoop(1)], practice: undefined, skills: undefined, checks: [], run: 2 });
+    const ctx = start(before), view = await ctx.view();
+    expect(view).toMatchObject({ phase: "building", door: { state: "glowing" }, meter: { filled: 0, unlocked: false }, showSeen: false,
+      prize: { id: "game:air-hockey", name: "Air Hockey", previewVideo: "/bonus/curtain/prize/air-hockey-demo.webm", poster: "/bonus/curtain/prize/air-hockey-poster.jpg" } });
+    expect(ctx.grantPrize).not.toHaveBeenCalled();
+    expect(ctx.state()).toMatchObject({ prizes: both, loops: before.loops });
+    expect(Object.keys(ctx.state().prizes!)).toEqual(Object.keys(both));
+  });
+
+  it("her lit stars stay lit, and passing the third skill wins air hockey", async () => {
+    const ctx = start(ready({ prizes: both, loops: [passedLoop(0), passedLoop(1)] }));
+    expect(await ctx.view()).toMatchObject({ prize: { id: "game:air-hockey" }, meter: { filled: 5, unlocked: false } });
+    expect(await ctx.pass()).toMatchObject({ outcome: "passed", unlocked: true, prize: { id: "game:air-hockey" } });
+    expect(ctx.grantPrize.mock.calls).toEqual([["child-a", "game:air-hockey"]]);
+    expect(ctx.state().prizes).toMatchObject(both);
+  });
+
+  it("a door asleep because the other door plays for sea battle wakes up for air hockey; the other door keeps its prize", async () => {
+    const ctx = start(ready({ prizes: { "game:chess": won }, doorPrizes: { spelling: "game:sea-battle" }, loops: [passedLoop(0)] }));
+    expect(await ctx.view()).toMatchObject({ prize: { id: "game:air-hockey" }, meter: { filled: 5 }, door: { state: "glowing" } });
+    expect(ctx.grantPrize).not.toHaveBeenCalled();
+    expect(ctx.state().doorPrizes).toEqual({ spelling: "game:sea-battle" });
   });
 
   it("a prize granted late plays its own unlock, with its own picture", async () => {

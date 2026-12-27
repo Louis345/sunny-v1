@@ -4,6 +4,7 @@ import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CallGamePlayer } from "../components/CallGamePlayer";
 import { createShowroomTalkPayload } from "../components/CompanionShowroom";
+import { hockeyFacts } from "../games/airHockeyRules";
 import { seaFacts } from "../games/seaBattleRules";
 // @ts-expect-error the chess page is plain JavaScript
 import { chessFacts } from "../../public/games/chess/facts.js";
@@ -72,6 +73,29 @@ describe("sea battle's facts", () => {
     expect(call).not.toBe("");
     expect(call).not.toMatch(/\bcells\b|\.c\b|\.r\b|\.v\b|\bmine\b|\bhers\b/);
     expect(seaFacts(sea).join(" ")).toContain("You cannot see where the child's ships are");
+  });
+});
+
+describe("air hockey's facts", () => {
+  const score = (child: number, hers: number) => ({ child, hers });
+  it("says the score, who is ahead and who scored last, always from the companion's side of the table", () => {
+    const text = hockeyFacts({ scene: "play", score: score(2, 1), last: { what: "goal", by: "child" } }).join(" ");
+    expect(text).toContain("The child 2, you 1"); expect(text).toContain("The child is ahead by 1");
+    expect(text).toContain("The last goal: the child scored on you"); expect(text).toMatch(/first to 5/i);
+    const behind = hockeyFacts({ scene: "play", score: score(1, 3), last: { what: "goal", by: "hers" } }).join(" ");
+    expect(behind).toContain("You are ahead by 2"); expect(behind).toContain("you scored on the child");
+    expect(hockeyFacts({ scene: "play", score: score(2, 2) }).join(" ")).toContain("The score is level");
+  });
+  it("says a close call, before the game, and who won", () => {
+    expect(hockeyFacts({ scene: "play", score: score(0, 0), last: { what: "post", by: "child" } }).join(" ")).toContain("the puck hit the post of your goal");
+    expect(hockeyFacts({ scene: "door", score: score(0, 0) }).join(" ")).toContain("has not started");
+    expect(hockeyFacts({ scene: "end", score: score(5, 3) }).join(" ")).toContain("The game is over. The child won 5 to 3.");
+    expect(hockeyFacts({ scene: "end", score: score(4, 5) }).join(" ")).toContain("The game is over. You won 5 to 4.");
+  });
+  it("fits what the call keeps, and never claims she sees the puck", () => {
+    const facts = hockeyFacts({ scene: "play", score: score(4, 4), last: { what: "goal", by: "child" } });
+    expect(facts.length).toBeLessThanOrEqual(12); expect(Math.max(...facts.map((f) => f.length))).toBeLessThanOrEqual(400);
+    expect(facts.join(" ")).toMatch(/not told where the puck is/);
   });
 });
 

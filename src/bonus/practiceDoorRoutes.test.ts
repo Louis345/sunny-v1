@@ -145,7 +145,7 @@ describe("the spelling tutor door", () => {
     expect((await post("finish", { bonusId: id })).body).toMatchObject({ outcome: "passed", unlocked: true, prize: { id: "game:sea-battle" }, sheet: expect.arrayContaining([{ prompt: asked[0], response: "zz", correct: false }]) });
     expect((await post("finish", { bonusId: id })).body).toMatchObject({ outcome: "passed", unlocked: false });
     expect(grantPrize.mock.calls).toEqual([["lab", "game:sea-battle"]]); expect(readBonusState("lab", root).prizes).toHaveProperty(["game:sea-battle"]);
-    expect((await view()).meter).toMatchObject({ filled: 0, unlocked: true });
+    expect(await view()).toMatchObject({ meter: { filled: 0, unlocked: false }, prize: { id: "game:air-hockey" } });
   });
 
   it("starts the stars again after a challenge she does not pass", async () => {
@@ -158,7 +158,10 @@ describe("the spelling tutor door", () => {
 
   it("never promises the prize her other tutor door plays for", async () => {
     missed(WORDS, "2027-01-01T20:00:00.000Z");
-    writeBonusState({ ...readBonusState("lab", root), prizes: { "game:chess": { grantedAt: "x", ceremonyAt: "x" } } }, root);
+    const won = { grantedAt: "x", ceremonyAt: "x" };
+    writeBonusState({ ...readBonusState("lab", root), prizes: { "game:chess": won } }, root);
+    expect(await view()).toMatchObject({ prize: { id: "game:air-hockey" } });
+    writeBonusState({ ...readBonusState("lab", root), prizes: { "game:chess": won, "game:sea-battle": won }, doorPrizes: undefined }, root);
     expect(await view()).toEqual({ enabled: false });
   });
 });
