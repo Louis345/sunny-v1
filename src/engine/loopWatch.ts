@@ -7,6 +7,7 @@ import { CHECK_SETS, nextStop, treatments, type CheckSet, type Treatment } from 
 import type { LearningCycleRecordV2 } from "./learningCycleRepository";
 import { readCanonicalCycles } from "./longitudinalLearning";
 import { answersBetween, lookBack, problemList } from "./lookBack";
+import { patternLookMissing } from "./patternLook";
 import { sessionsNotLooked } from "./sessionLook";
 
 /**
@@ -14,13 +15,13 @@ import { sessionsNotLooked } from "./sessionLook";
  * again later. This compares what should have happened by now with what her records say did, and names only what is stuck.
  * Plain code, no AI, nothing written. A quiet week without homework is not a fault. One rule for every subject.
  */
-export type Stuck = { kind: "no_look_back" | "untreated" | "left_off_board" | "answers_lost" | "waiting" | "lesson_not_made" | "needs_a_person" | "not_watched"; subject: string; text: string };
+export type Stuck = { kind: "no_look_back" | "untreated" | "left_off_board" | "answers_lost" | "waiting" | "lesson_not_made" | "needs_a_person" | "not_watched" | "no_pattern_look"; subject: string; text: string };
 /** Starting choices: how long a due check may wait, and how many failed tries at a lesson are worth telling a parent. */
-const WAITED_DAYS = 7, TRIES_TOLD = 2;
+const WAITED_DAYS = 7, TRIES_TOLD = 2, WEEKLY_LATE_DAYS = 3;
 const DAY_MS = 86_400_000;
 const CHECK_NAME: Record<CheckSet, string> = { right_after: "lesson", next_day: "later-day check", week_later: "one-week check" };
 const dayAfter = (day: string, days: number) => new Date(Date.parse(day) + days * DAY_MS).toISOString().slice(0, 10);
-const looks = (events: readonly ChartEvent[]) => events.filter(event => event.type === "look_back.recorded");
+const looks = (events: readonly ChartEvent[]) => events.filter(event => event.type === "look_back.recorded" && !event.payload.by);
 
 /** This homework should have had a look back over her answers and has none (contract 81 allows one per homework). */
 export function lookMissing(events: readonly ChartEvent[], cycle: LearningCycleRecordV2, cycles: () => readonly LearningCycleRecordV2[], now: Date): boolean {
@@ -65,6 +66,8 @@ export function watchLoop(input: { events: readonly ChartEvent[]; cycles: readon
   }
   const unseen = sessionsNotLooked(events).filter(id => events.some(event => event.payload.sessionId === id && now.getTime() - Date.parse(event.occurred_at) < WAITED_DAYS * DAY_MS));
   if (unseen.length) stuck.push({ kind: "not_watched", subject: "", text: `Sunny did not manage to look at ${unseen.length} of her sessions this week. ${String(events.filter(event => event.type === "session_look.failed" && unseen.includes(String(event.payload.sessionId))).at(-1)?.payload.reason ?? "It never started.").slice(0, 160)}` });
+  const noLook = patternLookMissing(events, now, WEEKLY_LATE_DAYS);
+  if (noLook) stuck.push({ kind: "no_pattern_look", subject: "", text: `Sunny's weekly look at her whole record has not happened. ${noLook}` });
   const all = treatments(events), passed = (set: CheckSet) => all.filter(row => row.sets[set].passed).length;
   return { stuck, score: all.length ? `${all.length} lesson${all.length === 1 ? "" : "s"} made: ${passed(CHECK_SETS[0]!)} taught it right after, ${passed(CHECK_SETS[1]!)} lasted a day, ${passed(CHECK_SETS[2]!)} lasted a week.` : "No lesson made yet." };
 }

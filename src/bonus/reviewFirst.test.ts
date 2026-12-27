@@ -48,7 +48,7 @@ describe("review first, then build", () => {
   function start(reviewFirst: boolean) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-review-")), charts = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-review-chart-"));
     vi.stubEnv("SUNNY_CHART_DIR", charts);
-    const db = openChart("lab"); recordFact(db, "session.started", { sessionId: "s1", childId: "lab", subject: null, homeworkId: null, companion: null, startedAt: "2026-12-10T19:49:00.000Z", gitCommit: null, host: null, userAgent: null, network: { interface: null, vpnLikely: null }, source: "live" }, { occurred_at: "2026-12-10T19:49:00.000Z" }); db.close();
+    const db = openChart("lab"); recordFact(db, "tutor.practice_answer", { correct: false, itemId: "s1:1", prompt: "Round 852 to the nearest hundred.", response: "800", reviewId: null, runId: "r1", setId: "s1", skill: "rounding", transfer: "near" }, { occurred_at: "2026-12-09T19:00:00.000Z" }); recordFact(db, "session.started", { sessionId: "s1", childId: "lab", subject: null, homeworkId: null, companion: null, startedAt: "2026-12-10T19:49:00.000Z", gitCommit: null, host: null, userAgent: null, network: { interface: null, vpnLikely: null }, source: "live" }, { occurred_at: "2026-12-10T19:49:00.000Z" }); db.close();
     writeBonusState(state(), root); appendBonusEvent("lab", answer, root);
     const clock = { now };
     const deliver = vi.fn(async () => ({ bet: { plan: "p", why: "w", expectedScore: 7 }, lessonHtml: '<script>parent.postMessage({type:"bonus_complete",right:1,total:1},"*")</script>', usage: { inputTokens: 1, outputTokens: 1 } }));
@@ -68,7 +68,13 @@ describe("review first, then build", () => {
     await vi.waitFor(() => expect(readBonusState("lab", lab.root).bonuses).toHaveLength(2));
     const folder = (lab.deliver.mock.calls as unknown as [{ folder: Record<string, unknown> }][])[0]![0].folder;
     expect(folder.watchedSessions).toContain("Do differently: Let her find the middle");
+    // 2026-12-25: a skill slipped for weeks and the tutor was handed a summary. It gets every answer she gave.
+    expect(folder.everyAnswerSheGave).toEqual(['Round 852 to the nearest hundred. | 2026-12-09 "800" wrong']);
     expect(lab.deliver).toHaveBeenCalledTimes(1);
+    // Contract 87: and the same lookup the Planner has, over her own chart, with her open problems.
+    const { desk } = (lab.deliver.mock.calls as unknown as [{ desk: { look: { run: (state: null, input: unknown) => unknown }; text: () => string } }][])[0]![0];
+    expect(desk.look.run(null, { sql: "SELECT asked, wrote FROM answers" })).toMatchObject({ ok: true, result: { rows: [{ asked: "Round 852 to the nearest hundred.", wrote: "800" }] } });
+    expect(desk.text()).toMatch(/open problems/i);
   });
 
   it("goes on without the look when the look fails", async () => {

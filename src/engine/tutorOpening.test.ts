@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { longHistoryCycle, longHistoryFacts } from "../scripts/fixtures/longHistory";
+import { learningPlannerInstructions, tutorPersona } from "./learningPlannerInstructions";
 import { runPlannerToolLoop } from "./plannerToolLoop";
 import { spellingSuccessorToolkit } from "./spellingSuccessorTools";
 import { dueForReview, itemStatusRows, OPENING_BUDGET_CHARS, reviewCoverage, tutorOpening } from "./tutorOpening";
@@ -128,5 +129,25 @@ describe("steering audit: the companion door in the tutor's opening", () => {
     expect(text).toMatch(/Her companion can take any part you give her in a stop/);
     expect(text).toMatch(/Feel free to use her if it is warranted/);
     expect(text).toMatch(/stop's story/);
+  });
+});
+
+// 2026-12-25 (owner: "the persona was one failure point. It really needs to look for patterns"). The page told the tutor to
+// "look only for what it does not answer", and a new homework was planned by "Sunny's assignment planner", not her tutor.
+describe("one tutor, who looks for patterns", () => {
+  it("is the same person at a new homework and at the next board", () => {
+    const who = tutorPersona("Lab").replace("You're Lab's tutor.", "");
+    expect(opening(3)).toContain(who);
+    expect(learningPlannerInstructions("spelling").text).toContain(who);
+    expect(learningPlannerInstructions("geology").text).toContain(who);
+  });
+  it("wants the idea behind the mistakes, and is never told to look less", () => {
+    expect(tutorPersona("Lab")).toMatch(/pattern/);
+    expect(tutorPersona("Lab")).toMatch(/doesn't understand yet/);
+    expect(opening(3)).not.toMatch(/look only for/);
+    expect(opening(3)).toMatch(/every subject, month by month/);
+  });
+  it("is a person, not a procedure: no orders in it", () => {
+    expect(tutorPersona("Lab")).not.toMatch(/\b(must|always|never do|first,|step \d|make sure|do not)\b/i);
   });
 });

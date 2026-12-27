@@ -175,7 +175,8 @@ export const schemas = {
         prompt: z.string().max(4096).nullable(), response: z.string().max(4096).nullable(), correct: z.boolean() }),
     // LOOKBACK-01 (owner 2026-12-23): one AI look back over two months of one subject. The names are its reading; the answers
     // each problem points at are hers, and every count is code's. The same row for every subject.
-    'look_back.recorded': z.strictObject({ homeworkId: text, subject: text, from: date, to: date, answers: z.number().int().min(0), wrong: z.number().int().min(0), model: text,
+    // Contract 87: `by` marks a row that is not a homework's look: a tutor's note on the same list, or code saying a mistake came back.
+    'look_back.recorded': z.strictObject({ by: z.enum(['tutor', 'code']).optional(), homeworkId: text, subject: text, from: date, to: date, answers: z.number().int().min(0), wrong: z.number().int().min(0), model: text,
         problems: z.array(z.strictObject({ problemId: text, name: text, seemsTo: text, fault: z.enum(['child', 'question', 'typing', 'unsure']),
             answers: z.array(z.strictObject({ id: text, on: date, asked: text, wrote: text })).min(1) })) }),
     // Contract 82 (owner 2026-12-23): one lesson an AI made for one problem on her list, whole, so it can be read months later;
@@ -196,6 +197,14 @@ export const schemas = {
         lessons: z.array(z.strictObject({ id: text, answered: z.number().int().min(0), minutes: z.number().min(0), finished: z.boolean() })),
         lesson: z.enum(['none', 'keep', 'change']), forParent: z.string(), couldNotTell: z.string() }),
     'session_look.failed': z.strictObject({ sessionId: text, reason: text }),
+    // Contract 88 (owner 2026-12-25): one tutor's weekly look at everything she ever answered, in every subject. Each idea is a bet
+    // with the answers it rests on; `earlier` is the verdict on its older bets, resting on answers she gave after them.
+    'pattern_look.recorded': z.strictObject({ on: date, model: text, costUsd: z.number().min(0).nullable(), answers: z.number().int().min(0), from: date,
+        ideas: z.array(z.strictObject({ ideaId: text, kind: z.enum(['not_yet', 'works', 'not_hers']), idea: text, because: z.string(), others: z.string(), subjects: z.array(text), sure: z.enum(['sure', 'likely', 'guess']),
+            would_also: z.array(z.strictObject({ asked: text, would_write: text })), test: z.string(), change: z.string(),
+            answers: z.array(z.strictObject({ id: text, on: date, subject: text, asked: text, wrote: text, mark: z.enum(['right', 'wrong', 'not graded']) })).min(1) })),
+        earlier: z.array(z.strictObject({ ideaId: text, verdict: z.enum(['held', 'broke', 'learned', 'no_chance_yet']), because: z.string(), answers: z.array(text) })), forParent: z.string(), couldNotTell: z.string() }),
+    'pattern_look.failed': z.strictObject({ on: date, reason: text }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -222,7 +231,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner', 'parent'], 'game.played': ['system'],
     'board.seen': ['system'],
     'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'], 'companion.assigned': ['system'], 'companion.face_off': ['system'], 'companion.face_off_granted': ['system'],
-    'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'], 'look_back.recorded': ['planner'], 'fix_it.made': ['planner'], 'fix_it.not_made': ['planner'], 'fix_it.answered': ['system'], 'session_look.recorded': ['planner'], 'session_look.failed': ['planner'],
+    'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'], 'look_back.recorded': ['planner'], 'fix_it.made': ['planner'], 'fix_it.not_made': ['planner'], 'fix_it.answered': ['system'], 'session_look.recorded': ['planner'], 'session_look.failed': ['planner'], 'pattern_look.recorded': ['planner'], 'pattern_look.failed': ['planner'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -337,6 +346,7 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'fix_it.answered': key = [p.lessonId, p.questionId]; break;
         case 'fix_it.not_made': key = [p.problemId, p.on]; break;
         case 'session_look.recorded': case 'session_look.failed': key = p.sessionId; break;
+        case 'pattern_look.recorded': case 'pattern_look.failed': key = p.on; break;
     }
     return eventId(type, key);
 }

@@ -15,12 +15,14 @@ import { settleRetentionCheck } from "./retention";
 import { raiseParentAlert } from "../engine/sunnyHealth";
 import { nextPrize, PRIZES, type PrizeId, prizeLocked, rescueDue, setLightsBar, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, lessonPath, readBonusEvents, readBonusState, readClassroomScript, writeBonusState, writeClassroomScript, writeLesson } from "./bonusStore";
-import { lessonContractProblems, lessonWishes, practiceFacts, runSkillPick, runTutor, tutorCostUsd, tutorFolder, type Day0Summary, type SkillPickDelivery, type TutorAsk, type TutorDelivery, type TutorRecord } from "./bonusTutor";
+import { sitDown, type TutorDesk } from "../engine/tutorMind";
+import { tutorSubject } from "../engine/tutorSubjects";
+import { lessonContractProblems, lessonWishes, practiceFacts, runSkillPick, runTutor, TUTOR_MODEL, tutorCostUsd, tutorFolder, type Day0Summary, type SkillPickDelivery, type TutorAsk, type TutorDelivery, type TutorRecord } from "./bonusTutor";
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
 import { grantBonusPrize, prizeGameInstalled } from "./bonusPrize";
 import { allTransferChecks, answerTransferItem, finishFocusLesson, nextFocusLessonId, numbersSeen, startTransferCheck, urgentBrief } from "./bonusFocus";
 import { leftRow, lessonEvidence, lessonHistory, MAX_PLACE, pageWithPlace, readPlace, setLessonAside, writePlace, reviewOwed } from "./lessonWatch";
-import { noticedForTeachers, registerLookHelper } from "../engine/sessionLook";
+import { registerLookHelper } from "../engine/sessionLook";
 import { exportEvents } from "../chart/exportEvents";
 import { withLedgerChart } from "../chart/ledgerWrite";
 import { getChildChart } from "../profiles/childChart";
@@ -39,7 +41,7 @@ export type BonusRouteDeps = {
   loadChart: (childId: string) => Record<string, unknown>;
   deliver: (input: TutorAsk) => Promise<TutorDelivery>;
   /** BONUS-03: the tutor picks the skill to teach from her chart, its own record of her, and the menu (TUTOR-05: no comparison skill). */
-  pickSkills?: (input: { childId: string; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[]; record: TutorRecord }) => Promise<SkillPickDelivery>;
+  pickSkills?: (input: { childId: string; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[]; record: TutorRecord; desk?: TutorDesk }) => Promise<SkillPickDelivery>;
   /** BONUS-02: her homework's learning cycle, through the existing repository (no new store). */
   loadCycle?: (childId: string, homeworkId: string) => unknown;
   grantPrize: (childId: string, prizeId: string) => void;
@@ -77,7 +79,7 @@ export function defaultBonusDeps(): BonusRouteDeps {
     loadChart: (childId) => getChildChart(childId) as unknown as Record<string, unknown>,
     loadCycle: (childId, homeworkId) => getLearningCycle(childId, homeworkId),
     deliver: (input) => runTutor({ client, ...input }),
-    pickSkills: (input) => runSkillPick({ client, chart: input.chart, menu: input.menu, record: input.record }),
+    pickSkills: (input) => runSkillPick({ client, chart: input.chart, menu: input.menu, record: input.record, desk: input.desk }),
     grantPrize: grantBonusPrize,
     prizeReady: prizeGameInstalled,
     speak: (childId, text) => speakWithElevenLabs(childId, text),
@@ -165,6 +167,9 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     }
   }
 
+  /** The file this door's tutor starts with, from the mind every tutor shares (contract 87). */
+  const herFile = (childId: string, chart: Record<string, unknown>) => sitDown({ childId, tutor: tutorSubject("math"), model: TUTOR_MODEL, now: deps.now(), rootDir: root ? path.resolve(root, "..", "..") : undefined, child: () => chart });
+
   async function build(childId: string): Promise<void> {
     const state = readBonusState(childId, root);
     const focus = state.focus ?? null;
@@ -176,24 +181,27 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (!focus && !skills) return pick(childId, chart);
     const taught = (skills ?? FIRST_EXPERIMENT_SKILLS).taught;
     let ask: TutorAsk;
+    const { answers, noticed, patterns, desk } = herFile(childId, chart);
     let rescue = false;
     const rework = !focus && reworkDue(state);
     if (focus) {
       let cycle: unknown = null;
       try { cycle = deps.loadCycle?.(childId, focus.homeworkId) ?? null; }
       catch (error) { console.warn(` 🎮 [bonus] [tutor] [homework-unavailable] child=${childId} homework=${focus.homeworkId} ${error instanceof Error ? error.message : String(error)}`); }
-      ask = { urgent: urgentBrief({ homeworkId: focus.homeworkId, why: focus.why, chart, cycle: cycle as Parameters<typeof urgentBrief>[0]["cycle"] }), firstBonus };
+      ask = { urgent: urgentBrief({ homeworkId: focus.homeworkId, why: focus.why, chart, cycle: cycle as Parameters<typeof urgentBrief>[0]["cycle"] }), firstBonus, desk };
     } else {
       const events = readBonusEvents(childId, root), stayed = (id: string) => lessonHistory(events, id);
       const folder = tutorFolder({
-        watchedSessions: noticedForTeachers(withLedgerChart(childId, "tutor-watched-sessions", exportEvents) ?? [], "math"),
+        everyAnswer: answers,
+        watchedSessions: noticed,
+        wholeRecordLook: patterns,
         chart, skill: taught, day0: day0Summary(state, taught),
         ownHistory: state.bonuses.map((row) => ({ bonusId: row.bonusId, ...(row.bet ? { bet: row.bet } : {}), finished: Boolean(row.finishedAt), ...(row.score ? { ownScore: row.score } : {}), ...(stayed(row.bonusId) ? { whatSheDid: stayed(row.bonusId)! } : {}), ...(row.setAsideWhy ? { putAwayBecause: row.setAsideWhy } : {}) })),
         masteryTests: masteryMisses(state),
         practice: practiceThisRun(childId, state, taught),
         classroomLessons: interventionFacts(state),
       });
-      ask = { skill: taught, folder, firstBonus };
+      ask = { skill: taught, folder, firstBonus, desk };
       if (!rework && rescueDue(state, deps.now())) {
         rescue = true;
         writeBonusState({ ...state, rescueAskedAt: deps.now().toISOString() }, root); // before the call: one ask a day, even if it fails
@@ -315,10 +323,11 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       return;
     }
     if (!deps.pickSkills) throw new Error("bonus_skill_pick_unavailable");
+    const { answers: answered, desk } = herFile(childId, chart);
     let problem = "";
     for (let attempt = 1; attempt <= MAX_BUILD_ATTEMPTS; attempt++) {
       let got: SkillPickDelivery;
-      try { got = await deps.pickSkills({ childId, chart, menu, record: tutorRecord(before) }); }
+      try { got = await deps.pickSkills({ childId, chart, menu, record: { ...tutorRecord(before), ...(answered.length ? { everyAnswerSheGave: answered } : {}) }, desk }); }
       catch (error) {
         problem = error instanceof Error ? error.message : String(error);
         console.warn(` 🎮 [bonus] [skills] [call-failed] child=${childId} attempt=${attempt}/${MAX_BUILD_ATTEMPTS} ${problem}`);

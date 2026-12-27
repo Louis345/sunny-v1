@@ -152,7 +152,7 @@ export function recordDoorTools<S>(facts: Pick<SuccessorFacts, "record" | "child
       } })] : []),
     ...(facts.pastWeeks?.weeks.length ? [pastWeeksTool<S>(facts.pastWeeks)] : []),
     ...(facts.pastWeeks?.claims ? [claimHowSheLearnsTool<S>(facts.pastWeeks)!] : []),
-    ...(facts.pastWeeks?.claims?.asOfSequence !== undefined ? [queryRecordTool<S>(facts.pastWeeks.childId, facts.pastWeeks.claims.asOfSequence)] : []),
+    ...(facts.pastWeeks?.claims?.asOfSequence !== undefined ? [queryRecordTool<S>(facts.pastWeeks.childId, facts.pastWeeks.claims.asOfSequence, { rootDir: facts.childEvidence?.rootDir })] : []),
   ];
 }
 

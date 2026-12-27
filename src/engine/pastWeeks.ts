@@ -10,6 +10,7 @@ import { readCanonicalCycles, returnedWorkCalibrationId, returnedWorkHelpLabel }
 import { activityOf, answers, plannerJournalFile, scorePlannerCalls, targetsOf } from "./plannerIntrospection";
 import { problemList, problemsForPlanner, type Problem } from "./lookBack";
 import { toolFor, type PlannerTool } from "./plannerToolLoop";
+import { ideas, patternsText, type Idea } from "./patternLook";
 import { notices, noticesText, type Notice } from "./sessionLook";
 import type { HomeworkSources } from "./schoolTestObjective";
 import { timeRecord } from "./sessionScorecard";
@@ -54,7 +55,7 @@ export type PastWeek = {
 };
 /** claims: her cross-week claims as code scored them when the question was asked, and the week being planned. */
 /** pageOneNotes: read by code that puts her notes on page one (NOTEBOOK-01); an archive frozen before that has none and replays without them. */
-export type PastWeeksArchive = { version: 1; childId: string; weeks: PastWeek[]; claims?: { planning: string; rows: LearnerHypothesisView[]; asOfSequence?: number }; pageOneNotes?: true; /** Her open problems in every subject (contract 81). */ problems?: Problem[]; /** What the observer noticed in her sessions (contract 84). */ noticed?: Notice[] };
+export type PastWeeksArchive = { version: 1; childId: string; weeks: PastWeek[]; claims?: { planning: string; rows: LearnerHypothesisView[]; asOfSequence?: number }; pageOneNotes?: true; /** Her open problems in every subject (contract 81). */ problems?: Problem[]; /** What the observer noticed in her sessions (contract 84). */ noticed?: Notice[]; /** What the weekly look thinks is going on (contract 88). */ ideas?: Idea[] };
 
 const SCHOOL = new Set(["graded_work", "delayed_reassessment"]);
 const HELP: Record<string, Help> = { unassisted: "on her own", assisted: "with help", unknown: "help not recorded" };
@@ -145,10 +146,10 @@ export function readPastWeeks(childId: string, opts: { rootDir?: string; homewor
   const weeks = readCanonicalCycles(id, opts.rootDir).filter(cycle => !skip.has(cycle.homeworkId)).map(cycle => pastWeekOf(cycle, opts))
     .sort((a, b) => b.started.localeCompare(a.started) || a.homeworkId.localeCompare(b.homeworkId));
   const claims = skip.size === 1 ? readClaims(id, [...skip][0]) : undefined;
-  const bonded = readChartEvents(id), problems = problemList(bonded ?? []), noticed = notices(bonded ?? []);
+  const bonded = readChartEvents(id), problems = problemList(bonded ?? []), noticed = notices(bonded ?? []), thought = ideas(bonded ?? []);
   if (bonded) for (const week of weeks) { const lines = predictionHistoryLines(bonded, week.homeworkId); if (lines.length) week.bonded = lines; }
   console.log(` 🎮 [past-weeks] [read] [ok] child=${id} weeks=${weeks.length} excluded=${[...skip].join(",") || "none"} claims=${claims ? claims.rows.length : "unavailable"}`);
-  return { version: 1, childId: id, weeks, ...(claims ? { claims } : {}), pageOneNotes: true, ...(problems.length ? { problems } : {}), ...(noticed.length ? { noticed } : {}) };
+  return { version: 1, childId: id, weeks, ...(claims ? { claims } : {}), pageOneNotes: true, ...(problems.length ? { problems } : {}), ...(noticed.length ? { noticed } : {}), ...(thought.length ? { ideas: thought } : {}) };
 }
 
 /** Her claims from her chart database, scored by code now. No chart, no claims: the tools stay as they were. */
@@ -325,7 +326,9 @@ export function pastNotebook(input: { childId: string; stage: string; subject: s
     if (problems) console.log(` 🎮 [look-back] [told] child=${input.childId} stage=${input.stage} subject=${input.subject} chars=${problems.length}`);
     const noticed = noticesText(input.archive?.noticed, input.subject);
     if (noticed) console.log(` 🎮 [session-look] [told] child=${input.childId} stage=${input.stage} subject=${input.subject} chars=${noticed.length}`);
-    return [problems, noticed, text].filter(Boolean).map(block => `${block}\n\n`).join("");
+    const patterns = patternsText(input.archive?.ideas, input.subject);
+    if (patterns) console.log(` 🎮 [pattern-look] [told] child=${input.childId} stage=${input.stage} subject=${input.subject} chars=${patterns.length}`);
+    return [patterns, problems, noticed, text].filter(Boolean).map(block => `${block}\n\n`).join("");
   } catch (error) {
     console.error(` 🎮 [planner-notebook] [failed] child=${input.childId} stage=${input.stage} reason=${error instanceof Error ? error.message : String(error)}`);
     return "";

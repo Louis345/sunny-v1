@@ -4,6 +4,26 @@ Contract version: 67
 
 This document is the **sole normative** authority for how Sunny forms, tests, and revises learning claims. Product changes that alter this loop must update this contract version before implementation. Other documents may describe infrastructure or history, but they must link here instead of creating another learning doctrine.
 
+## The founding idea (owner, 2026-12-25): read this before anything else here
+
+**Sunny learns from patterns, not from if-statements.** AI changed the world because it stopped following rules someone typed in and started learning from patterns. Sunny is built on that. If a change makes Sunny follow a rule about teaching instead of seeing something about a child, it is the wrong change.
+
+What Sunny does, over and over, for each child:
+
+1. **Watch.** Look across everything she has done, in every subject, over months. Sunny decides when it has seen enough.
+2. **Understand.** Say what she does not understand, as an idea, not as a list of wrong answers.
+3. **Find children like her.** She is probably not the only one. Search the research and published cases for the same pattern: what helped, for whom, and how strong the proof is.
+4. **Predict.** Before teaching, say what she will do afterward if Sunny is right about her.
+5. **Hide it in play.** She sees a fun game. The thinking stays behind it.
+6. **Test.** See what she can do on her own, on something new, on a later day.
+7. **Change or double down.** If it failed, rethink the idea and not only the game. If it worked, lock in on it and build on it.
+
+What code is for: keeping the record true, keeping her safe, and putting the whole record and every tool within reach. Code never decides what a pattern means or what to teach. Because Sunny can only see patterns in what it is shown, a missing, mislabelled or empty record is a teaching failure and is treated as one.
+
+What keeps it honest: a pattern is a guess until she proves it on a later day. Research says what to try first; her own answers say whether it worked for her. One child's record is never shown to or used to describe another; what Sunny learns about a teaching method may be tried with any child and is tested again for each.
+
+Where an older section below reads as a teaching rule that contradicts this one, this one wins, and the older section is corrected or removed.
+
 ## Product claim
 
 Sunny should become better at choosing instruction for a child because it compares preregistered beliefs with real outcomes over time. A beautiful activity is an intervention and a measurement instrument; it is not proof that learning occurred.
@@ -547,3 +567,28 @@ Why: a lesson made for one lasting mistake waited weeks for the next homework bo
 When she has worked since the last look, the tutor waits for the observer (contract 84) before it builds her next lesson: until the look ends, whether or not it succeeded, and never longer than 30 minutes. Her practice stays open meanwhile, and an urgent homework focus never waits. Measured: lessons put away before she ever opened them.
 
 Why: a lesson was built minutes before the observer said it was the wrong next step, so it was put away unopened and paid for twice.
+
+## Her whole record is one readable list, and one tutor reads it (contract 87, owner 2026-12-25)
+
+Why: an audit of real boards found that the Planner's lookups had returned answers without the question or whether they were right, and that 20 of 50 saved lookups were empty. Nobody was told: a query that matched nothing counted as a success. The tutor behind the door had no lookup at all.
+
+- **One list.** `answers` in `query_record` holds every answer in every subject since her record began, from her homework, papers, tutor door and lessons: the day, the question, what she wrote, right or wrong, and help. Every tutor starts with the answers in its own subject, a line per question. The door's folder says when some did not fit.
+- **The tutor knows what it was not given.** Its folder drops the biggest pieces of her record one at a time, never a whole part, and `leftOut` names every piece dropped, every list cut to its newest rows and that the Planner's own ideas are held back. No prompt may claim more of her record than was sent.
+- **An empty result is said.** A lookup that matches nothing, or whose column is empty on every row, says so to the Planner and logs ` 🎮 [record-query] [empty|hollow]`.
+- **One tutor.** A new homework and every next board are planned by the same person (`tutorPersona`), who looks for the idea behind the mistakes.
+- **One mind for every tutor (owner, 2026-12-27).** `src/engine/tutorMind.ts` holds who a tutor is, the file she starts with, the lookup, the list of open problems and the check that each rests on real answers. The tutor behind the door and the fix-it tutor both use it, and a test fails when a tutor asks the AI any other way. A subject brings one small value (`tutorSubjects.ts`): how its answers are kept and which questions show the same mistake.
+- **She looks when she wants to.** Every tutor has the Planner's own `query_record`. Nothing makes her look. She stops at twelve uses or $0.60, whichever comes first, and delivers with what she has. A lookup that fails is logged and she goes on; when the talk itself breaks she is asked once, as before. The two bounds are starting choices.
+- **One list of open problems, with no cap.** It is the look-back's list (contract 81). A tutor may add a problem, say one better or add answers with `note_problems`; she cannot take one off. Code refuses a problem that points at no wrong answer in her record, and logs it. It closes only as contract 82 says, on her own answers to new questions. It opens again when code sees the same question, or one the subject calls the same, wrong after that day, or when a look-back or a tutor points at a later wrong answer. Until new questions were made for it, it says "cannot tell yet". A tutor's problem gets a lesson, and is told to the Planner, once it shows on three questions and two days, the look-back's own measure.
+- **Measured.** `[record-query] [answered]` logs `answers=` and `days_back=`. In thirty days: how many boards looked further back than two weeks, how many named an idea across lists, and whether those bets came true more often than the rest. If boards do not look further back, the persona did not work and this section says so.
+
+## Once a week one tutor only looks for patterns (contract 88, owner 2026-12-25)
+
+Why: a family member named a mistake that had come back for months, and no AI in Sunny had. In a trial on real past boards, a better persona and a working lookup were not enough: whoever has a board to make makes the board. The same kind of reader found the mistake when reading was its only job.
+
+- **By hand for now (2026-12-27).** It does not run by itself: only `npm run sunny:patterns -- --child <id> --look` starts it.
+- **One job.** One AI reads everything she ever answered, in every subject, right and wrong, with what she was given and how it went. It is asked what it sees, what she does not understand yet and what works for her, and is given no list of what to look for.
+- **A bet, not a finding.** Each idea points at the answers that show it, which code counts; says what is known about other children like this (its own knowledge, not checked); and writes down questions she has not met with what she would write if it is right. An idea that points at no answer is dropped.
+- **Everyone is told.** Page one of every board, the fix-it lesson and the tutor door's tutor carry the ideas for their subject, first the ones that held, then the untested, with what works for her to build on. Teachers decide; nothing is forced onto a board.
+- **It answers for itself.** The next week it says whether each idea held, broke, is learned now, or had no chance. Code accepts a verdict only when it points at answers she gave after the idea was written; learned needs right answers on her own on two later days. An idea that broke is told to teachers as wrong.
+- **Failure is seen.** `pattern_look.failed` is kept, tried again after a session on another day, and the daily check (contract 83) says when the weekly look stopped.
+- **Measured.** `npm run sunny:patterns -- --child <id>` counts the ideas that held, broke, were learned or are still untested, and the cost. In thirty days: if fewer than a third of its tested ideas held, or teachers tested almost none, the weekly look did not work and this section says so. Seven days, six ideas told and two later days are starting choices.

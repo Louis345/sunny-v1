@@ -38,16 +38,18 @@ export type Problem = {
   /** Every wrong answer the look-backs pointed at, oldest first (the lesson maker reads these). */
   wrong: { on: string; asked: string; wrote: string }[];
   foundOn: string; lastLookedOn: string;
-  /** Contract 82: what was tried on it and how that went, and the day it was proven gone (absent while open). */
-  tried?: string; fixedOn?: string;
+  /** Contract 82: what was tried on it and how that went, the day it was proven gone (absent while open), and whether it was gone once and came back. */
+  tried?: string; fixedOn?: string; cameBack?: boolean;
+  /** Contract 87: a tutor's note that does not reach as far as a look-back's problem yet. Tutors see it; no lesson or board is made for it. */
+  narrow?: boolean;
 };
 
 const clean = (value: unknown, most = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();
 const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /** Her saved answers in one subject inside the window, oldest first, each beside the question it answered. */
-export function answersBetween(cycles: readonly LearningCycleRecordV2[], input: { subject: string; now: Date; events?: readonly ChartEvent[] }): LookAnswer[] {
-  const from = input.now.getTime() - LOOK_BACK_DAYS * DAY_MS;
+export function answersBetween(cycles: readonly LearningCycleRecordV2[], input: { subject: string; now: Date; events?: readonly ChartEvent[]; days?: number }): LookAnswer[] {
+  const from = input.now.getTime() - (input.days ?? LOOK_BACK_DAYS) * DAY_MS;
   // Where the mark on a paper and Sunny's own reading of it differ, the reading is the one that looked at the answer.
   const reread = new Map((input.events ?? []).filter(event => event.type === "paper.read" && event.payload.disagrees === true)
     .map(event => [`${event.payload.testId}:${event.payload.item}`, event.payload.readerMark]));
@@ -115,29 +117,31 @@ async function askTutor(question: string): Promise<{ reply: LookBackReply; model
 export function problemList(events: readonly ChartEvent[], input: { subject?: string; asOf?: Date } = {}): Problem[] {
   const looks = events.filter(event => event.type === "look_back.recorded" && (!input.asOf || Date.parse(event.occurred_at) <= input.asOf.getTime()))
     .map(event => ({ on: familyDay(event.occurred_at), look: event.payload as Payloads["look_back.recorded"] })).filter(({ look }) => !input.subject || look.subject === input.subject);
-  const found = new Map<string, { problem: Problem; answers: Map<string, { on: string; asked: string; wrote: string }>; order: [number, number] }>();
+  const found = new Map<string, { problem: Problem; answers: Map<string, { on: string; asked: string; wrote: string }>; order: [number, number]; look: boolean }>();
   looks.forEach(({ on, look }, index) => look.problems.forEach((row, rank) => {
-    const answers = found.get(row.problemId)?.answers ?? new Map();
+    const known = found.get(row.problemId), answers = known?.answers ?? new Map();
     for (const answer of row.answers) answers.set(answer.id, answer);
     const list = [...answers.values()].sort((a, b) => a.on.localeCompare(b.on)), examples = new Map(list.map(answer => [answer.asked, answer]));
-    found.set(row.problemId, { answers, order: [-index, rank], problem: { problemId: row.problemId, subject: look.subject, name: row.name, seemsTo: row.seemsTo, fault: row.fault,
+    // A tutor's note never moves a problem up the list; a new one goes after the looks' own.
+    found.set(row.problemId, { answers, look: !look.by || Boolean(known?.look), order: look.by ? known?.order ?? [1, index] : [-index, rank], problem: { problemId: row.problemId, subject: look.subject, name: row.name, seemsTo: row.seemsTo, fault: row.fault,
       tries: list.length, questions: examples.size, days: new Set(list.map(answer => answer.on)).size, first: list[0]!.on, last: list.at(-1)!.on,
-      examples: [...examples.values()].slice(-3).map(({ asked, wrote }) => ({ asked, wrote })), wrong: list.map(({ on, asked, wrote }) => ({ on, asked, wrote })), foundOn: found.get(row.problemId)?.problem.foundOn ?? on, lastLookedOn: on } });
+      examples: [...examples.values()].slice(-3).map(({ asked, wrote }) => ({ asked, wrote })), wrong: list.map(({ on, asked, wrote }) => ({ on, asked, wrote })), foundOn: known?.problem.foundOn ?? on, lastLookedOn: on } });
   }));
-  return [...found.values()].sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1]).map(({ problem }) => {
+  return [...found.values()].sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1]).map(({ problem, look }) => {
     const mine = treatments(events.filter(event => !input.asOf || Date.parse(event.occurred_at) <= input.asOf.getTime()), problem.subject).filter(row => row.problemId === problem.problemId), gone = fixedOn(mine, problem.problemId, problem.last);
-    return { ...problem, ...(mine.length ? { tried: mine.map(treatmentLine).join(" Then ") } : {}), ...(gone ? { fixedOn: gone } : {}) };
+    return { ...problem, ...(mine.length ? { tried: mine.map(treatmentLine).join(" Then ") } : {}), ...(gone ? { fixedOn: gone } : mine.some(row => row.state === "fixed") ? { cameBack: true } : {}),
+      ...(!look && (problem.questions < QUESTIONS_NEEDED || problem.days < DAYS_NEEDED) ? { narrow: true } : {}) };
   });
 }
 
-const problemLine = (row: Problem) => `${row.name}: ${row.tries} wrong tries on ${row.questions} different questions over ${row.days} days, ${row.first} to ${row.last}. What it looks like: ${row.seemsTo} For example ${row.examples.map(({ asked, wrote }) => `"${asked}" -> "${wrote}"`).join("; ")}${row.tried ? `. Sunny's fix-it stop for it: ${row.tried}` : ""}`;
+export const problemLine = (row: Problem) => `${row.name}: ${row.tries} wrong tries on ${row.questions} different questions over ${row.days} days, ${row.first} to ${row.last}. What it looks like: ${row.seemsTo} For example ${row.examples.map(({ asked, wrote }) => `"${asked}" -> "${wrote}"`).join("; ")}${row.tried ? `. Sunny's fix-it stop for it: ${row.tried}` : ""}`;
 
 /** A cause the AI put down to the question or the typing is a fault to fix in Sunny, not a gap to teach. */
 export const hers = (row: Problem) => row.fault === "child" || row.fault === "unsure";
 
 /** Page one of any subject's Planner: her open problems, as facts to weigh. Empty when she has none. */
 export function problemsForPlanner(problems: readonly Problem[] | undefined, subject: string): string {
-  const mine = (problems ?? []).filter(row => row.subject === subject && hers(row) && !row.fixedOn);
+  const mine = (problems ?? []).filter(row => row.subject === subject && hers(row) && !row.fixedOn && !row.narrow);
   if (!mine.length) return "";
   return [`What keeps going wrong for her in ${subject}, across all her lists (an AI looked back over two months and named these; the counts are code's; the names are a reading, not proof). They stay open until she gets new questions right on later days:`,
     ...mine.slice(0, PROBLEMS_SHOWN).map((row, index) => `${index + 1}. ${problemLine(row)}`), ...(mine.length > PROBLEMS_SHOWN ? [`${mine.length - PROBLEMS_SHOWN} more are in her record (look_back.recorded).`] : [])].join("\n");

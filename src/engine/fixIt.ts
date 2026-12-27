@@ -6,10 +6,8 @@ import type { ChartEvent } from "../chart/eventTypes";
 import { exportEvents } from "../chart/exportEvents";
 import { withLedgerChart } from "../chart/ledgerWrite";
 import { recordFact } from "../chart/spelling/record";
-import { getChildChart } from "../profiles/childChart";
 import { speakWithElevenLabs, speechFileName } from "../server/narratorSpeech";
 import { runWithUsageContext } from "../server/usageContext";
-import { claudeCostUsd } from "../shared/aiPriceTable";
 import { resolveChildContextDir } from "../utils/contextRoot";
 import { familyDay } from "../utils/familyCalendar";
 import { CHECK_SETS, failed, fixedOn, MAX_TRIES, nextStop, SETS, treatmentLine, treatments, type CheckSet, type Lesson } from "./fixItRecord";
@@ -17,8 +15,9 @@ import type { LearningCycleRecordV2 } from "./learningCycleRepository";
 import { libraryGameHtml } from "./libraryGames";
 import { readCanonicalCycles } from "./longitudinalLearning";
 import { hers, problemList, type Problem } from "./lookBack";
-import { assertPlannerResponseComplete, requestPlannerMessage } from "./plannerTransport";
-import { noticedForTeachers } from "./sessionLook";
+import { askTutor, sitDown, type TutorDesk, type TutorSubject } from "./tutorMind";
+import { tutorSubject } from "./tutorSubjects";
+import { searchWeb, type Research } from "./webResearch";
 
 /**
  * LOOKBACK-01 phase B, contract 82 (owner, 2026-12-23): the fix-it stop. One problem from her list at a time, an AI
@@ -28,13 +27,12 @@ import { noticedForTeachers } from "./sessionLook";
  * The AI owns what to teach and how. Nothing here knows which child, subject or problem it is working on.
  */
 const MODEL = process.env.SUNNY_FIXIT_MODEL ?? "claude-opus-5-6";
-const STALL_MS = 180_000, SEARCHES = 4, ROUNDS = 3, VOICES_AT_ONCE = 3;
-const SEARCH_PRICE = 0.01, WRONG_SHOWN = 60;
+const STALL_MS = 180_000, ROUNDS = 3, VOICES_AT_ONCE = 3;
+const WRONG_SHOWN = 60;
 
 export type DraftQuestion = { kind: "word" | "number" | "cards"; ask: string; word?: string; sentence?: string; choices?: string[]; answer: string };
 export type LessonDraft = { title: string; story: string; picture: string; cause: string; approach: string; why: string; steps: unknown[]; checks: Record<CheckSet, DraftQuestion[]> };
 type Declined = { declined: string };
-type Research = { notes: string; sources: { title: string; url: string }[]; costUsd?: number };
 type Speak = (childId: string, text: string) => Promise<Buffer>;
 const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 const flat = (text: string) => (text.toLowerCase().match(/[\p{L}]+|\d+/gu) ?? []).join(" ");
@@ -97,23 +95,14 @@ export function researchQuestion(problem: Problem, grade: unknown, tried: readon
     `Search the web for what is known to work for this kind of mistake: research, reading and maths specialists, teachers' guides. Prefer evidence over popularity, and say when a popular method has little behind it.`,
     `Then write short notes for the tutor who will build one five-minute lesson: what usually causes it, two or three ways that work and why, what to avoid, and how a teacher checks it has really gone.`].join("\n");
 }
-const RESEARCH_TOOL = { type: "web_search_20260318", name: "web_search", max_uses: SEARCHES, allowed_callers: ["direct"] };
 
-async function searchWeb(question: string): Promise<Research> {
-  const message = await requestPlannerMessage(new Anthropic({ maxRetries: 0 }), { model: MODEL, max_tokens: 16_000, tools: [RESEARCH_TOOL as unknown as Anthropic.Messages.Tool], messages: [{ role: "user", content: question }] }, { stallTimeout: STALL_MS, thinkingDisplay: "summarized" });
-  const blocks = message.content as unknown as Array<{ type: string; text?: string; content?: unknown }>;
-  const sources = new Map(blocks.filter(block => block.type === "web_search_tool_result" && Array.isArray(block.content)).flatMap(block => (block.content as { url?: string; title?: string }[]).filter(row => row.url).map(row => [row.url!, { title: (row.title || row.url!).slice(0, 200).trim(), url: row.url! }] as const)));
-  const searches = (message.usage as { server_tool_use?: { web_search_requests?: number } }).server_tool_use?.web_search_requests ?? 0;
-  // A long search can pause before its notes (stop_reason pause_turn); with no notes the lesson is made without them.
-  return { notes: blocks.filter(block => block.type === "text").map(block => block.text ?? "").join("").trim(), sources: [...sources.values()].slice(0, 12), costUsd: (costOf(message) ?? 0) + searches * SEARCH_PRICE };
-}
-
-export function lessonQuestion(input: { problem: Problem; grade: unknown; aboutHer?: string; noticed?: string; tried: readonly string[]; learned: readonly string[]; research: string; seen: readonly string[] }): string {
+export function lessonQuestion(input: { problem: Problem; grade?: unknown; aboutHer?: string; noticed?: string; familyNotes?: readonly string[]; answers?: readonly string[]; tried: readonly string[]; learned: readonly string[]; research: string; seen: readonly string[] }): string {
   const { problem } = input;
   return [`You are one child's tutor. One mistake keeps coming back across her ${problem.subject} homework. Build one short lesson that fixes its cause, and the questions that will show whether it did.`,
     `The mistake: ${problem.name}. ${problem.seemsTo} ${problem.tries} wrong tries on ${problem.questions} questions over ${problem.days} days, ${problem.first} to ${problem.last}.`,
     `What she was asked -> what she wrote, oldest first: ${problem.wrong.slice(-WRONG_SHOWN).map(row => `${row.on} "${row.asked}" -> "${row.wrote}"`).join("; ")}`,
-    `Her grade: ${input.grade ?? "unknown"}.${input.aboutHer ? `\nAbout her (for the story, only if it helps):\n${input.aboutHer}` : ""}${input.noticed ? `\n${input.noticed}` : ""}`,
+    `Her grade: ${input.grade ?? "unknown"}.${input.aboutHer ? `\nAbout her (for the story, only if it helps):\n${input.aboutHer}` : ""}${input.familyNotes?.length ? `\nNotes from her family and school:\n${input.familyNotes.join("\n")}` : ""}${input.noticed ? `\n${input.noticed}` : ""}`,
+    ...(input.answers?.length ? [`Every answer she has given in ${problem.subject}, a question a line, the newest questions first:`, ...input.answers] : []),
     ...(input.tried.length ? [`Lessons already made for this same mistake. They did not hold. Do not repeat them: say why each did not work and teach it in a really different way:`, ...input.tried] : []),
     ...(input.learned.length ? [`Lessons made for her other mistakes, and how they went. Build on what worked for her:`, ...input.learned] : []),
     ...(input.research ? [`What another AI found on the web about this kind of mistake (notes to weigh, not orders):`, input.research] : []),
@@ -137,14 +126,10 @@ const LESSON_TOOL = { name: "deliver_lesson", description: "The lesson and its c
   cause: string("What you think is behind the mistake, in one or two plain sentences."), approach: string("How this lesson teaches it, in one or two plain sentences a parent understands."), why: string("Why you chose this way for her, and what you are building on or changing."),
   steps: { type: "array", items: { type: "array", items: {} } }, checks: { type: "object", required: CHECK_SETS, properties: Object.fromEntries(CHECK_SETS.map(set => [set, { type: "array", items: QUESTION }])) } } } } as unknown as Anthropic.Messages.Tool;
 const DECLINE_TOOL = { name: "cannot_teach", description: "This mistake cannot be treated by a lesson in this room.", input_schema: { type: "object", required: ["reason"], properties: { reason: string("Why, in a sentence.") } } } as unknown as Anthropic.Messages.Tool;
-const costOf = (message: Anthropic.Messages.Message) => claudeCostUsd(MODEL, { input: message.usage.input_tokens, output: message.usage.output_tokens, cacheRead: message.usage.cache_read_input_tokens ?? 0, cacheWrite: message.usage.cache_creation_input_tokens ?? 0 });
 
-async function askForLesson(question: string): Promise<{ reply: LessonDraft | Declined; costUsd?: number }> {
-  const message = await requestPlannerMessage(new Anthropic({ maxRetries: 0 }), { model: MODEL, max_tokens: 32_000, tools: [LESSON_TOOL, DECLINE_TOOL], tool_choice: { type: "any" }, messages: [{ role: "user", content: question }] }, { stallTimeout: STALL_MS, thinkingDisplay: "summarized", onPlan: true });
-  assertPlannerResponseComplete(message);
-  const block = message.content.find(part => part.type === "tool_use");
-  if (!block || block.type !== "tool_use") throw new Error(`fix_it_no_lesson stop=${message.stop_reason}`);
-  return { reply: block.name === DECLINE_TOOL.name ? { declined: String((block.input as { reason?: unknown }).reason ?? "no reason given") } : block.input as LessonDraft, costUsd: costOf(message) ?? undefined };
+async function askForLesson(question: string, client: Anthropic, desk?: TutorDesk): Promise<{ reply: LessonDraft | Declined; costUsd: number }> {
+  const { answer, costUsd } = await askTutor({ client, model: MODEL, question, deliver: [LESSON_TOOL, DECLINE_TOOL], maxTokens: 32_000, stallMs: STALL_MS, desk, missing: "fix_it_no_lesson" });
+  return { reply: answer.name === DECLINE_TOOL.name ? { declined: String((answer.input as { reason?: unknown }).reason ?? "no reason given") } : answer.input as LessonDraft, costUsd };
 }
 
 // ---- making one ----
@@ -152,7 +137,7 @@ const chart = (childId: string): ChartEvent[] | undefined => withLedgerChart(chi
 
 /** Which problem the next lesson is for, or why there is none now. A lesson that failed is followed up before anything new. */
 export function nextToTeach(events: readonly ChartEvent[], subject: string, today: string, pick?: string): ({ problem: Problem; attempt: number } | { none: string }) & { needsPerson?: string[] } {
-  const all = treatments(events, subject), list = problemList(events, { subject }).filter(hers), notMade = events.filter(event => event.type === "fix_it.not_made" && event.payload.subject === subject);
+  const all = treatments(events, subject), list = problemList(events, { subject }).filter(row => hers(row) && (!row.narrow || row.problemId === pick)), notMade = events.filter(event => event.type === "fix_it.not_made" && event.payload.subject === subject);
   if (all.some(row => row.state === "ready")) return { none: "one_is_waiting" };
   if (!pick && (all.some(row => row.madeOn === today) || notMade.some(event => event.payload.on === today))) return { none: "one_a_day" };
   const rows = list.map(problem => ({ problem, mine: all.filter(row => row.problemId === problem.problemId), stuck: notMade.filter(event => event.payload.problemId === problem.problemId) }));
@@ -164,7 +149,7 @@ export function nextToTeach(events: readonly ChartEvent[], subject: string, toda
 }
 
 const making = new Set<string>();
-export type FixItInput = { childId: string; subject: string; /** A parent's pick; absent = the look-back's order. */ problemId?: string; /** Make it and hand it back without giving it to her. */ draftOnly?: boolean; now?: Date; rootDir?: string;
+export type FixItInput = { childId: string; subject: string; /** What the subject brings to the shared mind; absent = tutorSubjects.ts. */ tutor?: TutorSubject; client?: Anthropic; /** A parent's pick; absent = the look-back's order. */ problemId?: string; /** Make it and hand it back without giving it to her. */ draftOnly?: boolean; now?: Date; rootDir?: string;
   cycles?: readonly LearningCycleRecordV2[]; research?: (question: string) => Promise<Research>; write?: (question: string) => Promise<LessonDraft | Declined>; speak?: Speak };
 /** Make the next lesson if one is due. Never throws and never holds up her board. */
 export async function makeFixIt(input: FixItInput): Promise<Lesson | undefined> {
@@ -188,21 +173,20 @@ export async function makeFixIt(input: FixItInput): Promise<Lesson | undefined> 
     const cycles = input.cycles ?? readCanonicalCycles(childId, input.rootDir);
     const seen = [...new Set([...cycles.filter(cycle => cycle.domain === subject).flatMap(cycle => cycle.nodes.flatMap(node => [...Object.values(node.evidenceContract?.itemContracts ?? {}).map(item => item.prompt), ...Object.values(node.evidenceContract?.spellingItems ?? {}).map(item => item.word)])),
       ...all.filter(row => row.subject === subject).flatMap(row => row.questions.map(question => question.word ?? question.ask))])];
-    const about = (() => { try { const child = getChildChart(childId, { rootDir: input.rootDir }); return { grade: child.demographics?.grade, aboutHer: child.childVoice.aboutHer ?? child.childVoice.favorites.join(", ") }; }
-      catch (error) { console.warn(` 🎮 [fix-it] [about-her] [unavailable] ${who} reason=${reasonOf(error)}`); return { grade: undefined, aboutHer: "" }; } })();
+    const start = sitDown({ childId, tutor: input.tutor ?? tutorSubject(subject), model: MODEL, now, rootDir: input.rootDir, cycles, events, readOnly: input.draftOnly });
     console.log(` 🎮 [fix-it] [asked] ${who} problem="${problem.name}" attempt=${next.attempt} seen=${seen.length}`);
     let costUsd = 0;
     return await runWithUsageContext({ childId }, async () => {
-      const research = await (input.research ?? searchWeb)(researchQuestion(problem!, about.grade, mine.map(row => row.approach)))
+      const research = await (input.research ?? (question => searchWeb(question, MODEL, STALL_MS)))(researchQuestion(problem!, start.grade, mine.map(row => row.approach)))
         .catch((error: unknown): Research => { console.warn(` 🎮 [fix-it] [research] [unavailable] ${who} reason=${reasonOf(error)}`); return { notes: "", sources: [] }; });
       costUsd += research.costUsd ?? 0;
       console.log(` 🎮 [fix-it] [research] [read] ${who} sources=${research.sources.length} chars=${research.notes.length}`);
-      const question = lessonQuestion({ problem: problem!, ...about, noticed: noticedForTeachers(events, subject), tried: mine.map(row => `- ${treatmentLine(row)} She still wrote: ${misses(row) || "nothing wrong"}`), learned: others.map(row => `- ${row.subject}, ${treatmentLine(row)}`), research: research.notes, seen });
+      const question = lessonQuestion({ problem: problem!, ...start, noticed: [start.patterns, start.noticed].filter(Boolean).join("\n"), tried: mine.map(row => `- ${treatmentLine(row)} She still wrote: ${misses(row) || "nothing wrong"}`), learned: others.map(row => `- ${row.subject}, ${treatmentLine(row)}`), research: research.notes, seen });
       let again = "";
       for (let round = 1; round <= ROUNDS; round++) {
         const told = question + again;
-        const { reply, costUsd: cost } = input.write ? { reply: await input.write(told), costUsd: 0 } : await askForLesson(told);
-        costUsd += cost ?? 0;
+        const { reply, costUsd: cost } = input.write ? { reply: await input.write(told), costUsd: 0 } : await askForLesson(told, input.client ?? new Anthropic({ maxRetries: 0 }), round === 1 ? start.desk : undefined); // a repair needs no more looking
+        costUsd += cost;
         if ("declined" in reply) { notMade(reply.declined, true); return undefined; }
         const checked = checkDraft(reply, seen);
         if (checked.problems.length) {

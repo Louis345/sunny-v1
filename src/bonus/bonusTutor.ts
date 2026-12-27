@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { requestPlannerMessage } from "../engine/plannerTransport";
+import { askTutor, type TutorDesk } from "../engine/tutorMind";
 import type { BlindCheckSkill } from "./blindCheck";
 import type { UrgentBrief } from "./bonusFocus";
 import { CLASSROOM_CONTRACT, type ClassroomScript, type InterventionFacts } from "./classroomLesson";
@@ -14,7 +14,7 @@ export const TUTOR_MODEL = process.env.SUNNY_BONUS_TUTOR_MODEL ?? "claude-opus-5
 export const TUTOR_PROMPT = [
   "You are a tutor. This is your student.",
   "Goal: she can do {skill} on her own, and still can 30 days from now.",
-  "You have her full record. You decide everything: what to teach, how, how much, and how often the bonus comes back.",
+  "You have her record, and leftOut names every part of it you were not given. You decide everything: what to teach, how, how much, and how often the bonus comes back.",
   "Before you teach, write down your plan, why you chose it, and what score you expect.",
 ].join("\n");
 
@@ -46,7 +46,7 @@ export const SKILL_LABELS: Record<BlindCheckSkill, string> = {
  */
 export const PICK_PROMPT = [
   "You are a tutor. This is your student.",
-  "Look at her whole record: her school work done alone, her tutor checks and lessons, and her answers on her boards.",
+  "Look at the whole child: her school work done alone, her tutor checks and lessons, and her answers on her boards. leftOut names every part of her record you were not given.",
   "If she is behind on a skill her class has already taught, choose the one gap that most holds her back, before anything new.",
   "If her foundations are solid, choose a skill that moves her ahead of her class.",
   "Choose the one skill from the menu that she most needs next. You will teach it in bonus lessons, she practices it in sets written by code, and code checks on later days whether it lasted.",
@@ -60,9 +60,11 @@ export type SkillPickDelivery = { taught: string; why: string; usage: { inputTok
 export type TutorRecord = {
   checks: Array<{ skill: string; checkpoint: string; right: number; total: number; notAnswered: number; takenAt: string }>;
   passed: Array<{ skill: string; passedAt: string; status: string; reviewsRight: number; reviewsTotal: number }>;
+  /** Every answer she has given in math, a line per question (2026-12-25). */
+  everyAnswerSheGave?: string[];
 };
 
-export async function runSkillPick(input: { client: Anthropic; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[]; record?: TutorRecord }): Promise<SkillPickDelivery> {
+export async function runSkillPick(input: { client: Anthropic; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[]; record?: TutorRecord; desk?: TutorDesk }): Promise<SkillPickDelivery> {
   const tool: Anthropic.Messages.Tool = {
     name: "pick_skills",
     description: "Pick the skill you will teach next, from the menu.",
@@ -76,28 +78,20 @@ export async function runSkillPick(input: { client: Anthropic; chart: Record<str
       additionalProperties: false,
     } as Anthropic.Messages.Tool.InputSchema,
   };
-  const { student } = tutorFolder({ chart: input.chart, skill: input.menu[0]!, day0: null, ownHistory: [] });
+  const { student, leftOut } = tutorFolder({ chart: input.chart, skill: input.menu[0]!, day0: null, ownHistory: [] });
   const user = [
     PICK_PROMPT, "",
     "Menu:", ...input.menu.map((skill) => `- ${skill}: ${SKILL_LABELS[skill]}`), "",
-    "Her record (JSON):", JSON.stringify(student), "",
+    "Her record (JSON):", JSON.stringify({ ...student, leftOut }), "",
     ...(input.record ? ["What the tutor door has seen of her (JSON):", JSON.stringify(input.record), ""] : []),
     "Answer with the pick_skills tool.",
   ].join("\n");
-  const message = await requestPlannerMessage(input.client, {
-    model: TUTOR_MODEL,
-    max_tokens: 16000,
-    tools: [tool],
-    tool_choice: { type: "tool", name: tool.name },
-    messages: [{ role: "user", content: user }],
-  }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized", onPlan: true });
-  const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
-  if (!block || block.type !== "tool_use") throw new Error(`bonus_skill_pick_no_answer stop=${message.stop_reason}`);
-  const raw = block.input as { taughtSkill?: unknown; why?: unknown };
+  const { answer, usage } = await askTutor({ client: input.client, model: TUTOR_MODEL, question: user, deliver: [tool], maxTokens: 16000, stallMs: TUTOR_STALL_MS, desk: input.desk, missing: "bonus_skill_pick_no_answer" });
+  const raw = answer.input as { taughtSkill?: unknown; why?: unknown };
   return {
     taught: String(raw.taughtSkill ?? ""),
     why: String(raw.why ?? "").slice(0, 2000),
-    usage: { inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0 },
+    usage,
   };
 }
 
@@ -148,9 +142,9 @@ export const URGENT_CONTRACT = [
  */
 export const TUTOR_STALL_MS = 300000;
 
-const PLANNER_THINKING = /(theory|hypothes|prediction|rationale|journal|planner|decisiontrace|forecast|assumption|engagement|experiment|^bets?$|bet$)/i;
+const PLANNER_THINKING = /(theory|hypothes|prediction|rationale|journal|planner|decisiontrace|forecast|assumption|experiment|^bets?$|bet$)/i;
 const MAX_ARRAY = 40;
-const MAX_STRING = 2000;
+const MAX_STRING = 8000;
 
 export function withoutPlannerThinking(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutPlannerThinking);
@@ -165,10 +159,14 @@ export function withoutPlannerThinking(value: unknown): unknown {
   return value;
 }
 
-function trimmed(value: unknown): unknown {
-  if (Array.isArray(value)) return value.slice(-MAX_ARRAY).map(trimmed);
-  if (typeof value === "string") return value.length > MAX_STRING ? `${value.slice(0, MAX_STRING)}…` : value;
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, trimmed(v)]));
+/** Long lists keep their newest rows; `cut` names each place that happened. */
+function trimmed(value: unknown, at: string, cut: Map<string, string>): unknown {
+  if (Array.isArray(value)) {
+    if (value.length > MAX_ARRAY) cut.set(at, `${at}: the oldest ${value.length - MAX_ARRAY} of ${value.length}`);
+    return value.slice(-MAX_ARRAY).map((row) => trimmed(row, at, cut));
+  }
+  if (typeof value === "string" && value.length > MAX_STRING) { cut.set(at, `${at}: the end of a long text`); return `${value.slice(0, MAX_STRING)}…`; }
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, trimmed(v, `${at}.${k}`, cut)]));
   return value;
 }
 
@@ -177,7 +175,9 @@ export type OwnBonusHistory = { bonusId: string; bet?: { plan: string; why: stri
   /** Contract 84: how far she got and how long she stayed; why the lesson was put away. */ whatSheDid?: { answered: number; firstTryRight: number; minutes: number }; putAwayBecause?: string };
 
 const CHART_KEYS = ["identity", "demographics", "childVoice", "teachingNotes", "learningProfile", "learningHistory", "factBank", "attention", "latestAttentionVitals", "learningCycle"] as const;
+const DROPPABLE = ["learningCycle", "learningHistory", "learningProfile", "factBank", "attention"] as const;
 const FOLDER_BUDGET = 70000;
+const OWN_IDEAS_NOTE = "the homework Planner's own theories and predictions, so that yours are your own";
 
 /** One earlier mastery test on this skill in this run, as the tutor gets it: the score, and each question she missed with her answer (TUTOR-02). */
 export type MasteryMiss = {
@@ -202,22 +202,39 @@ export function practiceFacts(skill: BlindCheckSkill, rows: PracticeRow[]): Prac
   };
 }
 
-export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[]; masteryTests?: MasteryMiss[]; practice?: PracticeFacts | null; classroomLessons?: InterventionFacts; watchedSessions?: string }) {
-  const student: Record<string, unknown> = {};
-  for (const key of CHART_KEYS) if (input.chart[key] !== undefined) student[key] = trimmed(withoutPlannerThinking(input.chart[key]));
-  let folder = {
+export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[]; masteryTests?: MasteryMiss[]; practice?: PracticeFacts | null; classroomLessons?: InterventionFacts; watchedSessions?: string; wholeRecordLook?: string; everyAnswer?: string[] }) {
+  const student: Record<string, unknown> = {}, leftOut: string[] = [], cut = new Map<string, string>();
+  for (const key of CHART_KEYS) {
+    const all = input.chart[key];
+    if (all === undefined) continue;
+    const open = withoutPlannerThinking(all);
+    student[key] = trimmed(open, key, cut);
+    if (!leftOut.includes(OWN_IDEAS_NOTE) && JSON.stringify(open) !== JSON.stringify(all)) leftOut.push(OWN_IDEAS_NOTE);
+  }
+  const folder = {
+    ...(input.wholeRecordLook ? { wholeRecordLook: input.wholeRecordLook } : {}),
     ...(input.watchedSessions ? { watchedSessions: input.watchedSessions } : {}),
-    student, skill: input.skill, day0: input.day0, yourOwnPastBonuses: input.ownHistory,
+    student, leftOut, skill: input.skill, day0: input.day0, yourOwnPastBonuses: input.ownHistory,
     ...(input.masteryTests?.length ? { yourMasteryTests: input.masteryTests } : {}),
+    ...(input.everyAnswer?.length ? { everyAnswerSheGave: input.everyAnswer } : {}),
     ...(input.practice ? { herPracticeSetsThisRun: input.practice } : {}),
     ...(input.classroomLessons?.length ? { yourClassroomLessons: input.classroomLessons } : {}),
   };
-  // Biggest record parts go first if the folder is still over budget; her identity, voice and notes stay.
-  for (const key of ["learningCycle", "learningHistory", "learningProfile", "factBank", "attention"] as const) {
+  // Over budget, the biggest pieces of her record go first, one at a time, and each is named: never a whole part of it, never in silence.
+  const pieces = DROPPABLE.flatMap((part) => {
+    const inside = student[part];
+    if (!inside || typeof inside !== "object" || Array.isArray(inside)) return [];
+    return Object.entries(inside).map(([name, value]) => ({ part, name, size: JSON.stringify(value ?? null).length }));
+  }).sort((a, b) => b.size - a.size);
+  for (const { part, name } of pieces) {
     if (JSON.stringify(folder).length <= FOLDER_BUDGET) break;
-    const { [key]: _dropped, ...rest } = folder.student;
-    folder = { ...folder, student: rest };
+    const { [name]: _dropped, ...rest } = student[part] as Record<string, unknown>;
+    student[part] = rest;
+    leftOut.push(`${part}.${name}: too big to fit`);
+    for (const at of [...cut.keys()]) if (`${at}.`.startsWith(`${part}.${name}.`)) cut.delete(at);
   }
+  leftOut.push(...cut.values());
+  console.log(` 🎮 [bonus] [tutor-folder] [made] chars=${JSON.stringify(folder).length} left_out=${leftOut.length}`);
   return folder;
 }
 
@@ -300,7 +317,7 @@ function deliverTool(firstBonus: boolean, urgent: boolean, classroom: boolean): 
 }
 
 /** What the tutor is asked: the experiment's skill with her folder, or (BONUS-02) an urgent homework brief. */
-export type TutorAsk = { firstBonus: boolean; repairNotes?: string[] } & (
+export type TutorAsk = { firstBonus: boolean; repairNotes?: string[]; /** Contract 87: her notes and the lookup. Without it she is asked once, as before. */ desk?: TutorDesk } & (
   /** classroom (TUTOR-02 part 3): her last test on this run was a not-yet, so the lesson is a Classroom script, not a page. */
   | { skill: BlindCheckSkill; folder: ReturnType<typeof tutorFolder>; urgent?: undefined; classroom?: boolean }
   | { urgent: UrgentBrief; skill?: undefined; folder?: undefined; classroom?: undefined }
@@ -318,16 +335,8 @@ export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise
     "",
     "Deliver this bonus with the deliver_bonus tool.",
   ].join("\n");
-  const message = await requestPlannerMessage(input.client, {
-    model: TUTOR_MODEL,
-    max_tokens: 64000,
-    tools: [tool],
-    tool_choice: { type: "tool", name: tool.name },
-    messages: [{ role: "user", content: user }],
-  }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized", onPlan: true });
-  const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
-  if (!block || block.type !== "tool_use") throw new Error(`bonus_tutor_no_delivery stop=${message.stop_reason}`);
-  const raw = block.input as { cyclePlan?: { plannedBonuses: number; spacingDays: number[] }; bet: TutorDelivery["bet"]; lessonHtml?: string; classroomLesson?: ClassroomScript };
+  const { answer, usage } = await askTutor({ client: input.client, model: TUTOR_MODEL, question: user, deliver: [tool], maxTokens: 64000, stallMs: TUTOR_STALL_MS, desk: input.desk, missing: "bonus_tutor_no_delivery" });
+  const raw = answer.input as { cyclePlan?: { plannedBonuses: number; spacingDays: number[] }; bet: TutorDelivery["bet"]; lessonHtml?: string; classroomLesson?: ClassroomScript };
   if (!raw.bet || (classroom ? !raw.classroomLesson : typeof raw.lessonHtml !== "string")) throw new Error("bonus_tutor_delivery_incomplete");
   if (input.firstBonus) {
     const plan = raw.cyclePlan;
@@ -337,7 +346,7 @@ export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise
     ...(raw.cyclePlan ? { plan: raw.cyclePlan } : {}),
     bet: raw.bet,
     ...(classroom ? { classroom: raw.classroomLesson! } : { lessonHtml: raw.lessonHtml! }),
-    usage: { inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0 },
+    usage,
   };
 }
 

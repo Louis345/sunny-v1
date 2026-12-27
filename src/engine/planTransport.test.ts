@@ -32,6 +32,13 @@ describe("a lesson written on the plan", () => {
     bin(good({ choose: "decline", decline: { word: "no" } }));
     expect((await ask([tool("deliver"), tool("decline")])).content).toEqual([expect.objectContaining({ name: "decline", input: { word: "no" } })]);
   });
+  it("keeps a tutor that looked something up on the plan, with what it asked and what came back", async () => {
+    bin(good({ choose: "deliver", deliver: { word: "x" } }));
+    const messages = [{ role: "user", content: [{ type: "text", text: "Make one." }] }, { role: "assistant", content: [{ type: "tool_use", id: "a", name: "look", input: { sql: "SELECT 7" } }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: "seven rows" }] }] as Anthropic.Messages.MessageParam[];
+    const message = await requestPlannerMessage(client, { model: "claude-opus-5-6", max_tokens: 1000, tools: [tool("look"), tool("deliver")], messages }, { onPlan: true });
+    expect(message.content).toEqual([expect.objectContaining({ name: "deliver" })]); expect(create).not.toHaveBeenCalled();
+    expect(seen().input).toMatch(/Make one\..*look.*SELECT 7.*seven rows/s);
+  });
   it.each([["the plan's limit is reached", `console.log(JSON.stringify({type:"result",is_error:true,result:"limit reached"}))`], ["it is not signed in", "process.exit(1)"], ["the answer is not one", `console.log("hello")`]])("uses the API and says so when %s", async (_why, body) => {
     bin(body); expect(await ask()).toBe(api);
     expect(vi.mocked(console.warn).mock.calls.flat().join(" ")).toContain("[plan-transport] [request] [used-api]");
