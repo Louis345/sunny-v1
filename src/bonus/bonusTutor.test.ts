@@ -274,7 +274,7 @@ describe("what the tutor is told about what follows a test (TUTOR-02 parts 2 and
     expect(MASTERY_FACTS).toMatch(/each question she missed with the answer she gave/);
     expect(MASTERY_FACTS).toMatch(/does not show her those questions again/);
     expect(MASTERY_FACTS).toMatch(/practice sets light 4 of the 5 bars/);
-    expect(MASTERY_FACTS).toMatch(/3 review questions inside her practice sets after about 3, 7 and 14 days/);
+    expect(MASTERY_FACTS).toMatch(/3 review questions inside her practice sets when the spacing engine says/);
     expect(MASTERY_FACTS).toMatch(/30 and 60 days after the pass/);
     expect(MASTERY_FACTS).toMatch(/herPracticeSetsThisRun/);
     expect(MASTERY_FACTS).not.toMatch(/\b(must|always|should)\b/i);

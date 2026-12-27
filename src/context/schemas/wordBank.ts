@@ -16,19 +16,6 @@ export function createEmptyWordBank(childId: string): WordBankFile {
   };
 }
 
-export function createFreshSM2Track(today: string): SM2Track {
-  return {
-    quality: 0,
-    easinessFactor: 2.5,
-    interval: 0,
-    repetition: 0,
-    nextReviewDate: today,
-    lastReviewDate: today,
-    scaffoldLevel: 0,
-    history: [],
-    mastered: false,
-    regressionCount: 0,
-  };
-}
+export { freshTrack as createFreshSM2Track } from "../../algorithms/spacedRepetition";
 
 export type { WordEntry, Domain, SM2Track };

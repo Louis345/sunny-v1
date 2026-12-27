@@ -1,6 +1,7 @@
 import {
   BLIND_CHECK_SKILLS, checkpointBase, generateBlindCheck, generateFreshCheck, isBlindCheckpoint,
   type BlindCheckItem, type BlindCheckSkill, type CheckpointId, type MasteryCheckpoint,
+  type RetentionCheckpoint,
 } from "./blindCheck";
 import { bonusSkills, runCheckpoint, runId, withLessonsSetAside, type BonusPhase, type BonusState, type CheckRecord, type SkillPick, type TutorLoop } from "./bonusPhase";
 import { localDay, mathStars } from "./practiceLoop";
@@ -226,7 +227,7 @@ export type TutorDoorReport = {
   why: string | null;
   loops: Array<Pick<TutorLoop, "loop" | "skill" | "control" | "why" | "outcome" | "bets" | "test" | "startedAt" | "endedAt"> & { meanBet: number | null }>;
   /** Each skill she passed, oldest first; before teaching, then the first day-30 and day-60 checks after the pass. */
-  retention: Array<{ runId: string; skill: BlindCheckSkill; control?: BlindCheckSkill; passedAt: string; status: string; round: number; reviews: number; reviewsRight: number; reviewsTotal: number; before: { right: number; total: number } | null; passedTest: { right: number; total: number } | null; day30: Gain | null; day60: Gain | null }>;
+  retention: Array<{ runId: string; skill: BlindCheckSkill; control?: BlindCheckSkill; passedAt: string; status: string; round: number; reviews: number; reviewsRight: number; reviewsTotal: number; before: { right: number; total: number } | null; passedTest: { right: number; total: number } | null; day30: Gain | null; day60: Gain | null; day180: Gain | null; }>;
   /** The 30-day check: days she opened the tutor door, and of those, days her homework doors were all locked. */
   doorDays: { opened: number; homeworkLocked: number };
   /** TUTOR-05: questions she left blank on checks, counted on their own ("not answered"), never hidden inside the score. */
@@ -247,7 +248,7 @@ export function tutorDoorReport(state: BonusState, events: Array<Record<string, 
   const find = (skill: BlindCheckSkill, checkpoint: CheckpointId) => state.checks.find((row) => row.skill === skill && row.checkpoint === checkpoint);
   // gain = taught at day N after the pass - taught at day 0; an old run with an untaught comparison takes its change off
   // ((tN - t0) - (cN - c0)). The word problems on their own.
-  const gainAt = (passed: { runId: string; skill: BlindCheckSkill; control?: BlindCheckSkill }, base: "retain30" | "retain60"): Gain | null => {
+  const gainAt = (passed: { runId: string; skill: BlindCheckSkill; control?: BlindCheckSkill }, base: RetentionCheckpoint): Gain | null => {
     const checkpoint = runCheckpoint(base, passed.runId);
     const t0 = find(passed.skill, runCheckpoint("day0", passed.runId)), tN = find(passed.skill, checkpoint);
     if (!t0 || !tN) return null;
@@ -274,7 +275,7 @@ export function tutorDoorReport(state: BonusState, events: Array<Record<string, 
       reviews: row.reviews.length, reviewsRight: row.reviews.reduce((sum, r) => sum + r.right, 0), reviewsTotal: row.reviews.reduce((sum, r) => sum + r.total, 0),
       before: find(row.skill, runCheckpoint("day0", row.runId)) ? { right: find(row.skill, runCheckpoint("day0", row.runId))!.right, total: find(row.skill, runCheckpoint("day0", row.runId))!.total } : null,
       passedTest: (() => { const loop = (state.loops ?? []).find((l) => l.runId === row.runId && l.skill === row.skill && l.outcome === "passed"); return loop ? { right: loop.test.right, total: loop.test.total } : null; })(),
-      day30: gainAt(row, "retain30"), day60: gainAt(row, "retain60"),
+      day30: gainAt(row, "retain30"), day60: gainAt(row, "retain60"), day180: gainAt(row, "retain180"),
     })),
   };
 }
@@ -294,7 +295,7 @@ export function renderTutorDoorReport(report: TutorDoorReport): string {
   for (const r of report.retention) {
     lines.push(`Does it last? ${r.skill}, passed ${r.passedAt.slice(0, 10)} (${r.status}, round ${r.round}; reviews: ${r.reviews}${r.reviews ? `, ${r.reviewsRight}/${r.reviewsTotal} right` : ""}):`);
     lines.push(`- Before teaching ${r.before ? `${r.before.right}/${r.before.total}` : "not on file"}; passed ${r.passedTest ? `${r.passedTest.right}/${r.passedTest.total}` : "test not on file"} on its mastery test.`);
-    for (const [label, gain] of [["Day 30", r.day30], ["Day 60", r.day60]] as const) {
+    for (const [label, gain] of [["Day 30", r.day30], ["Day 60", r.day60], ["Day 180", r.day180]] as const) {
       const day = label.toLowerCase();
       lines.push(gain
         ? `- ${label}: before teaching ${gain.before}/10, ${day} ${gain.taught}/10, done alone on ${gain.reused ? `new questions (${gain.reused} of 10 questions reused facts she had seen)` : "fresh questions"}; ${gain.control === null ? `change ${signed(gain.gain)}` : `retention gain ${signed(gain.gain)} beside the old untaught comparison (${gain.control}/10)`}; word problems ${gain.wordGain === null ? "not known" : signed(gain.wordGain)}${gain.drillOnly ? " FLAG: drill gain with no word-problem gain" : ""}`

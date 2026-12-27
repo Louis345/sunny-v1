@@ -41,7 +41,7 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
   /** Every word she was asked to spell, on any board, in a lesson's questions or behind this door. */
   function triesOf(childId: string, subject: string, chart: readonly ChartEvent[], events: readonly Record<string, unknown>[]): Tried[] {
     const mine = new Set(treatments(chart, subject).map((row) => row.lessonId));
-    return [...answersBetween(readCanonicalCycles(childId, root ? path.resolve(root, "..", "..") : undefined), { subject, now: deps.now(), events: chart }).filter((row) => row.mark !== "not graded").map((row) => ({ word: row.asked, at: row.at, correct: row.mark === "right", alone: row.help === "alone" })),
+    return [...answersBetween(readCanonicalCycles(childId, root ? path.resolve(root, "..", "..") : undefined), { subject, now: deps.now(), events: chart, days: Infinity }).filter((row) => row.mark !== "not graded").map((row) => ({ word: row.asked, at: row.at, correct: row.mark === "right", alone: row.help === "alone" })),
       ...chart.filter((row) => row.type === "fix_it.answered" && mine.has(String(row.payload.lessonId))).map((row) => ({ word: String(row.payload.asked), at: row.occurred_at, correct: row.payload.correct === true, alone: true })),
       ...events.filter((row) => row.type === "practice_set_answer" && row.skill === subject).map((row) => ({ word: String(row.prompt), at: String(row.at), correct: row.correct === true, alone: true }))];
   }

@@ -87,13 +87,13 @@ describe("a before and after you can trust", () => {
 describe("reviews that stop the skill from fading", () => {
   it("with her prize won and a review due, the door opens for a 3-question review and nothing else", () => {
     expect(practiceOpen(won(), at(1))).toBe(false);
-    expect(practiceOpen(won(), at(3))).toBe(true);
-    const opened = openSet(won(), at(3)).state;
+    expect(practiceOpen(won(), at(4))).toBe(true);
+    const opened = openSet(won(), at(4)).state;
     expect(opened.practice!.open).toMatchObject({ skill: "elapsed-time", slots: [0, 3, 6], review: { skill: "elapsed-time", at: [0, 1, 2] } });
     let state = opened;
     for (let i = 0; i < 3; i++) {
       const item = state.practice!.open!.items[i]!;
-      const out = answerSet(state, { setId: state.practice!.open!.setId, itemId: item.id, response: String(item.answer) }, at(3));
+      const out = answerSet(state, { setId: state.practice!.open!.setId, itemId: item.id, response: String(item.answer) }, at(4));
       if (!out.ok) throw new Error(out.error);
       state = out.state;
       expect(out.finished).toBe(i === 2);
@@ -103,10 +103,10 @@ describe("reviews that stop the skill from fading", () => {
       }
     }
     expect(state.retention![0]!.reviews).toHaveLength(1);
-    expect(state.retention![0]!.waitDays).toBe(7);
-    expect(practiceOpen(state, at(3))).toBe(false);
+    expect(state.retention![0]!.waitDays).toBe(11);
+    expect(practiceOpen(state, at(4))).toBe(false);
   });
   it("the sleeping door says when the next review is, not only the day-30 check", () => {
-    expect(bonusPhase(won(), at(1))).toEqual({ phase: "waiting", nextAt: at(3).toISOString() });
+    expect(bonusPhase(won(), at(1))).toEqual({ phase: "waiting", nextAt: at(4).toISOString() });
   });
 });

@@ -21,14 +21,14 @@ const lesson = { lessonId: "p:lesson-1", subject: "spelling", problemId: "p", at
   questions: ["dib", "bod"].map((word, i) => ({ id: `q${i}`, set: "right_after" as const, kind: "word" as const, ask: "", word, answer: word })) };
 beforeEach(() => {
   process.env.SUNNY_FAMILY_TIME_ZONE = "America/New_York"; clock = new Date("2027-01-10T20:00:00.000Z"); grantPrize.mockClear(); speak.mockClear(); nextLesson.mockClear();
-  root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-door-")); vi.stubEnv("SUNNY_CHART_DIR", fs.mkdtempSync(path.join(os.tmpdir(), "sunny-door-chart-")));
+  root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sunny-door-")), "src", "context"); fs.mkdirSync(root, { recursive: true }); vi.stubEnv("SUNNY_CHART_DIR", fs.mkdtempSync(path.join(os.tmpdir(), "sunny-door-chart-")));
   openChart("lab").close();
   writeBonusState({ childId: "lab", cycle: null, plan: null, checks: [], bonuses: [] } as BonusState, root);
   const app = express(); app.use(express.json());
   registerBonusRoutes(app, { contextRoot: root, env: { SUNNY_BONUS_NODE: "lab" }, now: () => clock, loadChart: () => ({}), deliver: vi.fn(), speak, grantPrize, prizeReady: () => true, nextLesson } as unknown as BonusRouteDeps);
   const server = app.listen(0); stop = () => server.close(); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/bonus/lab/door/spelling`;
 });
-afterEach(() => { stop(); vi.unstubAllEnvs(); fs.rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { stop(); vi.unstubAllEnvs(); fs.rmSync(path.resolve(root, "..", ".."), { recursive: true, force: true }); });
 let base = "";
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const view = async () => await (await fetch(base)).json() as Json;
@@ -123,6 +123,16 @@ describe("the spelling tutor door", () => {
     expect(await post("check", { visitId: again, id: "q0", wrote: "zz" })).toMatchObject({ status: 200, body: { saved: false } });
     expect(readBonusEvents("lab", root)).toHaveLength(before);
     clock = new Date("2027-01-11T20:00:00.000Z"); expect((await view()).door.state).toBe("glowing"); expect((await view()).again).toBeUndefined();
+  });
+
+  // 2026-12-27: homework words older than 62 days dropped out of the door, so nothing could be shown to last. No log said so.
+  it("never forgets a word she missed on a board, however long ago", async () => {
+    const dir = path.join(root, "lab", "homework", "cycles"); fs.mkdirSync(dir, { recursive: true });
+    const old = { schemaVersion: 2, revision: 1, childId: "lab", homeworkId: "hw-old", domain: "spelling", createdAt: "2026-06-01T15:00:00.000Z", updatedAt: "2026-06-01T15:00:00.000Z", assignment: { title: "t", targets: [], contentFingerprint: "f" },
+      evidenceSources: [], academicPredictions: [], assumptions: [], predictionEvaluations: [], nodes: [{ nodeId: "n", title: "Stop", role: "baseline", state: "completed", evidenceIds: [], artwork: {}, evidenceContract: { itemContracts: { i1: { id: "i1", prompt: "blorn" } } } }],
+      observations: [{ observationId: "o1", sourceId: "activity:hw-old:n", itemId: "i1", childResponse: "blern", constructLinks: [], result: { correct: false }, assistance: { status: "unassisted", scaffolds: [] }, exposure: "unseen", provenance: "practice", observedAt: "2026-06-01T15:00:00.000Z", confounds: [] }] };
+    fs.writeFileSync(path.join(dir, "hw-old.json"), JSON.stringify(old));
+    const id = (await view()).readyLesson?.bonusId as string; expect(await page(id)).toContain('"blorn"');
   });
 
   it("with no lesson yet, a tap with the light off plays her last words again, and they prove nothing", async () => {
