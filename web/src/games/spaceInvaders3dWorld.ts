@@ -6,6 +6,8 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 
+import type { Cast } from "./spaceInvaders3dCast";
+
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a = 0, b = 1) => a + Math.random() * (b - a), { sin, cos, hypot, atan2, exp, abs, PI } = Math;
 const S = THREE.MathUtils.smoothstep;
 /** The island's size in the game, and where its middle is. */
@@ -21,13 +23,15 @@ export function ground(x: number, z: number): number {
 /** The middle of the star in front of the barn, where the pets wait and everyone dances at the end. */
 export const STAGE = { x: 2, z: 9 };
 export const onIsle = (x: number, z: number, up = 0) => V(x, ground(x, z) + up, z).multiplyScalar(ISLE.scale).add(ISLE.at);
+/** The town everybody is saving: which model, where, which way it looks and how big. */
+const TOWN: ReadonlyArray<[string, number, number, number, number]> = [["house0", 3.3, 5.3, 0.25, 1.05], ["house1", 5.6, 5.2, -0.2, 1.1], ["house2", 7.4, 1.2, -0.35, 1.05], ["house0", 5.1, -0.5, -0.1, 1], ["house1", -2.4, 4.4, 0.3, 1.05], ["house2", -3.9, 3.4 + 3.6, 0.45, 1], ["tower", 4.6, 1.05, -0.1, 0.95], ["fountain", 6.9, 6.9, 0, 0.8]];
 const PATHS = [[[-6, 5], [-3.5, 1.5], [0, -1], [1.5, -5.5]], [[0, -1], [3.5, 1.5], [6.5, 4]], [[0, -1], [5, -2.5], [8.5, -3.5]], [[-3.5, 1.5], [-9, 2]]];
 function pathAway(x: number, z: number) { const y = -z; let d = 9; for (const p of PATHS) for (let i = 1; i < p.length; i++) { const [ax, ay] = p[i - 1], [bx, by] = p[i], t = THREE.MathUtils.clamp(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1); d = Math.min(d, hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay))); } return d; }
 /** Open grass: not the pond, the garden, the barn, the paths or the snow. */
-export function openGrass(x: number, z: number): boolean { return !(hypot(x, z) / rim(atan2(-z, x)) > 0.93 || pathAway(x, z) < 0.7 || hypot(x + 7, z - 4.5) < 4.3 || (x < -7 && abs(z - 4.5) < 2) || (abs(x + 1.8) < 2.3 && abs(z + 5) < 2) || hypot(x + 7, z + 7.7) < 3.1 || hypot(x - 1.5, z + 10.2) < 1.5); }
+export function openGrass(x: number, z: number): boolean { return !TOWN.some(([, a, b]) => hypot(x - a, z - b) < 1.25) && !(hypot(x, z) / rim(atan2(-z, x)) > 0.93 || pathAway(x, z) < 0.7 || hypot(x + 7, z - 4.5) < 4.3 || (x < -7 && abs(z - 4.5) < 2) || (abs(x + 1.8) < 2.3 && abs(z + 5) < 2) || hypot(x + 7, z + 7.7) < 3.1 || hypot(x - 1.5, z + 10.2) < 1.5); }
 
 export type World = Awaited<ReturnType<typeof buildWorld>>;
-export async function buildWorld(scene: THREE.Scene, url: string) {
+export async function buildWorld(scene: THREE.Scene, url: string, cast: Cast) {
   const U = { time: { value: 0 }, grey: { value: 0 }, heal: { value: 99 }, map: { value: null as THREE.Texture | null }, night: { value: 0 }, storm: { value: 0 }, px: { value: 1 }, rim: { value: new THREE.Color(0xffd9a8) } };
   // ---------- where the colour is gone ----------
   const N = 64, SPAN = 36, gone = new Uint8Array(N * N), fade = new Float32Array(N * N), map = new THREE.DataTexture(gone, N, N, THREE.RedFormat); map.magFilter = map.minFilter = THREE.LinearFilter; U.map.value = map;
@@ -63,6 +67,8 @@ export async function buildWorld(scene: THREE.Scene, url: string) {
   const pets = Object.fromEntries(["frostkit", "dewbun", "emberleaf"].map((n) => { const o = node[`pet_${n}`]; o.removeFromParent(); return [n, o]; })) as Record<"frostkit" | "dewbun" | "emberleaf", THREE.Object3D>;
   const clouds: THREE.Object3D[] = [], cloudKinds = [0, 1, 2].map((k) => { const c = node[`cloud${k}`]; c.removeFromParent(); return c; }); isle.add(glb);
   for (let i = 0; i < 16; i++) { const c = cloudKinds[i % 3].clone(), a = rnd(0, 6.28), r = rnd(22, 44); c.userData = { a, r, s: rnd(0.004, 0.011) }; c.position.y = rnd(-15, -6); c.scale.setScalar(rnd(1.6, 3.6)); isle.add(c); clouds.push(c); }
+
+  for (const [name, x, z, turn, size] of TOWN) { const o = cast.get(name); o.position.set(x, ground(x, z) - 0.02, z); o.rotation.y = turn; o.scale.setScalar(size); o.traverse((k) => { const m = k as THREE.Mesh; if (!m.isMesh) return; const kind = m.material instanceof THREE.MeshBasicMaterial ? "glow" : "matte"; m.material = made[kind] ??= kinds[kind](); m.castShadow = kind === "matte"; m.receiveShadow = true; }); isle.add(o); }
 
   // ---------- leaves, grass and flowers ----------
   const at = new THREE.Object3D(), tint = new THREE.Color(), quad = (v: number[], i: number[], c?: number[]) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); g.setIndex(i); if (c) g.setAttribute("color", new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); return g; };

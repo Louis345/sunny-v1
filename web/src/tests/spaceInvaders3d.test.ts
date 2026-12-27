@@ -4,6 +4,7 @@ import {
   type Game, type Happening, type Input,
 } from "../games/spaceInvaders3dRules";
 import { playLikeAChild } from "../games/spaceInvaders3dBot";
+import { climb } from "../games/spaceInvaders3dSound";
 
 /** A repeatable stand-in for chance. */
 const dice = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
@@ -25,6 +26,10 @@ describe("the march", () => {
   it("beats faster as fewer are left, and never slower", () => {
     for (let left = 2; left <= 24; left++) expect(beatFor(left - 1, 24, 0)).toBeLessThanOrEqual(beatFor(left, 24, 0));
     expect(beatFor(1, 24, 0)).toBeLessThan(beatFor(24, 24, 0) / 2.5);
+  });
+  it("sounds higher as fewer are left, never lower, and stays within half an octave", () => {
+    let before = 0; for (let k = 0; k <= 1.001; k += 0.05) { expect(climb(k)).toBeGreaterThanOrEqual(before); before = climb(k); }
+    expect(climb(0)).toBe(1); expect(climb(1)).toBeGreaterThan(1.3); expect(climb(5)).toBeLessThan(1.42); expect(climb(-1)).toBe(1);
   });
   it("loses the wave when the fleet comes down to the ships", () => {
     const g = quiet(); g.child.away = true; g.fleet.y -= 6; const seen = names(run(g, 30)); expect(seen).toContain("lost"); expect(seen.filter((k) => k === "lost")).toHaveLength(1);
@@ -137,6 +142,31 @@ describe("the boss", () => {
   it("at the end the two ships must meet; that saves the world, and it is said once", () => {
     const g = quiet(3); g.mate.away = false; g.boss!.stage = 2; g.boss!.hp = 1; g.shots.push({ id: 1, x: g.boss!.x, y: g.boss!.y - 1, vx: 0, by: "child" }); const k = names(run(g, 9, () => ({ x: g.mate.x })));
     expect(k).toContain("together"); expect(k.filter((n) => n === "saved")).toHaveLength(1); expect(g.phase).toBe("won"); expect(names(run(g, 5))).not.toContain("lost");
+  });
+});
+
+describe("her companion saves the town", () => {
+  /** The second wave, thinned out enough for the great gloom ball to come. */
+  const danger = (): Game => { const g = quiet(1); g.mate.away = false; g.child.away = true; g.invaders.length = 8; g.invaders.forEach((v) => { v.hp = 999; }); return g; };
+  it("a great ball of gloom falls on the town, she dives under it, holds it up and the world gets colour back", () => {
+    const g = danger(); g.colour = 0.5; const seen = run(g, 9), kinds = names(seen);
+    expect(kinds.filter((k) => k === "danger" || k === "held" || k === "townSaved")).toEqual(["danger", "held", "townSaved"]);
+    expect(g.colour).toBeGreaterThan(0.7); expect(g.guard).toBeNull(); expect(kinds).not.toContain("splat");
+  });
+  it("reaches it from the other end of the sky, and nothing can catch her while she holds it", () => {
+    const g = danger(); run(g, 0.1); expect(g.guard).not.toBeNull(); g.mate.x = g.guard!.x > 0 ? -8 : 8; let caught = false;
+    for (let i = 0; i < 9 / STEP; i++) { if (g.guard) drop(g, g.mate.x, 0.6); caught ||= step(g, {}, dice(3)).some((e) => e.kind === "bubbled" && e.who === "mate"); if (names(step(g, {}, dice(4))).includes("townSaved")) break; }
+    expect(caught).toBe(false); expect(g.guard).toBeNull();
+  });
+  it("the child's stars slow the ball but cannot stop it: they do it together", () => {
+    const far = (help: boolean) => { const g = danger(); run(g, 0.05); for (let i = 0; i < 1.5 / STEP; i++) { if (help && i % 25 === 0) g.shots.push({ id: 5000 + i, x: g.guard!.x, y: g.guard!.y - 1.6, vx: 0, by: "child" }); step(g, {}, dice(1)); } return g.guard!.y; };
+    expect(far(true)).toBeGreaterThan(far(false)); expect(far(true)).toBeLessThan(FIELD.top);
+  });
+  it("comes at most once in a wave, and a wave never ends while she is holding it", () => {
+    const g = danger(); run(g, 4); expect(g.guard).not.toBeNull(); g.invaders = []; g.squad = 1; step(g, {}, dice(1)); expect(g.phase).toBe("play"); const kinds = names(run(g, 5)); expect(kinds.filter((k) => k === "townSaved")).toHaveLength(1); expect(kinds).toContain("cleared");
+  });
+  it("she saves the town and the child saves her in every whole game, however well or badly it is played", () => {
+    for (const skill of [0.2, 0.6, 1]) for (let seed = 1; seed <= 6; seed++) { const kinds = names(playLikeAChild({ seed, skill }).events); expect(kinds.filter((k) => k === "townSaved").length, `skill ${skill} seed ${seed}`).toBeGreaterThanOrEqual(1); expect(kinds).toContain("mateRescued"); expect(kinds).toContain("saved"); }
   });
 });
 

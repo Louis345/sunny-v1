@@ -9,6 +9,8 @@ export const FIELD = { half: 9, top: 12.4, saucer: 13.4, land: 1.1, world: -1.5 
 export const BUBBLE = { alone: 9, both: 2.4 };
 /** Seconds of quicker stars for both after she frees her companion. */
 export const TEAM_HELP = 5;
+/** The great ball of gloom: how fast it falls, how near she must be to hold it, and how long the two push it back. */
+export const GUARD = { from: 15, fall: 3.1, hold: 1.5, seconds: 1.5, fly: 12 };
 /** A ship nobody steers stops shooting after this long: the game does not play itself. */
 export const NAP = 5;
 export const PET_POWERS = { frostkit: "ice", dewbun: "flowers", emberleaf: "comet" } as const;
@@ -35,7 +37,7 @@ export type Game = {
   child: Ship; mate: Ship & { want: number; think: number; taken: boolean }; team: number; /** Seconds since she last moved or tapped. */ still: number; triple: number; frozen: number;
   fleet: { x: number; y: number; dir: number; beat: number; n: number; full: number; turn: number };
   invaders: Invader[]; shots: Shot[]; drops: Drop[]; shields: Shield[]; saucer: null | { x: number; y: number; dir: number }; gift: null | { x: number; y: number; t: number };
-  pet: { charge: number; token: null | { x: number } }; comet: number; boss: Boss | null; meet: number; nextDrop: number; nextDive: number; nextSaucer: number; ids: number;
+  pet: { charge: number; token: null | { x: number } }; comet: number; /** The ball of gloom only her companion can hold up; once in the second wave and once in the third. */ guard: null | { x: number; y: number; held: number }; guarded: boolean; boss: Boss | null; meet: number; nextDrop: number; nextDive: number; nextSaucer: number; ids: number;
 };
 export type Input = { /** Where the pointer is. */ x?: number; /** Held arrow key. */ steer?: number; fire?: boolean };
 export type Happening =
@@ -46,6 +48,7 @@ export type Happening =
   | { kind: "saucer" } | { kind: "saucerHit"; x: number; y: number } | { kind: "giftCaught" }
   | { kind: "petReady" } | { kind: "petCalled"; power: (typeof PET_POWERS)[Pet] }
   | { kind: "bossHit"; x: number; y: number; eye: boolean; left: number } | { kind: "mateTaken" } | { kind: "mateRescued" } | { kind: "bossAngry" } | { kind: "together" }
+  | { kind: "danger"; x: number } | { kind: "held"; x: number } | { kind: "townSaved"; x: number }
   | { kind: "waveStart"; wave: number } | { kind: "waveReady"; wave: number } | { kind: "squad"; wave: number } | { kind: "cleared"; wave: number } | { kind: "lost"; wave: number } | { kind: "saved" };
 
 // ---------- shields: a little arch of blocks ----------
@@ -63,7 +66,7 @@ export function newGame(pick: Pet): Game {
   return { t: 0, wave: 0, squad: 0, phase: "arrive", wait: 0, ease: 0, calm: false, colour: 1, pick,
     child: { x: -2.4, cool: 0, bubble: 0, safe: 0, away: false }, mate: { x: 2.4, cool: 0, bubble: 0, safe: 0, away: false, want: 2.4, think: 0, taken: false }, team: 0, still: 0, triple: 0, frozen: 0,
     fleet: { x: 0, y: 0, dir: 1, beat: 0, n: 0, full: 0, turn: 0 }, invaders: [], shots: [], drops: [], shields: newShields(), saucer: null, gift: null,
-    pet: { charge: 0.45, token: null }, comet: 0, boss: null, meet: 0, nextDrop: 2, nextDive: 3, nextSaucer: 9, ids: 1 };
+    pet: { charge: 0.45, token: null }, comet: 0, guard: null, guarded: false, boss: null, meet: 0, nextDrop: 2, nextDive: 3, nextSaucer: 9, ids: 1 };
 }
 
 const add = (g: Game, look: number, row: number, home: Partial<Invader["home"]>, big = false, hp = big ? 12 : 1) => { g.invaders.push({ id: g.ids++, look, big, hp, x: 0, y: 0, row, home: { x: 0, y: 0, r: 0, a: 0, ...home }, dive: null }); };
@@ -82,7 +85,7 @@ function lay(g: Game, squad: number): void {
 /** Lays a wave out in the sky and lets it fly in. */
 export function startWave(g: Game, wave: number): void {
   const { shape } = WAVES[wave], hurt = g.wave === wave ? g.boss : null;
-  Object.assign(g, { wave, phase: "arrive", wait: 2.6, colour: 1, invaders: [], shots: [], drops: [], shields: newShields(), saucer: null, gift: null, boss: null, frozen: 0, comet: 0, meet: 0, team: 0, triple: 0, nextDrop: 1.6, nextDive: 2.2, nextSaucer: 8 });
+  Object.assign(g, { wave, phase: "arrive", wait: 2.6, colour: 1, invaders: [], shots: [], drops: [], shields: newShields(), saucer: null, gift: null, boss: null, frozen: 0, comet: 0, guard: null, guarded: false, meet: 0, team: 0, triple: 0, nextDrop: 1.6, nextDive: 2.2, nextSaucer: 8 });
   Object.assign(g.child, { bubble: 0, safe: 1 }); Object.assign(g.mate, { bubble: 0, safe: 1, taken: false });
   lay(g, 0);
   if (shape === "boss") {
@@ -110,11 +113,11 @@ export function step(g: Game, input: Input, chance: () => number): Happening[] {
   g.still = input.fire || input.steer || (input.x !== undefined && Math.abs(input.x - g.child.x) > 0.15) ? 0 : g.still + dt; steer(g, input, dt); if (g.phase !== "play") { mateFlies(g, dt, chance); waiting(g, dt, out); move(g, dt, out, chance); return out; }
   g.colour = Math.min(1, g.colour + dt * 0.006); mateFlies(g, dt, chance); help(g, dt, out); shoot(g, input, dt, out);
   if (!g.frozen) { march(g, dt, out); if (g.boss) bossMoves(g, dt, out, chance); dives(g, dt, out, chance); if (!g.calm && g.boss?.stage !== 3) mischief(g, dt, out, chance); }
-  move(g, dt, out, chance); gifts(g, dt, out); pets(g, dt, out);
+  move(g, dt, out, chance); gifts(g, dt, out); pets(g, dt, out); guarding(g, dt, out); const busy = Boolean(g.guard) || guardDue(g);
   if (g.boss?.stage === 3) { meeting(g, dt, out); return out; }
-  if (!g.boss && !g.invaders.length && g.squad + 1 < WAVES[g.wave].squads) { lay(g, g.squad + 1); g.phase = "arrive"; g.wait = 2; g.drops = []; out.push({ kind: "squad", wave: g.wave }); return out; }
-  if (!g.boss && !g.invaders.length) { g.phase = "cleared"; g.wait = 3.4; g.drops = []; g.gift = null; g.saucer = null; g.ease = 0; g.colour = 1; free(g); out.push({ kind: "cleared", wave: g.wave }); return out; }
-  const landed = !g.boss && g.invaders.some((v) => !v.dive && v.y < FIELD.land); if (g.colour <= 0 || landed) { g.colour = 0; g.phase = "lost"; g.wait = 3.6; g.drops = []; g.gift = null; g.saucer = null; free(g); out.push({ kind: "lost", wave: g.wave }); }
+  if (!busy && !g.boss && !g.invaders.length && g.squad + 1 < WAVES[g.wave].squads) { lay(g, g.squad + 1); g.phase = "arrive"; g.wait = 2; g.drops = []; out.push({ kind: "squad", wave: g.wave }); return out; }
+  if (!busy && !g.boss && !g.invaders.length) { g.phase = "cleared"; g.wait = 3.4; g.drops = []; g.gift = null; g.saucer = null; g.ease = 0; g.colour = 1; free(g); out.push({ kind: "cleared", wave: g.wave }); return out; }
+  const landed = !g.boss && g.invaders.some((v) => !v.dive && v.y < FIELD.land); if (g.colour <= 0 || landed) { g.colour = 0; g.phase = "lost"; g.wait = 3.6; g.guard = null; g.drops = []; g.gift = null; g.saucer = null; free(g); out.push({ kind: "lost", wave: g.wave }); }
   return out;
 }
 const free = (g: Game) => { g.child.bubble = g.mate.bubble = 0; g.mate.taken = false; };
@@ -136,6 +139,7 @@ function steer(g: Game, input: Input, dt: number): void {
 function mateFlies(g: Game, dt: number, chance: () => number): void {
   const m = g.mate, c = g.child; m.safe = Math.max(0, m.safe - dt); m.cool = Math.max(0, m.cool - dt); if (m.away || m.taken) return;
   if (g.boss?.stage === 3) { m.x += clamp(m.want - m.x, -5 * dt, 5 * dt); return; }
+  if (g.guard) { m.x += clamp(g.guard.x - m.x, -GUARD.fly * dt, GUARD.fly * dt); return; }
   if (m.bubble) { m.x = clamp(m.x + Math.sin(g.t * 1.7) * dt * 0.4, -edge, edge); return; }
   if (c.bubble) { m.want = c.x; m.x += clamp(m.want - m.x, -8 * dt, 8 * dt); return; }
   m.think -= dt;
@@ -147,6 +151,21 @@ function mateFlies(g: Game, dt: number, chance: () => number): void {
     if (Math.abs(m.want - c.x) < 2) m.want = c.x + side * 2; m.want = clamp(m.want, -edge, edge);
   }
   m.x += clamp((m.want - m.x) * 5 * dt, -6.5 * dt, 6.5 * dt);
+}
+
+/** In the second and third wave, once half of a squad is happy: her companion always gets to save the town. */
+const guardDue = (g: Game) => !g.guarded && !g.mate.away && (WAVES[g.wave].shape === "swoop" || WAVES[g.wave].shape === "rings") && g.invaders.length <= g.fleet.full * 0.55;
+/** A great ball of gloom falls on the town. Her companion dives under it, holds it up, and it bursts into colour. The child's stars slow it. */
+function guarding(g: Game, dt: number, out: Happening[]): void {
+  const m = g.mate, b = g.guard;
+  if (!b) {
+    if (!guardDue(g)) return; if (m.bubble && g.invaders.length) return; // the child frees her first
+    m.bubble = 0; g.guarded = true; g.guard = { x: g.child.x > 0 ? -4.4 : 4.4, y: GUARD.from, held: 0 }; out.push({ kind: "danger", x: g.guard.x }); return;
+  }
+  m.safe = Math.max(m.safe, 0.3);
+  if (!b.held) { b.y = Math.max(GUARD.hold, b.y - GUARD.fall * dt); if (b.y > GUARD.hold || Math.abs(m.x - b.x) > 0.4) return; b.held = dt; out.push({ kind: "held", x: b.x }); return; }
+  b.held += dt; b.y += dt * 1.1; if (b.held < GUARD.seconds) return;
+  g.guard = null; g.drops = []; g.colour = Math.min(1, g.colour + 0.3); g.team = TEAM_HELP; m.safe = 1; out.push({ kind: "townSaved", x: b.x });
 }
 
 /** Touching a bubble opens it. */
@@ -226,6 +245,7 @@ function move(g: Game, dt: number, out: Happening[], chance: () => number): void
   g.shots = g.shots.filter((s) => {
     s.y += 20 * dt; s.x += s.vx * dt; if (s.y > FIELD.saucer + 2 || Math.abs(s.x) > FIELD.half + 3) return false; if (g.phase !== "play") return true;
     const d = g.drops.findIndex((q) => Math.hypot(q.x - s.x, q.y - s.y) < 0.55); if (d >= 0) { const [q] = g.drops.splice(d, 1); out.push({ kind: "fizz", x: q.x, y: q.y }); return false; }
+    const b = g.guard; if (b && Math.hypot(b.x - s.x, b.y - s.y) < 1.5) { if (!b.held) b.y = Math.min(GUARD.from, b.y + 0.3); out.push({ kind: "fizz", x: s.x, y: s.y }); return false; }
     const v = g.invaders.find((q) => Math.abs(q.x - s.x) < (q.big ? 1.45 : 0.85) && Math.abs(q.y - s.y) < (q.big ? 1.2 : 0.62)); if (v) { v.hp--; if (v.hp <= 0) letGo(g, v, s.by, out, chance); else out.push({ kind: "dent", id: v.id, x: s.x, y: s.y }); return false; }
     if (g.saucer && Math.hypot(g.saucer.x - s.x, g.saucer.y - s.y) < 1.15) { out.push({ kind: "saucerHit", x: g.saucer.x, y: g.saucer.y }); g.gift = { x: clamp(g.saucer.x, -edge, edge), y: g.saucer.y, t: 0 }; g.saucer = null; return false; }
     if (g.boss && g.boss.stage < 3 && Math.abs(s.x - g.boss.x) < 3.9 && Math.abs(s.y - g.boss.y) < 1.9) { hitBoss(g, s, out); return false; }
@@ -281,11 +301,12 @@ function meeting(g: Game, dt: number, out: Happening[]): void {
 
 // ---------- for her companion's voice ----------
 /** The moments a companion may want to say something about. The game never speaks; it says what just happened. */
-export type Moment = "waveStart" | "mateCaught" | "mateFreed" | "childCaught" | "childFreed" | "petReady" | "petCame" | "saucerHit" | "cleared" | "lost" | "bossCame" | "mateTaken" | "mateRescued" | "together" | "saved";
+export type Moment = "waveStart" | "mateCaught" | "mateFreed" | "childCaught" | "childFreed" | "petReady" | "petCame" | "saucerHit" | "cleared" | "lost" | "bossCame" | "danger" | "townSaved" | "mateTaken" | "mateRescued" | "together" | "saved";
 const SAID: Record<Moment, string> = {
   waveStart: "A new wave has just flown in.", mateCaught: "You are caught in a bubble. The child can free you by flying to you.", mateFreed: "The child just flew over and freed you from a bubble. Now you both shoot faster for a few seconds.",
   childCaught: "The child is caught in a bubble. Your ship is flying over to help.", childFreed: "You just freed the child from a bubble.", petReady: "The pet is ready. A glowing paw is waiting at the side; the child calls the pet by flying to it.",
   petCame: "The child just called the pet and it is helping.", saucerHit: "The child just hit the golden saucer. A present is falling.", cleared: "The wave is over. Every invader is happy now and floated down to the world.", lost: "The world lost its colour. The same wave starts again by itself and is a little easier.",
+  danger: "A great ball of gloom is falling on the town. You are diving under it to hold it up.", townSaved: "You just caught the great ball of gloom and saved the town. The child's stars slowed it down for you.",
   bossCame: "The giant boss has arrived.", mateTaken: "The boss has pulled you up with its light. The child can free you by hitting its eye.", mateRescued: "The child just rescued you from the boss.", together: "The boss is nearly beaten. The child must fly right next to you, so that you two can finish it together.", saved: "You two saved the world. The boss was only a lost little alien, and now everyone is dancing.",
 };
 /** What her companion is told on a call, said to the companion ("you"): what both players can see, and only when it changes. */
