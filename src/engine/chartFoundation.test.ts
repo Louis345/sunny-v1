@@ -78,8 +78,14 @@ describe('isolated append-only chart', () => {
   it('stable IDs ignore object key order and bound recursive JSON depth', () => {
     expect(eventId('test', { a: 1, b: 2 })).toBe(eventId('test', { b: 2, a: 1 }));
     let value: any = 'leaf';
-    for (let i = 0; i < 11; i++) value = { next: value };
+    for (let i = 0; i < 21; i++) value = { next: value };
     expect(() => eventId('test', value)).toThrow('chart_json_depth');
+  });
+  // 2026-12-27: a paid lesson that passed every check was refused here and lost, so a child's lasting mistake went untreated.
+  it('keeps a lesson with questions two deep, the most a lesson may have', () => {
+    const sort = ['askSort', 'Which?', [['a', ['x', 'y']]], { right: [['say', 'yes']], wrong: [['show', [['b', ['z']]]]] }];
+    const steps = [['askWord', 'dab', '', { wrong: [['askWord', 'dib', '', { wrong: [sort] }]] }]];
+    expect(eventId('test', { steps })).toMatch(/^[0-9a-f]{64}$/);
   });
   it('rejects sparse arrays instead of silently giving them empty-array identities', () => {
     expect(() => eventId('test', new Array(1))).toThrow('chart_json_invalid');
