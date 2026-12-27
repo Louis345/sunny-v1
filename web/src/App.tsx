@@ -123,7 +123,7 @@ import { resolveSunnyRuntimeConfig } from "../../src/shared/runtimeConfig";
 import { BossDropReveal } from "./components/BossDropReveal";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "./components/NodeTreasureChest";
 import { ChestThenCreature } from "./components/LiveCreatureEncounter";
-import { CreatureDenOverlay, DenButton } from "./components/CreatureDenOverlay";
+import { FarmButton, PetFarmOverlay } from "./components/PetFarmOverlay";
 import { SidekickBuddy } from "./components/SidekickBuddy";
 import { newestPetCommandAt } from "./lib/petCommand";
 import { fetchCreatures, sendDenAction, startCreatureSession, type CreatureSnapshot } from "./utils/creatureApi";
@@ -632,7 +632,7 @@ function App() {
   // Her creatures (owner, 2026-11-08): an encounter the Planner placed, her den, and the sidekick by Elli.
   const [creatureEncounter, setCreatureEncounter] = useState<PendingCreatureEncounter | null>(null);
   const [creatureSnapshot, setCreatureSnapshot] = useState<CreatureSnapshot | null>(null);
-  const [creatureDenOpen, setCreatureDenOpen] = useState(false);
+  const [petFarmOpen, setPetFarmOpen] = useState(false);
   const [sidekickCheer, setSidekickCheer] = useState(0);
   const [postActivityEngagement, setPostActivityEngagement] = useState<{
     node: NodeConfig;
@@ -936,6 +936,8 @@ function App() {
   }, [subjectHallway.shown, activeProfileChildId]);
   // TUTOR-04: on the road to her prize her companion sits in the corner as a quiet proctor; at her doors, and while she works, there is no portrait.
   const tutorRoad = tutorScreen?.stage === "curtain";
+  // Work she just finished may have earned a book: read her farm again whenever her doors come back.
+  useEffect(() => { if (subjectHallway.shown && creatureBoardReady && tutorScreen?.stage !== "check") refreshCreatures(); }, [subjectHallway.shown, tutorScreen?.stage, creatureBoardReady, refreshCreatures]);
   const screenReportKey = JSON.stringify(kioskScreenReport({
     packet: plannerBoardPacket,
     packetLoading: plannerBoardPacketState.loading,
@@ -947,6 +949,7 @@ function App() {
     finished: homeworkSessionFinished,
     companionLook,
     hallway: subjectHallway.shown,
+    farm: petFarmOpen && !homeworkSessionFinished,
     homeDoor: subjectHomeDoorShown,
     tutor: tutorScreen,
     homeworkBoard: homeworkBoardMode,
@@ -1753,6 +1756,7 @@ function App() {
       if (completion?.bossDrop) setBossDrop(completion.bossDrop);
       if (completion?.nodeChest) setNodeChest(completion.nodeChest);
       if (completion?.creatureEncounter) setCreatureEncounter(completion.creatureEncounter);
+      refreshCreatures(); // a finished board is a book on her farm
       if (!stopOpensRewardScreen(payload)) {
         // The map's Call button still needs the ticket the reward screen used to carry (Reina, 2026-12-01).
         console.log(" 🎮 [reward-break] [finish] [no-reward-screen]", { nodeId: launch.node.id });
@@ -2348,10 +2352,7 @@ function App() {
       ) : (
         <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">
           {!plannerBoardLaunch && !postActivityEngagement ? (
-            <DenButton creatureCount={creatureSnapshot?.den.creatures.length ?? 0} onOpen={() => setCreatureDenOpen(true)} />
-          ) : null}
-          {creatureDenOpen && adventureChildId ? (
-            <CreatureDenOverlay childId={adventureChildId} onClose={() => { setCreatureDenOpen(false); refreshCreatures(); }} />
+            <FarmButton place="map" farm={creatureSnapshot?.farm} onOpen={() => setPetFarmOpen(true)} />
           ) : null}
           <AdventureBoardExperience
             packet={plannerBoardPacket}
@@ -2600,7 +2601,7 @@ function App() {
       <CompanionLayerWithCare
         childId={activeProfileChildId}
         companion={effectiveCompanion}
-        toggledOff={homeworkSessionFinished || orbCompanionInScene}
+        toggledOff={homeworkSessionFinished || orbCompanionInScene || petFarmOpen}
         mode={companionPortraitMode ? "portrait" : "full"}
         idlePose={homeworkBoardMode ? "flank" : "center"}
         karaokeActive={
@@ -2635,7 +2636,14 @@ function App() {
       />
       )}
       </CompanionCareProvider>
-      {sidekickEntry && sidekickSpecies && !homeworkSessionFinished && !creatureDenOpen && !subjectHallway.shown ? (
+      {/* Her pet farm (2026-12-27): its round button at her doors and on her map; the farm covers everything until she leaves it. */}
+      {subjectHallway.shown && !onDoorTrip && !homeworkSessionFinished && !petFarmOpen && (!tutorScreen || tutorScreen.stage === "door") ? (
+        <FarmButton place="doors" farm={creatureSnapshot?.farm} onOpen={() => setPetFarmOpen(true)} />
+      ) : null}
+      {petFarmOpen && adventureChildId && !homeworkSessionFinished ? (
+        <PetFarmOverlay childId={adventureChildId} onClose={() => { setPetFarmOpen(false); refreshCreatures(); }} />
+      ) : null}
+      {sidekickEntry && sidekickSpecies && !homeworkSessionFinished && !petFarmOpen && !subjectHallway.shown ? (
         <SidekickBuddy
           creature={sidekickSpecies}
           nickname={sidekickEntry.nickname}

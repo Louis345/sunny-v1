@@ -5,7 +5,7 @@ import { recordFact } from "../chart/spelling/record";
 
 /**
  * PLAY-01 (owner 2026-12-21: "everything should be recorded"). Each game she plays in the game player (a prize she won,
- * or a game in a call) becomes one `game.played` row in her chart, as the game itself measured it: how it ended, how
+ * a game in a call, or a visit to her pet farm) becomes one `game.played` row in her chart, as the game itself measured it: how it ended, how
  * long she stayed, and, when the game counts them, moves, level, captures, undos, hints and idle moments. Play, not
  * learning evidence: nothing here decides anything.
  */
@@ -19,7 +19,7 @@ const object = (value: unknown): Record<string, unknown> => value && typeof valu
 export function gamePlayFact(body: unknown): GamePlay | null {
   const b = object(body);
   const gameId = typeof b.gameId === "string" ? b.gameId.trim().slice(0, 60) : "";
-  const from = b.from === "prize" || b.from === "call" ? b.from : null;
+  const from = b.from === "prize" || b.from === "call" || b.from === "farm" ? b.from : null;
   const endedBy = b.endedBy === "finished" || b.endedBy === "left" ? b.endedBy : null;
   const startedAt = typeof b.startedAt === "string" && INSTANT.test(b.startedAt) ? b.startedAt : null;
   const endedAt = typeof b.endedAt === "string" && INSTANT.test(b.endedAt) ? b.endedAt : null;

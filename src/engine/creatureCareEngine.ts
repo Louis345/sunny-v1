@@ -15,6 +15,7 @@ import {
   type CreatureEncounterHistory,
   type CreatureScene,
 } from "../shared/creatureEncounters";
+import { normalizeFarm } from "../shared/petFarmRules";
 import type { CompanionCarePlan, CreaturePlanState, GiftQuestion, PendingCreatureEncounter } from "../shared/companionCareTypes";
 
 /**
@@ -73,6 +74,7 @@ export function normalizeCreatureState(raw: unknown): CreaturePlanState | undefi
       (entry): entry is PendingCreatureEncounter => Boolean(entry) && typeof entry.encounterId === "string" && typeof entry.creatureId === "string",
     ).map((entry) => ({ ...entry })),
     resolvedEncounterIds: strings(value.resolvedEncounterIds),
+    ...(value.farm ? { farm: normalizeFarm(value.farm) } : {}),
   };
 }
 
@@ -284,6 +286,8 @@ export function feedPlanCreature(
 }
 
 export function recallPlanSidekick(plan: CompanionCarePlan, creatureId: string): CompanionCarePlan {
+  // A pet that floated away is not here to come along; schoolwork brings it back first.
+  if (creatureStateOf(plan).farm?.bodies[creatureId]?.gone) return plan;
   return withDen(plan, recallSidekick(denStateOf(plan), creatureId));
 }
 

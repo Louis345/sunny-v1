@@ -1,0 +1,10 @@
+.farm-button{position:fixed;left:16px;z-index:40;width:92px;height:92px;padding:0;border:5px solid #fff;border-radius:50%;background:linear-gradient(#bfe9ff 0 55%,#8fdc6a 55%);box-shadow:0 6px 18px rgba(20,16,60,.4);cursor:pointer;touch-action:manipulation}
+.farm-button[data-place=doors]{bottom:20px}
+.farm-button img{width:100%;height:100%;border-radius:50%;object-fit:contain;pointer-events:none;animation:farm-button-breathe 3s ease-in-out infinite}
+.farm-button__book{position:absolute;right:-12px;top:-12px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#ffc83d;border:4px solid #fff;font-size:20px;animation:farm-button-call 1s ease-in-out infinite}
+@keyframes farm-button-breathe{50%{transform:translateY(-3px) scale(1.03)}}
+@keyframes farm-button-call{50%{transform:scale(1.18)}}
+.pet-farm{position:fixed;inset:0;z-index:125;background:linear-gradient(#6ec3f7,#ffd9e6)}
+.pet-farm iframe{width:100%;height:100%;border:0;display:block}
+.pet-farm__out{position:absolute;left:16px;top:16px;width:76px;height:76px;padding:14px;border:4px solid #fff;border-radius:50%;background:#7a5be0;box-shadow:0 5px 0 rgba(0,0,0,.2);cursor:pointer;touch-action:manipulation}
+@media(prefers-reduced-motion:reduce){.farm-button img,.farm-button__book{animation:none}}

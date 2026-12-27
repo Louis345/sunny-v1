@@ -58,6 +58,8 @@ A creature encounter is a reward, not an educational encounter like Quest or Bos
 
 Birthday gift (owner exception, 2026-11-21): on her birthday, once a year, the first stop she finishes where the Planner placed no creature opens a present and Orb Catcher, with a Starwhal to catch. This is a gift, not a board reward, and the only encounter code places. Its orbs load from that stop's own questions asked again; those answers are practice inside a reward, are never recorded as observations, and never enter academic evidence. The catch joins her den like any encounter.
 
+**Her pet farm (owner, 2026-12-27).** Her pets live on a 3D farm with a pet shop (`src/server/petFarm.ts`). Finished schoolwork brings books: one for each finished board, and one a day from each tutor door. A book makes the pet she is working toward likelier to come home, and the last one brings it for sure. Books count work finished, never answers or scores, and nothing on the farm is learning evidence. Pet food costs coins. A pet left unfed on days she was in Sunny floats away; it never dies, and her next book brings it back. Days away from Sunny never cost her a pet.
+
 ## Evidence-gated board progression
 
 For homework boards, the inner learning loop is:

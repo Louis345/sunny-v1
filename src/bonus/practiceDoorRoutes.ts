@@ -27,6 +27,8 @@ export type PracticeDoorDeps = {
   settlePrize: (childId: string, prizeId: string, extra: Record<string, unknown>) => boolean;
   /** Makes her next lesson in this subject if one is due (contract 82: one a day, three on a problem). */
   nextLesson?: (childId: string, subject: string) => Promise<unknown>;
+  /** She finished a visit: her pet farm counts it. */
+  workFinished?: (childId: string, door: DoorSubject, now: Date) => void;
 };
 const PASS = 0.8;
 const log = (action: string, childId: string, more: string) => console.log(` 🎮 [practice-door] [${action}] child=${childId} ${more}`);
@@ -140,6 +142,7 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
     const sheet = taken ? chart.filter((row) => row.type === "fix_it.answered" && row.payload.lessonId === taken.lessonId && asked.has(String(row.payload.questionId))).map((row) => ({ prompt: row.payload.asked, response: row.payload.wrote, correct: row.payload.correct === true }))
       : door.open?.id === id && door.open.kind === "challenge" ? answers.map((row) => ({ prompt: row.prompt, response: row.response, correct: row.correct === true })) : [];
     log("finished", childId, `subject=${subject} visit=${id} stars=${meter.filled}/${meter.total}`);
+    deps.workFinished?.(childId, subject, deps.now());
     return res.json({ before: { filled: door.before.filled }, meter: meterView(childId, subject, meter, prize.owned || result.unlocked === true), ...result, ...(sheet.length ? { sheet } : {}) });
   });
 

@@ -3,7 +3,7 @@
  * It is checked against the server's current board; anything unconfirmed is reported as unknown or
  * updating, never guessed.
  */
-export type ScreenKind = "loading" | "unavailable" | "evaluation" | "waiting" | "board" | "activity" | "resting" | "hallway" | "tutor" | "session";
+export type ScreenKind = "loading" | "unavailable" | "evaluation" | "waiting" | "board" | "activity" | "resting" | "hallway" | "tutor" | "farm" | "session";
 /**
  * The tutor door's visible stage (12/19 lab invariant): a check carries only its progress, never questions or answers.
  * A practice set (TUTOR-02) is not a check: it carries the question on her screen, never its answer.
@@ -35,7 +35,7 @@ export type ScreenReport = {
   moment?: { text: string; at: string };
 };
 
-const KINDS = new Set<ScreenKind>(["loading", "unavailable", "evaluation", "waiting", "board", "activity", "resting", "hallway", "tutor", "session"]);
+const KINDS = new Set<ScreenKind>(["loading", "unavailable", "evaluation", "waiting", "board", "activity", "resting", "hallway", "tutor", "farm", "session"]);
 const TUTOR_STAGES = new Set<TutorStage>(["door", "curtain", "check", "score_sheet", "waiting", "lesson", "practice", "prize"]);
 const ROAD_PLACES = new Set(["stars", "moon", "challenge", "prize"]);
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 160) : undefined);
@@ -204,6 +204,7 @@ function describeScreen(input: {
       report.tutor?.door && `Her tutor door is there too: ${report.tutor.door === "glowing" ? "glowing, a tutor visit is ready" : "sleeping, no tutor visit is ready now"}.`,
       report.tutor?.spellingDoor && `Her spelling tutor door is there: ${report.tutor.spellingDoor === "glowing" ? "its light is on, so there is a star to earn now" : SPELLING_LIGHT[report.tutor.spellingLight ?? "none"]}. ${SPELLING_STARS}`].filter(Boolean).join("\n");
     case "tutor": return `${header}\n${TUTOR_FACTS[report.tutor?.stage ?? "door"](report.tutor)}${report.tutor?.subject ? " This is behind her spelling tutor door." : ""} No board is open.`;
+    case "farm": return `${header}\nHer pet farm is open, full screen: her pets on their island, their food, and the pet shop. No board is open. How the farm works and how a pet is won: look up pets.`;
     case "session": return [header, "Her talk session screen is showing (no homework board).", input.activityContext].filter(Boolean).join("\n\n");
     case "waiting": {
       const progress = report.waiting?.total ? `${report.waiting.ready ?? 0} of ${report.waiting.total} activities ready.` : undefined;

@@ -1,3 +1,5 @@
+import { FARM_FOODS, isFarmFood } from "../shared/petFarmRules";
+import { addFarmFood } from "./petFarmEngine";
 import type {
   BossDrop,
   BossDropTier,
@@ -358,10 +360,13 @@ export function purchaseWithCoins(
   if (prior) return { ok: true, plan, price: prior.price, duplicate: true };
   const owned = plan.inventory.rewards ?? [];
   const offer = input.offer;
-  const item = offer.kind === "call_minutes" ? undefined : REWARD_CATALOG.find((row) => row.id === offer.itemId);
+  const item = offer.kind === "call_minutes" || offer.kind === "pet_food" ? undefined : REWARD_CATALOG.find((row) => row.id === offer.itemId);
   let price: number;
   if (offer.kind === "call_minutes") price = PRICE_LIST.callMinutes5;
-  else if (offer.kind === "game_play") {
+  else if (offer.kind === "pet_food") {
+    if (!isFarmFood(offer.foodId)) return { ok: false, reason: "unknown_offer" };
+    price = FARM_FOODS[offer.foodId].price;
+  } else if (offer.kind === "game_play") {
     // The game registry says what a reward game is; the collection only says whether she owns it.
     const gameId = offer.itemId.replace(/^game:/, "");
     if (!Object.prototype.hasOwnProperty.call(REWARD_GAMES, gameId) && item?.kind !== "game") return { ok: false, reason: "unknown_offer" };
@@ -382,7 +387,7 @@ export function purchaseWithCoins(
     price,
     duplicate: false,
     plan: {
-      ...plan,
+      ...(offer.kind === "pet_food" ? addFarmFood(plan, offer.foodId) : plan),
       economy: {
         ...(offer.kind === "call_minutes" ? withCallSeconds(plan.economy, callSecondsOf(plan.economy) + offer.minutes * 60) : plan.economy),
         coins: balance - price,

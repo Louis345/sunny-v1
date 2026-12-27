@@ -137,7 +137,7 @@ export const schemas = {
     'game.judged': z.strictObject({ homeworkId: text, nodeId: text, verdict: z.enum(['new', 'reuse', 'repair', 'enhance', 'retire', 'watch']), why: text, change: text.nullable() }),
     'game.retired': z.strictObject({ homeworkId: text, nodeId: text, why: text }),
     // PLAY-01 (owner 2026-12-21): each game she played, as the game itself measured it. Play, never a learning claim.
-    'game.played': z.strictObject({ gameId: text, from: z.enum(['prize', 'call']), outcome: z.enum(['win', 'lose', 'draw', 'finished', 'left']), startedAt: instant, endedAt: instant,
+    'game.played': z.strictObject({ gameId: text, from: z.enum(['prize', 'call', 'farm']), outcome: z.enum(['win', 'lose', 'draw', 'finished', 'left']), startedAt: instant, endedAt: instant,
         ms: z.number().int().min(0), moves: z.number().int().min(0).nullable(), level: z.number().int().min(0).nullable(), captures: z.number().int().min(0).nullable(),
         undos: z.number().int().min(0).nullable(), hints: z.number().int().min(0).nullable(), idleEvents: z.number().int().min(0).nullable() }),
     // SPEED-01 (owner, 2026-12-16): the first time her kiosk read her new board as ready to play (occurred_at).

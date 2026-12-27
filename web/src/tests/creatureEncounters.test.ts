@@ -48,7 +48,7 @@ describe("creature catalog (WoW model)", () => {
     CREATURE_CATALOG.forEach((species, index) => {
       expect(species.dexNumber).toBe(index + 1);
       expect(["common", "rare", "epic", "legendary"]).toContain(species.rarity);
-      expect(["starter", "milestone", "weekly_drop", "seasonal"]).toContain(species.source.kind);
+      expect(["starter", "milestone", "weekly_drop", "seasonal", "shop"]).toContain(species.source.kind);
     });
     expect(speciesOf("dewbun").source).toMatchObject({ kind: "milestone" });
     expect(speciesOf("pumpkit").source).toMatchObject({ kind: "seasonal" });

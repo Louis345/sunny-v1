@@ -1,5 +1,6 @@
 import type { PendingCreatureEncounter } from "../../../src/shared/companionCareTypes";
-import type { DenFoodId, DenState } from "../../../src/shared/creatureDenRules";
+import type { DenState } from "../../../src/shared/creatureDenRules";
+import type { PetFarmView } from "../../../src/shared/petFarmRules";
 import type { CreatureEncounterHistory, CreatureScene } from "../../../src/shared/creatureEncounters";
 
 /** The kiosk's calls to the creature routes (owner, 2026-11-08). The server's companion plan is the one record. */
@@ -9,13 +10,13 @@ export type CreatureSnapshot = {
   history: CreatureEncounterHistory;
   pending: PendingCreatureEncounter[];
   scene: CreatureScene;
+  farm?: PetFarmView;
 };
 
 export type DenAction =
   | { action: "recall"; creatureId: string }
   | { action: "dismiss" }
   | { action: "rename"; creatureId: string; name: string }
-  | { action: "feed"; creatureId: string; foodId: DenFoodId }
   | { action: "ack_ran_away" };
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
