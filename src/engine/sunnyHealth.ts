@@ -6,6 +6,9 @@ import { assertPublishedBoardsImmutable } from "./learningBoardInstances";
 import { getLatestLearningCycle, type LearningCycleRepositoryOptions } from "./learningCycleRepository";
 import { recordCanonicalNodeCompletion } from "./learningCycleRuntime";
 import { schoolTestFacts } from "./schoolTestObjective";
+import { rewardStock } from "./rewardStock";
+import type { CompanionCarePlan } from "../shared/companionCareTypes";
+import { familyDay } from "../utils/familyCalendar";
 
 /**
  * Sunny's own health (2026-11-10, Reina's test morning: 37 answers refused and lost, nobody told). Sunny checks that
@@ -56,6 +59,7 @@ export function runStartupCheck(childIds: string[], opts: Opts = {}): Array<{ ch
   return childIds.map(childId => {
     try {
       const chart = getChildChart(childId, { rootDir: opts.rootDir });
+      void watchRewardStock(chart.companionCare.plan, opts);
       const cycle = chart.learningCycle ?? getLatestLearningCycle(childId, { rootDir: opts.rootDir });
       if (!cycle) { console.log(` 🎮 [startup-check] [passed] child=${childId} boards=0 reason=no_current_homework`); return { childId, ok: true, boards: 0 }; }
       assertPublishedBoardsImmutable(cycle, cycle);
@@ -130,6 +134,21 @@ export async function raiseParentAlert(input: { childId: string; kind: string; t
   } catch (error) {
     console.error(` 🎮 [parent-alert] [send-failed] child=${input.childId} reason=${error instanceof Error ? error.message : String(error)}`);
   }
+}
+
+const WEEK_MS = 7 * 86_400_000;
+/**
+ * Are her treasure chests running dry? (2026-12-27.) Looked at on every start and after every new chest. The parent is
+ * told once a week for the same stock and again each time it drops, so it cannot go quiet. Never throws: a reward
+ * check must never touch her work.
+ */
+export async function watchRewardStock(plan: CompanionCarePlan, opts: Opts & { now?: Date } = {}): Promise<void> {
+  try {
+    const now = opts.now ?? new Date(), { state, left, dry, text } = rewardStock(plan, now);
+    console.log(` 🎮 [reward-stock] [checked] [${state}] child=${plan.childId} left=${left.length} dry=${dry}`);
+    if (text) await raiseParentAlert({ childId: plan.childId, kind: `reward_stock_${state}`, text },
+      { rootDir: opts.rootDir, once: `reward_stock:${state}:${left.length}:week-${Math.floor(Date.parse(familyDay(now)) / WEEK_MS)}` });
+  } catch (error) { console.error(` 🎮 [reward-stock] [failed] child=${plan.childId} reason=${error instanceof Error ? error.message : String(error)}`); }
 }
 
 /** A failed save older than this is history, not "right now" (S47). */

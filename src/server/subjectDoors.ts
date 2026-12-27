@@ -8,7 +8,7 @@ import type { HomeworkDomain } from "../context/schemas/learningProfile";
 import { HOMEWORK_DOMAINS, normalizeHomeworkDomain, selectHomeworkDomain } from "../engine/homeworkLanes";
 import { getLearningCycle, type LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 import { listBoardInstances, nothingLeftToBuild } from "../engine/learningBoardInstances";
-import { raiseParentAlert } from "../engine/sunnyHealth";
+import { raiseParentAlert, watchRewardStock } from "../engine/sunnyHealth";
 import { getMathGenerationStatus } from "../engine/adaptiveMathDiscovery";
 import { getChildChart, type ChildChart } from "../profiles/childChart";
 import { boardBeingBuilt } from "./session-triggers";
@@ -118,6 +118,7 @@ export function openSurpriseRoom(childId: string, opts: { rootDir?: string; roll
   if (opened.granted) {
     saveCompanionCarePlan(chart, plan);
     mirrorCompanionCareToLearningProfile(chart, plan);
+    void watchRewardStock(plan, { rootDir: opts.rootDir });
   }
   const unlocked = nextGoal ? { itemId: nextGoal, name: REWARD_CATALOG.find((item) => item.id === nextGoal)?.name ?? nextGoal } : undefined;
   if (unlocked) console.log(` 🎮 [subject-door] [surprise] [unlocked] child=${chart.childId} item=${unlocked.itemId} day=${room.day}`);

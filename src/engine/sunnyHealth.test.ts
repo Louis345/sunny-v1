@@ -60,6 +60,14 @@ it("finds a broken seal at start-up, before she sits down, and tells the parent"
   expect(sunnyHealthFacts(f.childId, { rootDir: f.rootDir })).toContain("cannot save her answers");
 });
 
+// 2026-12-27: her chests had been empty for weeks. The start check looks at them too, even when no chest was opened.
+it("checks at start-up whether her chests still have something to give", () => {
+  const f = fixture(), log = vi.spyOn(console, "log");
+  runStartupCheck([f.childId], { rootDir: f.rootDir });
+  expect(log.mock.calls.flat().join("\n")).toMatch(new RegExp(`\\[reward-stock\\] \\[checked\\] \\[ok\\] child=${f.childId}`));
+  log.mockRestore();
+});
+
 it("holds refused answers, tells the parent and the companion, and replays them once the record accepts them", async () => {
   const f = fixture();
   const sent: string[] = [];

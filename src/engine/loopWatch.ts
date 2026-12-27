@@ -72,16 +72,16 @@ export function watchLoop(input: { events: readonly ChartEvent[]; cycles: readon
   return { stuck, score: all.length ? `${all.length} lesson${all.length === 1 ? "" : "s"} made: ${passed(CHECK_SETS[0]!)} taught it right after, ${passed(CHECK_SETS[1]!)} lasted a day, ${passed(CHECK_SETS[2]!)} lasted a week.` : "No lesson made yet." };
 }
 
-/** The report's lines. A child whose records cannot be read is STUCK: a check that cannot see must never say all is well. */
-export function watchChildren(childIds: readonly string[], read: (childId: string) => { events: readonly ChartEvent[]; cycles: readonly LearningCycleRecordV2[]; unreadable: readonly string[] } | undefined): string[] {
+/** The report's lines; `rewards` is her chest warning (rewardStock.ts), if there is one. A child whose records cannot be read is STUCK: a check that cannot see must never say all is well. */
+export function watchChildren(childIds: readonly string[], read: (childId: string) => { events: readonly ChartEvent[]; cycles: readonly LearningCycleRecordV2[]; unreadable: readonly string[]; rewards?: string } | undefined): string[] {
   let seen = 0;
   const lines = childIds.flatMap(childId => {
     try {
       const records = read(childId);
       if (!records) return [`WATCH ${childId} NO RECORDS`];
-      const { stuck, score } = watchLoop(records), blind = records.unreadable.length ? [`WATCH ${childId} - [unreadable] These homework records could not be read: ${records.unreadable.join(", ")}`] : [];
+      const { stuck, score } = watchLoop(records), chests = records.rewards ? [`WATCH ${childId} - [rewards] ${records.rewards}`] : [], blind = records.unreadable.length ? [`WATCH ${childId} - [unreadable] These homework records could not be read: ${records.unreadable.join(", ")}`] : [];
       seen++;
-      return [`WATCH ${childId} ${stuck.length || blind.length ? "STUCK" : "OK"} ${score}`, ...blind, ...stuck.map(row => `WATCH ${childId} - [${row.kind}] ${row.text}`)];
+      return [`WATCH ${childId} ${stuck.length || blind.length || chests.length ? "STUCK" : "OK"} ${score}`, ...blind, ...stuck.map(row => `WATCH ${childId} - [${row.kind}] ${row.text}`), ...chests];
     } catch (error) { return [`WATCH ${childId} STUCK her records could not be read: ${error instanceof Error ? error.message : String(error)}`]; }
   });
   return [...lines, `WATCH DONE read=${seen}`];
