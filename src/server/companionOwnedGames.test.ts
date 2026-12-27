@@ -25,3 +25,11 @@ describe("her companion opens a game she owns", () => {
     expect(ask("tic_tac_toe", [])?.activityId).toBe("tic_tac_toe");
   });
 });
+
+// 2026-12-27 owner: "if she were ever asked, the companion should be able to answer that". She knew only the games won.
+it("tells the companion which games are still to be won and where they come from", () => {
+  const said = (owned?: string[]) => getShowroomCompanionActivityTools(owned)[0]!.input_schema.properties.activityId.description;
+  expect(said(["game:asteroid"])).toContain("Not won yet, so they cannot be opened: Space Frogger, Space Invaders (each can be in the treasure chest after a finished stop)");
+  expect(said(["game:asteroid"])).toContain("Air Hockey (a prize behind a tutor door)");
+  expect(said(["game:asteroid", "game:space-frogger", "game:space-invaders", "game:chess", "game:sea-battle", "game:air-hockey"])).not.toContain("Not won yet");
+});

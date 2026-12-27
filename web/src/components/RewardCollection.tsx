@@ -32,7 +32,7 @@ export function RewardCollection({ ownedIds, onUse, kinds, nowIso }: {
             {entries.filter(section.holds).map(({ item, owned, bestChest, bestChance }) => (
               <div key={item.id} className="reward-tile" data-testid={`reward-tile-${item.id}`} data-rarity={item.rarity} data-locked={owned ? "false" : "true"}>
                 <span className="reward-tile__icon" aria-hidden="true">{item.icon}</span>
-                {owned ? null : <span className="reward-tile__lock" aria-hidden="true">🔒</span>}
+                {owned ? null : <span className="reward-tile__lock" aria-hidden="true">{bestChance ? "🎁" : "🔒"}</span>}
                 <span className="reward-tile__rarity">{RARITY_NAME[item.rarity]}</span>
                 <span className="reward-tile__name">{item.name}</span>
                 {owned ? (

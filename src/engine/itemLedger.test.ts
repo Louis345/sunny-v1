@@ -62,6 +62,13 @@ describe("item ledger holds today's values", () => {
     expect(ledgerItemForWardrobe("mint-ribbon-dress")?.price).toBe(130);
   });
 
+  // 2026-12-27: every year-round dress sat in the epic or legendary tier, so an ordinary chest could never give one and
+  // the chests ran dry unseen. The owner caught it by asking about a game; no test asked which chest can give a dress.
+  it("puts the next dresses where an ordinary chest can give them", () => {
+    const tiers = LEDGER_ITEMS.filter(item => item.status === "awaiting_try_on").map(item => item.rarity);
+    expect(tiers).toEqual(["common", "common", "rare", "rare"]);
+  });
+
   it("charges exactly the ledger price (the price shown is the price charged)", () => {
     const nowIso = "2026-12-07T12:00:00.000Z";
     for (const item of REWARD_CATALOG.filter(row => row.kind === "outfit" && row.price !== undefined && !row.goal)) {

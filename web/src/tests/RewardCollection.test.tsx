@@ -14,7 +14,7 @@ it("greys out what she has not found yet and says which chest drops it and how l
   render(<RewardCollection ownedIds={[]} />);
   const invaders = screen.getByTestId("reward-tile-game:space-invaders");
   expect(invaders.getAttribute("data-locked")).toBe("true");
-  expect(within(invaders).getByText(/Legendary chest · \d+(\.\d)?%/)).toBeTruthy();
+  expect(within(invaders).getByText(/(Common|Rare|Epic|Legendary) chest · \d+(\.\d)?%/)).toBeTruthy();
   expect(within(invaders).queryByRole("button")).toBeNull();
 });
 

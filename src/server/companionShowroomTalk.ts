@@ -321,6 +321,13 @@ export function ownedCallGames(ownedRewardIds: readonly string[] | undefined): A
   return REWARD_CATALOG.filter((item) => item.kind === "game" && ownedRewardIds?.includes(item.id)).map(({ id, name }) => ({ id, name }));
 }
 
+/** The games she has not won and where each comes from, so her companion can answer "why can't I play it?" (owner, 2026-12-27). */
+function gamesToWin(ownedRewardIds: readonly string[] | undefined): string {
+  const left = REWARD_CATALOG.filter((item) => item.kind === "game" && !ownedRewardIds?.includes(item.id)), names = (prize: boolean) => left.filter((item) => Boolean(item.prize) === prize).map((item) => item.name).join(", ");
+  const from = [names(false) && `${names(false)} (each can be in the treasure chest after a finished stop)`, names(true) && `${names(true)} (a prize behind a tutor door)`].filter(Boolean);
+  return from.length ? ` Not won yet, so they cannot be opened: ${from.join("; ")}.` : "";
+}
+
 export function getShowroomCompanionActivityTools(ownedRewardIds?: readonly string[]) {
   const owned = ownedCallGames(ownedRewardIds);
   return [
@@ -334,7 +341,7 @@ export function getShowroomCompanionActivityTools(ownedRewardIds?: readonly stri
           activityId: {
             type: "string",
             enum: [...COMPANION_ACTIVITY_IDS as string[], ...owned.map((game) => game.id)],
-            description: `The companion activity to open. Available: ${COMPANION_ACTIVITY_IDS.join(", ")}.${owned.length ? ` Games she owns: ${owned.map((game) => `${game.id} (${game.name})`).join(", ")}.` : ""}`,
+            description: `The companion activity to open. Available: ${COMPANION_ACTIVITY_IDS.join(", ")}.${owned.length ? ` Games she owns: ${owned.map((game) => `${game.id} (${game.name})`).join(", ")}.` : ""}${gamesToWin(ownedRewardIds)}`,
           },
           surface: {
             type: "string",

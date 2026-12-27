@@ -27,3 +27,15 @@ it("finds the game a companion opens by its id, and nothing for an id that is no
   expect(ownedCallGame("game:nope")).toBeNull();
   expect(ownedCallGame("tic_tac_toe")).toBeNull();
 });
+
+// 2026-12-27 owner: a child kept asking for an arcade game he had not seen in weeks. It dropped only from the rarest
+// chest (1 in 100), and everything the usual chests can give was already won, so they gave no item at all. The logs had
+// each empty chest; nothing asked whether anything was left to win. A small game is an everyday drop.
+it("lets every chest drop any arcade game she has not won", async () => {
+  const { REWARD_CATALOG, eligibleDrops } = await import("../shared/rewardCatalog");
+  const games = REWARD_CATALOG.filter(row => row.kind === "game" && !row.prize).map(row => row.id);
+  expect(games.length).toBeGreaterThan(2);
+  const allButOne = REWARD_CATALOG.map(row => row.id).filter(id => id !== games[0]);
+  expect(eligibleDrops("common", [], "2026-10-01T12:00:00.000Z").map(row => row.id)).toEqual(expect.arrayContaining(games));
+  expect(eligibleDrops("common", allButOne, "2026-10-01T12:00:00.000Z").map(row => row.id)).toEqual([games[0]]);
+});
