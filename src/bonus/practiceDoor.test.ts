@@ -116,9 +116,12 @@ describe("each door has its own prize", () => {
   const state = (over: object) => ({ prizes: {}, ...over }) as unknown as BonusState;
   it("never plays for the prize the other door plays for", () => {
     expect(doorPrize(state({}), "spelling")).toBe("game:sea-battle");
-    expect(doorPrize(state({ prizes: { "game:chess": won } }), "spelling")).toBeNull();
-    const held = state({ prizes: { "game:chess": won }, doorPrizes: { spelling: "game:sea-battle" } });
+    expect(doorPrize(state({ prizes: { "game:chess": won } }), "spelling")).toBe("game:air-hockey");
+    expect(doorPrize(state({ prizes: { "game:chess": won, "game:sea-battle": won } }), "spelling")).toBeNull();
+    const held = state({ prizes: { "game:chess": won, "game:air-hockey": won }, doorPrizes: { spelling: "game:sea-battle" } });
     expect(doorPrize(held, "spelling")).toBe("game:sea-battle");
-    expect(prizeLocked(held)).toBe(true); expect(nextPrize(held)).toBe("game:chess");
+    expect(prizeLocked(held)).toBe(true); expect(nextPrize(held)).toBe("game:air-hockey");
+    const free = state({ prizes: { "game:chess": won }, doorPrizes: { spelling: "game:sea-battle" } });
+    expect(prizeLocked(free)).toBe(false); expect(nextPrize(free)).toBe("game:air-hockey");
   });
 });

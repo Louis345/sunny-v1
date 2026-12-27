@@ -361,8 +361,8 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
 
   it("TUTOR-04: she wins, and the door sleeps: no practice, no new skill picked, the owner hears once; a due review (TUTOR-05) and day 30 open it", async () => {
     const ctx = start();
-    // The other prize is already hers, so chess is the last one there is.
-    ctx.seed({ ...fresh("child-a"), prizes: { "game:sea-battle": { grantedAt: day(-1).toISOString(), ceremonyAt: day(-1).toISOString() } } });
+    // The other prizes are already hers, so chess is the last one there is.
+    ctx.seed({ ...fresh("child-a"), prizes: Object.fromEntries(["game:sea-battle", "game:air-hockey"].map((id) => [id, { grantedAt: day(-1).toISOString(), ceremonyAt: day(-1).toISOString() }])) });
     for (let n = 0; n < 5; n++) await ctx.playSet("child-a");
     expect((await ctx.post("/api/bonus/child-a/set")).status).toBe(409); // five stars: done for today
     ctx.clock.now = day(0);
@@ -385,7 +385,7 @@ describe("after the test (TUTOR-02 parts 2 and 3), at the routes", () => {
     expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1);
     const alerts = ctx.alertParent.mock.calls.filter(([input]) => input.kind === "tutor_door_no_next_prize");
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]![1]).toBe("tutor_door_no_next_prize:game:sea-battle");
+    expect(alerts[0]![1]).toBe("tutor_door_no_next_prize:game:air-hockey");
     ctx.clock.now = day(30);
     const check = await ctx.view("child-a");
     expect(check).toMatchObject({ phase: "check", kind: "retention", checkpoint: "retain30", skill: "rounding", practice: false, door: { state: "glowing" } });

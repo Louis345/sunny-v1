@@ -60,6 +60,7 @@ export const GAME_META: Record<string, GameMetaEntry> = {
   },
   chess: { type: "reward", voiceEnabled: true },
   "sea-battle": { type: "reward", voiceEnabled: true },
+  "air-hockey": { type: "reward", voiceEnabled: true },
   asteroid: {
     type: "reward",
     voiceEnabled: true,

@@ -132,6 +132,11 @@ export const TEACHING_TOOLS: Record<string, GameDefinition> = {
 };
 
 export const REWARD_GAMES: Record<string, GameDefinition> = {
+  "air-hockey": {
+    "url": "/games/air-hockey.html",
+    "defaultConfig": {},
+    "voiceEnabled": true
+  },
   "asteroid": {
     "url": "/games/asteroid.html",
     "defaultConfig": {
