@@ -6,6 +6,7 @@ import type { CompanionCarePlan } from "../shared/companionCareTypes";
 import { isFarmFood, type PetFarmView } from "../shared/petFarmRules";
 import { familyDay } from "../utils/familyCalendar";
 import { savePlanFor } from "./creatureCare";
+import { enterFarm, farmClosedBy, insideFarm } from "./farmGate";
 
 /**
  * Her pet farm on the server (owner, 2026-12-27). The farm screen draws only what these answers say; the companion plan
@@ -69,11 +70,19 @@ export function registerPetFarmRoutes(app: Express): void {
   const at = (route: string, run: (childId: string, req: Request, res: Response) => unknown) => app.post(`/api/pet-farm/:childId${route}`, (req: Request, res: Response) => {
     const childId = childOf(req);
     if (!childId) return res.status(400).json({ ok: false, error: "bad_child" });
-    try { return run(childId, req, res); }
+    try {
+      const closedBy = insideFarm(childId) ? [] : farmClosedBy(childId);
+      if (closedBy.length) {
+        console.log(` 🎮 [pet-farm] [${route}] [refused] child=${childId} reason=tutor_door_lit lit=${closedBy.join(",")}`);
+        return res.status(423).json({ ok: false, reason: "tutor_door_lit", closedBy });
+      }
+      return run(childId, req, res);
+    }
     catch (error) { console.error(` 🎮 [pet-farm] [${route}] [failed] child=${childId}`, error); return res.status(500).json({ ok: false, error: "pet_farm_failed" }); }
   });
   at("/open", (childId, _req, res) => {
     const view = farmView(savePlanFor(childId, (plan) => farmDay(plan, familyDay(new Date()))));
+    enterFarm(childId);
     console.log(` 🎮 [pet-farm] [opened] child=${childId} pets=${view.pets.length} gone=${view.pets.filter((pet) => pet.gone).length} books-waiting=${view.waitingBooks} dream=${view.dreamId ?? "none"} coins=${view.coins}`);
     return res.json({ ok: true, view });
   });

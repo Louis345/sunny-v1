@@ -30,7 +30,7 @@ import type {
 import type { NodeConfig } from "../../src/shared/adventureTypes";
 import { buildNodeLaunchAction } from "../../src/shared/homeworkNodeRouting";
 import { RewardBreakPicker } from "./components/RewardBreakPicker";
-import { BonusLayer } from "./bonus/BonusLayer";
+import { BonusLayer, type DoorLightNow } from "./bonus/BonusLayer";
 import { CompanionMutedButton } from "./components/CompanionMutedButton";
 import type { DoorClaim } from "./components/SubjectDoors/doorTrip";
 import { ArcadeClock, rewardBreakArcadeTerms } from "./components/CallClock";
@@ -789,12 +789,16 @@ function App() {
   const creatureBoardReady = Boolean(adventureChildId && plannerBoardPacket);
   const creatureSessionLive = creatureBoardReady && state.phase === "active";
   const creatureSessionStartedRef = useRef<string | null>(null);
+  // Contract 55: read again whenever a door's light changes. Her farm waits for her lit tutor doors, never for one she cannot open: dark for this session, or no hallway to reach it from.
+  const [mathLight, setMathLight] = useState<DoorLightNow>("off"), [spellingLight, setSpellingLight] = useState<DoorLightNow>("off"), [farmCalls, setFarmCalls] = useState(0);
+  const noDoors = !hasHallwayDoors(plannerBoardPacket?.subjects ?? []);
   const refreshCreatures = useCallback(() => {
     if (!adventureChildId) return;
-    fetchCreatures(adventureChildId)
+    fetchCreatures(adventureChildId, [...(noDoors || mathLight === "dark" ? ["math"] : []), ...(noDoors || spellingLight === "dark" ? ["spelling"] : [])])
       .then((snapshot) => { if (snapshot) setCreatureSnapshot(snapshot); })
       .catch((error: unknown) => console.error(" 🎮 [creatures] [snapshot] [failed]", error));
-  }, [adventureChildId]);
+  }, [adventureChildId, noDoors, mathLight, spellingLight]);
+  const farmClosedTap = useCallback(() => { setFarmCalls((calls) => calls + 1); refreshCreatures(); }, [refreshCreatures]);
   useEffect(() => {
     if (!adventureChildId || !creatureBoardReady) return;
     if (!creatureSessionLive || creatureSessionStartedRef.current === adventureChildId) {
@@ -954,8 +958,8 @@ function App() {
   }, [subjectHallway.shown, activeProfileChildId]);
   // TUTOR-04: on the road to her prize her companion sits in the corner as a quiet proctor; at her doors, and while she works, there is no portrait.
   const tutorRoad = tutorScreen?.stage === "curtain";
-  // Work she just finished may have earned a book: read her farm again whenever her doors come back.
-  useEffect(() => { if (subjectHallway.shown && creatureBoardReady && tutorScreen?.stage !== "check") refreshCreatures(); }, [subjectHallway.shown, tutorScreen?.stage, creatureBoardReady, refreshCreatures]);
+  // Work she just finished may have earned a book, or put out the last light her farm waits for: read it again whenever her doors come, go or change.
+  useEffect(() => { if (creatureBoardReady && tutorScreen?.stage !== "check") refreshCreatures(); }, [subjectHallway.shown, tutorScreen?.stage, creatureBoardReady, refreshCreatures]);
   const screenReportKey = JSON.stringify(kioskScreenReport({
     packet: plannerBoardPacket,
     packetLoading: plannerBoardPacketState.loading,
@@ -2339,9 +2343,9 @@ function App() {
           {surface}
         </SubjectDoorsGate>
         {/* The bonus's one web hook (TUTOR-01): her tutor door, drawn in her hallway only; off unless the server enables it. */}
-        <BonusLayer childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setTutorScreen} />
+        <BonusLayer childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setTutorScreen} onLight={setMathLight} farmCalls={farmCalls} />
         {/* Contract 85: spelling's own tutor door, on the other side. */}
-        <BonusLayer subject="spelling" childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setSpellingTutorScreen} />
+        <BonusLayer subject="spelling" childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setSpellingTutorScreen} onLight={setSpellingLight} farmCalls={farmCalls} />
         </>
       );
       main = subjectDoors(directDiscoveryMode ? (
@@ -2381,7 +2385,7 @@ function App() {
       ) : (
         <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">
           {!plannerBoardLaunch && !postActivityEngagement ? (
-            <FarmButton place="map" farm={creatureSnapshot?.farm} onOpen={() => setPetFarmOpen(true)} />
+            <FarmButton place="map" farm={creatureSnapshot?.farm} closedBy={creatureSnapshot?.farmClosedBy} onClosedTap={farmClosedTap} onOpen={() => setPetFarmOpen(true)} />
           ) : null}
           <AdventureBoardExperience
             packet={plannerBoardPacket}
@@ -2676,7 +2680,7 @@ function App() {
       ) : null}
       {/* Her pet farm (2026-12-27): its round button at her doors and on her map; the farm covers everything until she leaves it. */}
       {subjectHallway.shown && !onDoorTrip && !homeworkSessionFinished && !petFarmOpen && (!tutorScreen || tutorScreen.stage === "door") ? (
-        <FarmButton place="doors" farm={creatureSnapshot?.farm} onOpen={() => setPetFarmOpen(true)} />
+        <FarmButton place="doors" farm={creatureSnapshot?.farm} closedBy={creatureSnapshot?.farmClosedBy} onClosedTap={farmClosedTap} onOpen={() => setPetFarmOpen(true)} />
       ) : null}
       {petFarmOpen && adventureChildId && !homeworkSessionFinished ? (
         <PetFarmOverlay childId={adventureChildId} onClose={() => { setPetFarmOpen(false); refreshCreatures(); }} />

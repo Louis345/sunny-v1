@@ -63,7 +63,7 @@ function roundText(event: Record<string, unknown>): string {
   const star = test ? "" : event.lit === true ? `That lit today's star: she has ${number(event.filled)} of ${number(event.total)} stars, and one a day is the most.`
     : event.needsLesson === true ? "Her last star is not lit: only a finished lesson lights that one." : of ? `Today's star is not lit yet: a star takes ${of} right answers, and it holds ${right} of the ${of} now. They stay in it.` : "";
   const next = { tomorrow: "Her tutor door is asleep now and wakes tomorrow.", rest: "Her tutor door is asleep: nothing more is waiting behind it now.",
-    making: "A lesson on this is being made for her now. Until it is there her tutor door is closed, with a picture of a lesson being drawn on it, and it lights up by itself when the lesson is ready. That takes a while; she can do other things.",
+    making: "A lesson on this is being made for her now. Until it is there her tutor door is closed, with a turning hourglass on it, and it lights up by itself when the lesson is ready. That takes a while; she can do other things.",
     lesson: "A lesson made for her is ready behind her tutor door now.", check: "Something to try on her own is ready behind her tutor door now.",
     more: of && !test ? `Her tutor door is still open: ${left} more right ${left === 1 ? "answer lights" : "answers light"} the star.` : "Her tutor door is still open for more practice." }[String(event.next)] ?? "";
   return `[board_event] She just came out of her tutor door. ${[did, star, next].filter(Boolean).join(" ")} Let her know in your own words, in about two short sentences, how it went, why her star is where it is and what comes next. A hard round is told kindly and honestly, with no praise that is not true.`;

@@ -110,7 +110,7 @@ describe("a system moment is a fact on her screen, never her words", () => {
 
   it("a door closed for a lesson, and how far each next star is, are on her screen record; made-up looks are not", () => {
     const says = (tutor: Record<string, unknown>) => describeScreenForCompanion({ report: normalizeScreenReport({ screen: "hallway", tutor: { stage: "door", ...tutor } })! } as never);
-    expect(says({ door: "making", spellingDoor: "glowing", spellingSpots: { right: 3, of: 7 } })).toMatch(/closed while her next lesson is being made[\s\S]*3 of the 7/);
+    expect(says({ door: "making", spellingDoor: "glowing", spellingSpots: { right: 3, of: 7 } })).toMatch(/turning hourglass on it, while her next lesson is being made[\s\S]*3 of the 7/);
     expect(normalizeScreenReport({ screen: "hallway", tutor: { stage: "door", door: "open wide", spots: { right: "3", of: 7 } } })!.tutor).toEqual({ stage: "door" });
   });
 

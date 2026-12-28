@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- The one waiting sign (contract 91): sand runs down, the glass turns over. On her doors, the waiting screen and the stage. No words. -->
+  <style>
+    .glass { transform-origin: 50px 50px; animation: turn 4s ease-in-out infinite }
+    .top { transform-origin: 50px 47px; animation: empty 4s linear infinite }
+    .low { transform-origin: 50px 82px; animation: fill 4s linear infinite }
+    .fall { animation: fall 4s linear infinite }
+    @keyframes turn { 0%, 78% { transform: rotate(0deg) } 100% { transform: rotate(180deg) } }
+    @keyframes empty { 0% { transform: scaleY(1) } 72%, 100% { transform: scaleY(0) } }
+    @keyframes fill { 0% { transform: scaleY(0) } 72%, 100% { transform: scaleY(1) } }
+    @keyframes fall { 0%, 70% { opacity: 1 } 73%, 100% { opacity: 0 } }
+    @media (prefers-reduced-motion: reduce) { .glass, .top, .low, .fall { animation: none } .top, .low { transform: scaleY(.6) } }
+  </style>
+  <g class="glass">
+    <path d="M29 16H71C71 34 57 42 54 50 57 58 71 66 71 84H29C29 66 43 58 46 50 43 42 29 34 29 16Z" fill="#eef6fb" stroke="#5f6f86" stroke-width="3" stroke-linejoin="round"/>
+    <path class="top" d="M34 26H66C64 35 55 41 50 47 45 41 36 35 34 26Z" fill="#f0b64a"/>
+    <path class="low" d="M32 82C33 70 44 66 50 62 56 66 67 70 68 82Z" fill="#f0b64a"/>
+    <path class="fall" d="M50 46V80" stroke="#f0b64a" stroke-width="2.500"/>
+    <rect x="22" y="8" width="56" height="9" rx="4" fill="#9a6a3c"/><rect x="22" y="83" width="56" height="9" rx="4" fill="#9a6a3c"/>
+  </g>
+</svg>

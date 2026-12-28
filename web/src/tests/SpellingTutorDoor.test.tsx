@@ -42,6 +42,36 @@ describe("the spelling tutor door", () => {
     expect(spelling.querySelector("[data-emblem]")!.getAttribute("data-emblem")).toBe("spelling"); expect(math.querySelector("[data-emblem]")!.getAttribute("data-emblem")).toBe("math");
   });
 
+  // Contract 55: her pet farm waits for the lit doors; a tap on the grey farm makes them wiggle.
+  it("wiggles when her closed farm points at it, only while it is lit", async () => {
+    stub();
+    const layer = (calls: number) => <BonusLayer childId="demo-child" subject="spelling" inHallway onCompanion={() => {}} farmCalls={calls} />;
+    const { rerender } = render(layer(0)), door = await screen.findByRole("button", { name: "spelling tutor door" });
+    expect(door.getAttribute("data-shake")).toBe("false");
+    rerender(layer(1));
+    await waitFor(() => expect(door.getAttribute("data-shake")).toBe("true"));
+  });
+  it("does not wiggle when it turns out to be asleep", async () => {
+    stub();
+    const layer = (calls: number) => <BonusLayer childId="demo-child" subject="spelling" inHallway onCompanion={() => {}} farmCalls={calls} />;
+    const { rerender } = render(layer(0)), door = await screen.findByRole("button", { name: "spelling tutor door" });
+    over = { again: true, door: { state: "sleeping" } };
+    rerender(layer(1));
+    await waitFor(() => expect(door.getAttribute("data-state")).toBe("sleeping"));
+    expect(door.getAttribute("data-shake")).toBe("false");
+  });
+  it("tells her farm its light: work to do, off (also while a lesson is being made), or dark for this session though the server has work", async () => {
+    stub();
+    const onLight = vi.fn(), layer = (calls: number) => <BonusLayer childId="demo-child" subject="spelling" inHallway onCompanion={() => {}} onLight={onLight} farmCalls={calls} />, { rerender } = render(layer(0));
+    await waitFor(() => expect(onLight).toHaveBeenLastCalledWith("work"));
+    over = { phase: "building", readyLesson: null, door: { state: "making" } }; rerender(layer(1));
+    await waitFor(() => expect(onLight).toHaveBeenLastCalledWith("off"));
+    over = { phase: "waiting", readyLesson: null, door: { state: "glowing" } }; rerender(layer(2));
+    await waitFor(() => expect(onLight).toHaveBeenLastCalledWith("dark"));
+    over = { phase: "waiting", readyLesson: null, door: { state: "sleeping" } }; rerender(layer(3));
+    await waitFor(() => expect(onLight).toHaveBeenLastCalledWith("off"));
+  });
+
   it("sends each first try to be marked, keeps trying when it does not land, and finishes only when all are in", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {}); failChecks = 1; finish = { before: { filled: 1 }, meter: { filled: 1, total: 5, unlocked: false, part: 0.3 } };
     const mock = stub(), { say } = await open();

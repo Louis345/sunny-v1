@@ -104,7 +104,7 @@ export type RoundResult = { round?: { right: number; asked: number }; before?: {
 /** Her result on the stage: right of asked, her spots before and after (all of them when the star is won), and what comes next. */
 export function roundOnStage(result: RoundResult, lit: boolean, next: NextThing) {
   const before = result.before?.spots ?? null;
-  return { round: result.round ?? null, before, spots: lit && before ? { right: before.of, of: before.of } : result.meter.spots ?? null, next };
+  return { won: lit, round: result.round ?? null, before, spots: lit && before ? { right: before.of, of: before.of } : result.meter.spots ?? null, next };
 }
 
 /** Where her marker stands on the road to the prize (TUTOR-04): her next star, the moon (done for today), the challenge, the prize. */

@@ -28,6 +28,7 @@ import { exportEvents } from "../chart/exportEvents";
 import { withLedgerChart } from "../chart/ledgerWrite";
 import { getChildChart } from "../profiles/childChart";
 import { fixItSince, makeFixIt } from "../engine/fixIt";
+import { tutorDoorsLitBy } from "../server/farmGate";
 import { recordTutorWorkForFarm } from "../server/petFarm";
 import { registerPracticeDoorRoutes } from "./practiceDoorRoutes";
 import { getLearningCycle } from "../engine/learningCycleRepository";
@@ -417,16 +418,16 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
   }
 
   /**
-   * Contract 91: a lesson on her skill comes before another round of it. "making": it is being made, or a hard round (or a
-   * lesson that did not teach) asked for it and it is next. "ready": the lesson such a round brought waits for her. What
-   * decides that a lesson is made is unchanged (bonusPhase); this only keeps her from doing the same round meanwhile.
+   * Contract 91: a lesson on her skill comes before another round of it. "making": it is being made now. "ready": the
+   * lesson a hard round (or a lesson that did not teach) brought waits for her. What decides that a lesson is made is
+   * unchanged (bonusPhase); this only keeps her from doing the same round meanwhile.
    */
   function lessonComing(childId: string, state: BonusState): "making" | "ready" | null {
     const now = deps.now(), since = building.get(childId);
     if (since !== undefined) {
       if (stillMaking(since, now)) return "making";
       if (!said.has(`late:${childId}:${since}`)) { said.add(`late:${childId}:${since}`); console.warn(` 🎮 [bonus] [door] [rounds-open-again] child=${childId} reason=lesson-late minutes=${Math.round((now.getTime() - since) / 60_000)}`); }
-    } else if ((rescueDue(state, now) || reworkDue(state)) && !isNotReady(childId, state) && bonusPhase(state, now).phase === "needs-tutor") return "making";
+    }
     const open = openLesson(state);
     // Opened on an earlier day and never finished: its page may be broken, so it holds nothing any more (as lessonOwed).
     return open && (open.rescue || open.rework) && !(open.startedAt && localDay(new Date(open.startedAt)) < localDay(now)) ? "ready" : null;
@@ -434,8 +435,8 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
   /** Only rounds of the skill the lesson is on: a short review of a passed skill goes on. */
   const roundsWait = (childId: string, state: BonusState) => Boolean(bonusSkills(state) && lessonComing(childId, state));
 
-  /** Never for an urgent homework focus: that lesson cannot wait. */
-  const waitsForLook = (childId: string, state: BonusState) => Boolean(deps.reviewFirst && !state.focus && !building.has(childId) && reviewOwed(readBonusEvents(childId, root), deps.now()));
+  /** Never for an urgent homework focus, nor after a hard round (contract 91: her door is closed until it is made). */
+  const waitsForLook = (childId: string, state: BonusState) => Boolean(deps.reviewFirst && !state.focus && !rescueDue(state, deps.now()) && !building.has(childId) && reviewOwed(readBonusEvents(childId, root), deps.now()));
 
   const owns = (state: BonusState, prizeId: string) => Boolean(state.prizes?.[prizeId]);
   /** Her 5 bars; unlocked = she already owns the prize (it is won only by passing its test, never by a full meter). */
@@ -453,9 +454,10 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       .catch((error: unknown) => console.error(` 🎮 [bonus] [parent-alert] [failed] child=${childId}`, error));
   }
 
-  function view(childId: string) {
-    const state = grantWaitingPrize(childId, readBonusState(childId, root));
-    noNextPrize(childId, state);
+  /** peek: only to know the door's light (her pet farm waits for it); nothing is granted, said or built. */
+  function view(childId: string, peek = false) {
+    const saved = readBonusState(childId, root), state = peek ? saved : grantWaitingPrize(childId, saved);
+    if (!peek) noNextPrize(childId, state);
     const owed = Object.entries(state.prizes ?? {}).find(([, row]) => !row.ceremonyAt)?.[0];
     // TUTOR-02: always 5 bars (finished sets + finished lessons). An urgent focus keeps its own bars; no lesson wins the prize.
     const meter = state.focus
@@ -463,7 +465,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       : meterOf(state);
     const phase = bonusPhase(state, deps.now());
     // Practice goes on meanwhile, except after a hard round. The look's end starts the build; so does her next visit once the wait is over.
-    if (phase.phase === "needs-tutor" && !isNotReady(childId, state) && !waitsForLook(childId, state)) kick(childId, state);
+    if (phase.phase === "needs-tutor" && !isNotReady(childId, state) && !waitsForLook(childId, state) && !peek) kick(childId, state);
     const making = lessonComing(childId, state) === "making", mayPractise = practiceOpen(state, deps.now()), practice = mayPractise && !roundsWait(childId, state);
     const { again, ...light } = !state.focus && mayPractise ? lightOff(mathStars(state, deps.now()), deps.now()) : {} as Partial<ReturnType<typeof lightOff>>;
     const off = { ...light, ...(again && practice ? { again } : {}) };
@@ -749,6 +751,8 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
         }
         catch (error) { console.error(` 🎮 [practice] [event] [failed] child=${childId}`, error); }
       }
+      // A hard round's lesson is begun now, with this round already in her record, and not when she next looks at the door.
+      if (out.changed && rescueDue(out.state, deps.now()) && bonusPhase(out.state, deps.now()).phase === "needs-tutor") kick(childId, out.state);
       res.json({ correct: out.correct, finished: true, lit: out.lit, before, meter, round: { ...(({ right, total }) => ({ right, asked: total }))(out.done.overall ?? out.done) } });
     } catch (error) {
       console.error(` 🎮 [practice] [answer] [failed] child=${childId}`, error);
@@ -972,6 +976,8 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
   });
 
   const doors = registerPracticeDoorRoutes(app, { root, now: deps.now, enabled, prizeShow, settlePrize, nextLesson: deps.nextLesson, lessonBeingMade: deps.lessonBeingMade, workFinished: deps.workFinished });
+  // Contract 55: her pet farm is closed while any of these is lit. A door whose lesson is being made is not (contract 91).
+  tutorDoorsLitBy((childId) => enabled(childId) ? [...(view(childId, true).door.state === "glowing" ? ["math"] : []), ...doors.lit(childId)] : []);
 
   // Contract 84: the observer asks what happened in here, and may ask for a different lesson.
   registerLookHelper({ name: "tutor-door", evidence: (childId, window) => enabled(childId) ? lessonEvidence(childId, window, root) : { rows: [], given: [] }, act: async (childId, look) => {

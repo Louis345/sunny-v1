@@ -67,6 +67,7 @@ describe("one next thing", () => {
 describe("the door", () => {
   it("shows one spot for each right answer the star takes, the earned ones filled", async () => {
     await mount(); const pips = (await door()).querySelectorAll("[data-pip]");
+    expect(Math.min(...[...pips].map((pip) => Number(pip.querySelector("circle")!.getAttribute("r"))))).toBeGreaterThanOrEqual(6.8); // twice what a reader could not make out
     expect([...pips].map((pip) => pip.getAttribute("data-pip"))).toEqual(["1", "1", "0", "0", "0", "0", "0"]);
   });
   it("its moving picture keeps its place: what the animation turns carries no place of its own", async () => {
@@ -88,6 +89,10 @@ describe("the door", () => {
     now = { ...base, ...making }; await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(vi.mocked(fetch).mock.calls.length).toBeLessThan(420);
   }, 30_000);
+  it("a door whose star she won today keeps it gold beside the moon", async () => {
+    now = { ...base, ...slept }; await mount(); const button = await door(); expect(button.dataset.state).toBe("sleeping");
+    expect(button.querySelector("[data-won-star]")).toBeTruthy(); expect(button.querySelector("[data-won-star]")!.closest("[filter],[style*=filter]")).toBeNull(); expect(button.querySelector('[data-testid="tutor-door-moon"]')).toBeTruthy();
+  });
   it("a tap on it shows the waiting picture, never a round, and goes on by itself when the lesson is there", async () => {
     now = { ...base, ...making }; const { heard } = await mount(); vi.useFakeTimers({ shouldAdvanceTime: true }); await tap(await door());
     expect(await screen.findByRole("img", { name: "your lesson is being made" })).toBeTruthy(); expect(curtains).toHaveLength(0);
@@ -113,7 +118,7 @@ describe("the end of a round", () => {
   });
   it("one that wins the star fills every spot and says tomorrow", async () => {
     await mount(); await round(slept, { lit: true, round: { right: 8, asked: 10 }, before: { ...base.meter, spots: spots(2) }, meter: slept.meter });
-    expect(curtains[0]).toMatchObject({ mode: "progress", before: spots(2), spots: spots(7), next: "tomorrow" });
+    expect(curtains[0]).toMatchObject({ mode: "progress", before: spots(2), spots: spots(7), next: "tomorrow", won: true });
   });
   it("her companion hears it once, after she is out of the questions", async () => {
     const { heard, rounds } = await mount(); await round({ ...making, meter: low.meter as BonusView["meter"] }, low);
@@ -143,9 +148,35 @@ describe("the pictures", () => {
     expect(await normal({ filled: 1, total: 5, spots: spots(9), before: spots(-1), round: { right: 12, asked: 10 }, next: "making" })).toMatchObject({ spots: spots(7), before: spots(0), round: { right: 10, asked: 10 }, next: "making" });
     expect(await normal({ filled: 1, total: 5, next: "spam" })).toMatchObject({ spots: null, before: null, round: null, next: null });
   });
-  it("the being-made picture is one file for the door, the waiting screen and the stage, with no words in it", () => {
-    const file = resolve(stage, "lesson-making.svg"); expect(existsSync(file)).toBe(true); expect(readFileSync(file, "utf8")).not.toMatch(/<text[\s>]/);
-    expect(readFileSync(resolve(stage, "prize-reveal.js"), "utf8")).toContain("lesson-making.svg");
+  it("one waiting sign, a turning hourglass, for the doors, the waiting screen and the stage; no pencil, no words", () => {
+    const file = resolve(stage, "hourglass.svg"); expect(existsSync(file)).toBe(true); const drawn = readFileSync(file, "utf8"); expect(drawn).not.toMatch(/<text[\s>]/); expect(drawn).toMatch(/rotate\(180deg\)/);
+    expect(readFileSync(resolve(stage, "prize-reveal.js"), "utf8")).toContain("hourglass.svg"); expect(existsSync(resolve(stage, "lesson-making.svg"))).toBe(false);
+  });
+  // A reader who had not seen the screens took the two green rows for one count, the empty rings for work still to do, and the glowing door for a button.
+  describe("drawn on the stage", () => {
+    const draw = async (data: Record<string, unknown>) => {
+      vi.stubGlobal("matchMedia", () => ({ matches: true })); vi.stubGlobal("AudioContext", class { state = "running"; close = async () => {}; });
+      HTMLElement.prototype.animate ??= (() => ({ cancel() {} })) as never;
+      const { createPrizeReveal } = (await vi.importActual("../../public/bonus/curtain/prize-reveal.js")) as { createPrizeReveal: (host: HTMLElement, more: object) => { play: (data: unknown) => Promise<unknown>; destroy: () => void } };
+      const host = document.createElement("div"); document.body.append(host); const stage = createPrizeReveal(host, { sounds: {} }); void stage.play({ poster: "/p.jpg", filled: 1, total: 5, quick: true, home: true, road: { at: "stars" }, ...data });
+      await waitFor(() => expect(host.querySelector(".pr-go")).toBeTruthy()); return { host, stage };
+    };
+    it("her answers are marked schoolwork, not a second row of circles", async () => {
+      const { host, stage } = await draw({ round: { right: 2, asked: 10 }, before: spots(0), spots: spots(2), next: "more" }), paper = host.querySelector(".pr-paper")!;
+      expect(paper.querySelectorAll('[data-mark="right"]')).toHaveLength(2); expect(paper.querySelectorAll('[data-mark="missed"]')).toHaveLength(8); expect(paper.querySelector("circle")).toBeNull();
+      expect(host.querySelectorAll("[data-spot]")).toHaveLength(7); stage.destroy();
+    });
+    it("the door is a picture that does not glow, a won star stays gold beside the moon, and the prize is locked until it is won", async () => {
+      const lit = await draw({ next: "more", spots: spots(2) }); expect(lit.host.querySelector("[data-next]")!.getAttribute("style") ?? "").not.toMatch(/shadow/); lit.stage.destroy();
+      const won = await draw({ mode: "progress", filled: 2, next: "tomorrow", won: true }); expect(won.host.querySelector("[data-next] [data-won-star]")).toBeTruthy(); won.stage.destroy();
+      const not = await draw({ next: "tomorrow" }); expect(not.host.querySelector("[data-next] [data-won-star]")).toBeNull(); not.stage.destroy();
+      const owed = await draw({ filled: 4, needsLesson: true }); expect(owed.host.querySelector(".pr-screen .pr-lock")).toBeTruthy(); owed.stage.destroy();
+      const hers = await draw({ owned: true }); expect(hers.host.querySelector(".pr-screen .pr-lock")).toBeNull(); hers.stage.destroy();
+    });
+    it("her marker rests on the star she just won, not on the next one", async () => {
+      const at = async (data: Record<string, unknown>) => { const { host, stage } = await draw(data); const star = host.querySelector(".pr-kid")!.getAttribute("data-star"); stage.destroy(); return star; };
+      expect(await at({ mode: "progress", filled: 2, won: true })).toBe("1"); expect(await at({ mode: "reveal", filled: 2 })).toBe("2");
+    });
   });
   it("both doors' spots reach the screen report", () => {
     expect(bothTutorScreens({ stage: "door", door: "making" }, { stage: "door", subject: "spelling", door: "glowing", spots: spots(3) })).toEqual({ stage: "door", door: "making", spellingDoor: "glowing", spellingSpots: spots(3) });

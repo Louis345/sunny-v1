@@ -28,6 +28,8 @@ export interface PetFarmState {
   bodies: Record<string, PetBody>;
   /** The last family day she was in Sunny, counted for hunger. */
   day?: string;
+  /** A day she was in Sunny and the farm never opened to her (contract 55): no pet is counted as forgotten for it. */
+  closedOn?: string;
 }
 
 const clamp = (value: unknown, fallback = 0) => { const n = Number(value ?? fallback); return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0; };
@@ -57,6 +59,7 @@ export function normalizeFarm(raw: unknown): PetFarmState {
       return [id, { food: clamp(body.food), round: clamp(body.round), thin: clamp(body.thin), gone: body.gone === true, ...(body.unseen === true ? { unseen: true as const } : {}) }];
     })),
     ...(typeof value.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.day) ? { day: value.day } : {}),
+    ...(typeof value.closedOn === "string" ? { closedOn: value.closedOn } : {}),
   };
 }
 
@@ -77,7 +80,7 @@ const THIN_AFTER_IGNORED = 0.25;
 /** An empty tummy on a day she was not in Sunny (sick, a trip): it waits, pale, and never leaves. */
 const THIN_AWAY = 0.2, THIN_AWAY_MOST = 0.6;
 
-/** One night. ignored: she was in Sunny the day before it. */
+/** One night. ignored: she was in Sunny the day before it, and could go to her farm. */
 export function nextDay(body: PetBody, ignored: boolean): PetBody {
   if (body.gone) return body;
   const thin = body.food > 0 ? body.thin : ignored ? clamp(body.thin + THIN_AFTER_IGNORED) : Math.max(body.thin, Math.min(THIN_AWAY_MOST, body.thin + THIN_AWAY));

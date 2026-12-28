@@ -105,12 +105,18 @@ describe("after a hard round the next thing is a lesson, not another round", () 
     clock = new Date(TOMORROW); expect(await view()).toMatchObject({ practice: true, door: { state: "glowing" } }); expect((await post("set")).status).toBe(200);
   });
 
-  it("is closed too while the lesson waits for the session to be looked at, and never past that wait", async () => {
+  const workNow = () => appendBonusEvent("lab", { type: "practice_set_answer", at: clock.toISOString(), skill: "rounding", correct: false }, root);
+  it("is made at once, with every answer of the round in it, and never waits for the session to be looked at", async () => {
     stop(); open({ reviewFirst: true });
-    await round(1); await round(1); appendBonusEvent("lab", { type: "practice_set_answer", at: START, skill: "rounding", correct: false }, root);
-    expect(await view()).toMatchObject({ phase: "building", door: { state: "making" } }); expect(deliver).not.toHaveBeenCalled();
-    clock = new Date(Date.parse(START) + REVIEW_WAIT_MS);
-    await view(); expect(deliver).toHaveBeenCalledTimes(1);
+    await round(1); expect(deliver).not.toHaveBeenCalled(); workNow(); await round(1);
+    expect(deliver).toHaveBeenCalledTimes(1); // nobody has asked for the door yet
+    expect(JSON.stringify(deliver.mock.calls[0]).split("999999").length - 1).toBeGreaterThanOrEqual(18);
+    workNow(); expect(await view()).toMatchObject({ phase: "building", door: { state: "making" } });
+  });
+  it("every other lesson still waits for the look, and her door stays open for rounds until it is really being made", async () => {
+    stop(); open({ reviewFirst: true }); writeBonusState({ ...planDone(), plan: null } as never, root); workNow();
+    expect(await view()).toMatchObject({ practice: true, door: { state: "glowing" } }); expect(deliver).not.toHaveBeenCalled(); expect((await post("set")).status).toBe(200);
+    clock = new Date(clock.getTime() + REVIEW_WAIT_MS); expect((await view()).door.state).toBe("making"); expect(deliver).toHaveBeenCalledTimes(1);
   });
 
   it("opens again when the lesson could not be made, and the log says so", async () => {

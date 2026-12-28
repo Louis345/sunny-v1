@@ -14,13 +14,14 @@ import {
   rollPlacedCreatureEncounter,
   startCreatureSession,
 } from "../engine/creatureCareEngine";
-import { farmDay, farmOf, farmView, recordFarmWork } from "../engine/petFarmEngine";
+import { farmClosedOn, farmDay, farmOf, farmView, recordFarmWork } from "../engine/petFarmEngine";
 import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 import { getChildChart } from "../profiles/childChart";
 import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
 import type { CompanionCarePlan, GiftQuestion, PendingCreatureEncounter } from "../shared/companionCareTypes";
 import { CREATURE_CATALOG } from "../shared/capturedMonsterCatalog";
 import type { PetBody } from "../shared/petFarmRules";
+import { farmClosedBy, farmGateFact, farmGateNewSession } from "./farmGate";
 import { canRecall, denRoster, MAX_BOND, type DenFoodId } from "../shared/creatureDenRules";
 import type { CreatureScene } from "../shared/creatureEncounters";
 import { kioskSkyClockInput, seasonOf, skyMoodForTime } from "../shared/skyClock";
@@ -247,7 +248,7 @@ function bodyFact(body: PetBody | undefined): string {
 function farmFacts(plan: CompanionCarePlan): string[] {
   const view = farmView(plan), dream = view.shop.find((row) => row.id === view.dreamId);
   return [
-    "Her farm opens from the round pet picture on her map and at her doors. Pet food there costs coins. A pet in its shop is won with schoolwork: each finished board, and once a day each tutor door, is one book; every book makes winning likelier and the last one wins it for sure.",
+    "Her farm opens from the round pet picture on her map and at her doors, whenever no tutor door is lit. Pet food there costs coins. A pet in its shop is won with schoolwork: each finished board, and once a day each tutor door, is one book; every book makes winning likelier and the last one wins it for sure.",
     dream ? `The pet she is working toward: ${speciesName(dream.id)}, ${dream.books} of ${dream.needs} books.` : "She has not picked a pet to work toward in the shop.",
     ...(view.waitingBooks ? [`${view.waitingBooks} new book${view.waitingBooks === 1 ? " waits" : "s wait"} for her at the farm.`] : []),
   ];
@@ -262,15 +263,16 @@ export function petFacts(childId: string, opts: { chart?: Pick<ReturnType<typeof
   try {
     // The turn's own chart when the caller has one, so one companion turn reads one snapshot.
     const plan = (opts.chart ?? getChildChart(childId, { rootDir: opts.rootDir })).companionCare.plan;
-    const roster = denRoster(denStateOf(plan)), farm = farmOf(plan);
+    const roster = denRoster(denStateOf(plan)), farm = farmOf(plan), gate = farmGateFact(childId);
     // How the farm works is long, so a turn does not carry it: her companion looks it up (lookUp pets).
-    if (!roster.length) return opts.farm ? ["[Her Sunny pet farm: she has no pets yet]", ...farmFacts(plan)].join("\n") : "";
+    if (!roster.length) return opts.farm ? ["[Her Sunny pet farm: she has no pets yet]", gate.line, ...farmFacts(plan)].join("\n") : gate.closed ? gate.line : "";
     const unnamed = new Set(unnamedOf(roster));
     const caught = (row: DenRosterRow) => (row.creature.caughtAt ? `caught on ${familyDay(new Date(row.creature.caughtAt))}` : "caught");
     return ["[Her pets on her Sunny pet farm: they are hers and she cares for them]",
       ...roster.map((row) => `- ${unnamed.has(row)
         ? `A ${row.species.speciesName} she has not named yet, ${caught(row)}; it is called "${row.species.defaultNickname}" only because that is its kind's starting name.`
         : `"${row.creature.nickname || row.species.defaultNickname}", her name for her ${row.species.speciesName}, ${caught(row)}.`} Bond ${row.creature.bond} of ${MAX_BOND}.${row.isSidekick ? " Out with her now." : ""}${bodyFact(farm.bodies[row.species.id])}`),
+      ...(opts.farm || gate.closed ? [gate.line] : []), // open is the ordinary case, so a turn does not carry it
       ...(opts.farm ? farmFacts(plan) : []),
       ...(opts.petTool && unnamed.size ? ["When she says a name for an unnamed pet, save it with your pet tool: action name, newName = her name for it."] : []),
     ].join("\n");
@@ -293,7 +295,9 @@ export function registerCreatureRoutes(app: Express): void {
   app.get("/api/creatures/:childId", (req: Request, res: Response) => {
     const childId = childIdOf(req.params.childId);
     if (!childId) return res.status(400).json({ error: "childId required" });
-    return res.json(creatureSnapshotForChild(childId));
+    const closedBy = farmClosedBy(childId, String(req.query.dark ?? "").split(",").filter(Boolean));
+    if (!closedBy.length) savePlanFor(childId, (plan) => farmClosedOn(plan, familyDay(new Date()), false));
+    return res.json({ ...creatureSnapshotForChild(childId), farmClosedBy: closedBy });
   });
 
   app.post("/api/creatures/encounter", (req: Request, res: Response) => {
@@ -370,10 +374,13 @@ export function registerCreatureRoutes(app: Express): void {
     const childId = childIdOf(req.body?.childId);
     if (!childId) return res.status(400).json({ ok: false, error: "childId required" });
     let ranAwayId: string | null = null;
+    farmGateNewSession(childId);
+    const closed = farmClosedBy(childId).length > 0, today = familyDay(new Date());
     savePlanFor(childId, (plan) => {
       const started = startCreatureSession(plan, new Date().toISOString());
       ranAwayId = started.ranAwayId;
-      return farmDay(started.plan, familyDay(new Date()));
+      const day = farmDay(started.plan, today);
+      return closed ? farmClosedOn(day, today, true) : day;
     });
     console.log(` 🎮 [creatures] [session-start] [done] child=${childId} ranAway=${ranAwayId ?? "none"}`);
     return res.json({ ok: true, ranAwayId });

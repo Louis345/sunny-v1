@@ -176,7 +176,7 @@ ${next}`;
 const SPELLING_STARS = "Its stars come from right answers, one star a day at most, because coming back on another day is what makes a word stay.";
 /** Why any tutor door's light is off, one wording for every door. */
 const LIGHT_OFF = { earned: "its light is off because she already lit today's star, and one a day is the most; the light comes back tomorrow. She can still open it to practise, for no star", "nothing-new": "its light is off because nothing new is waiting now. She can still open it to practise, for no star", none: "sleeping, nothing is ready now" };
-const doorFacts = (door: DoorLook, open: string, light?: keyof typeof LIGHT_OFF) => door === "glowing" ? open : door === "making" ? "closed while her next lesson is being made; it lights up by itself when the lesson is ready" : LIGHT_OFF[light ?? "none"];
+const doorFacts = (door: DoorLook, open: string, light?: keyof typeof LIGHT_OFF) => door === "glowing" ? open : door === "making" ? "closed, with a turning hourglass on it, while her next lesson is being made; it lights up by itself when the lesson is ready" : LIGHT_OFF[light ?? "none"];
 const spotFacts = (spots?: Spots) => spots ? ` Its next star holds ${Math.round(spots.right)} of the ${spots.of} right answers it takes.` : "";
 
 /** Her companion's part in tutor mode (owner, 2026-12-20): it finds out what she knows on her own. */
@@ -189,7 +189,7 @@ const TUTOR_FACTS: Record<TutorStage, (tutor?: TutorScreen) => string> = {
   curtain: tutor => ["The tutor door's stage is showing over her hallway.", tutor?.road && roadFacts(tutor.road, tutor.subject === "spelling"), spotFacts(tutor?.spots), PROCTOR].filter(Boolean).join("\n"),
   check: tutor => `The tutor door's check is open over her hallway${tutor?.total ? ` (${tutor.answered ?? 0} of ${tutor.total} answered)` : ""}. She answers it on her own; its questions and her answers are not shown to you.`,
   score_sheet: () => "Her tutor check has ended and her score sheet is showing each question with her answer marked right or wrong. Its contents are not shown to you.",
-  waiting: () => "Her next lesson is still being made; a picture of a lesson being drawn is showing over her hallway. It opens by itself when it is ready, and she can go back to her doors.",
+  waiting: () => "Her next lesson is still being made; a big turning hourglass is showing over her hallway. It opens by itself when it is ready, and she can go back to her doors.",
   lesson: tutor => `Her tutor's lesson is open over her hallway; it speaks its own lines.${tutor?.again ? " She has done this one before and chose to play it again; it earns no star." : ""}${tutor?.question ? ` The line on her screen now: ${JSON.stringify(tutor.question)}.` : ""}`,
   prize: () => "She has left the tutor room and is playing the prize she won, full screen over her hallway. This first game uses no call time.",
   practice: tutor => `Her practice set is open over her hallway${tutor?.total ? ` (${tutor.answered ?? 0} of ${tutor.total} answered)` : ""}. It is practice, not a check or a test.${tutor?.again ? " Today's star is already lit, so this one earns no star." : ""}${tutor?.question ? ` The question on her screen: ${JSON.stringify(tutor.question)}.` : ""} Its answer is not on her screen and is not shown to you; her screen marks each answer right or wrong after she gives it.`,
