@@ -36,7 +36,7 @@ function herWords(cycle: Pick<LearningCycleRecordV2, "childId" | "createdAt">, o
 
 /** Room-talk digests since this assignment began (room_talk, one file per day; 2026-11-23): her words heard while her
  * companion was minimized, summarized once per session, quotes checked against what was heard. */
-function roomTalk(cycle: Pick<LearningCycleRecordV2, "childId" | "createdAt">, opts: LearningCycleRepositoryOptions): Array<{ id: string; at: string; summary: string; herWords: Array<{ quote: string; shows?: string }>; adultsTeaching: Array<{ quote: string; what?: string }> }> {
+function roomTalk(cycle: Pick<LearningCycleRecordV2, "childId" | "createdAt">, opts: LearningCycleRepositoryOptions): Array<{ id: string; at: string; summary: string; herWords: Array<{ quote: string; shows?: string }>; adultsTeaching: Array<{ quote: string; what?: string; shows?: string; she_did?: string }> }> {
   const dir = path.join(resolveChildContextDir(cycle.childId, { rootDir: opts.rootDir }), "room_talk");
   const rows: ReturnType<typeof roomTalk> = [];
   let files: string[] = [];
@@ -52,6 +52,12 @@ function roomTalk(cycle: Pick<LearningCycleRecordV2, "childId" | "createdAt">, o
     }
   }
   return rows.sort((a, b) => a.at.localeCompare(b.at)).slice(-6);
+}
+
+/** What the adult tried and what she did next. Whether it worked is for her answers to say, never the small model. */
+function tried(row: { what?: string; shows?: string; she_did?: string }): string {
+  const parts = [clip(row.shows ?? row.what ?? "", 120), row.she_did ? `she then: ${clip(row.she_did, 120)}` : ""].filter(Boolean);
+  return parts.length ? ` (${parts.join("; ")})` : "";
 }
 
 /** The Planner's own concept tag for each item, from its ready_on_paper calls (the latest call naming an item wins). */
@@ -124,7 +130,7 @@ export function conceptSignalSection(cycle: LearningCycleRecordV2, opts: Learnin
     "What the kiosk mic heard at the table while her companion was minimized (one cheap-model digest per session; anyone in the room may be talking; quotes were checked against what was heard; read_record room_talk has them all):",
     ...(heard.length ? heard.flatMap(row => [`- [${row.id}] ${minute(row.at)}: ${clip(row.summary, 300)}`,
       ...row.herWords.map(quote => `  - she: "${clip(quote.quote)}"${quote.shows ? ` (${clip(quote.shows, 120)})` : ""}`),
-      ...row.adultsTeaching.map(quote => `  - an adult: "${clip(quote.quote)}"${quote.what ? ` (${clip(quote.what, 120)})` : ""}`)]) : ["- Nothing recorded yet."]),
+      ...row.adultsTeaching.map(quote => `  - an adult: "${clip(quote.quote)}"${tried(quote)}`)]) : ["- Nothing recorded yet."]),
     "Right only with help (right with help, not yet right on her own):",
     ...(helpOnly.length ? helpOnly : ["- None."]),
     "Her wrong answers, exactly as she gave them, grouped by your own concept tags from ready_on_paper:",
