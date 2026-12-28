@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { CREATURE_CATALOG } from "../../../src/shared/capturedMonsterCatalog";
 import type { PetFarmView } from "../../../src/shared/petFarmRules";
 import { sendGamePlay } from "./CallGamePlayer";
+import { WayBack } from "./WayBack";
 import { LEVEL_CARD_BOTTOM_PX } from "./XPBar";
+import { getGameSfxSensory } from "../utils/gameSfx";
 import "./PetFarmOverlay.css";
 
 const portrait = (id: string) => CREATURE_CATALOG.find((row) => row.id === id)?.imageSrc;
@@ -31,6 +33,7 @@ export function FarmButton({ farm, onOpen, place }: { farm: PetFarmView | undefi
 export function PetFarmOverlay({ childId, onClose }: { childId: string; onClose: () => void }) {
   const frame = useRef<HTMLIFrameElement | null>(null);
   const [ready, setReady] = useState(false);
+  const [sound] = useState(() => JSON.stringify(getGameSfxSensory())); // read once: a new address would reload her farm
   useEffect(() => {
     const startedAt = new Date().toISOString();
     console.log(` 🎮 [pet-farm] [screen] [opened] child=${childId}`);
@@ -49,10 +52,8 @@ export function PetFarmOverlay({ childId, onClose }: { childId: string; onClose:
   }, [childId]);
   return (
     <div className="pet-farm" data-testid="pet-farm" data-ready={String(ready)}>
-      <iframe ref={frame} title="Pet farm" allow="autoplay" src={`/games/pet-farm.html?childId=${encodeURIComponent(childId)}`} />
-      <button type="button" className="pet-farm__out" aria-label="Leave the farm" onClick={onClose}>
-        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M28 10 14 24l14 14M15 24h22" fill="none" stroke="#fff" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-      </button>
+      <iframe ref={frame} title="Pet farm" allow="autoplay" src={`/games/pet-farm.html?childId=${encodeURIComponent(childId)}&sound=${encodeURIComponent(sound)}`} />
+      <WayBack label="Leave the farm" onBack={onClose} />
     </div>
   );
 }

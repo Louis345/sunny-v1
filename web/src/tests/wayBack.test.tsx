@@ -26,6 +26,7 @@ const FULL_SCREENS: Record<string, string> = {
   "components/HomeworkSessionRecovery.tsx": "way-back",
   "components/KioskIdleRest.tsx": "way-back",
   "components/SubjectDoors/SubjectDoorsGate.tsx": "way-back",
+  "components/PetFarmOverlay.tsx": "way-back",
   "FaceOffPage.tsx": "BoardHomeButton while loading and picking; the show has its own house in the same corner",
   "components/CompanionShowroom.tsx": "BoardHomeButton on the call page and in a call; the closet has its own back in the same corner",
   "components/CompanionVideoCallOverlay.tsx": "inside CompanionShowroom",
@@ -47,7 +48,6 @@ const FULL_SCREENS: Record<string, string> = {
   "components/SparkOrbEncounterPost.tsx": "inside LiveCreatureEncounter",
   "components/BirthdayOrbGift.tsx": "inside LiveCreatureEncounter",
   "components/OrbCatcher3D.tsx": "inside BirthdayOrbGift",
-  "components/CreatureDenOverlay.tsx": "its own back to her map",
   "components/TamagotchiSheet.tsx": "a sheet with its own close",
   "components/CompanionLayer.tsx": "her companion's picture, not a screen",
   "components/CallClock.tsx": "the call's clock, not a screen",
@@ -96,7 +96,7 @@ describe("no screen without a way back", () => {
   it("every screen the kiosk reports is walked: a new kind fails to compile here", () => {
     const up: Record<KioskScreenReport["screen"], string> = {
       hallway: "who is playing", board: "her doors", waiting: "her doors", activity: "her map", evaluation: "her doors",
-      tutor: "her doors", loading: "her doors, or who is playing", unavailable: "who is playing", resting: "who is playing", session: "not on the kiosk",
+      tutor: "her doors", loading: "her doors, or who is playing", unavailable: "who is playing", resting: "who is playing", farm: "where she opened it: her doors or her map", session: "not on the kiosk",
     };
     expect(Object.values(up).every(Boolean)).toBe(true);
   });

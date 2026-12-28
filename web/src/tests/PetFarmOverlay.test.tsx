@@ -1,3 +1,4 @@
+import { setGameSfxSensory } from "../utils/gameSfx";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -61,5 +62,15 @@ describe("the farm screen", () => {
       expect(existsSync(web + imageSrc), id).toBe(true);
       expect(scene).toContain(`\n ${id}:{home:`);
     }
+  });
+});
+
+describe("the farm's sound", () => {
+  it("is told the child's sound settings, so a quiet child gets a quiet farm", () => {
+    setGameSfxSensory({ soundEnabled: false, soundVolume: 0.3, soundBrightness: "soft" });
+    render(<PetFarmOverlay childId="kid-a" onClose={() => undefined} />);
+    const query = new URL((screen.getByTitle("Pet farm") as HTMLIFrameElement).src).searchParams;
+    expect(JSON.parse(query.get("sound")!)).toMatchObject({ soundEnabled: false, soundVolume: 0.3, soundBrightness: "soft" });
+    setGameSfxSensory(null);
   });
 });

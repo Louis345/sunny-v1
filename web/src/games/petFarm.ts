@@ -5,6 +5,7 @@
  * (PetFarmOverlay), so it works even when this page does not load. Built by web/vite.pet-farm.config.ts.
  */
 import * as T from 'three';
+import {getGameSfxSensory,getSharedAudioContext,setGameSfxSensory,sfxOutput} from '../utils/gameSfx';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {MeshSurfaceSampler} from 'three/addons/math/MeshSurfaceSampler.js';
@@ -302,8 +303,9 @@ const power1=p=>{beam.visible=true;beamT=1;beam.material.uniforms.c.value.set(p.
 
 /* ---------- every pet has its own voice, made here from plain tones ---------- */
 let AC=null,OUT=null,mute=false;
-function audio(ctx){const g=ctx.createGain(),c=ctx.createDynamicsCompressor(),d=ctx.createDelay(1),f=ctx.createGain(),w=ctx.createGain();g.gain.value=.5;d.delayTime.value=.17;f.gain.value=.3;w.gain.value=.22;g.connect(c);g.connect(d);d.connect(f);f.connect(d);d.connect(w);w.connect(c);c.connect(ctx.destination);return g}
-function wakeAudio(){if(!AC){try{AC=new (window.AudioContext||webkitAudioContext)();OUT=audio(AC)}catch{return}}if(AC.state==='suspended')AC.resume()}
+try{setGameSfxSensory(JSON.parse(new URLSearchParams(location.search).get('sound')||'null'))}catch(e){console.warn(' 🎮 [pet-farm] [sound] [settings-unreadable]',e)}
+function audio(ctx){const g=ctx.createGain(),c=ctx.createDynamicsCompressor(),d=ctx.createDelay(1),f=ctx.createGain(),w=ctx.createGain();g.gain.value=.5;d.delayTime.value=.17;f.gain.value=.3;w.gain.value=.22;g.connect(c);g.connect(d);d.connect(f);f.connect(d);d.connect(w);w.connect(c);c.connect(sfxOutput(ctx));return g}
+function wakeAudio(){if(!AC){try{if(!getGameSfxSensory().soundEnabled)return;AC=getSharedAudioContext();if(!AC)return;OUT=audio(AC)}catch{return}}if(AC.state==='suspended')AC.resume()}
 addEventListener('pointerdown',wakeAudio,true);
 function tone(C,O,t,{type='sine',f=[440],d=.3,v=.3,vib=0,vr=6,am=0,ar=20,bp=null,q=4,a=.02}){const o=C.createOscillator(),g=C.createGain();o.type=type;o.frequency.setValueAtTime(f[0],t);f.forEach((x,i)=>i&&o.frequency.exponentialRampToValueAtTime(x,t+d*i/(f.length-1)));
   g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+a);g.gain.setValueAtTime(v,t+d*.6);g.gain.exponentialRampToValueAtTime(.0001,t+d);let e=o;

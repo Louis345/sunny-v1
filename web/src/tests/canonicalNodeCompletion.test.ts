@@ -181,7 +181,7 @@ describe("canonical node completion handoff", () => {
     const handler = block.slice(block.indexOf("void write().then(") + "void write().then(".length, block.indexOf(").catch("));
     let local: string[] = [];
     await vm.runInNewContext(`(${handler})(completion)`, {
-      homeworkSessionFinishedRef: { current: false },
+      homeworkSessionFinishedRef: { current: false }, refreshCreatures: () => undefined,
       completion: { nodeState, outcome: { completed: nodeState === "completed" } },
       launch: { node: { id: "native" } }, plannerBoardPacket: { childChart: { learningCycle: {} } }, hasCanonicalLearningCycle,
       refreshPlannerBoardPacket: async () => {}, setLocallyCompletedPlannerNodeIds: (update: (current: string[]) => string[]) => { local = update(local); },
@@ -214,7 +214,7 @@ describe("canonical node completion handoff", () => {
     const handler = block.slice(block.indexOf("void write().then(") + "void write().then(".length, block.indexOf(").catch("));
     const showOverlay = vi.fn();
     await vm.runInNewContext(`(${handler})(completion)`, {
-      homeworkSessionFinishedRef: { current: false },
+      homeworkSessionFinishedRef: { current: false }, refreshCreatures: () => undefined,
       completion: { nodeState: "completed", outcome: { completed: true } },
       launch: { node: { id: "visual" } }, plannerBoardPacket: { childChart: { learningCycle: {} } }, hasCanonicalLearningCycle, plannerBoardIframeCompletionKeyRef: { current: "visual:0" }, key: "visual:0", completionKeyAfterSave,
       refreshPlannerBoardPacket: async () => { throw new Error("temporary_refresh_failure"); },
@@ -311,7 +311,7 @@ it.each([["active", null], ["completed", "monster-chase:0"]] as const)("lets the
   const handler = block.slice(block.indexOf("void write().then(") + "void write().then(".length, block.indexOf(").catch("));
   const guard = { current: "monster-chase:0" as string | null };
   await vm.runInNewContext(`(${handler})(completion)`, {
-    homeworkSessionFinishedRef: { current: false },
+    homeworkSessionFinishedRef: { current: false }, refreshCreatures: () => undefined,
     completion: { nodeState, outcome: { completed: nodeState === "completed", ended: false, won: false } },
     launch: { node: { id: "monster-chase" } }, plannerBoardPacket: { childChart: { learningCycle: {} } }, hasCanonicalLearningCycle,
     refreshPlannerBoardPacket: async () => {}, setLocallyCompletedPlannerNodeIds: vi.fn(),
