@@ -10,6 +10,8 @@ const CONTRACT_JS_PATH = path.join(GAMES_DIR, "_contract.js");
 const SKIP_PATHS = new Set([
   "web/public/games/pronunciation-game.html",
   "web/public/games/pronunciation/index.html",
+  // Her pet farm is a place, not an activity: no items, no attempts, nothing to complete.
+  "web/public/games/pet-farm.html",
 ]);
 const WORD_DRIVEN = new Set([
   "web/public/games/word-builder.html",

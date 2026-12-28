@@ -139,7 +139,7 @@ describe("one factual homework turn path", () => {
     s.buildCurrentBoardContextForTurn = vi.fn(() => "[Board facts]");
     s.recordCompanionHelpTurn = vi.fn();
     await s.runCompanionResponse("[System event: path choice opened]", "system");
-    expect(s.buildCurrentBoardContextForTurn).toHaveBeenCalledWith(undefined);
+    expect(s.buildCurrentBoardContextForTurn).toHaveBeenCalledWith(undefined, false);
     expect(stream.mock.calls[0][0].messages.at(-1).content).toContain("[Runtime context — not child speech]");
     expect(s.conversationHistory[0].role).toBe("system");
     expect(s.recordCompanionHelpTurn).not.toHaveBeenCalled();

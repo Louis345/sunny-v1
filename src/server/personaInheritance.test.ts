@@ -27,6 +27,8 @@ describe.each(ids)("%s", (id) => {
   it("knows how long her words take and that the child can only wait", () => {
     expect(persona).toMatch(/words take about four seconds/i);
     expect(persona).toMatch(/she can only wait/i);
+    // 2026-12-19: one sheet that made its companion a fast talker is how the first complaint began.
+    expect(persona).not.toMatch(/fast and loose|laughs at her own jokes/i);
   });
 
   // 2026-12-28 cleanup: these were true of every companion and written for one to three of them.
