@@ -6,9 +6,27 @@ import { assign, createActor, setup } from "xstate";
  * and a bare stop is never sent to the companion as a question (it answered "stop" with "want to hear more?").
  * Code only routes the turn; what the companion says next comes from the live call.
  */
-import { isOnlyStopWords } from "../../../src/shared/stopWords";
+import { isOnlyStopWords, stopRequest } from "../../../src/shared/stopWords";
+import { COMPANION_MANIFEST } from "../companion/companions.generated";
 
 export { isOnlyStopWords };
+
+/** What she asked for with her last stop (contract 92), as on her boards: "wait" until her next words, any other until she calls or taps. */
+type Rest = "until_called" | "until_next_words" | null;
+const NAMES = ["sunny", ...COMPANION_MANIFEST.map((entry) => entry.name.toLowerCase())];
+const saysHerName = (text: string) => text.toLowerCase().split(/[^\p{L}]+/u).some((word) => NAMES.includes(word));
+const listeners = new Set<() => void>();
+let rest: Rest = null;
+export const callRest = {
+  get: () => rest,
+  set(next: Rest, why: string) {
+    if (next === rest) return;
+    console.log(` 🎮 [call-turn] [rest] [${next ?? "over"}] by=${why}`);
+    rest = next;
+    listeners.forEach((listener) => listener());
+  },
+  subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+};
 
 type Ctx = { turn: number };
 type Ev =
@@ -80,7 +98,11 @@ export function createCallTurnFloor() {
     },
     /** What to do with words she finished saying. */
     childFinal(text: string): ChildFinalRoute {
-      const stopOnly = isOnlyStopWords(text);
+      const asked = stopRequest(text, NAMES);
+      const stopOnly = asked !== null;
+      if (asked) callRest.set(asked === "wait" ? "until_next_words" : "until_called", "stop");
+      else if (rest === "until_called" && !saysHerName(text)) return "listen";
+      else callRest.set(null, "her_words");
       if (busy()) {
         if (!stopOnly) return "busy";
         endTurnNow("stop_word");

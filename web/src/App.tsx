@@ -32,6 +32,7 @@ import { buildNodeLaunchAction } from "../../src/shared/homeworkNodeRouting";
 import { RewardBreakPicker } from "./components/RewardBreakPicker";
 import { BonusLayer, type DoorLightNow } from "./bonus/BonusLayer";
 import { CompanionMutedButton } from "./components/CompanionMutedButton";
+import { CompanionRestingButton } from "./components/CompanionRestingButton";
 import type { DoorClaim } from "./components/SubjectDoors/doorTrip";
 import { ArcadeClock, rewardBreakArcadeTerms } from "./components/CallClock";
 import { CompanionLayer, type CompanionLayerProps } from "./components/CompanionLayer";
@@ -2664,7 +2665,7 @@ function App() {
         }
         onSummon={
           plannerBoardLaunch || boardMapCompanionCompact
-            ? () => setCompanionPresence("summoned")
+            ? () => setCompanionPresence("summoned", "tap")
             : undefined
         }
         onDismiss={
@@ -2677,6 +2678,8 @@ function App() {
       </CompanionCareProvider>
       {companionSpeechMuted && !mutedPortraitShown && !homeworkSessionFinished && !studyingAlone ? (
         <CompanionMutedButton onUnmute={toggleCompanionSpeechMute} />
+      ) : state.companionResting && !(mutedPortraitShown && !companionSummonedNow) && !homeworkSessionFinished && !studyingAlone ? (
+        <CompanionRestingButton onWake={() => setCompanionPresence("summoned", "tap")} />
       ) : null}
       {/* Her pet farm (2026-12-27): its round button at her doors and on her map; the farm covers everything until she leaves it. */}
       {subjectHallway.shown && !onDoorTrip && !homeworkSessionFinished && !petFarmOpen && (!tutorScreen || tutorScreen.stage === "door") ? (

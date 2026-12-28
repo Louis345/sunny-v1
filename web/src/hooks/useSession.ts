@@ -230,6 +230,8 @@ interface SessionState {
   firstAudioChunkReceived: boolean;
   /** Host-controlled activity companion presentation. */
   companionPresence: "collapsed" | "summoned";
+  /** She told her companion to stop: asleep until called by name or tapped (contract 92). */
+  companionResting?: boolean;
   /** Server-owned progression snapshot used by read-only level UI. */
   progression: ChildProgressionSnapshot | null;
 }
@@ -519,7 +521,7 @@ export function useSession(options?: UseSessionOptions) {
     diagGameSessionReady: false,
     sessionBootReady: false,
     firstAudioChunkReceived: false,
-    companionPresence: "collapsed",
+    companionPresence: "collapsed", companionResting: false,
     progression: null,
   });
 
@@ -902,7 +904,7 @@ export function useSession(options?: UseSessionOptions) {
           diagGameSessionReady: false,
           sessionBootReady: false,
           firstAudioChunkReceived: false,
-          companionPresence: "collapsed",
+          companionPresence: "collapsed", companionResting: false,
           companion: {
             childName: m.childName ?? m.child ?? "",
             companionName: m.companionName ?? m.companion ?? "",
@@ -944,7 +946,7 @@ export function useSession(options?: UseSessionOptions) {
       case "companion_presence": {
         const presence = (msg as Record<string, unknown>).state;
         if (presence !== "collapsed" && presence !== "summoned") break;
-        setStateRef.current((s) => ({ ...s, companionPresence: presence }));
+        setStateRef.current((s) => ({ ...s, companionPresence: presence, companionResting: (msg as Record<string, unknown>).resting === true }));
         break;
       }
 
@@ -1530,7 +1532,7 @@ export function useSession(options?: UseSessionOptions) {
           diagGameSessionReady: false,
           sessionBootReady: false,
           firstAudioChunkReceived: false,
-          companionPresence: "collapsed",
+          companionPresence: "collapsed", companionResting: false,
           };
         });
         stopMicRef.current();
@@ -2088,7 +2090,7 @@ export function useSession(options?: UseSessionOptions) {
       diagGameSessionReady: false,
       sessionBootReady: false,
       firstAudioChunkReceived: false,
-      companionPresence: "collapsed",
+      companionPresence: "collapsed", companionResting: false,
       progression: null,
     });
     wsRef.current?.close();
@@ -2182,9 +2184,9 @@ export function useSession(options?: UseSessionOptions) {
   );
 
   const setCompanionPresence = useCallback(
-    (presence: "collapsed" | "summoned") => {
+    (presence: "collapsed" | "summoned", by?: "tap") => {
       setState((current) => ({ ...current, companionPresence: presence }));
-      sendMessage("companion_presence", { state: presence });
+      sendMessage("companion_presence", { state: presence, ...(by && { by }) });
     },
     [sendMessage],
   );
