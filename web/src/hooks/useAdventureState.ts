@@ -36,6 +36,8 @@ export function useAdventureState(
   // Lazy init: read VITE_DIAG_CHILD_ID once at mount; no mount effect needed.
   const [adventureChildId, setAdventureChildId] = useState<string | null>(() => {
     if (!adventureMapEnabled) return null;
+    // The way back to "who is playing?" (useSwitchChild): nobody is chosen, whatever child the kiosk was started for.
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("picker") === "1") return null;
     // The earned call's goodbye returns to "/?child=<id>", her own map, not the picker (BUGS.md 2026-11-07).
     const fromAddress = typeof window === "undefined"
       ? null

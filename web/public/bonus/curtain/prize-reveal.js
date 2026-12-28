@@ -222,6 +222,7 @@ export function createPrizeReveal(host = document.body, options = {}) {
   // ---- one run at a time: timers + animations are tracked so a replay cancels cleanly ----
   let run = null;
   let pending = null;
+  let gone = false; // she left while the stage was still getting ready: it must not start after that
   function teardown(reason) {
     if (!run) return;
     run.timers.forEach(clearTimeout);
@@ -283,7 +284,7 @@ export function createPrizeReveal(host = document.body, options = {}) {
       await Promise.race([playing, new Promise((r) => setTimeout(r, 1500))]);
       log("video", `warm in ${Math.round(performance.now() - t)} ms`);
     }
-    if (pending !== token) { root.remove(); return { continued: false, reason: "replaced" }; }
+    if (gone || pending !== token) { root.remove(); return { continued: false, reason: "replaced" }; }
 
     const me = { root, timers: [], anims: [], raf: 0, confettiRaf: 0, resolve: null, onKey: null, frames: [], data };
     run = me;
@@ -525,6 +526,6 @@ export function createPrizeReveal(host = document.body, options = {}) {
     play,
     ready: loading,
     stats: () => (run ? { all: run.stats(), curtainOpen: run.stats(3.6, 5.5) } : null),
-    destroy() { teardown("destroyed"); if (ctx) ctx.close().catch((err) => log("sound", `close failed: ${err.message}`)); },
+    destroy() { gone = true; teardown("destroyed"); if (ctx) ctx.close().catch((err) => log("sound", `close failed: ${err.message}`)); },
   };
 }

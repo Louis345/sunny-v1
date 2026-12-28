@@ -73,7 +73,7 @@ describe("kiosk idle rest", () => {
 
   it("shows a neutral resting screen and starts only after a tap", () => {
     const onStart = vi.fn();
-    render(<KioskRestingScreen onStart={onStart} />);
+    render(<KioskRestingScreen onStart={onStart} onSwitchChild={vi.fn()} />);
 
     expect(screen.getByRole("heading", { name: "Sunny is resting" })).not.toBeNull();
     expect(screen.getByText("Your completed work is saved.")).not.toBeNull();

@@ -170,7 +170,7 @@ export function describeSubjectDoorsForCompanion(doors: SubjectDoor[], opts: { d
     `- FaceTime: blue phone door, always there, homework or not. ${PRICE_LIST.callMinutes5} coins = 5 minutes of call with you, her games and closet. She taps it.`].join("\n");
 }
 
-const DOOR_EVENT_ACTIONS = new Set(["shown", "chosen", "home", "refused", "renderer", "turned_back", "links", "prize_look", "battle_ready", "facetime_look", "facetime_short", "facetime_paid"]);
+const DOOR_EVENT_ACTIONS = new Set(["shown", "chosen", "home", "refused", "renderer", "turned_back", "links", "prize_look", "battle_ready", "facetime_look", "facetime_short", "facetime_paid", "switch_child"]);
 /** "math:7,spelling:30" as subject and count pairs; anything else is dropped. At most one pair per subject. */
 function linkCounts(value: unknown): Array<{ domain: HomeworkDomain; count: number }> {
   if (typeof value !== "string") return [];

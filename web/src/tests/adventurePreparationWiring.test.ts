@@ -33,7 +33,7 @@ it("REL-03: her doors get one set of flags from what is drawn, so the house butt
 });
 
 it("keeps the small on-board overlay unchanged", () => {
-  expect(app).toContain("targetedMathGenerationPending && !plannerBoardLaunch && !postActivityEngagement && <div className=\"absolute left-4 top-4 z-20 max-w-sm\"><LearningPreparationStatus");
+  expect(app).toContain("targetedMathGenerationPending && !plannerBoardLaunch && !postActivityEngagement && <div className=\"absolute top-4 z-20 max-w-sm\" style={{ left: WAY_BACK_CLEAR_PX }}><LearningPreparationStatus");
 });
 });
 

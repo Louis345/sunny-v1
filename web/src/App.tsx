@@ -64,6 +64,8 @@ import { RewardDiagOverlay } from "./components/RewardDiagOverlay";
 import { RewardTriggerPanel } from "./components/RewardTriggerPanel";
 import { isRewardDiagEnabled, type RewardDiagEvent } from "./types/rewardDiag";
 import { WordRadar } from "./components/WordRadar";
+import { WAY_BACK_CLEAR_PX, WayBack } from "./components/WayBack";
+import { useSwitchChild } from "./hooks/useSwitchChild";
 import { FlowGameOverlay } from "./components/FlowGameOverlay";
 import { DIAG_WORD_RADAR_ITEMS } from "./fixtures/wordRadarDiagItems";
 import { getCompanionCareFromProfile } from "./utils/companionCareProfile";
@@ -105,7 +107,7 @@ import {
 } from "./utils/adventureBoardGeneratedChoices";
 import { useChildExperiencePacket } from "./hooks/useChildExperiencePacket";
 import type { ChildExperiencePacket } from "../../src/profiles/childExperiencePacket";
-import { homeworkAllLocked, SubjectDoorsGate, subjectDoorFlags, type ArrivalKind, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
+import { hasHallwayDoors, homeworkAllLocked, SubjectDoorsGate, subjectDoorFlags, type ArrivalKind, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
 import { analyserLevel } from "./utils/subjectDoorEvents";
 import { useAdaptiveMathGenerationRefresh } from "./hooks/useAdaptiveMathGenerationRefresh";
 import { useFinishedBoard, watchForNextBoard } from "./hooks/useFinishedBoard";
@@ -264,9 +266,11 @@ function shouldUseSessionLoadingOverlay(): boolean {
 function HomeworkBoardUnavailable(props: {
   childName: string;
   error: string | null;
+  wayBack: ReactNode;
 }): ReactNode {
   return (
     <div className="w-screen h-screen overflow-hidden relative bg-zinc-950 text-white">
+      {props.wayBack}
       <div className="absolute inset-0 flex items-center justify-center p-6">
         <div className="max-w-md rounded-lg border border-white/15 bg-white/10 p-6 text-center shadow-2xl">
           <p className="text-sm font-semibold uppercase tracking-wide text-amber-200">
@@ -288,6 +292,11 @@ function HomeworkBoardUnavailable(props: {
       </div>
     </div>
   );
+}
+
+/** Between two children: her session is saying goodbye (at most a few seconds), then the picker opens as a new page. */
+function SwitchingChildScreen(): ReactNode {
+  return <div data-testid="switching-child" className="h-screen w-screen" style={{ background: "linear-gradient(180deg,#7fb6e3,#d6e8f2 75%,#f4e6cc)" }} />;
 }
 
 /** What a subject door opens onto: her board, or a screen she waits on (or a first check, which is its own game). */
@@ -884,6 +893,14 @@ function App() {
     endSession();
     console.log(" 🎮 [homework-session] [finish-for-now] [resting]");
   }, [endSession]);
+  // One level up (WayBack.tsx). A first check is her whole subject, so up from it is her doors, or the picker with none.
+  const { switching: switchingChild, switchChild } = useSwitchChild({ childId: adventureChildId, phase: state.phase, endSession });
+  const [homeAsked, setHomeAsked] = useState(0);
+  const behindDoors = hasHallwayDoors(plannerBoardPacket?.subjects ?? []);
+  const leaveFirstCheck = useCallback(() => { if (behindDoors) setHomeAsked((count) => count + 1); else switchChild(); }, [behindDoors, switchChild]);
+  const wayUp = behindDoors
+    ? <WayBack label="back to my doors" onBack={leaveFirstCheck} zIndex={9100} />
+    : <WayBack label="who is playing" picture="faces" onBack={switchChild} zIndex={9100} />;
   const preparation = useAppAdventurePreparation({
     surface: preparationSurface, packet: plannerBoardPacket, childId: adventureChildId,
     homeworkId: plannerBoardPacket?.activeSessionPlan?.activeHomeworkId, finishedBoardId: plannerBoardLaunch ? null : finishedBoardId, status: generationProgress.status,
@@ -1327,6 +1344,8 @@ function App() {
 
   const directDiscoveryAutoLaunchRef = useRef<string | null>(null);
   useEffect(() => {
+    // At her doors nothing opens by itself; the next time she opens this door, the check opens where she left it.
+    if (subjectHallway.shown) { directDiscoveryAutoLaunchRef.current = null; return; }
     if (
       !directDiscoveryMode ||
       effectiveDiscoveryCompletionHandoff ||
@@ -1354,6 +1373,7 @@ function App() {
     plannerBoardLaunch,
     plannerBoardPacket?.activeSessionPlan?.planId,
     sessionReady,
+    subjectHallway.shown,
   ]);
 
   useEffect(() => {
@@ -1807,7 +1827,7 @@ function App() {
       void discoveryCompletionCoordinatorRef.current.flushForExit().then(() => {
         console.log(" 🎮 [discovery] [exit] [attempts-saved]");
         closePlannerBoardLaunch();
-        if (directDiscoveryMode) endSession();
+        if (directDiscoveryMode) leaveFirstCheck();
       }).catch(error => {
         console.error(" 🎮 [discovery] [exit] [save-failed]", error);
         if (plannerBoardLaunch) setPostActivityEngagement({ node: plannerBoardLaunch.node, outcome: { completed: false }, title: "Progress could not be saved. Try leaving again.", stats: [], canTryHarder: false });
@@ -1827,11 +1847,10 @@ function App() {
       });
     }
     closePlannerBoardLaunch();
-    if (directDiscoveryMode) endSession();
   }, [
     closePlannerBoardLaunch,
     directDiscoveryMode,
-    endSession,
+    leaveFirstCheck,
     finishRewardBreak,
     plannerBoardLaunch,
     postActivityEngagement,
@@ -2169,9 +2188,12 @@ function App() {
   const spokenActivityOpen = voiceGameCompanionSpeechMuted || answersOutLoud(plannerBoardLaunch?.node.type) || (state.phase === "active" && answersOutLoud(state.canvas.mode));
   useEffect(() => { holdMic(companionSpeechMuted && !spokenActivityOpen); }, [companionSpeechMuted, holdMic, spokenActivityOpen]);
 
+  if (switchingChild) return <SwitchingChildScreen />;
+
   if (kioskResting) {
     return (
       <KioskRestingScreen
+        onSwitchChild={switchChild}
         onStart={() => {
           console.log(" 🎮 [kiosk-idle] [restart] result=requested");
           window.location.reload();
@@ -2182,6 +2204,7 @@ function App() {
 
   const adventureLoadingMain = (
     <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">
+      {wayUp}
       {theaterLoadingEnabled ? (
         <SessionLoadingOverlay
           childName={
@@ -2229,7 +2252,7 @@ function App() {
   let main: ReactNode = null;
 
   if (homeworkSessionFinished) {
-    main = homeworkBoardMode ? <KioskRestingScreen onStart={() => {
+    main = homeworkBoardMode ? <KioskRestingScreen onSwitchChild={switchChild} onStart={() => {
       console.log(" 🎮 [homework-session] [restart] [requested]");
       window.location.reload();
     }}/> : <div className="w-screen h-screen overflow-hidden"><SessionEnd
@@ -2244,6 +2267,7 @@ function App() {
         error={state.error}
         needsGrownUp={state.errorNeedsGrownUp}
         onRetry={() => window.location.reload()}
+        onSwitchChild={switchChild}
       />
     );
   } else if (state.phase === "picker" && (!homeworkBoardMode || !adventureChildId)) {
@@ -2274,6 +2298,7 @@ function App() {
     if (!adventureChildId) {
       main = (
         <HomeworkBoardUnavailable
+          wayBack={wayUp}
           childName={state.childName ?? selectedChildName ?? "Sunny"}
           error="homework_child_identity_required"
         />
@@ -2299,6 +2324,8 @@ function App() {
           atTutor={Boolean(tutorScreen && tutorScreen.stage !== "door")}
           doorClaim={doorClaim}
           sendEvent={sendSubjectDoorEvent}
+          onSwitchChild={switchChild}
+          homeAsked={homeAsked}
           onHallwayChange={handleSubjectHallwayChange}
           getMouthLevel={subjectHallwayMouthLevel}
           surpriseRoom={plannerBoardPacket.surpriseRoom ?? null}
@@ -2330,6 +2357,7 @@ function App() {
             directDiscoveryLaunchNode != null,
           ) === "unavailable" ? (
           <HomeworkBoardUnavailable
+            wayBack={wayUp}
             childName={
               state.childName ??
               selectedChildName ??
@@ -2384,7 +2412,7 @@ function App() {
               }}
             />
           ) : null}
-          {targetedMathGenerationPending && !plannerBoardLaunch && !postActivityEngagement && <div className="absolute left-4 top-4 z-20 max-w-sm"><LearningPreparationStatus {...generationProgress} onCheck={generationProgress.checkNow} onFinish={finishHomeworkSession}/></div>}
+          {targetedMathGenerationPending && !plannerBoardLaunch && !postActivityEngagement && <div className="absolute top-4 z-20 max-w-sm" style={{ left: WAY_BACK_CLEAR_PX }}><LearningPreparationStatus {...generationProgress} onCheck={generationProgress.checkNow} onFinish={finishHomeworkSession}/></div>}
         </div>
       ));
     } else if (plannerBoardPacketState.loading) {
@@ -2393,6 +2421,7 @@ function App() {
       // Human-caught invariant: Storybook proves the JSON board can render, but only the live App branch can prove old-board fallback is gone.
       main = (
         <HomeworkBoardUnavailable
+          wayBack={wayUp}
           childName={
             state.childName ??
             selectedChildName ??
@@ -2866,6 +2895,7 @@ function App() {
               style={{
                 position: "absolute",
                 inset: 0,
+                left: WAY_BACK_CLEAR_PX, // a made game may put its question in any corner, so the way back stands beside it
                 right: state.companionPresence === "summoned" ? 220 : 0,
                 transition: "right 180ms ease",
               }}

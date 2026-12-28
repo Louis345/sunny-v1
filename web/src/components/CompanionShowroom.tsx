@@ -8182,7 +8182,7 @@ export function CompanionShowroom({
 	        onStopCamera={stopShowroomVideoChatCamera}
 	        onEnd={() => endShowroomVideoChatWithFarewell("hang_up_button")}
 	      />
-	      {boardReturn && !wardrobeStoreOpen && (
+	      {boardReturn && !wardrobeStoreOpen && !callGames.playing && (
 	        <BoardHomeButton
 	          url={boardReturn}
 	          onBeforeLeave={() => {

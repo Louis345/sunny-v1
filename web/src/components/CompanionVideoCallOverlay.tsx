@@ -1,4 +1,5 @@
 import { type ReactNode, type RefObject } from "react";
+import { WAY_BACK_CLEAR_PX } from "./WayBack";
 import { AnimatePresence, motion } from "framer-motion";
 import { CALL_SCREEN_CONTROLS } from "../../../src/shared/companions/callScreenControls";
 import {
@@ -245,7 +246,7 @@ export function CompanionVideoCallOverlay({
             style={{
               position: "absolute",
               top: 18,
-              left: 18,
+              left: WAY_BACK_CLEAR_PX,
               right: 18,
               zIndex: 3,
               display: "flex",

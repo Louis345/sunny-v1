@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { WayBack } from "./WayBack";
 
 const CHILD_ACTIVITY_MESSAGES = new Set([
   "attempt_event",
@@ -68,9 +69,10 @@ export function useKioskIdleRest({
   return { resting };
 }
 
-export function KioskRestingScreen({ onStart }: { onStart: () => void }) {
+export function KioskRestingScreen({ onStart, onSwitchChild }: { onStart: () => void; onSwitchChild: () => void }) {
   return (
     <main className="relative grid h-screen w-screen place-items-center overflow-hidden bg-[#071426] px-6 text-white">
+      <WayBack label="who is playing" picture="faces" onBack={onSwitchChild} />
       <div
         aria-hidden="true"
         className="absolute inset-y-0 left-0 w-12 bg-gradient-to-r from-[#036b78] to-[#0795a4] opacity-90 sm:w-24"

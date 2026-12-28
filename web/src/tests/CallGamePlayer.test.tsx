@@ -26,17 +26,15 @@ it("goes back to the game list", () => {
 });
 
 // BUGS.md S5 (AI-caught in a browser check): "Back to games" floated over the game frame and covered the score row.
-// Every arcade game draws its HUD across the top (Space Invaders spans the full width), so no corner is safe; the
-// button gets its own bar outside the game frame. Why logs missed it: layout is not logged. Why the lab missed it:
-// tests only clicked the button, never checked that it sits outside the frame.
-it("keeps the back button off the game, in its own bar", () => {
-  render(<CallGamePlayer game={GAME} childId="ila" childName="Ila" companionName="Elli" onBack={vi.fn()} />);
+// Every arcade game draws its HUD across the top (Space Invaders spans the full width), so no corner of it is safe.
+// Why logs missed it: layout is not logged. Why the lab missed it: tests only clicked the button. Since 2026-12-27 the
+// way back beside a call game is the one in the page's own corner, where the call's top bar leaves room for it.
+it("keeps the back button off the game, in the corner every screen uses", () => {
+  const { container } = render(<CallGamePlayer game={GAME} childId="demo-child" childName="Kid" companionName="Elli" onBack={vi.fn()} />);
   const button = screen.getByRole("button", { name: "Back to games" });
-  const frame = screen.getByTitle("Space Invaders");
-  for (let el: HTMLElement | null = button; el && !el.contains(frame); el = el.parentElement) {
-    expect(el.style.position).not.toBe("absolute");
-  }
-  expect(button.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(container.contains(screen.getByTitle("Space Invaders"))).toBe(true);
+  expect(container.contains(button)).toBe(false);
+  expect(button.style).toMatchObject({ position: "fixed", left: "16px", top: "16px" });
 });
 
 // CHESS-01 (owner 2026-12-09): chess takes over the whole screen in a call, with the companion in 3D at the table, and

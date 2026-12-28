@@ -1,10 +1,13 @@
 import { useEffect } from "react";
+import { WayBack } from "./WayBack";
 
 export function HomeworkSessionRecovery(props: {
   error: string | null;
   /** The server refused the session: retrying cannot succeed, so no Try again. */
   needsGrownUp?: boolean;
   onRetry: () => void;
+  /** Back to "who is playing?": the other child may still be able to start. */
+  onSwitchChild: () => void;
 }) {
   const { error, needsGrownUp } = props;
   useEffect(() => {
@@ -13,9 +16,11 @@ export function HomeworkSessionRecovery(props: {
     }
   }, [needsGrownUp, error]);
 
+  const way = <WayBack label="who is playing" picture="faces" onBack={props.onSwitchChild} />;
   if (needsGrownUp) {
     return (
       <main className="flex h-screen w-screen items-center justify-center bg-slate-950 p-6 text-white">
+        {way}
         <section className="w-full max-w-md rounded-3xl border border-white/15 bg-white/10 p-8 text-center shadow-2xl">
           <div aria-hidden="true" className="text-7xl">🧑‍🔧</div>
           <h1 className="mt-4 text-3xl font-black">Get a grown-up.</h1>
@@ -29,6 +34,7 @@ export function HomeworkSessionRecovery(props: {
 
   return (
     <main className="flex h-screen w-screen items-center justify-center bg-slate-950 p-6 text-white">
+      {way}
       <section className="w-full max-w-md rounded-3xl border border-white/15 bg-white/10 p-8 text-center shadow-2xl">
         <div aria-hidden="true" className="text-5xl">☀️</div>
         <h1 className="mt-4 text-3xl font-black">Sunny lost the connection.</h1>

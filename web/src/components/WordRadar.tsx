@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WAY_BACK_CLEAR_PX } from "./WayBack";
 import { Volume2 } from "lucide-react";
 import {
   useWordRadar,
@@ -970,7 +971,7 @@ export function WordRadar({
         style={{
           position: "absolute",
           top: 52,
-          left: 24,
+          left: WAY_BACK_CLEAR_PX,
           zIndex: 7,
           padding: "10px 14px",
           borderRadius: 16,

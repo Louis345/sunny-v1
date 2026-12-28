@@ -15,6 +15,7 @@ import { DoorPortal, placePortal, type PortalView } from "./DoorPortal";
 import { CALM_LAND_S, CROSSFADE_MS, LAND_S, TRIP_LIMIT_MS, type DoorClaim } from "./doorTrip";
 import { SubjectHallway, TestBar, hallwayDraws3D, type HallwayCompanion } from "./SubjectHallway";
 import { BigDoorCard } from "./BigDoorCard";
+import { WayBack } from "../WayBack";
 import { doorChains, rememberDoorChains } from "./doorChains";
 
 import { SUBJECT_DOOR_OPENED_EVENT } from "../../utils/subjectDoorEvents";
@@ -63,7 +64,7 @@ export function subjectDoorFlags(facts: {
   return { inGame, waiting, houseButton: houseButtonDrawn(facts.subjects, inGame, waiting) };
 }
 
-export type SubjectDoorEvent = Record<string, unknown> & { action: "shown" | "chosen" | "home" | "refused" | "renderer" | "turned_back" | "links" | "prize_look" | "battle_ready" | "facetime_look" | "facetime_short" | "facetime_paid" };
+export type SubjectDoorEvent = Record<string, unknown> & { action: "shown" | "chosen" | "home" | "refused" | "renderer" | "turned_back" | "links" | "prize_look" | "battle_ready" | "facetime_look" | "facetime_short" | "facetime_paid" | "switch_child" };
 
 /** Surprise rooms already asked for this day on this kiosk: the server pays once a day; the kiosk asks once too. */
 const surpriseAsked = new Set<string>();
@@ -115,6 +116,10 @@ type Props = {
   surpriseRoom?: SurpriseRoom | null;
   /** Her surprise chest opened in front of her (her companion can react to what it held). */
   onSurpriseChestOpened?: (chest: ServerNodeChest) => void;
+  /** One level up from her doors: "who is playing?". The kiosk always gives it (wayBackBrowser.test.ts). */
+  onSwitchChild?: () => void;
+  /** Counts up when a first check, which covers her doors, is left: she goes home the usual way. */
+  homeAsked?: number;
   children: ReactNode;
 };
 
@@ -142,7 +147,7 @@ async function pictureDrawable(board: AdventureBoardJson | null): Promise<boolea
 /**
  * Her subject doors (owner, 2026-12-01): the hallway first, then the board she picks, with the FaceTime door beside them. The server alone decides whether a door opens.
  */
-export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, loadPacket, arrivalKind, board = null, onTrip, atTutor = false, doorClaim, sendEvent, onHallwayChange, getMouthLevel, surpriseRoom, onSurpriseChestOpened, children }: Props) {
+export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, loadPacket, arrivalKind, board = null, onTrip, atTutor = false, doorClaim, sendEvent, onHallwayChange, getMouthLevel, surpriseRoom, onSurpriseChestOpened, onSwitchChild, homeAsked = 0, children }: Props) {
   const doors = useMemo(() => hallwayDoors(subjects), [subjects]);
   // Her one bar to the tests (REPS-01): the big door and its gems follow it, never today's goals.
   const sections = useMemo(() => barSections(doors), [doors]);
@@ -432,6 +437,16 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     leaveBoard();
   }, [childId, completedStops, current, hasHallway, leaveBoard, sound, waiting, doors.length]);
 
+  const goHomeRef = useRef(goHome);
+  goHomeRef.current = goHome;
+  useEffect(() => { if (homeAsked) goHomeRef.current(); }, [homeAsked]);
+  /** One level up from her doors. Never while she is on her way through one, or while a door is answering her tap. */
+  const switchChild = useCallback(() => {
+    if (busy.current || trip.current || calling.current) return;
+    sendRef.current({ action: "switch_child" });
+    onSwitchChild?.();
+  }, [onSwitchChild]);
+
   // The FaceTime door (owner, 2026-12-22): its price first, then the door opens onto the call page. It is no homework
   // subject: nothing about her subjects moves, and the coins she pays are saved as call time before the door opens.
   const [pricing, setPricing] = useState(false);
@@ -614,6 +629,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
       ) : null}
       {showHallway ? (
       <>
+      {!onWay && !atTutor && !room.finale && !room.chest && !unlocked?.shown && battle !== "opening" && onSwitchChild ? <WayBack label="who is playing" picture="faces" onBack={switchChild} zIndex={36} /> : null}
       {pricing && !onWay ? <FaceTimeCard childId={childId} onPaid={openFaceTime} onClose={leavePrice}
         onLook={(clock) => sendRef.current({ action: "facetime_look", coins: clock.coins, price: clock.price })}
         onShort={(clock) => sendRef.current({ action: "facetime_short", coins: clock.coins, price: clock.price })} /> : null}
@@ -648,7 +664,8 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
         // Out of reach while she leaves it, so a touch on the fading board never opens anything.
         <div key={landings} inert={onWay} style={{ display: "contents" }}>
           {children}
-          {houseButtonDrawn(subjects, inGame, waiting) ? <HomeDoorButton onClick={goHome} /> : null}
+          {houseButtonDrawn(subjects, inGame, waiting) ? <WayBack label="back to my doors" onBack={goHome} zIndex={40} />
+            : !hasHallway && onSwitchChild && (!inGame || waiting) ? <WayBack label="who is playing" picture="faces" onBack={switchChild} zIndex={40} /> : null}
         </div>
       )}
     </BoardArrivalContext.Provider>
@@ -662,23 +679,3 @@ const HALLWAY_CSS = `
 @keyframes sd-hallway-out{to{opacity:0}}
 @keyframes sd-hallway-in{from{opacity:0}to{opacity:1}}
 `;
-
-function HomeDoorButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-label="back to my doors"
-      onClick={onClick}
-      className="subject-home-door fixed bottom-4 left-4 z-40 h-24 w-20 border-0 bg-transparent p-0"
-      style={{ filter: "drop-shadow(0 6px 10px rgba(30,10,50,.3))" }}
-    >
-      <svg viewBox="0 0 80 96" width="100%" height="100%" aria-hidden="true">
-        <path d="M8 92 V34 Q8 6 40 6 Q72 6 72 34 V92Z" fill="#c98352" />
-        <path d="M16 92 V36 Q16 14 40 14 Q64 14 64 36 V92Z" fill="#ffd77a" />
-        <path d="M20 92 V38 Q20 20 40 20 Q60 20 60 38 V92Z" fill="#ff7a59" />
-        <circle cx="52" cy="60" r="4" fill="#ffd34d" />
-        <path d="M30 44 L40 34 L50 44 V56 H30Z" fill="#fff" opacity=".9" />
-      </svg>
-    </button>
-  );
-}

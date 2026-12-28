@@ -27,7 +27,7 @@ export function resolveCallGame(value: unknown): ShowroomCallGame | undefined {
 
 export function callGameLines(game: ShowroomCallGame): string[] {
   return [
-    `Game open on the call right now: ${game.name}.${game.fullScreen ? " It covers the whole call screen; the only call control showing is Back to games." : ""}`,
+    `Game open on the call right now: ${game.name}.${game.fullScreen ? " It covers the whole call screen; the only call control showing is the house picture at the top left, which goes back to her games." : ""}`,
     ...(game.facts.length
       ? ["What the game itself reports, as of this moment:", ...game.facts, "You cannot see anything of the game beyond these facts."]
       : ["This game reports nothing about its play, so you cannot see what is happening in it."]),
