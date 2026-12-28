@@ -1,7 +1,13 @@
 import type { CompanionEventPayload } from "../../../src/shared/companionTypes";
-import type { CompanionVfxLevel } from "./CompanionVfxLayer";
+import { COMPANION_MANIFEST } from "./companions.generated";
 
-const SAIYAN_VFX_COMPANIONS = new Set(["kefla"]);
+/** Her power-up move as her own file describes it (a `battle_aura`), or null when she has none. */
+export function powerUpMove(companionId: string | null | undefined): { animation?: string; audioUrl?: string } | null {
+  const move = COMPANION_MANIFEST.find((entry) => entry.id === companionId)?.showroom?.signatureMove;
+  return move?.vfx.includes("battle_aura") ? move : null;
+}
+
+export const canPowerUp = (companionId: string | null | undefined): boolean => powerUpMove(companionId) !== null;
 
 function numericMetadataValue(
   metadata: Record<string, unknown> | undefined,
@@ -35,11 +41,8 @@ function streakFromEvents(events: CompanionEventPayload[]): number | null {
   return null;
 }
 
-export function shouldUseSaiyanVfx(companionId: string | null | undefined): boolean {
-  return companionId ? SAIYAN_VFX_COMPANIONS.has(companionId) : false;
-}
-
-export function resolveSaiyanVfxLevel({
+/** How strongly her power burns for a run of right answers: 0 (off) to 1. A miss puts it out. */
+export function streakPower({
   companionId,
   correctStreak,
   companionEvents = [],
@@ -47,19 +50,19 @@ export function resolveSaiyanVfxLevel({
   companionId: string | null | undefined;
   correctStreak?: number | null;
   companionEvents?: CompanionEventPayload[];
-}): CompanionVfxLevel {
-  if (!shouldUseSaiyanVfx(companionId)) return "idle";
+}): number {
+  if (!canPowerUp(companionId)) return 0;
 
   const newest = newestEvent(companionEvents);
-  if (newest?.trigger === "wrong_answer") return "idle";
+  if (newest?.trigger === "wrong_answer") return 0;
 
   const streak =
     typeof correctStreak === "number" && Number.isFinite(correctStreak)
       ? correctStreak
       : streakFromEvents(companionEvents) ?? 0;
 
-  if (streak >= 5) return "limit_break";
-  if (streak >= 3) return "powered_up";
-  if (streak >= 2) return "focused";
-  return "idle";
+  if (streak >= 5) return 1;
+  if (streak >= 3) return 0.78;
+  if (streak >= 2) return 0.52;
+  return 0;
 }

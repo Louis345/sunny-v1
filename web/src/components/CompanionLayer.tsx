@@ -23,10 +23,10 @@ import { WARDROBE_LOOK_CHANGED_EVENT, loadBoardPortraitLook, type BoardPortraitL
 import { postChartWearing } from "../lib/wardrobeWallet";
 import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin } from "../lib/dressCompanion";
 import { CompanionMotor } from "../companion/CompanionMotor";
-import { CompanionVfxLayer } from "../companion/CompanionVfxLayer";
+import { PowerUpEffect } from "../companion/powerUpEffect";
 import {
-  resolveSaiyanVfxLevel,
-  shouldUseSaiyanVfx,
+  canPowerUp,
+  streakPower,
 } from "../companion/companionVfxState";
 import {
   deriveCompanionBehavior,
@@ -50,7 +50,7 @@ export interface CompanionLayerProps {
   /** When true, shrink companion to bottom-right for karaoke reading space. Ignored in portrait mode. */
   karaokeActive?: boolean;
   companionEvents?: CompanionEventPayload[];
-  /** Current learning streak; Kefla uses this to enter Saiyan-style VFX states. */
+  /** Current learning streak; a companion who can power up glows with it. */
   correctStreak?: number;
   /** Validated `companionAct` commands (voice or map WebSocket). */
   companionCommands?: CompanionCommand[];
@@ -167,7 +167,7 @@ export function CompanionLayer({
   const portraitHeadPosRef = useRef<THREE.Vector3 | null>(null);
 
   const motorRef = useRef<CompanionMotor | null>(null);
-  const vfxLayerRef = useRef<CompanionVfxLayer | null>(null);
+  const powerUpRef = useRef<PowerUpEffect | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const rendererRef = useRef<CompanionRenderer | null>(null);
@@ -389,14 +389,14 @@ export function CompanionLayer({
         activeNodeScreen: activeNodeScreenRef.current,
         analyser: analyserNodeRef.current,
       });
-      const vfxLayer = vfxLayerRef.current;
-      if (vfxLayer) {
-        vfxLayer.setLevel(resolveSaiyanVfxLevel({
+      const powerUp = powerUpRef.current;
+      if (powerUp) {
+        powerUp.setPower(streakPower({
           companionId: companionRef.current?.companionId,
           correctStreak: correctStreakRef.current,
           companionEvents: companionEventsRef.current,
         }));
-        vfxLayer.tick(dt, camera);
+        powerUp.tick(dt, camera);
       }
       renderer.render(scene, camera);
       rafRef.current = requestAnimationFrame(tick);
@@ -432,8 +432,8 @@ export function CompanionLayer({
       stopLoop();
       const r = rendererRef.current;
       const s = sceneRef.current;
-      vfxLayerRef.current?.dispose();
-      vfxLayerRef.current = null;
+      powerUpRef.current?.dispose();
+      powerUpRef.current = null;
       motorRef.current?.dispose();
       motorRef.current = null;
       rendererRef.current = null;
@@ -532,18 +532,8 @@ export function CompanionLayer({
     console.log("CompanionLayer: [effect] building scene for child", childId);
     const scene = new THREE.Scene();
     sceneRef.current = scene;
-    if (shouldUseSaiyanVfx(companion.companionId)) {
-      const vfxLayer = new CompanionVfxLayer("yellow_power_aura");
-      vfxLayer.setLevel(resolveSaiyanVfxLevel({
-        companionId: companion.companionId,
-        correctStreak,
-        companionEvents,
-      }));
-      scene.add(vfxLayer.group);
-      vfxLayerRef.current = vfxLayer;
-    } else {
-      vfxLayerRef.current = null;
-    }
+    powerUpRef.current = canPowerUp(companion.companionId) ? new PowerUpEffect() : null;
+    if (powerUpRef.current) scene.add(powerUpRef.current.group);
 
     const { w: cw0, h: ch0 } = readMountSize();
     const camera = new THREE.PerspectiveCamera(22, cw0 / ch0, 0.05, 50);
@@ -601,6 +591,7 @@ export function CompanionLayer({
         }
         const { w: mw, h: mh } = readMountSize();
         motor.attachVrm(vrm, scene, mw, mh);
+        powerUpRef.current?.setBody(vrm);
         applyBehaviorToMotor(behaviorRef.current);
 
         if (modeRef.current === "portrait") {
@@ -706,8 +697,8 @@ export function CompanionLayer({
       mountResizeObserver?.disconnect();
       window.removeEventListener("resize", onResize);
       stopLoop();
-      vfxLayerRef.current?.dispose();
-      vfxLayerRef.current = null;
+      powerUpRef.current?.dispose();
+      powerUpRef.current = null;
       motor.dispose();
       motorRef.current = null;
       sceneRef.current = null;

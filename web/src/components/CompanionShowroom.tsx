@@ -16,11 +16,9 @@ import * as THREE from "three";
 import { VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { WebGPURenderer } from "three/webgpu";
 import { CompanionMotor } from "../companion/CompanionMotor";
-import {
-  CompanionVfxLayer,
-  type CompanionVfxLevel,
-  type CompanionVfxPreset,
-} from "../companion/CompanionVfxLayer";
+import { POWER_UP_SECONDS, playPowerUpSound, PowerUpEffect } from "../companion/powerUpEffect";
+import { canPowerUp, powerUpMove } from "../companion/companionVfxState";
+import { PowerUpButton } from "./PowerUpButton";
 import {
   COMPANION_MANIFEST,
   type CompanionManifestEntry,
@@ -390,7 +388,6 @@ type AmbientMusicHandle = {
 
 type SpeakingLine = "intro" | "plead";
 type GestureLine = SpeakingLine | "meet";
-type SignatureMoveLevel = "idle" | "focused" | "powered_up" | "limit_break";
 export type CompanionShowroomGestureProfile = {
   meet?: string;
   intro?: string[];
@@ -1180,62 +1177,6 @@ function showroomArrowButtonStyle(
   };
 }
 
-function playPowerUpSfx(): AmbientMusicHandle | null {
-  const AudioContextCtor =
-    window.AudioContext ?? (window as WindowWithWebkitAudio).webkitAudioContext;
-  if (!AudioContextCtor) return null;
-  const ctx = new AudioContextCtor();
-  const master = ctx.createGain();
-  const rumble = ctx.createOscillator();
-  const charge = ctx.createOscillator();
-  const noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 0.55, ctx.sampleRate);
-  const noiseData = noiseBuffer.getChannelData(0);
-  for (let i = 0; i < noiseData.length; i += 1) {
-    noiseData[i] = (Math.random() * 2 - 1) * (1 - i / noiseData.length);
-  }
-  const burst = ctx.createBufferSource();
-  const burstGain = ctx.createGain();
-  burst.buffer = noiseBuffer;
-  rumble.type = "sawtooth";
-  charge.type = "triangle";
-  rumble.frequency.setValueAtTime(58, ctx.currentTime);
-  rumble.frequency.exponentialRampToValueAtTime(92, ctx.currentTime + 1.1);
-  charge.frequency.setValueAtTime(180, ctx.currentTime);
-  charge.frequency.exponentialRampToValueAtTime(780, ctx.currentTime + 1.15);
-  master.gain.setValueAtTime(0.0001, ctx.currentTime);
-  master.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 0.12);
-  master.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.7);
-  burstGain.gain.setValueAtTime(0.0001, ctx.currentTime);
-  burstGain.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + 1.05);
-  burstGain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.55);
-  rumble.connect(master);
-  charge.connect(master);
-  burst.connect(burstGain);
-  burstGain.connect(master);
-  master.connect(ctx.destination);
-  void ctx.resume();
-  rumble.start();
-  charge.start();
-  burst.start(ctx.currentTime + 1.02);
-  rumble.stop(ctx.currentTime + 1.72);
-  charge.stop(ctx.currentTime + 1.72);
-  burst.stop(ctx.currentTime + 1.58);
-  const closeTimer = window.setTimeout(() => void ctx.close(), 1850);
-  return {
-    stop: () => {
-      window.clearTimeout(closeTimer);
-      try {
-        rumble.stop();
-        charge.stop();
-        burst.stop();
-      } catch {
-        // Oscillators may already be stopped by the scheduled power-up.
-      }
-      void ctx.close();
-    },
-  };
-}
-
 function playVideoCallRingtone(): AmbientMusicHandle | null {
   if (typeof window === "undefined") return null;
   const AudioContextCtor =
@@ -1308,93 +1249,6 @@ function playVideoCallRingtone(): AmbientMusicHandle | null {
           console.warn(" 🎮 [showroom-video-chat] ringtone_close_failed", err);
         });
       }, 110);
-    },
-  };
-}
-
-function playSignatureMoveAudio(
-  audioUrl: string | undefined,
-  opts: { onEnded?: () => void } = {},
-): AmbientMusicHandle | null {
-  if (!audioUrl) {
-    const synth = playPowerUpSfx();
-    const synthEndTimer = window.setTimeout(() => opts.onEnded?.(), 1900);
-    return {
-      stop: () => {
-        window.clearTimeout(synthEndTimer);
-        synth?.stop();
-      },
-    };
-  }
-  const audio = new Audio(audioUrl);
-  audio.preload = "auto";
-  audio.volume = 0.9;
-  let stopped = false;
-  let fallbackSfx: AmbientMusicHandle | null = null;
-  let fallbackStartTimer: number | null = null;
-  let endTimer: number | null = null;
-  const clearEndTimer = () => {
-    if (endTimer !== null) {
-      window.clearTimeout(endTimer);
-      endTimer = null;
-    }
-  };
-  const cleanupListeners = () => {
-    audio.removeEventListener("ended", onEnded);
-    audio.removeEventListener("loadedmetadata", onLoadedMetadata);
-  };
-  const finish = () => {
-    if (stopped) return;
-    stopped = true;
-    clearEndTimer();
-    cleanupListeners();
-    opts.onEnded?.();
-  };
-  const onEnded = () => {
-    finish();
-  };
-  const onLoadedMetadata = () => {
-    clearEndTimer();
-    const durationMs = Number.isFinite(audio.duration)
-      ? (audio.duration + 0.2) * 1000
-      : 7000;
-    endTimer = window.setTimeout(
-      finish,
-      Math.min(Math.max(durationMs, 1900), 12000),
-    );
-  };
-  audio.addEventListener("ended", onEnded);
-  audio.addEventListener("loadedmetadata", onLoadedMetadata);
-  endTimer = window.setTimeout(finish, 7000);
-  const fallbackTimer = window.setTimeout(() => {
-    if (audio.paused) {
-      fallbackSfx = playPowerUpSfx();
-    }
-  }, 350);
-  fallbackStartTimer = fallbackTimer;
-  void audio.play().catch((err: unknown) => {
-    if (fallbackStartTimer !== null) {
-      window.clearTimeout(fallbackStartTimer);
-      fallbackStartTimer = null;
-    }
-    clearEndTimer();
-    console.warn("CompanionShowroom: signature move MP3 failed; using synth fallback", err);
-    fallbackSfx = playPowerUpSfx();
-    endTimer = window.setTimeout(finish, 1900);
-  });
-  return {
-    stop: () => {
-      stopped = true;
-      if (fallbackStartTimer !== null) {
-        window.clearTimeout(fallbackStartTimer);
-        fallbackStartTimer = null;
-      }
-      clearEndTimer();
-      cleanupListeners();
-      fallbackSfx?.stop();
-      fallbackSfx = null;
-      audio.pause();
-      audio.currentTime = 0;
     },
   };
 }
@@ -2072,14 +1926,6 @@ function resolveModelUrl(vrmUrl: string): string {
   return `${window.location.origin}${vrmUrl.startsWith("/") ? "" : "/"}${vrmUrl}`;
 }
 
-function signatureMoveVfxPreset(
-  entry: CompanionManifestEntry,
-): CompanionVfxPreset | undefined {
-  return entry.showroom?.signatureMove?.vfx.includes("battle_aura")
-    ? "yellow_power_aura"
-    : undefined;
-}
-
 function createSlotEntries(
   entries: CompanionManifestEntry[],
   currentIndex: number,
@@ -2317,8 +2163,7 @@ function CompanionSlot({
   contained = false,
   displayScaleOverride,
   cameraAngleOverride,
-  vfxPreset,
-  vfxLevel = "idle",
+  poweredUp = false,
   getAnalyser,
   wardrobeAccessoryId = "none",
   wardrobeOutfitId: requestedWardrobeOutfitId = "none",
@@ -2344,8 +2189,7 @@ function CompanionSlot({
   contained?: boolean;
   displayScaleOverride?: number;
   cameraAngleOverride?: CameraAngle;
-  vfxPreset?: CompanionVfxPreset;
-  vfxLevel?: CompanionVfxLevel;
+  poweredUp?: boolean;
   getAnalyser?: () => AnalyserNode | null;
   wardrobeAccessoryId?: WardrobeAccessoryId;
   wardrobeOutfitId?: WardrobeOutfitId;
@@ -2371,7 +2215,7 @@ function CompanionSlot({
   const rafRef = useRef<number | null>(null);
   const timerRef = useRef<THREE.Timer | null>(null);
   const motorRef = useRef<CompanionMotor | null>(null);
-  const vfxLayerRef = useRef<CompanionVfxLayer | null>(null);
+  const powerUpRef = useRef<PowerUpEffect | null>(null);
   const rendererRef = useRef<CompanionRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -2474,8 +2318,8 @@ function CompanionSlot({
   }, [dressRequestKey, entry.id, presentationState, selectionKey, settledSelectionKey, slotModelUrl, wardrobeOutfitId]);
 
   useEffect(() => {
-    vfxLayerRef.current?.setLevel(vfxLevel);
-  }, [vfxLevel]);
+    powerUpRef.current?.setPower(poweredUp ? 1 : 0);
+  }, [poweredUp]);
 
   useEffect(() => {
     wardrobeAccessoryIdRef.current = wardrobeAccessoryId;
@@ -2564,7 +2408,7 @@ function CompanionSlot({
       });
       const standardVrm = wardrobeVrmRef.current;
       if (standardVrm && inspectionRef.current) applyWardrobeInspection(standardVrm, camera, inspectionRef.current, time / 1000, dt);
-      vfxLayerRef.current?.tick(dt, camera);
+      powerUpRef.current?.tick(dt, camera);
       renderer.render(scene, camera);
       const head = wardrobeHeadRef.current;
       const mount = mountRef.current;
@@ -2700,10 +2544,9 @@ function CompanionSlot({
       const dir = new THREE.DirectionalLight(0xffffff, 0.88);
       dir.position.set(1.2, 2.2, 0.8);
       scene.add(dir);
-      if (vfxPreset) {
-        const vfxLayer = new CompanionVfxLayer(vfxPreset);
-        vfxLayerRef.current = vfxLayer;
-        scene.add(vfxLayer.group);
+      if (canPowerUp(entry.id)) {
+        powerUpRef.current = new PowerUpEffect();
+        scene.add(powerUpRef.current.group);
       }
 
       loadCompanionVrm(resolveModelUrl(showroomCompanionConfig.vrmUrl), {
@@ -2717,6 +2560,7 @@ function CompanionSlot({
           captureXwearAvatarBindPose(vrm.scene);
           const size = readMountSize();
           motor.attachVrm(vrm, scene, size.w, size.h, showroomCompanionConfig);
+          powerUpRef.current?.setBody(vrm);
           wardrobeVrmRef.current = vrm;
           wardrobeVrmSceneRef.current = vrm.scene;
           const head = vrm.humanoid?.getRawBoneNode("head") ?? null;
@@ -2838,7 +2682,7 @@ function CompanionSlot({
       try {
         // The wardrobe loader supplies classic MToon/ShaderMaterial assets.
         // Certification must use the renderer that can actually display them.
-        if (wardrobeQaMode !== "candidate_preview" && wardrobeOutfitId === "none" && !showroomCompanionConfig.vrmUrl.includes("wardrobe-")) {
+        if (wardrobeQaMode !== "candidate_preview" && wardrobeOutfitId === "none" && !showroomCompanionConfig.vrmUrl.includes("wardrobe-") && !canPowerUp(entry.id) /* the fire is a classic shader */) {
           webgpuAttempt = new WebGPURenderer({ antialias: true });
           await webgpuAttempt.init();
           renderer = webgpuAttempt;
@@ -2907,8 +2751,8 @@ function CompanionSlot({
       timerRef.current = null;
       const renderer = rendererRef.current;
       rendererRef.current = null;
-      vfxLayerRef.current?.dispose();
-      vfxLayerRef.current = null;
+      powerUpRef.current?.dispose();
+      powerUpRef.current = null;
       if (renderer) releaseCompanionRenderer(renderer, "wardrobe-selection");
       scene.clear();
       sceneRef.current = null;
@@ -2925,7 +2769,7 @@ function CompanionSlot({
     slotKey,
     startLoop,
     stopLoop,
-    vfxPreset,
+    entry.id,
     wardrobeQaMode,
     selectionKey,
   ]);
@@ -3022,8 +2866,8 @@ function CompanionInfoCard({
   onVoiceChange,
   onSpeak,
   onSpecialDance,
-  onSignatureMove,
-  signatureMoveLevel,
+  onPowerUp,
+  poweredUp,
   onPick,
   onClose,
   onCardMotorReady,
@@ -3042,8 +2886,8 @@ function CompanionInfoCard({
   onVoiceChange: (voiceId: string) => void;
   onSpeak: (line: SpeakingLine) => void;
   onSpecialDance: () => void;
-  onSignatureMove: () => void;
-  signatureMoveLevel: SignatureMoveLevel;
+  onPowerUp: () => void;
+  poweredUp: boolean;
   onPick: () => void;
   onClose: () => void;
   onCardMotorReady: (motor: CompanionMotor | null) => void;
@@ -3076,8 +2920,6 @@ function CompanionInfoCard({
   ].filter((row) => row.values.length > 0);
   const voices = entry.voices ?? [];
   const canSpeak = voices.length > 0;
-  const signatureMove = showroom?.signatureMove;
-  const signatureActive = signatureMoveLevel !== "idle";
 
   return (
     <motion.div
@@ -3389,29 +3231,8 @@ function CompanionInfoCard({
             >
               Signature Dance
             </button>
-            {signatureMove && (
-              <button
-                type="button"
-                onClick={onSignatureMove}
-                disabled={!cardPreviewVrmReady || speakingLine != null}
-                title={!cardPreviewVrmReady ? "Loading 3D preview…" : signatureMove.voiceLine}
-                style={{
-                  border: "1px solid rgba(250,204,21,0.58)",
-                  borderRadius: 999,
-                  background:
-                    "linear-gradient(135deg, rgba(34,197,94,0.24), rgba(250,204,21,0.24))",
-                  color: "#fef9c3",
-                  fontSize: 14,
-                  fontWeight: 900,
-                  fontFamily: "Lexend, system-ui, sans-serif",
-                  padding: "11px 16px",
-                  cursor:
-                    cardPreviewVrmReady && speakingLine == null ? "pointer" : "not-allowed",
-                  boxShadow: signatureActive ? "0 0 26px rgba(250,204,21,0.34)" : undefined,
-                }}
-              >
-                {signatureMove.name}
-              </button>
+            {canPowerUp(entry.id) && (
+              <PowerUpButton name={entry.name} on={poweredUp} size={52} disabled={!cardPreviewVrmReady || speakingLine != null} onClick={onPowerUp} />
             )}
           </div>
 
@@ -3446,7 +3267,6 @@ function CompanionInfoCard({
       </div>
       <div
         aria-hidden
-        className={signatureActive ? "sunny-kefla-power-shake" : undefined}
         style={{
           position: "relative",
           minHeight: 0,
@@ -3460,8 +3280,7 @@ function CompanionInfoCard({
           slot="current"
           active
           contained
-          vfxPreset={signatureMoveVfxPreset(entry)}
-          vfxLevel={signatureMoveLevel}
+          poweredUp={poweredUp}
           getAnalyser={getAnalyser}
           onMotorReady={handleCardSlotMotorReady}
           onLoadSettled={ignoreCardSlotLoadSettled}
@@ -3526,8 +3345,7 @@ export function CompanionShowroom({
   const [picking, setPicking] = useState(false);
   const [speakingLine, setSpeakingLine] = useState<SpeakingLine | null>(null);
   const [speechError, setSpeechError] = useState<string | null>(null);
-  const [signatureMoveLevel, setSignatureMoveLevel] =
-    useState<SignatureMoveLevel>("idle");
+  const [poweredUp, setPoweredUp] = useState(false);
   const [voiceSelections, setVoiceSelections] = useState<Record<string, string>>({});
   const [showroomTalkOpen, setShowroomTalkOpen] = useState(false);
   const [showroomTalkPhase, setShowroomTalkPhase] =
@@ -3733,7 +3551,7 @@ export function CompanionShowroom({
     const clean = text.replace(/\s+/g, " ").trim();
     if (clean) recentCallLinesRef.current = [...recentCallLinesRef.current, `${speaker}: ${clean}`].slice(-8);
   }, []);
-  const powerUpSfxRef = useRef<AmbientMusicHandle | null>(null);
+  const stopPowerUpRef = useRef<(() => void) | null>(null);
   const swipeFromXRef = useRef<number | null>(null);
   const getSpeechAnalyser = useCallback(() => speechAnalyserRef.current, []);
   showroomTalkPhaseRef.current = showroomTalkPhase;
@@ -4210,9 +4028,7 @@ export function CompanionShowroom({
 
   const stopSpeech = useCallback(() => {
     clearSpeechGestures();
-    setSignatureMoveLevel("idle");
-    powerUpSfxRef.current?.stop();
-    powerUpSfxRef.current = null;
+    stopPowerUpRef.current?.();
     speechAudioRef.current?.audio.pause();
     void speechAudioRef.current?.context.close();
     speechAudioRef.current = null;
@@ -6818,42 +6634,25 @@ export function CompanionShowroom({
     );
   }, [current, playCurrentCompanionAnimation, stopSpeech]);
 
-  const playSignatureMove = useCallback(() => {
-    const signatureMove = current?.showroom?.signatureMove;
-    if (!signatureMove) return;
+  /** The About card's power-up: a tap lights it, the next tap (or anything that stops her speech) puts it out. */
+  const togglePowerUp = useCallback(() => {
+    if (!current) return;
+    if (stopPowerUpRef.current) { stopPowerUpRef.current(); playCurrentCompanionAnimation("idle", { loop: true }); return; }
+    const move = powerUpMove(current.id);
+    if (!move) return;
     stopSpeech();
     clearTimers();
     setSpeechError(null);
-    setCurrentCompanionCamera("close-up", 260);
-    if (signatureMove.animation) {
-      playCurrentCompanionAnimation(signatureMove.animation, { loop: false });
-    }
-    setSignatureMoveLevel("focused");
-    powerUpSfxRef.current?.stop();
-    powerUpSfxRef.current = playSignatureMoveAudio(signatureMove.audioUrl, {
-      onEnded: () => {
-        setSignatureMoveLevel("idle");
-        setCurrentCompanionCamera("mid-shot", 420);
-        powerUpSfxRef.current = null;
-      },
-    });
-    schedule(() => {
-      setSignatureMoveLevel("powered_up");
-    }, 520);
-    schedule(() => {
-      setSignatureMoveLevel("limit_break");
-    }, 1080);
-    schedule(() => {
-      setCurrentCompanionCamera("mid-shot", 420);
-    }, 1750);
-  }, [
-    clearTimers,
-    current,
-    playCurrentCompanionAnimation,
-    schedule,
-    setCurrentCompanionCamera,
-    stopSpeech,
-  ]);
+    if (move.animation) playCurrentCompanionAnimation(move.animation, { loop: false });
+    const stopSound = playPowerUpSound(current.id);
+    setPoweredUp(true);
+    console.log(` 🎮 [companion-showroom] [power-up] [on] companion=${current.id}`);
+    const timer = window.setTimeout(() => stopPowerUpRef.current?.(), POWER_UP_SECONDS * 1000);
+    stopPowerUpRef.current = () => {
+      stopPowerUpRef.current = null; window.clearTimeout(timer); stopSound(); setPoweredUp(false);
+      console.log(` 🎮 [companion-showroom] [power-up] [off] companion=${current.id}`);
+    };
+  }, [clearTimers, current, playCurrentCompanionAnimation, stopSpeech]);
 
   // Audit 2026-11-22: "Say Hi" and "Why pick me?" are hers, written from her persona (no scripts). Her intro is
   // written while she is on screen, so the tap plays at once; "why pick me" is written on tap. Nothing written is
@@ -6993,8 +6792,6 @@ export function CompanionShowroom({
       stopShowroomVideoChatCamera();
       confettiCleanupRef.current?.();
       confettiCleanupRef.current = null;
-      powerUpSfxRef.current?.stop();
-      powerUpSfxRef.current = null;
       videoChatRingtoneRef.current?.stop();
       videoChatRingtoneRef.current = null;
     };
@@ -7283,16 +7080,6 @@ export function CompanionShowroom({
           @keyframes sunny-showroom-bg-wait {
             0%, 100% { background-position: 0% 50%; opacity: 0.42; }
             50% { background-position: 100% 50%; opacity: 0.78; }
-          }
-          @keyframes sunny-kefla-shake {
-            0%, 100% { transform: translate(0, 0); }
-            20% { transform: translate(-2px, 1px); }
-            40% { transform: translate(2px, -1px); }
-            60% { transform: translate(-1px, -2px); }
-            80% { transform: translate(1px, 2px); }
-          }
-          .sunny-kefla-power-shake {
-            animation: sunny-kefla-shake 130ms linear infinite;
           }
           @media (max-width: 640px) {
             .sunny-showroom-stage { height: 100dvh !important; }
@@ -7606,8 +7393,6 @@ export function CompanionShowroom({
               }
               displayScaleOverride={showroomCharacterScaleOverrides[slot.entry.id]}
               soleFlankPair={isPairDuo}
-              vfxPreset={slot.slot === "current" ? signatureMoveVfxPreset(slot.entry) : undefined}
-              vfxLevel={slot.slot === "current" ? signatureMoveLevel : "idle"}
               getAnalyser={getSpeechAnalyser}
               wardrobeAccessoryId={
                 wardrobeShopEnabled && slot.slot === "current"
@@ -7840,29 +7625,6 @@ export function CompanionShowroom({
               >
                 About {current.name}
               </button>
-              {current.showroom?.signatureMove && (
-                <button
-                  type="button"
-                  aria-label={`Play ${current.showroom.signatureMove.name}`}
-                  title={current.showroom.signatureMove.voiceLine}
-                  onClick={playSignatureMove}
-                  disabled={initialStageLoading}
-                  style={{
-                    border: 0,
-                    background: "transparent",
-                    color: activeTheme.chrome === "crystal" ? "#5b4aa8" : "#e9e6ff",
-                    fontFamily: "Lexend, system-ui, sans-serif",
-                    fontSize: 13,
-                    fontWeight: 800,
-                    opacity: 0.72,
-                    textDecoration: "underline",
-                    textUnderlineOffset: 3,
-                    cursor: initialStageLoading ? "wait" : "pointer",
-                  }}
-                >
-                  {current.showroom.signatureMove.name}
-                </button>
-              )}
             </div>
           </div>
         )}
@@ -8287,8 +8049,8 @@ export function CompanionShowroom({
                   }
                   onSpeak={speakCurrent}
                   onSpecialDance={playSpecialDance}
-                  onSignatureMove={playSignatureMove}
-                  signatureMoveLevel={signatureMoveLevel}
+                  onPowerUp={togglePowerUp}
+                  poweredUp={poweredUp}
                   onPick={confirmPick}
                   onClose={closeSpotlight}
                   onCardMotorReady={handleCardMotorReady}

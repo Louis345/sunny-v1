@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { CompanionEventPayload } from "../../../src/shared/companionTypes";
 import {
-  resolveSaiyanVfxLevel,
-  shouldUseSaiyanVfx,
+  canPowerUp,
+  streakPower,
 } from "../companion/companionVfxState";
 
 function event(
@@ -14,64 +14,50 @@ function event(
   return {
     trigger,
     metadata,
-    childId: "reina",
+    childId: "lab-child",
     timestamp: Date.now(),
   };
 }
 
 describe("companion streak VFX state", () => {
   it("keeps non-Saiyan companions out of Kefla's streak aura", () => {
-    expect(shouldUseSaiyanVfx("matilda")).toBe(false);
-    expect(resolveSaiyanVfxLevel({ companionId: "matilda", correctStreak: 5 }))
-      .toBe("idle");
+    expect(canPowerUp("matilda")).toBe(false);
+    expect(streakPower({ companionId: "matilda", correctStreak: 5 }))
+      .toBe(0);
   });
 
   it("maps Kefla streaks into visible Saiyan aura levels", () => {
-    expect(resolveSaiyanVfxLevel({ companionId: "kefla", correctStreak: 0 }))
-      .toBe("idle");
-    expect(resolveSaiyanVfxLevel({ companionId: "kefla", correctStreak: 2 }))
-      .toBe("focused");
-    expect(resolveSaiyanVfxLevel({ companionId: "kefla", correctStreak: 3 }))
-      .toBe("powered_up");
-    expect(resolveSaiyanVfxLevel({ companionId: "kefla", correctStreak: 5 }))
-      .toBe("limit_break");
+    expect(streakPower({ companionId: "kefla", correctStreak: 0 }))
+      .toBe(0);
+    expect(streakPower({ companionId: "kefla", correctStreak: 2 }))
+      .toBe(0.52);
+    expect(streakPower({ companionId: "kefla", correctStreak: 3 }))
+      .toBe(0.78);
+    expect(streakPower({ companionId: "kefla", correctStreak: 5 }))
+      .toBe(1);
   });
 
   it("can derive the streak from companion event metadata", () => {
-    expect(resolveSaiyanVfxLevel({
+    expect(streakPower({
       companionId: "kefla",
       companionEvents: [event("correct_answer", { correctStreak: 5 })],
-    })).toBe("limit_break");
+    })).toBe(1);
   });
 
   it("drops the aura immediately after the newest event is a miss", () => {
-    expect(resolveSaiyanVfxLevel({
+    expect(streakPower({
       companionId: "kefla",
       correctStreak: 5,
       companionEvents: [
         event("correct_answer", { correctStreak: 5 }),
         event("wrong_answer"),
       ],
-    })).toBe("idle");
+    })).toBe(0);
   });
 
-  it("wires streak mode through the live VFX layer without animation or bone pose APIs", () => {
-    const companionLayerSource = readFileSync(
-      resolve(__dirname, "../components/CompanionLayer.tsx"),
-      "utf8",
-    );
-    const vfxStateSource = readFileSync(
-      resolve(__dirname, "../companion/companionVfxState.ts"),
-      "utf8",
-    );
-
-    expect(companionLayerSource).toContain("resolveSaiyanVfxLevel");
-    expect(companionLayerSource).toContain("correctStreak");
-    expect(companionLayerSource).toContain('new CompanionVfxLayer("yellow_power_aura")');
-    expect(vfxStateSource).not.toContain("playAnimation");
-    expect(vfxStateSource).not.toContain("createShowroomAnimateCommand");
-    expect(vfxStateSource).not.toContain("getNormalizedBoneNode");
-    expect(vfxStateSource).not.toContain("leftUpperArm");
-    expect(vfxStateSource).not.toContain("rightUpperArm");
+  it("is drawn by the one power-up effect, on the companion herself", () => {
+    const source = readFileSync(resolve(__dirname, "../components/CompanionLayer.tsx"), "utf8");
+    expect(source).toContain("setPower(streakPower(");
+    expect(source).toContain("powerUpRef.current?.setBody(vrm)");
   });
 });
