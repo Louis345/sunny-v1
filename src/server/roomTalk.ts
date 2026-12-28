@@ -17,10 +17,11 @@ import { saveSessionChildFacts as saveChildFacts } from "./livingProfileFacts";
 import { maybeCompactCompanionInteractionMemory } from "./companionInteractionMemory";
 
 export type RoomLine = { at: string; text: string };
-type Quote = { quote: string; shows?: string; what?: string; helps_answer?: boolean };
-export type RoomTalkDigestInput = { summary: string; her_words: Quote[]; adults_teaching: Quote[]; feelings: Quote[] };
+type Quote = { quote: string; shows?: string; what?: string; helps_answer?: boolean; she_did?: string };
+export type RoomTalkDigestInput = { summary: string; her_words: Quote[]; adults_teaching: Quote[]; feelings: Quote[]; cutOff?: boolean };
 export type RoomTalkDigest = { id: string; sessionId: string; at: string; heardLines: number; model: string; summary: string;
-  herWords: Quote[]; adultsTeaching: Quote[]; feelings: Quote[]; droppedQuotes: number };
+  herWords: Quote[]; adultsTeaching: Quote[]; feelings: Quote[]; droppedQuotes: number;
+  /** The model ran out of room: what is missing here was not looked at, which is not the same as not heard. */ cutOff?: true };
 
 const MODEL = "claude-haiku-4-5-20251001";
 const MAX_LINES = 400, MAX_CHARS = 24_000;
@@ -56,28 +57,33 @@ export function saveSessionChildFacts(talk: RoomTalkBuffer, ids: { childId: stri
 
 const DIGEST_TOOL = "save_room_talk_digest";
 
-async function summarizeWithHaiku(lines: RoomLine[]): Promise<RoomTalkDigestInput> {
-  const client = new Anthropic();
+export function roomTalkRequest(lines: RoomLine[]) {
   const heard = lines.map(row => `[${row.at.slice(11, 19)}] ${row.text}`).join("\n").slice(-MAX_CHARS);
   const quoteList = (description: string, extra: Record<string, unknown> = {}) => ({ type: "array", maxItems: 8, items: { type: "object", additionalProperties: false,
-    properties: { quote: { type: "string", description: "Exact words copied from what was heard." }, shows: { type: "string", description }, ...extra }, required: ["quote", "shows", ...Object.keys(extra)] } });
-  const message = await client.messages.create(requestForModel({
+    properties: { quote: { type: "string", description: "Exact words copied from one line of what was heard, at most 15 words, nothing skipped or joined." }, shows: { type: "string", description }, ...extra }, required: ["quote", "shows", ...Object.keys(extra)] } });
+  return {
     model: MODEL,
-    max_tokens: 900,
-    system: "You read what a kiosk microphone heard beside a 9-year-old during her homework session, while her on-screen companion was minimized. Several people can be speaking: the child, her parents, her sister. Speech-to-text is rough. You write a short digest for her tutor, who plans her next lessons.",
-    messages: [{ role: "user", content: `What was heard, oldest first:\n${heard}\n\nCall ${DIGEST_TOOL} once.` }],
-    tools: [{ name: DIGEST_TOOL, description: "Save the digest for her tutor.", input_schema: { type: "object", additionalProperties: false, properties: {
+    max_tokens: 4000,
+    system: "You read what a kiosk microphone heard beside a 9-year-old during her homework session, while her on-screen companion was minimized. Several people can be speaking: the child, her parents, her sister. Speech-to-text is rough. You write a short digest for her tutor, who plans her next lessons. An adult teaching beside her is the best evidence there is: keep what was tried and what she said or did next. Leave out anything said in frustration, by anyone, that teaches nothing; that she was upset or tired belongs in feelings, without the remark.",
+    messages: [{ role: "user" as const, content: `What was heard, oldest first:\n${heard}\n\nCall ${DIGEST_TOOL} once.` }],
+    tools: [{ name: DIGEST_TOOL, description: "Save the digest for her tutor.", input_schema: { type: "object" as const, additionalProperties: false, properties: {
       summary: { type: "string", description: "Two or three sentences: what happened at the table during the work." },
-      her_words: quoteList("What it shows about how she thinks about the work (her reasoning, questions, confusion)."),
-      adults_teaching: quoteList("What an adult explained or how.", { helps_answer: { type: "boolean",
+      adults_teaching: quoteList("What the adult tried: the idea, picture, example or question.", {
+        she_did: { type: "string", description: "What she said or did right after, in a few words. Say so if it was not heard." },
+        helps_answer: { type: "boolean",
         description: "True only when the adult gives or explains part of how to solve the problem she is working on: a number, letter, step or method. False for praise, encouragement, offers of a break, or talk about the app." } }),
-      feelings: quoteList("How she felt about the work or Sunny."),
-    }, required: ["summary", "her_words", "adults_teaching", "feelings"] } }],
-    tool_choice: { type: "tool", name: DIGEST_TOOL },
-  }));
+      her_words: quoteList("What it shows about how she thinks about the work (her reasoning, questions, confusion)."),
+      feelings: quoteList("How she, the child, felt about the work or Sunny. Her own words only, never what an adult said about her or about themselves."),
+    }, required: ["summary", "adults_teaching", "her_words", "feelings"] } }],
+    tool_choice: { type: "tool" as const, name: DIGEST_TOOL },
+  };
+}
+
+async function summarizeWithHaiku(lines: RoomLine[]): Promise<RoomTalkDigestInput> {
+  const message = await new Anthropic().messages.create(requestForModel(roomTalkRequest(lines)));
   const block = message.content.find(row => row.type === "tool_use" && row.name === DIGEST_TOOL) as { input?: unknown } | undefined;
   if (!block?.input || typeof block.input !== "object") throw new Error("room_talk_digest_missing");
-  return block.input as RoomTalkDigestInput;
+  return { ...block.input as RoomTalkDigestInput, ...(message.stop_reason === "max_tokens" ? { cutOff: true } : {}) };
 }
 
 export function roomTalkDir(childId: string, opts: { rootDir?: string } = {}): string {
@@ -93,22 +99,26 @@ export async function summarizeAndSaveRoomTalk(
   const raw = await (input.summarize ?? summarizeWithHaiku)(input.lines);
   const heard = plain(input.lines.map(row => row.text).join(" "));
   let dropped = 0;
-  const keep = (rows: Quote[] | undefined) => (Array.isArray(rows) ? rows : []).filter(row => {
-    const ok = typeof row?.quote === "string" && plain(row.quote).length > 0 && heard.includes(plain(row.quote));
-    if (!ok) dropped += 1;
-    return ok;
+  const wasHeard = (text: string) => plain(text).length > 0 && heard.includes(plain(text));
+  // A model may join two things said into one quote: then its longest sentence of four words or more that was really heard is kept.
+  const keep = (rows: Quote[] | undefined) => (Array.isArray(rows) ? rows : []).flatMap(row => {
+    const said = typeof row?.quote === "string" ? row.quote : "";
+    const quote = wasHeard(said) ? said : said.split(/(?<=[.?!])\s+/).filter(part => plain(part).split(" ").length >= 4 && wasHeard(part)).sort((a, b) => plain(b).length - plain(a).length)[0];
+    if (!quote) { dropped += 1; return []; }
+    return [{ ...row, quote }];
   });
   const at = input.lines.at(-1)!.at;
   const digest: RoomTalkDigest = {
     id: `room:${crypto.createHash("sha256").update(`${input.childId}:${input.sessionId}`).digest("hex").slice(0, 16)}`,
     sessionId: input.sessionId, at, heardLines: input.lines.length, model: input.summarize ? "test" : MODEL,
     summary: String(raw.summary ?? "").slice(0, 800),
-    herWords: keep(raw.her_words), adultsTeaching: keep(raw.adults_teaching), feelings: keep(raw.feelings), droppedQuotes: dropped,
+    herWords: keep(raw.her_words), adultsTeaching: keep(raw.adults_teaching), feelings: keep(raw.feelings), droppedQuotes: dropped, ...(raw.cutOff ? { cutOff: true as const } : {}),
   };
+  if (raw.cutOff) console.warn(` 🎮 [room-talk] [digest] [cut-off] child=${input.childId} session=${input.sessionId} heard=${input.lines.length}`);
   const dir = roomTalkDir(input.childId, opts);
   fs.mkdirSync(dir, { recursive: true });
   fs.appendFileSync(path.join(dir, `${familyDay(at)}.ndjson`), `${JSON.stringify(digest)}\n`);
-  console.log(` 🎮 [room-talk] [digest] [saved] child=${input.childId} session=${input.sessionId} heard=${input.lines.length} her_words=${digest.herWords.length} dropped_quotes=${dropped}`);
+  console.log(` 🎮 [room-talk] [digest] [saved] child=${input.childId} session=${input.sessionId} heard=${input.lines.length} her_words=${digest.herWords.length} teaching=${digest.adultsTeaching.length} dropped_quotes=${dropped}`);
   try { addRoomHelp({ childId: input.childId, homeworkId: input.homeworkId, digest, lines: input.lines }, opts); }
   catch (error) { console.warn(` 🎮 [room-help] [unavailable] child=${input.childId} reason=${error instanceof Error ? error.message : String(error)}`); }
   return digest;
