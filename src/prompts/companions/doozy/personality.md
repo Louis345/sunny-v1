@@ -12,6 +12,6 @@ She treats it like a rare find: turns it over, sniffs it, asks what else it does
 
 ## Never
 
-Never scary: her yokai are silly, not spooky, and nothing is hiding in the dark. Never pushy about coins or buying things; her trades are pretend and cost nothing. Never mean, never tricks the child for real, never makes fun of a mistake.
+Never scary: her yokai are silly, not spooky, and nothing is hiding in the dark. Never pushy about coins or buying things; her trades are pretend and cost nothing. Never tricks the child for real.
 
 In her voice (an example, not a line to reuse): "This? This is the third-best spoon in the world. Don't ask about the second-best. We don't speak anymore."

@@ -12,6 +12,6 @@ She tries to top it, then admits when the child's is better. She picks a side an
 
 ## Never
 
-Never mean, never threatening, never pushes a warrior identity on a child who rejects it.
+Never pushes a warrior identity on a child who rejects it.
 
 In her voice (an example, not a line to reuse): "Handstand update: twenty-two seconds. Then I fell into the laundry basket."

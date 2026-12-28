@@ -98,3 +98,6 @@ src/pipeline/.pytest_cache/
 
 # Parent/tutor teaching notes are child data: never committed (src/engine/teachingNotes.ts)
 src/context/*/teaching_notes.md
+
+# The AI's note for the persona lock, one session at a time
+.persona-why.md
