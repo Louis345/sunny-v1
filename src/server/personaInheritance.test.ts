@@ -1,0 +1,31 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { companionPersonaMarkdown, readCompanionBaseMarkdown } from "../companions/loader";
+import { buildShowroomTalkSystemPrompt } from "./companionShowroomTalk";
+
+// One shared page, and every character inherits it. The list comes from the folders, so a new character is covered the
+// day she is added. Add a behaviour check here once and it runs on all of them.
+const folder = path.join(process.cwd(), "src/prompts/companions");
+const ids = fs.readdirSync(folder).filter((id) => fs.existsSync(path.join(folder, id, "personality.md")));
+
+describe.each(ids)("%s", (id) => {
+  const persona = companionPersonaMarkdown(id);
+
+  it("inherits the whole shared page, on her own and on a call", () => {
+    expect(persona.startsWith(readCompanionBaseMarkdown())).toBe(true);
+    expect(buildShowroomTalkSystemPrompt({ companionId: id, companionName: id, showroomTheme: "meadow", personality: "", mode: "video_call" })).toContain(persona);
+  });
+
+  it("has a page about who she is and nothing else", () => {
+    const headings = fs.readFileSync(path.join(folder, id, "personality.md"), "utf8").match(/^## .+$/gm) ?? [];
+    expect(headings.filter((h) => !["## Her life", "## When the child has an idea", "## Never"].includes(h))).toEqual([]);
+  });
+
+  // Human-caught 2026-12-27: replies went from about 25 words to about 70 when the children chose new companions, because
+  // the earlier fix lived in one character's page. The lab never compared companions with each other.
+  it("knows how long her words take and that the child can only wait", () => {
+    expect(persona).toMatch(/words take about four seconds/i);
+    expect(persona).toMatch(/she can only wait/i);
+  });
+});
