@@ -17,6 +17,7 @@ import { readCanonicalCycles } from "./longitudinalLearning";
 import { hers, problemList, type Problem } from "./lookBack";
 import { askTutor, sitDown, type TutorDesk, type TutorSubject } from "./tutorMind";
 import { tutorSubject } from "./tutorSubjects";
+import { wordCalendar } from "./wordsDue";
 import { searchWeb, type Research } from "./webResearch";
 
 /**
@@ -173,7 +174,7 @@ export async function makeFixIt(input: FixItInput): Promise<Lesson | undefined> 
     const cycles = input.cycles ?? readCanonicalCycles(childId, input.rootDir);
     const seen = [...new Set([...cycles.filter(cycle => cycle.domain === subject).flatMap(cycle => cycle.nodes.flatMap(node => [...Object.values(node.evidenceContract?.itemContracts ?? {}).map(item => item.prompt), ...Object.values(node.evidenceContract?.spellingItems ?? {}).map(item => item.word)])),
       ...all.filter(row => row.subject === subject).flatMap(row => row.questions.map(question => question.word ?? question.ask))])];
-    const start = sitDown({ childId, tutor: input.tutor ?? tutorSubject(subject), model: MODEL, now, rootDir: input.rootDir, cycles, events, readOnly: input.draftOnly });
+    const start = sitDown({ childId, tutor: input.tutor ?? tutorSubject(subject), model: MODEL, now, rootDir: input.rootDir, cycles, events, readOnly: input.draftOnly, calendar: answers => wordCalendar(answers, subject, now) });
     console.log(` 🎮 [fix-it] [asked] ${who} problem="${problem.name}" attempt=${next.attempt} seen=${seen.length}`);
     let costUsd = 0;
     return await runWithUsageContext({ childId }, async () => {

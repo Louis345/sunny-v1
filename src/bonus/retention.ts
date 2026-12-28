@@ -2,6 +2,7 @@ import { RETENTION_CHECKPOINTS, type BlindCheckSkill, type CheckpointId, type Re
 import { runCheckpoint, taken, withLessonsSetAside, type BonusState, type CheckRecord } from "./bonusPhase";
 import { masteryPassed } from "./tutorDoor";
 import { reviewSchedule } from "../algorithms/spacedRepetition";
+import type { CalendarRow } from "../engine/tutorAudit";
 import { familyDay } from "../utils/familyCalendar";
 
 /**
@@ -86,6 +87,12 @@ function retentionChecks(state: BonusState): Array<{ at: number; checkpoint: Che
 export function retentionDue(state: BonusState, now: Date): { checkpoint: CheckpointId; skill: BlindCheckSkill } | null {
   const due = retentionChecks(state).find((row) => row.at <= now.getTime());
   return due ? { checkpoint: due.checkpoint, skill: due.skill } : null;
+}
+
+/** What her tutor sees on the calendar for the skills she passed (contract 89): the next review and the next full check. Code still gives both. */
+export function retentionCalendar(state: BonusState): CalendarRow[] {
+  return [...(state.retention ?? []).filter((row) => row.status === "reviewing").map((row) => ({ id: `review:${row.skill}`, what: `${row.skill.replace(/-/g, " ")}, passed ${familyDay(row.passedAt)}: a short review`, dueOn: familyDay(row.reviewDueAt) })),
+    ...retentionChecks(state).map((row) => ({ id: `check:${row.checkpoint}:${row.skill}`, what: `${row.skill.replace(/-/g, " ")}: a full check, given by code`, dueOn: familyDay(new Date(row.at)) }))];
 }
 
 export function nextRetentionAt(state: BonusState, now: Date): number | null {

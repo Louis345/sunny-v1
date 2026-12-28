@@ -18,6 +18,7 @@ import { plannerToolDefinitions, toolFor, type PlannerTool, type ToolOutcome } f
 import { assertPlannerResponseComplete, requestPlannerMessage } from "./plannerTransport";
 import { answersByQuestion, everyAnswer, queryRecordTool, type RecordAnswer } from "./recordQuery";
 import { noticedForTeachers } from "./sessionLook";
+import { auditDesk, type CalendarRow } from "./tutorAudit";
 
 /**
  * Contract 87 (owner, 2026-12-27): the one mind every tutor has. Who she is, the file she starts with, looking anything up,
@@ -96,12 +97,12 @@ const WHO = "You have taught for many years. You see many children, so you never
 const NOTES = "query_record opens her whole record. note_problems keeps the list of what she does not understand yet, shared by all her tutors, for the next time one of you sits down with her. Both are there if you want them. Only she can close a problem: right on her own on new questions, after a lesson, on a later day and a week later. Code marks that, and opens it again when the mistake comes back.";
 
 /** Her notes as text, the Planner's own lookup, and the pen. */
-export type TutorDesk = { childId: string; text: () => string; look: PlannerTool<null>; note: PlannerTool<null> };
+export type TutorDesk = { childId: string; text: () => string; look: PlannerTool<null>; note: PlannerTool<null>; /** Contract 89: her marks on what was taught. */ audit: PlannerTool<null> };
 type ChildFile = { demographics?: { grade?: unknown } | null; childVoice?: { aboutHer?: string | null; favorites?: readonly string[] }; teachingNotes?: readonly { date: string; text: string }[] };
 /** The file every tutor starts with. Each part that cannot be read is empty and logged; without a desk she is asked once, as before. */
 export type StartFile = { grade?: unknown; aboutHer: string; familyNotes: string[]; /** Every answer in her subject, a line a question. */ answers: string[]; noticed: string; patterns: string; desk?: TutorDesk };
 
-export function sitDown(input: { childId: string; tutor: TutorSubject; model: string; now: Date; rootDir?: string; cycles?: readonly LearningCycleRecordV2[]; events?: readonly ChartEvent[]; child?: () => ChildFile; /** A draft for a parent to read: nothing is written in her chart. */ readOnly?: boolean }): StartFile {
+export function sitDown(input: { childId: string; tutor: TutorSubject; model: string; now: Date; rootDir?: string; cycles?: readonly LearningCycleRecordV2[]; events?: readonly ChartEvent[]; child?: () => ChildFile; /** What the spacing engine says is due in this subject. */ calendar?: (answers: readonly RecordAnswer[]) => readonly CalendarRow[]; /** A draft for a parent to read: nothing is written in her chart. */ readOnly?: boolean }): StartFile {
   const { childId, tutor, now } = input, who = `child=${childId} subject=${tutor.subject}`;
   const part = <T>(what: string, read: () => T, otherwise: T): T => { try { return read(); } catch (error) { console.error(` 🎮 [tutor-mind] [${what}] [unavailable] ${who} reason=${reasonOf(error)}`); return otherwise; } };
   const chart = () => withLedgerChart(childId, "tutor-mind", exportEvents);
@@ -111,11 +112,12 @@ export function sitDown(input: { childId: string; tutor: TutorSubject; model: st
     if (!events || !cycles || !answers) return undefined;
     const mine: Desk = { childId, tutor, model: input.model, now, answers };
     if (!input.readOnly) reopen(mine, events);
-    return { childId, look: queryRecordTool<null>(childId, events.at(-1)?.sequence ?? 0, { cycles: () => cycles, now }),
+    const auditor = auditDesk({ ...mine, subject: tutor.subject, cycles, events, calendar: input.calendar?.(answers) });
+    return { childId, audit: auditor.tool, look: queryRecordTool<null>(childId, events.at(-1)?.sequence ?? 0, { cycles: () => cycles, now }),
       note: toolFor<null>()({ name: "note_problems", description: "The list of open problems her tutors keep: add one, say one better, or add answers to one. Nothing can be taken off it here. It answers which were kept and which had no mistake of hers behind them.", schema: NOTE, run: (_state, said) => input.readOnly ? { ok: false, error: "nothing is saved for a draft; go on without it" } : note(mine, said.problems) }),
       text: () => { const all = problemList(chart() ?? events), open = all.filter(row => !row.fixedOn);
         console.log(` 🎮 [tutor-mind] [problems] [read] ${who} open=${open.length} closed=${all.length - open.length} came_back=${open.filter(row => row.cameBack).length}`);
-        return [WHO, NOTES, ...(tutor.answersAre ? [`In her record: ${tutor.answersAre}`] : []), "", open.length ? "Her open problems, all of them. These are notes: where they and her record disagree, the record is right." : "Her list of open problems is empty.", ...open.map(openLine)].join("\n"); } };
+        return [WHO, NOTES, ...(tutor.answersAre ? [`In her record: ${tutor.answersAre}`] : []), "", open.length ? "Her open problems, all of them. These are notes: where they and her record disagree, the record is right." : "Her list of open problems is empty.", ...open.map(openLine), "", auditor.text(chart() ?? events)].join("\n"); } };
   }, undefined);
   const lines = answersByQuestion(answers ?? [], tutor.subject);
   console.log(` 🎮 [tutor-mind] [file] [made] ${who} questions=${lines.length} chars=${lines.join("").length} desk=${Boolean(desk)}`);
@@ -167,7 +169,7 @@ async function lookThenDeliver(desk: TutorDesk, { question, deliver }: Ask, send
   const kept = () => messages.map((row, i) => i && i < messages.length - 1 ? row : { ...row, content: (row.content as Blocks).map((block, at, all) => at < all.length - 1 ? block : { ...block, cache_control: { type: "ephemeral" } }) as Blocks });
   let calls = 0, failed = 0, closing = 0;
   for (let turn = 1; turn <= LOOKS.calls + 2; turn++) {
-    const open = closing === 0 ? [desk.look, desk.note] : closing === 1 ? [desk.note] : [];
+    const open = closing === 0 ? [desk.look, desk.note, desk.audit] : closing === 1 ? [desk.note, desk.audit] : [];
     const { message, answer } = await send(kept(), [...plannerToolDefinitions(open), ...deliver]);
     const results = message.content.flatMap((use): Blocks => {
       if (use.type !== "tool_use" || deliver.some(tool => tool.name === use.name)) return [];

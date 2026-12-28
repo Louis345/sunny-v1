@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeSM2, freshTrack, reviewSchedule, SM2_DEFAULTS } from "../algorithms/spacedRepetition";
-import { wordsDue } from "./practiceDoor";
+import { wordsDue } from "../engine/wordsDue";
 import { reviewDue, settleReview, startRetention } from "./retention";
 import type { BonusState } from "./bonusPhase";
 

@@ -49,6 +49,7 @@ const samples: Record<FactType, Record<string, unknown>> = {
     'session_look.failed': { sessionId: 's', reason: 'provider down' },
     'pattern_look.recorded': { on: '2026-12-10', model: 'lab', costUsd: 0.4, answers: 3, from: '2026-10-02', ideas: [{ ideaId: 'i', kind: 'not_yet', idea: 'i', because: 'b', others: '', subjects: ['glyphs'], sure: 'guess', would_also: [{ asked: 'q', would_write: 'w' }], test: 't', change: 'c',
         answers: [{ id: 'a1', on: '2026-10-02', subject: 'glyphs', asked: 'q', wrote: 'w', mark: 'wrong' }] }], earlier: [{ ideaId: 'j', verdict: 'held', because: 'b', answers: ['a3'] }], forParent: 'p', couldNotTell: '' },
+    'tutor.audited': { auditId: 'a', subject: 'any subject', model: 'lab', rows: [{ id: 'hw/n', mark: 'repair', choice: null, why: 'w', change: 'c', answers: [{ id: 'a1', on: '2026-10-02', asked: 'q', wrote: 'w', right: false }] }] },
     'pattern_look.failed': { on: '2026-12-10', reason: 'provider down' },
     'fix_it.not_made': { subject: 'any subject', problemId: 'p1', on: '2026-12-20', outcome: 'failed', reason: 'provider down' },
     'look_back.recorded': { homeworkId: 'hw', subject: 'any subject', from: '2026-10-20', to: '2026-12-20', answers: 40, wrong: 9, model: 'lab', problems: [{ problemId: 'any subject:hw:1', name: 'two letters swapped', seemsTo: 'picks the other one', fault: 'child', answers: [{ id: 'o1', on: '2026-12-01', asked: 'cabin', wrote: 'cadin' }] }] },

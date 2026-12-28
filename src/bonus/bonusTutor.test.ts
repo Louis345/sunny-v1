@@ -324,7 +324,7 @@ describe("the tutor's desk", () => {
       return { on: () => {}, finalMessage: async () => ({ id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content }) };
     } } }) as never;
     const tool = (name: string) => ({ name, description: "d", schema: z.object({ sql: z.string() }), run: () => ({ ok: true, result: { rows: ["LOOKED UP"] } }) });
-    const desk = { childId: "lab", text: () => "HER NOTES", look: tool("query_record"), note: tool("note_problems") } as never;
+    const desk = { childId: "lab", text: () => "HER NOTES", look: tool("query_record"), note: tool("note_problems"), audit: tool("audit_teaching") } as never;
     const pick = await runSkillPick({ client: client({ type: "tool_use", id: "d", name: "pick_skills", input: { taughtSkill: "elapsed-time", why: "w" } }), chart: {}, menu: ["elapsed-time"], desk });
     const page = await runTutor({ client: client({ type: "tool_use", id: "d", name: "deliver_bonus", input: { bet: { plan: "p", why: "w", expectedScore: 7 }, lessonHtml: "<html></html>" } }), skill: "division-facts", folder: tutorFolder({ chart: {}, skill: "division-facts", day0: null, ownHistory: [] }), firstBonus: false, desk });
     expect(pick.taught).toBe("elapsed-time"); expect(page.lessonHtml).toBe("<html></html>"); expect(sent).toHaveLength(4);

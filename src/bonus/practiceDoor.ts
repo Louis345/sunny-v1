@@ -1,6 +1,6 @@
 import type { ChartEvent } from "../chart/eventTypes";
 import { nextStop, treatments, type CheckSet } from "../engine/fixItRecord";
-import { reviewSchedule } from "../algorithms/spacedRepetition";
+import { key, missedWords, wordsDue, type Tried } from "../engine/wordsDue";
 import { familyDay } from "../utils/familyCalendar";
 import { BAR_RIGHT } from "./bonusPhase";
 import { doorStars, type DoorStars, type Earned } from "./doorStars";
@@ -12,40 +12,11 @@ import { doorStars, type DoorStars, type Earned } from "./doorStars";
  */
 export const DOOR_SUBJECTS = ["spelling"] as const;
 export type DoorSubject = (typeof DOOR_SUBJECTS)[number];
-export type Tried = { word: string; at: string; correct: boolean; /** Nobody helped her. */ alone: boolean };
 type Row = Record<string, unknown>;
 export type OpenVisit = { id: string; kind: "words" | "challenge"; words: string[]; on: string };
 export type Visit = { id: string; kind: "lesson"; lessonId: string; set: CheckSet } | { id: string; kind: "words" | "challenge"; words: string[] };
 
 const WORDS_A_VISIT = BAR_RIGHT, CHALLENGE_WORDS = 10;
-/** Said alone, these cannot be told from another word, so a right spelling could be marked wrong. */
-const SOUNDS_ALIKE = new Set(("know no knew new night knight right write rode road rowed read red reed son sun sea see their there theyre to too two for four fore wait weight way weigh week weak whole hole "
-  + "would wood wear where ware our hour one won ate eight blue blew by buy bye hear here meet meat piece peace plain plane tail tale made maid mail male pail pale pair pear pare rain reign rein sail sale "
-  + "some sum steal steel threw through toe tow waist waste which witch wring ring wrap rap not knot nose knows flour flower cent sent scent dear deer be bee fair fare hair hare break brake great grate groan grown "
-  + "heal heel hole in inn its led lead loan lone main mane miner minor pause paws principal principle role roll root route seam seem sew so sow stair stare gnu lamb lam climb clime").split(" "));
-
-const key = (word: string) => word.normalize("NFC").trim().toLowerCase();
-
-/** Each word she ever missed: how many later days she has got it right alone, and when it is asked again. */
-function missedWords(rows: readonly Tried[]) {
-  const byWord = new Map<string, Tried[]>();
-  for (const row of [...rows].sort((a, b) => a.at.localeCompare(b.at))) byWord.set(key(row.word), [...(byWord.get(key(row.word)) ?? []), row]);
-  return [...byWord].flatMap(([id, all]) => {
-    const missed = all.map((row) => row.correct).lastIndexOf(false);
-    if (missed < 0 || SOUNDS_ALIKE.has(id.replace(/[^\p{L}]/gu, "")) || !/^\p{L}{2,24}$/u.test(id)) return [];
-    const from = familyDay(all[missed]!.at), days = [...new Set(all.slice(missed + 1).filter((row) => row.alone).map((row) => familyDay(row.at)))].filter((day) => day > from);
-    const { dueOn } = reviewSchedule(all.filter((row) => row.alone || !row.correct).map((row) => ({ day: familyDay(row.at), correct: row.correct })));
-    return [{ word: all.at(-1)!.word.trim(), days: days.length, last: familyDay(all.at(-1)!.at), ...(dueOn ? { dueOn } : {}) }];
-  });
-}
-
-/** What is due today, still wrong first and then the longest overdue; and what she still had right after a long wait. */
-export function wordsDue(rows: readonly Tried[], today: string): { due: { word: string; dueOn: string }[]; kept: string[]; nextOn?: string } {
-  const all = missedWords(rows), open = all.flatMap((row) => row.dueOn ? [{ ...row, dueOn: row.dueOn }] : []);
-  return { due: open.filter((row) => row.dueOn <= today).sort((a, b) => Math.sign(a.days) - Math.sign(b.days) || a.dueOn.localeCompare(b.dueOn)).map(({ word, dueOn }) => ({ word, dueOn })),
-    kept: all.filter((row) => !row.dueOn).map((row) => row.word), nextOn: open.map((row) => row.dueOn).filter((day) => day > today).sort()[0] };
-}
-
 /** Words for the challenge, none she met today: those she got right on a later day first, the longest ago first. */
 export const challengeWords = (rows: readonly Tried[], today: string): string[] => missedWords(rows).filter((row) => row.last < today)
   .sort((a, b) => Math.sign(b.days) - Math.sign(a.days) || a.last.localeCompare(b.last)).slice(0, CHALLENGE_WORDS).map((row) => row.word);

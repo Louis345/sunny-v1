@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChartEvent } from "../chart/eventTypes";
-import { challengeWords, doorMeter, nextVisit, wordsDue, type Tried } from "./practiceDoor";
+import { challengeWords, doorMeter, nextVisit } from "./practiceDoor";
+import { wordsDue, type Tried } from "../engine/wordsDue";
 import { doorPrize, nextPrize, prizeLocked, type BonusState } from "./bonusPhase";
 
 /** The spelling tutor door (contract 85): what she missed comes back a day, a week and a month later. Words are invented. */

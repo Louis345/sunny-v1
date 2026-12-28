@@ -14,7 +14,8 @@ import { appendBonusEvent, bonusDir, readBonusEvents, readBonusState, writeBonus
 import { CLASSROOM_BROKEN_PAGE, classroomPage } from "./classroomLesson";
 import { leftRow, MAX_PLACE, pageWithPlace, readPlace, writePlace } from "./lessonWatch";
 import { tomorrow } from "./doorStars";
-import { DOOR_SUBJECTS, doorMeter, nextVisit, wordsDue, type DoorSubject, type OpenVisit, type Tried, type Visit } from "./practiceDoor";
+import { wordsDue, type Tried } from "../engine/wordsDue";
+import { DOOR_SUBJECTS, doorMeter, nextVisit, type DoorSubject, type OpenVisit, type Visit } from "./practiceDoor";
 
 /**
  * A subject's own tutor door at the kiosk (contract 85). Every visit is one Classroom page, so the lesson, the words that

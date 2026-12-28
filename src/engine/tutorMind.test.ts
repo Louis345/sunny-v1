@@ -139,12 +139,12 @@ describe("she looks things up before she delivers", () => {
   const deliver = use("deliver", { ok: 1 }), tool = { name: "deliver", description: "d", input_schema: { type: "object" as const, properties: {} } };
   const run = vi.fn((): unknown => ({ ok: true, result: { rows: ["zib"] } })), noted = vi.fn(() => ({ ok: true, result: {} }));
   beforeEach(() => { run.mockReset(); run.mockImplementation(() => ({ ok: true, result: { rows: ["zib"] } })); noted.mockClear(); });
-  const desk = { childId: "lab", text: () => "HER NOTES", look: { name: "query_record", description: "d", schema: z.object({ sql: z.string() }), run }, note: { name: "note_problems", description: "d", schema: z.object({ problems: z.array(z.string()) }), run: noted } } as never;
+  const desk = { childId: "lab", text: () => "HER NOTES", look: { name: "query_record", description: "d", schema: z.object({ sql: z.string() }), run }, note: { name: "note_problems", description: "d", schema: z.object({ problems: z.array(z.string()) }), run: noted }, audit: { name: "audit_teaching", description: "d", schema: z.object({}), run: noted } } as never;
   const ask = (turns: (unknown[] | Error)[], tokens?: number) => askTutor({ client: client(turns, tokens), model: "claude-opus-5-5", question: "Teach her.", deliver: [tool], maxTokens: 1000, stallMs: 1000, desk, missing: "nothing_delivered" });
 
   it("can deliver at once: looking is hers to choose", async () => {
     expect((await ask([[deliver]])).answer).toEqual({ name: "deliver", input: { ok: 1 } });
-    expect(sent).toHaveLength(1); expect(names(sent[0]!)).toEqual(["query_record", "note_problems", "deliver"]);
+    expect(sent).toHaveLength(1); expect(names(sent[0]!)).toEqual(["query_record", "note_problems", "audit_teaching", "deliver"]);
     expect((sent[0] as unknown as { tool_choice: unknown }).tool_choice).toEqual({ type: "auto" });
     expect(JSON.stringify(sent[0]!.messages)).toContain("HER NOTES"); expect(run).not.toHaveBeenCalled();
   });
@@ -160,7 +160,7 @@ describe("she looks things up before she delivers", () => {
   });
   it("stops at the count, also inside one turn, and still delivers with what she has", async () => {
     await ask([...Array.from({ length: LOOKS.calls }, () => [look()]), [deliver]]);
-    expect(run).toHaveBeenCalledTimes(LOOKS.calls); expect(names(sent.at(-1)!)).toEqual(["note_problems", "deliver"]);
+    expect(run).toHaveBeenCalledTimes(LOOKS.calls); expect(names(sent.at(-1)!)).toEqual(["note_problems", "audit_teaching", "deliver"]);
     run.mockClear(); await ask([Array.from({ length: LOOKS.calls + 9 }, (_, i) => look(`t${i}`)), [deliver]]);
     expect(run).toHaveBeenCalledTimes(LOOKS.calls);
   });

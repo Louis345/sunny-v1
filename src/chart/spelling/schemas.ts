@@ -173,6 +173,10 @@ export const schemas = {
         readAloud: z.number().int().min(0).optional() }),
     'tutor.practice_answer': z.strictObject({ runId: text, setId: text, itemId: text, skill: text, reviewId: text.nullable(), transfer: text.nullable(),
         prompt: z.string().max(4096).nullable(), response: z.string().max(4096).nullable(), correct: z.boolean() }),
+    // Contract 89 (owner 2026-12-27): a tutor's marks on what school and Sunny taught, each resting on answers given alone on a
+    // later day, and what she chose to look at now or later. `watch` may rest on none.
+    'tutor.audited': z.strictObject({ auditId: text, subject: text, model: text, rows: z.array(z.strictObject({ id: text, mark: z.enum(['reuse', 'repair', 'enhance', 'retire', 'watch']).nullable(), choice: z.enum(['now', 'later', 'not needed']).nullable(),
+        why: text, change: z.string(), answers: z.array(z.strictObject({ id: text, on: date, asked: text, wrote: text, right: z.boolean() })) })).min(1) }),
     // LOOKBACK-01 (owner 2026-12-23): one AI look back over two months of one subject. The names are its reading; the answers
     // each problem points at are hers, and every count is code's. The same row for every subject.
     // Contract 87: `by` marks a row that is not a homework's look: a tutor's note on the same list, or code saying a mistake came back.
@@ -231,7 +235,7 @@ export const actors: Record<FactType, readonly string[]> = {
     'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner', 'parent'], 'game.played': ['system'],
     'board.seen': ['system'],
     'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'], 'companion.assigned': ['system'], 'companion.face_off': ['system'], 'companion.face_off_granted': ['system'],
-    'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'], 'look_back.recorded': ['planner'], 'fix_it.made': ['planner'], 'fix_it.not_made': ['planner'], 'fix_it.answered': ['system'], 'session_look.recorded': ['planner'], 'session_look.failed': ['planner'], 'pattern_look.recorded': ['planner'], 'pattern_look.failed': ['planner'],
+    'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'], 'tutor.audited': ['planner'], 'look_back.recorded': ['planner'], 'fix_it.made': ['planner'], 'fix_it.not_made': ['planner'], 'fix_it.answered': ['system'], 'session_look.recorded': ['planner'], 'session_look.failed': ['planner'], 'pattern_look.recorded': ['planner'], 'pattern_look.failed': ['planner'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -341,6 +345,7 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'tutor.skills_picked': key = [p.runId, p.taught, p.control]; break;
         case 'tutor.check_taken': key = [p.skill, p.checkpoint]; break;
         case 'tutor.practice_answer': key = [p.setId, p.itemId]; break;
+        case 'tutor.audited': key = p.auditId; break;
         case 'look_back.recorded': key = [p.subject, p.homeworkId]; break;
         case 'fix_it.made': key = p.lessonId; break;
         case 'fix_it.answered': key = [p.lessonId, p.questionId]; break;

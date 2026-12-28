@@ -12,7 +12,7 @@ import { proofVerdict } from "./classroomProof";
 import { answerLessonCheck, CLASSROOM_BROKEN_PAGE, classroomDue, classroomPage, interventionBroken, interventionFacts, interventionFinished, lessonCheckOpen, lessonVersion, MAX_LESSON_VERSIONS, proofRow, reworkDue, startIntervention, withLessonCheck, withTestAfter } from "./classroomLesson";
 import { mathStars, answerSet, openSet, practiceOpen, prizeMeter, setView, testWait } from "./practiceLoop";
 import { lightOff } from "./doorStars";
-import { settleRetentionCheck } from "./retention";
+import { settleRetentionCheck, retentionCalendar } from "./retention";
 import { raiseParentAlert } from "../engine/sunnyHealth";
 import { nextPrize, PRIZES, type PrizeId, prizeLocked, rescueDue, setLightsBar, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, lessonPath, readBonusEvents, readBonusState, readClassroomScript, writeBonusState, writeClassroomScript, writeLesson } from "./bonusStore";
@@ -170,7 +170,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
   }
 
   /** The file this door's tutor starts with, from the mind every tutor shares (contract 87). */
-  const herFile = (childId: string, chart: Record<string, unknown>) => sitDown({ childId, tutor: tutorSubject("math"), model: TUTOR_MODEL, now: deps.now(), rootDir: root ? path.resolve(root, "..", "..") : undefined, child: () => chart });
+  const herFile = (childId: string, chart: Record<string, unknown>) => sitDown({ childId, tutor: tutorSubject("math"), model: TUTOR_MODEL, now: deps.now(), rootDir: root ? path.resolve(root, "..", "..") : undefined, child: () => chart, calendar: () => retentionCalendar(readBonusState(childId, root)) });
 
   async function build(childId: string): Promise<void> {
     const state = readBonusState(childId, root);

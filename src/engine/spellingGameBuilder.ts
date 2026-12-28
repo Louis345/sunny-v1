@@ -74,7 +74,7 @@ function childFacts(cycle: LearningCycleRecordV2, rootDir: string) {
   const chart = getChildChart(cycle.childId, { rootDir });
   // Each game she played with its track record and her tutor's keep / fix / retire note (2026-11-10).
   const played = gameTrackRecord(cycle, { rootDir }).map(row => ({ stop: row.title, game: row.game, answers: row.answers, correct: row.right,
-    minutesToFirstAnswer: row.minutesToFirstAnswer, ...(row.tutorNote ? { tutorNote: row.tutorNote } : {}) }));
+    minutesToFirstAnswer: row.minutesToFirstAnswer, ...(row.tutorNote ? { tutorNote: row.tutorNote } : {}), ...(row.outsideTutor ? { outsideTutor: row.outsideTutor } : {}) }));
   // Her latest wrong answers on this homework, as she gave them: the bench games that worked aimed at exactly these (2026-12-07).
   const missesThisHomework = cycle.observations.filter(row => row.result?.correct === false && typeof row.childResponse === "string")
     .slice(-15).map(row => ({ item: row.prompt?.slice(0, 200) || row.itemId, sheGave: row.childResponse!.slice(0, 80) }));
