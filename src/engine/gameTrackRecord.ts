@@ -3,7 +3,7 @@ import path from "node:path";
 import { resolveChildContextDir } from "../utils/contextRoot";
 import type { LearningCycleRecordV2, LearningCycleRepositoryOptions } from "./learningCycleRepository";
 import { observationNode } from "./observationNode";
-import { auditMarksOf, markLine } from "./tutorAudit";
+import { auditMarksOf, markLine } from "./auditMarks";
 
 /** What can happen to a game next: one list for every game (owner, 2026-12-07). new: a game she has never seen; reuse: the same game with new content behind it; repair: one named problem fixed; enhance: one named
  * improvement; retire: off her shelf; watch: too little to tell. The Planner picks from her evidence. */

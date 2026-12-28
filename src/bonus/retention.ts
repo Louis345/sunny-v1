@@ -2,7 +2,7 @@ import { RETENTION_CHECKPOINTS, type BlindCheckSkill, type CheckpointId, type Re
 import { runCheckpoint, taken, withLessonsSetAside, type BonusState, type CheckRecord } from "./bonusPhase";
 import { masteryPassed } from "./tutorDoor";
 import { reviewSchedule } from "../algorithms/spacedRepetition";
-import type { CalendarRow } from "../engine/tutorAudit";
+import type { CalendarRow } from "../engine/auditMarks";
 import { familyDay } from "../utils/familyCalendar";
 
 /**

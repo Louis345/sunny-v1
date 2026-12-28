@@ -7,7 +7,7 @@ import { recordFact } from "../chart/spelling/record";
 import type { Payloads } from "../chart/spelling/schemas";
 import { familyDay } from "../utils/familyCalendar";
 import { treatments } from "./fixItRecord";
-import type { GameVerdict } from "./gameTrackRecord";
+import { auditMarks, audits, markLine, type CalendarRow } from "./auditMarks";
 import type { LearningCycleRecordV2 } from "./learningCycleRepository";
 import { observationNode } from "./observationNode";
 import { toolFor, type PlannerTool, type ToolOutcome } from "./plannerToolLoop";
@@ -18,10 +18,8 @@ import type { RecordAnswer } from "./recordQuery";
  * whether school is working. Code lists what school and Sunny taught and what the spacing calendar says is due; she decides
  * what to look at, and marks what stuck. A mark must point at answers the child gave alone, on a later day. No subject is named here.
  */
-export type CalendarRow = { id: string; what: string; dueOn: string };
 type Taught = { id: string; kind: "school" | "game" | "lesson" | "tutor's door"; title: string; /** The homework it was on. */ from?: string; lastOn: string; alone: { right: number; total: number }; asked: Set<string> };
 type Audited = Payloads["tutor.audited"]["rows"][number];
-export type AuditMark = { mark: GameVerdict; why: string; change: string; on: string; right: number; total: number };
 const MARKS = ["reuse", "repair", "enhance", "retire", "watch"] as const, CHOICES = ["now", "later", "not needed"] as const;
 /** Shown on her list at most, the newest; every one can still be marked. A starting choice. */
 const SHOWN = 40, DUE_SHOWN = 12, ASKED_SHOWN = 3;
@@ -50,15 +48,6 @@ function taughtTo(cycles: readonly LearningCycleRecordV2[], events: readonly Cha
     if (day && skill !== subject) found.push({ id: `door:${skill}`, kind: "tutor's door", title: skill.replace(/-/g, " "), lastOn: day, alone: { right: 0, total: 0 }, asked: new Set(rows.map(row => row.asked)) }); }
   return found.sort((a, b) => b.lastOn.localeCompare(a.lastOn) || Number(Boolean(a.from)) - Number(Boolean(b.from)));
 }
-
-const audits = (events: readonly ChartEvent[]) => events.filter(event => event.type === "tutor.audited").flatMap(event => (event.payload as Payloads["tutor.audited"]).rows.map(row => ({ on: familyDay(event.occurred_at), row })));
-/** Her newest mark on each thing taught. */
-export function auditMarks(events: readonly ChartEvent[]): Map<string, AuditMark> {
-  return new Map(audits(events).flatMap(({ on, row }) => row.mark ? [[row.id, { mark: row.mark, why: row.why, change: row.change, on, right: row.answers.filter(answer => answer.right).length, total: row.answers.length }] as const] : []));
-}
-export const markLine = (row: AuditMark) => `${row.mark}: ${row.why}${row.change ? ` Change: ${row.change}` : ""} (${row.total ? `later, alone: ${row.right} of ${row.total} right` : "no later answers yet"}; ${row.on})`;
-/** The outside tutor's marks for whoever builds her next game. Empty when her chart cannot be read. */
-export const auditMarksOf = (childId: string): Map<string, AuditMark> => auditMarks(withLedgerChart(childId, "tutor-audit-read", exportEvents) ?? []);
 
 const AUDIT = z.object({ rows: z.array(z.object({
   id: z.string().describe("Its id on the list."),

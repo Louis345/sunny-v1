@@ -18,7 +18,8 @@ import { plannerToolDefinitions, toolFor, type PlannerTool, type ToolOutcome } f
 import { assertPlannerResponseComplete, requestPlannerMessage } from "./plannerTransport";
 import { answersByQuestion, everyAnswer, queryRecordTool, type RecordAnswer } from "./recordQuery";
 import { noticedForTeachers } from "./sessionLook";
-import { auditDesk, type CalendarRow } from "./tutorAudit";
+import type { CalendarRow } from "./auditMarks";
+import { auditDesk } from "./tutorAudit";
 
 /**
  * Contract 87 (owner, 2026-12-27): the one mind every tutor has. Who she is, the file she starts with, looking anything up,

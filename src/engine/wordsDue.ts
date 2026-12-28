@@ -1,7 +1,7 @@
 import { reviewSchedule } from "../algorithms/spacedRepetition";
 import { familyDay } from "../utils/familyCalendar";
 import type { RecordAnswer } from "./recordQuery";
-import type { CalendarRow } from "./tutorAudit";
+import type { CalendarRow } from "./auditMarks";
 
 /** Words she once missed and when each is asked again (contract 85's one spacing engine), for her door and for her tutor's list. Pure. */
 export type Tried = { word: string; at: string; correct: boolean; /** Nobody helped her. */ alone: boolean };

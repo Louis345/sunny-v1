@@ -7,7 +7,7 @@ import { exportEvents } from "../chart/exportEvents";
 import { recordFact } from "../chart/spelling/record";
 import { gameTrackRecord } from "./gameTrackRecord";
 import type { LearningCycleRecordV2 } from "./learningCycleRepository";
-import { auditMarks, type CalendarRow } from "./tutorAudit";
+import { auditMarks, type CalendarRow } from "./auditMarks";
 import { sitDown } from "./tutorMind";
 import { wordCalendar } from "./wordsDue";
 
