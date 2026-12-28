@@ -102,9 +102,9 @@ export function FaceOffPage() {
         <>
           <NeonPickerStage action="battle" entries={challengers.map((companion) => ({ id: companion.id, name: companion.name, vrmUrl: companion.body, wearing: companion.wearing }))} selectedIndex={index} onSelect={setIndex}
             onCall={() => { const picked = challengers[index]; if (picked) hold(picked); }} paused={false} />
-          <BoardHomeButton url={boardUrl} />
         </>
       )}
+      {phase !== "arena" && <BoardHomeButton url={boardUrl} />}
       <div ref={arenaHost} style={{ position: "absolute", inset: 0, display: phase === "arena" ? "block" : "none" }} />
     </div>
   );

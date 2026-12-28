@@ -7,7 +7,7 @@ import { HomeworkSessionRecovery } from "../components/HomeworkSessionRecovery";
 describe("homework connection recovery", () => {
   it("shows a clear recovery action instead of a dead homework board", () => {
     const onRetry = vi.fn();
-    render(<HomeworkSessionRecovery error="Connection lost after three reconnect attempts" onRetry={onRetry} />);
+    render(<HomeworkSessionRecovery error="Connection lost after three reconnect attempts" onSwitchChild={vi.fn()} onRetry={onRetry} />);
 
     expect(screen.getByRole("heading", { name: /sunny lost the connection/i })).toBeVisible();
     expect(screen.getByText(/your work is safe/i)).toBeVisible();
@@ -18,7 +18,7 @@ describe("homework connection recovery", () => {
   it("asks for a grown-up and offers no retry when the server refused the session", () => {
     const onRetry = vi.fn();
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    render(<HomeworkSessionRecovery error="That assignment is no longer ready." needsGrownUp onRetry={onRetry} />);
+    render(<HomeworkSessionRecovery error="That assignment is no longer ready." needsGrownUp onSwitchChild={vi.fn()} onRetry={onRetry} />);
 
     expect(screen.getByRole("heading", { name: /get a grown-up/i })).toBeVisible();
     expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();

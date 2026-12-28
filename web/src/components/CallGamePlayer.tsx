@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { MessageCircle, Mic, MicOff } from "lucide-react";
+import { WayBack } from "./WayBack";
 import type { CallHearingState } from "../utils/callHearing";
 import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
 
@@ -107,11 +108,15 @@ export function CallGamePlayer({ game, childId, childName, companionName, talkPh
   }, []);
   const round = (on: boolean, colour: string) => ({ width: 48, height: 48, borderRadius: 24, border: 0, display: "grid", placeItems: "center", cursor: "pointer",
     background: on ? colour : "rgba(255,255,255,0.92)", color: on ? "#fff" : "#27214a" } as const);
+  // A game that covers the screen holds it in its own bar, so no board is covered; beside the call it stands in the same corner as on every screen.
+  const wayBack = <WayBack docked={game.fullScreen === true} zIndex={120} label={backLabel} onBack={() => { record.current("left"); onBack(); }} />;
   const player = (
     <div style={game.fullScreen
       ? { position: "fixed", inset: 0, zIndex: 1000, display: "flex", flexDirection: "column", background: "#ffe3ef" }
       : { display: "flex", flexDirection: "column", gap: 6, width: "100%", height: "100%", alignSelf: "stretch", justifySelf: "stretch" }}>
-      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, ...(game.fullScreen ? { padding: "6px 10px", background: "rgba(5,5,10,0.55)" } : {}) }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, ...(game.fullScreen ? { padding: "6px 10px", background: "rgba(5,5,10,0.55)" } : {}) }}>
+        {game.fullScreen ? wayBack : createPortal(wayBack, document.body)}
+        <span style={{ flex: 1 }} />
         {mayTalk ? (
           <button type="button" aria-label={`Talk to ${companionName}`} aria-pressed={hearing === "asking"} onClick={() => talk.current()}
             style={{ ...round(hearing === "asking", "#16a34a"), ...(hearing === "asking" ? { animation: "callAskPulse 1s ease-in-out infinite" } : {}) }}>
@@ -124,10 +129,6 @@ export function CallGamePlayer({ game, childId, childName, companionName, talkPh
             {hearing === "muted" ? <MicOff size={24} aria-hidden /> : <Mic size={24} aria-hidden />}
           </button>
         ) : null}
-        <button type="button" aria-label={backLabel} onClick={() => { record.current("left"); onBack(); }}
-          style={{ borderRadius: 8, padding: "6px 12px", fontWeight: 900, background: "rgba(255,255,255,0.92)", color: "#27214a" }}>
-          {backLabel}
-        </button>
       </div>
       <iframe ref={frameRef} title={game.name} src={`/games/${game.file}?child=${encodeURIComponent(childId)}`}
         onLoad={(event) => start(event.currentTarget)}

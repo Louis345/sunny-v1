@@ -2002,6 +2002,9 @@ export function useSession(options?: UseSessionOptions) {
       clearTimeout(sessionReconnectTimerRef.current);
       sessionReconnectTimerRef.current = null;
     }
+    // Ended while still connecting: the start that was waiting for the line must not go out after the goodbye.
+    if (sessionStartPollRef.current) { clearInterval(sessionStartPollRef.current); sessionStartPollRef.current = null; }
+    if (sessionStartTimeoutRef.current) { clearTimeout(sessionStartTimeoutRef.current); sessionStartTimeoutRef.current = null; }
     sendMessage("end_session");
   }, [sendMessage, cancelPlayback]);
 

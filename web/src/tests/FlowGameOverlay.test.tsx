@@ -56,8 +56,7 @@ describe("FlowGameOverlay", () => {
     );
 
     const backButton = screen.getByTestId("flow-game-back");
-    expect(backButton).toHaveClass("top-16");
-    expect(backButton).not.toHaveClass("top-3");
+    expect(backButton.dataset.wayBack).toBe("house");
     fireEvent.click(backButton);
 
     expect(onBack).toHaveBeenCalledTimes(1);

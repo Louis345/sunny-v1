@@ -150,7 +150,7 @@ describe("a child can always get from FaceTime back to her board", () => {
             .filter((b) => b.getBoundingClientRect().width > 0)
             .filter((b) => points(b.getBoundingClientRect(), 3).some(([x, y]) => home.contains(document.elementFromPoint(x!, y!))))
             .map((b) => b.getAttribute("aria-label") ?? b.textContent);
-          const homeTappable = points(home.getBoundingClientRect(), 12).every(([x, y]) => home.contains(document.elementFromPoint(x!, y!)));
+          const homeTappable = points(home.getBoundingClientRect(), 14).every(([x, y]) => home.contains(document.elementFromPoint(x!, y!)));
           return { covered, homeTappable };
         });
         expect(result, `at ${size.width}x${size.height}`).toEqual({ covered: [], homeTappable: true });
@@ -174,14 +174,14 @@ describe("a child can always get from FaceTime back to her board", () => {
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage();
-      // Points sit 12 px in from each corner: inside the button's rounded corners.
+      // Points sit 14 px in from each corner: inside the round button.
       // The clock pill is about 220x48; a generous stand-in at the clock's own corner.
       await page.setContent(`<body>${markup}<div style="position:fixed;${clockStyle};width:280px;height:60px;z-index:1000"></div></body>`);
       for (const size of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 1024, height: 700 }]) {
         await page.setViewportSize(size);
         const hit = await page.evaluate(() => {
           const r = document.querySelector("button")!.getBoundingClientRect();
-          return [[r.left + 12, r.top + 12], [r.right - 12, r.top + 12], [r.left + 12, r.bottom - 12], [r.right - 12, r.bottom - 12], [r.left + r.width / 2, r.top + r.height / 2]]
+          return [[r.left + 14, r.top + 14], [r.right - 14, r.top + 14], [r.left + 14, r.bottom - 14], [r.right - 14, r.bottom - 14], [r.left + r.width / 2, r.top + r.height / 2]]
             .map(([x, y]) => document.elementFromPoint(x!, y!)?.closest("button") != null);
         });
         expect(hit, `house tappable at ${size.width}x${size.height}`).toEqual([true, true, true, true, true]);
@@ -203,7 +203,7 @@ describe("a child can always get from FaceTime back to her board", () => {
 
   it("the showroom shows the home button on the picker and the call screen whenever the board opened it", () => {
     expect(showroomSrc).toMatch(/const boardReturn = [^;]*boardReturnUrl\(/);
-    expect(showroomSrc).toMatch(/\{boardReturn && !wardrobeStoreOpen && \(?\s*<BoardHomeButton/);
+    expect(showroomSrc).toMatch(/\{boardReturn && !wardrobeStoreOpen && !callGames\.playing && \(?\s*<BoardHomeButton/);
   });
 
   it("leaving from the house runs once: the goodbye stops and does not close or return a second time", () => {

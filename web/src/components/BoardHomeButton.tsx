@@ -1,8 +1,9 @@
 import { useRef } from "react";
+import { WayBack } from "./WayBack";
 
 /**
- * The way back to her board (SES-1209-09): when the board opened the call page, a big house picture sits bottom-right (the call clock owns bottom-left) on
- * the picker and the call screen, and an ended call goes back the same way. The kiosk window has no back button.
+ * The way back to her board (SES-1209-09): when the board opened the call page, the shared way back stands on the picker
+ * and the call screen, and an ended call goes back the same way. The kiosk window has no back button.
  */
 const BOARD_CALL_SOURCES = new Set(["game_reward", "mystery_box"]);
 
@@ -34,9 +35,6 @@ export function returnToBoard(
   }
 }
 
-/** The question bar under the call is up to 860 px wide and centred; below this width it reaches the corner. */
-const LIFT_ABOVE_CALL_BAR_CSS = "@media (max-width: 1060px) { .sunny-board-home { bottom: 104px !important; } }";
-
 export function BoardHomeButton({ url, onBeforeLeave, onLeaveFailed }: {
   url: string;
   onBeforeLeave?: () => void;
@@ -45,13 +43,10 @@ export function BoardHomeButton({ url, onBeforeLeave, onLeaveFailed }: {
 }) {
   const leftRef = useRef(false);
   return (
-    <>
-    <style>{LIFT_ABOVE_CALL_BAR_CSS}</style>
-    <button
-      type="button"
-      aria-label="Back to my board"
-      className="sunny-board-home"
-      onClick={() => {
+    <WayBack
+      label="Back to my board"
+      zIndex={120}
+      onBack={() => {
         if (leftRef.current) return;
         leftRef.current = true;
         try {
@@ -65,17 +60,6 @@ export function BoardHomeButton({ url, onBeforeLeave, onLeaveFailed }: {
           }
         }
       }}
-      style={{
-        position: "fixed", right: 16, bottom: 16, zIndex: 120, width: 76, height: 76, borderRadius: 22, padding: 0,
-        border: "2.5px solid rgba(255,225,77,0.85)", background: "linear-gradient(180deg, rgba(60,20,90,0.9), rgba(25,8,45,0.9))",
-        display: "grid", placeItems: "center", cursor: "pointer", boxShadow: "0 10px 30px rgba(0,0,0,0.35)",
-      }}
-    >
-      <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden>
-        <path d="M22 5 L40 21 L35 21 L35 39 L9 39 L9 21 L4 21 Z" fill="#ffe14d" />
-        <rect x="18" y="26" width="8" height="13" rx="1.5" fill="#3c145a" />
-      </svg>
-    </button>
-    </>
+    />
   );
 }

@@ -258,3 +258,8 @@ describe("subject doors over HTTP", () => {
     expect((await call(`/api/child-experience/${childId}`)).body.activeSessionPlan.activeHomeworkId).toBe(spelling.homeworkId);
   });
 });
+
+it("keeps the moment she goes from her doors to who is playing", async () => {
+  const { subjectDoorEventRecord } = await import("./subjectDoors");
+  expect(subjectDoorEventRecord({ action: "switch_child" })).toMatchObject({ action: "switch_child" });
+});
