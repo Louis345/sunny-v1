@@ -651,3 +651,13 @@ Owner: "It keeps violating don't make me think." One rule for every tutor door, 
 - **Measured.** `practice_set_started` with `lessonBeingMade: true` must be 0, except after a `reason=lesson-late`. Lessons marked `rescue` or `rework`: how many she opened, and how soon. Look again by 2027-01-27: if she opens fewer than half of them the day they are ready or the next day, closing the door did not bring her to the lesson and this section says so.
 
 Why: a child did a hard round and the door stayed lit, so she did the same again while her lesson was being made. A person beside her saw it, because neither of them could tell why. The log held every fact, but no line called a round started during a build wrong. The lab tested that a lesson is asked for and that practice is never blocked, and never asked what a child sees between the two.
+
+## Whoever she calls is the one in the game (contract 92, owner 2026-12-28)
+
+On a call, every game seats the companion she called, with that companion's own body, voice and clothes. When she hangs up it is her own companion again. A call never changes who is hers.
+
+- **One list.** `CompanionRegistry.findCallable` is everyone who can be called. The voice routes and the card (`companionCardForChild`) both look there. Who may be a child's own companion (`getAll`) is a part of that list: a companion marked `introOnly` can be called, but not chosen, won in a swap, put in a face-off or dressed in the closet.
+- **One card.** A game asks `/api/companion/current/<child>` and never decides, nor is told by its address. `oneCompanionList.test.ts` calls every companion there is, and reads every game file; each exception is named there with its reason.
+- **Loud.** A call the chart will not take is an error line: ` 🔴 [companion] [call] [refused]`. There should be none.
+
+Why: a child called a companion, heard her voice, and saw a different one across the table. The voice had a second way to find companions who can only be called; the game had not. A human caught it because a child compared the voice with the face. The log had the refusal, as a warning nobody reads, and the next line said all was well. The lab called two of the ten companions, neither of them the call-only one, and checked that each game asks for the card but never that the card names who is speaking.

@@ -17,6 +17,8 @@ export interface CompanionDefinition {
   unlockCost: number;
   vrmPath: string;
   showInShowroom?: boolean;
+  /** She can be met and called, but never becomes a child's own companion. */
+  introOnly?: boolean;
   defaultFor?: string | string[];
   personalityMarkdown: string;
   getGrowthModifier: (level: number) => string;
@@ -35,10 +37,7 @@ function discover(): CompanionDefinition[] {
       const growthJsPath = path.join(base, "growth.js");
       const growthTsPath = path.join(base, "growth.ts");
       if (!fs.existsSync(configPath) || !fs.existsSync(personalityPath)) return [];
-      const config = JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
-        introOnly?: unknown;
-      };
-      if (config.introOnly === true) return [];
+      const config = JSON.parse(fs.readFileSync(configPath, "utf-8")) as Partial<CompanionDefinition>;
       const personalityMarkdown = fs.readFileSync(personalityPath, "utf-8");
       const resolvedGrowth = fs.existsSync(growthJsPath) ? growthJsPath : growthTsPath;
       // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -54,12 +53,17 @@ function discover(): CompanionDefinition[] {
     });
 }
 
-const _cache = discover();
+/** The one list of who exists. Who a child may have as her own is a part of it, never a second list. */
+const _everyone = discover();
+const _choosable = _everyone.filter(c => c.introOnly !== true);
 
 export const CompanionRegistry = {
-  getAll: (): CompanionDefinition[] => _cache,
+  /** Who can be a child's own companion, by choice, swap or face-off. */
+  getAll: (): CompanionDefinition[] => _choosable,
+  /** Anyone she can call. The call, her voice and every game look her up here (contract 92). */
+  findCallable: (id: string): CompanionDefinition | undefined => _everyone.find(c => c.id === id),
   getById: (id: string): CompanionDefinition => {
-    const found = _cache.find(c => c.id === id);
+    const found = _choosable.find(c => c.id === id);
     if (!found) throw new Error(`CompanionRegistry: unknown companion "${id}"`);
     return found;
   },

@@ -94,64 +94,17 @@ describe("CompanionShowroom command source", () => {
     expect(source).not.toContain("expectedSlotKeys.every((slotKey)");
   });
 
-  it("keeps the signature move on authored audio and animation paths", () => {
-    const source = readFileSync(
-      resolve(__dirname, "../components/CompanionShowroom.tsx"),
-      "utf8",
-    );
-    const signatureMoveBody = source.match(
-      /const playSignatureMove = useCallback\([\s\S]*?\n  \}, \[/,
-    )?.[0];
-
-    expect(signatureMoveBody).toBeDefined();
-    expect(signatureMoveBody).toContain("playSignatureMoveAudio");
-    expect(signatureMoveBody).toContain("playCurrentCompanionAnimation(signatureMove.animation");
-    expect(signatureMoveBody).not.toContain("createShowroomAnimateCommand");
-    expect(signatureMoveBody).not.toContain(".playAnimation(");
-  });
-
-  it("maps Kefla's signature move to the MP3 and authored fireball animation", () => {
-    const source = readFileSync(
-      resolve(__dirname, "../components/CompanionShowroom.tsx"),
-      "utf8",
-    );
-    const generatedSource = readFileSync(
-      resolve(__dirname, "../companion/companions.generated.ts"),
-      "utf8",
-    );
-
-    expect(source).toContain("function playSignatureMoveAudio");
-    expect(source).toContain("new Audio(audioUrl)");
-    expect(generatedSource).toContain('"animation": "fireball"');
-    expect(generatedSource).toContain('"audioUrl": "/sfx/kefla-power-up.mp3"');
-  });
-
-  it("keeps the power-up visual active until the signature MP3 ends", () => {
-    const source = readFileSync(
-      resolve(__dirname, "../components/CompanionShowroom.tsx"),
-      "utf8",
-    );
-    const signatureMoveBody = source.match(
-      /const playSignatureMove = useCallback\([\s\S]*?\n  \}, \[/,
-    )?.[0];
-
-    expect(source).toContain("onEnded: () => {");
-    expect(source).toContain('audio.addEventListener("ended", onEnded');
-    expect(signatureMoveBody).toBeDefined();
-    expect(signatureMoveBody).toContain("onEnded: () =>");
-    expect(signatureMoveBody).not.toContain('setSignatureMoveLevel("idle");\n    }, 2600)');
-  });
-
-  it("uses one signature move VFX source for both the stage render and meet card render", () => {
-    const source = readFileSync(
-      resolve(__dirname, "../components/CompanionShowroom.tsx"),
-      "utf8",
-    );
-
-    expect(source).toContain("signatureMoveVfxPreset");
-    expect(source).toContain('aria-label={`Play ${current.showroom.signatureMove.name}`}');
-    expect(source).toContain('vfxPreset={slot.slot === "current" ? signatureMoveVfxPreset(slot.entry) : undefined}');
-    expect(source).toContain('vfxPreset={signatureMoveVfxPreset(entry)}');
+  it("lights the About card's power-up with her own move and sound, and a second tap puts it out", () => {
+    const source = readFileSync(resolve(__dirname, "../components/CompanionShowroom.tsx"), "utf8");
+    const body = source.match(/const togglePowerUp = useCallback\([\s\S]*?\n  \}, \[/)?.[0];
+    expect(body).toContain("powerUpMove(current.id)");
+    expect(body).toContain("playPowerUpSound(current.id)");
+    expect(body).toContain("if (stopPowerUpRef.current) {");
+    expect(body).toContain("POWER_UP_SECONDS");
+    expect(source).not.toContain("power-shake");
+    // Owner, 2026-12-28: a picture she taps, never an underlined name; the first screen has its own.
+    expect(source).toContain("<PowerUpButton");
+    expect(source).not.toContain("signatureMove.name");
   });
 
   it("does not add generic humanoid bone pose writers that can break existing companions", () => {
@@ -164,40 +117,6 @@ describe("CompanionShowroom command source", () => {
     expect(source).not.toContain("setRawPose");
     expect(source).not.toContain("setNormalizedPose");
     expect(source).toContain("resolveHumanoidBounds");
-  });
-
-  it("renders Kefla's aura through a Three.js VFX layer instead of CSS pose hacks", () => {
-    const showroomSource = readFileSync(
-      resolve(__dirname, "../components/CompanionShowroom.tsx"),
-      "utf8",
-    );
-    const vfxSource = readFileSync(
-      resolve(__dirname, "../companion/CompanionVfxLayer.ts"),
-      "utf8",
-    );
-
-    expect(showroomSource).toContain("CompanionVfxLayer");
-    expect(showroomSource).toContain("vfxPreset=");
-    expect(showroomSource).toContain("vfxLevel=");
-    expect(vfxSource).toContain("new THREE.CanvasTexture");
-    expect(vfxSource).toContain("new THREE.Sprite");
-    expect(vfxSource).toContain("new THREE.Points");
-    expect(vfxSource).toContain("THREE.AdditiveBlending");
-    expect(vfxSource).not.toContain("playAnimation");
-    expect(vfxSource).not.toContain("createShowroomAnimateCommand");
-    expect(vfxSource).not.toContain("getNormalizedBoneNode");
-    expect(vfxSource).not.toContain("setNormalizedPose");
-  });
-
-  it("keeps power-up VFX fully off until the signature move is triggered", () => {
-    const vfxSource = readFileSync(
-      resolve(__dirname, "../companion/CompanionVfxLayer.ts"),
-      "utf8",
-    );
-
-    expect(vfxSource).toContain('if (level === "idle") return 0;');
-    expect(vfxSource).toContain("this.aura.visible = intensity > 0");
-    expect(vfxSource).toContain("this.light.intensity = intensity === 0 ? 0");
   });
 
   it("opens with the meet gesture but restores idle before the card reveal", () => {
