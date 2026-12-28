@@ -43,6 +43,8 @@ import {
   streamCompanionTalk,
 } from "../utils/companionTalkStream";
 import { createCallTurnFloor } from "../utils/callTurnFloor";
+import { isMuteRequest } from "../../../src/shared/muteWords";
+import { CompanionMutedButton } from "./CompanionMutedButton";
 import { sttChildName, useDeepgramVideoCallStt } from "../hooks/useDeepgramVideoCallStt";
 import {
   buildCompanionVideoTraceUrl,
@@ -1956,6 +1958,11 @@ export function getShowroomVoiceErrorRecovery(args: {
   };
 }
 
+/** Her companion chose to mute herself in this reply. */
+function mutedHerself(commands: readonly CompanionCommand[] | undefined): boolean {
+  return commands?.some((command) => command.type === "mute") === true;
+}
+
 export function shouldApplyShowroomTalkCommand(
   command: CompanionCommand,
   selectedCompanionId: string,
@@ -3687,6 +3694,7 @@ export function CompanionShowroom({
   /** What her companion hears on this call (XState, owner 12/24): quiet while two people play each other, nothing while muted. */
   const [callHearing, setCallHearing] = useState<CallHearingState>("open");
   const callHearingRef = useRef<CallHearing>(null as unknown as CallHearing);
+  const setCallMuteRef = useRef<(on: boolean, reason: string) => void>(() => undefined);
   callHearingRef.current ??= createCallHearing(setCallHearing);
   const handleCallGameFacts = useCallback((game: CallGameFacts | null) => { callGameRef.current = game; callHearingRef.current.twoPlayers(game?.players === 2); }, []);
   const videoChatNoSpeechRetryCountRef = useRef(0);
@@ -5134,6 +5142,7 @@ export function CompanionShowroom({
               console.log(` 🎮 [self-look] [requested] companion=${current.id} afterMs=${Math.round(performance.now() - talkStartMs)}`);
             }
             const companionCommands = (data.companionCommands ?? []) as CompanionCommand[];
+            if (mutedHerself(companionCommands)) return setCallMuteRef.current(true, "companion");
             const activityRequests = (data.activityRequests ??
               []) as ShowroomCompanionActivityRequest[];
             const phaseCommands = data.phaseCommands as
@@ -5344,6 +5353,7 @@ export function CompanionShowroom({
             },
           });
         }
+        if (talkMode === "video_call" && mutedHerself(data.companionCommands)) return setCallMuteRef.current(true, "companion");
         setShowroomTalkResponse(responseText);
         if (talkMode === "video_call" && data.visualSummary?.trim()) {
           setShowroomVideoLastVisualSummary(data.visualSummary.trim());
@@ -5776,6 +5786,8 @@ export function CompanionShowroom({
       const transcript = text.trim();
       if (!transcript) return;
       if (!callHearingRef.current.hears()) return void console.log(` 🎮 [call-hearing] [words] [dropped] state=${callHearingRef.current.current()} chars=${transcript.length}`);
+      // The code word mutes the call at once, even while she talks, and is never a question (owner, 12/27).
+      if (isMuteRequest(transcript, COMPANION_MANIFEST.map((entry) => entry.name))) return setCallMuteRef.current(true, "code_word");
       // Ila 11/22: a bare "stop"/"wait" stops the companion (even while it thinks) and is never sent as a question.
       if (callTurnFloorRef.current.childFinal(transcript) === "listen") {
         console.log(` 🎮 [showroom-video-chat] [stop-heard] [listening] chars=${transcript.length}`);
@@ -5948,13 +5960,20 @@ export function CompanionShowroom({
     if (shouldGateShowroomTalkMic(showroomTalkPhase)) answerSeenRef.current = true;
     else if (answerSeenRef.current) callHearingRef.current.answered();
   }, [callHearing, showroomTalkPhase]);
-  const toggleCallMute = useCallback(() => {
-    const on = callHearingRef.current.current() !== "muted";
-    console.log(` 🎮 [call-hearing] [mute] [${on ? "on" : "off"}]`);
+  /** The call's one mute: the button, her spoken word and her companion's own mute all come here. */
+  const setCallMute = useCallback((on: boolean, reason: string) => {
+    console.log(` 🎮 [call-hearing] [mute] [${on ? "on" : "off"}] reason=${reason}`);
     if (on) endCompanionTurn();
     callHearingRef.current.mute(on);
     if (!on) videoChatStartListeningRef.current?.();
   }, [endCompanionTurn]);
+  setCallMuteRef.current = setCallMute;
+  const toggleCallMute = useCallback(() => setCallMute(callHearingRef.current.current() !== "muted", "mute_button"), [setCallMute]);
+  /** A microphone tapped while she is muted is the way back too: she hears nothing until the mute is off. */
+  const askByVoice = useCallback(() => {
+    if (callHearingRef.current.current() === "muted") return setCallMute(false, "microphone_tap");
+    startShowroomVideoCallListening();
+  }, [setCallMute, startShowroomVideoCallListening]);
   const tapToTalk = useCallback(() => {
     if (callHearingRef.current.current() === "answering") endCompanionTurn();
     callHearingRef.current.tapped();
@@ -7741,7 +7760,7 @@ export function CompanionShowroom({
                 onLoadSettled={handleWardrobePreviewLoadSettled}
               />
             )}
-            talk={{ phase: showroomTalkPhase, onAskVoice: startShowroomVideoCallListening }}
+            talk={{ phase: showroomTalkPhase, onAskVoice: askByVoice }}
             snapshot={() => {
               const shot = selfCapturesRef.current.at(-1)?.();
               return shot ? `data:${shot.mimeType};base64,${shot.base64}` : null;
@@ -8158,7 +8177,7 @@ export function CompanionShowroom({
 	        onOpenGames={talkChildId !== "showroom" ? openCallGames : undefined}
 	        muted={callHearing === "muted"}
 	        onToggleMute={toggleCallMute}
-	        onAskVoice={startShowroomVideoCallListening}
+	        onAskVoice={askByVoice}
 	        onQuestionChange={(value) => {
 	          setShowroomTalkQuestion(value);
 	          setShowroomTalkError(null);
@@ -8182,6 +8201,10 @@ export function CompanionShowroom({
 	        onStopCamera={stopShowroomVideoChatCamera}
 	        onEnd={() => endShowroomVideoChatWithFarewell("hang_up_button")}
 	      />
+	      {/* Every part of the call has the same way back from mute, the closet and a call without a camera included; a full-screen game has its own. */}
+	      {showroomVideoChatOpen && callHearing === "muted" && !callGames.playing?.fullScreen ? (
+	        <CompanionMutedButton onUnmute={toggleCallMute} bottom={96} side={wardrobeStoreOpen ? "left" : "right"} />
+	      ) : null}
 	      {boardReturn && !wardrobeStoreOpen && !callGames.playing && (
 	        <BoardHomeButton
 	          url={boardReturn}

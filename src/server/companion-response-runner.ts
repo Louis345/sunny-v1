@@ -5,6 +5,8 @@ import { companionTurnTools } from "./companionCoreTools";
 import { sideTalkKey as companionSideTalkKey } from "./companionChildFacts";
 import { noteCompanionReply } from "./urgentLearningSupport";
 import { isCompanionSpeechMuted } from "./companionItemHelp";
+import { wakeNamesFor } from "../companions/loader";
+import { isMuteRequest } from "../shared/muteWords";
 import { randomUUID } from "node:crypto";
 import { rewriteChildNameForTts } from "./sessionTextHelpers";
 import { runAgent, type RunAgentOptions } from "../agents/elli/run";
@@ -106,6 +108,7 @@ async function runCompanionAgent(speculation: CompanionSpeculation | null, opts:
  */
 export function speculateCompanionResponse(session: any, transcript: string): CompanionSpeculation | null {
   if (session.isEnding || session.options?.sttOnly || session.suppressTranscripts || isCompanionSpeechMuted(session.chartChildId)) return null;
+  if (isMuteRequest(transcript, session.companion ? wakeNamesFor(session.companion) : [])) return null; // the code word is never a question, so no early call is paid for
   if (session.companionPresence !== "summoned" || session.companionInteractionMode !== "conversation") return null;
   if (session.turnSM.getState() !== "IDLE") return null;
   if (session.activeGameNarrationRequestId || session.pendingGameNarrationPlayback) return null;

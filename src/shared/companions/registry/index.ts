@@ -9,6 +9,7 @@ import { cameraCapability } from "./camera.capability";
 import { checkBackInCapability } from "./check-back-in.capability";
 import { emoteCapability } from "./emote.capability";
 import { moveCapability } from "./move.capability";
+import { muteCapability } from "./mute.capability";
 import { petCapability } from "./pet.capability";
 import { showLevelPathCapability } from "./show-level-path.capability";
 
@@ -20,6 +21,7 @@ const entries: CapabilityDefinition[] = [
   showLevelPathCapability,
   checkBackInCapability,
   petCapability,
+  muteCapability,
 ];
 
 export const COMPANION_CAPABILITIES: Map<string, CapabilityDefinition> = new Map(

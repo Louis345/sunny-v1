@@ -26,7 +26,7 @@ export function buildCompanionSessionBaseline(events: Event[]) {
   return {
     playbackLatency:{samples:durations.length,p50Ms:percentile(.5),p95Ms:percentile(.95)},
     responseStarts:starts.size,
-    companionMutes:events.filter(e=>e.component==='client_audio' && e.event==='companion_speech_mute' && e.muted===true).length,
+    companionMutes:events.filter(e=>e.component==='client_audio' && e.event==='companion_speech_mute' && e.muted===true && e.reason!=='session_resumed').length,
     microphoneMutes:events.filter(e=>e.component==='client_audio' && e.event==='microphone_mute' && e.muted===true).length,
     dismissals:events.filter(e=>e.component==='companion_presence' && e.action==='dismissed').length,
     ignoredAmbient:events.filter(e=>e.component==='transcript' && e.action==='ambient_ignored').length,
@@ -41,7 +41,7 @@ export function renderCompanionSessionBaseline(report:ReturnType<typeof buildCom
     `| Response started → browser playback acknowledgement, median | ${ms(report.playbackLatency.p50Ms)} |`,
     `| Same interval, p95 | ${ms(report.playbackLatency.p95Ms)} |`,
     `| Paired timing samples / response starts | ${report.playbackLatency.samples} / ${report.responseStarts} |`,
-    `| Companion mute presses | ${report.companionMutes} |`,
+    `| Companion mutes (button, spoken or her own) | ${report.companionMutes} |`,
     `| Microphone mute presses | ${report.microphoneMutes} |`,
     `| Voice dismissals | ${report.dismissals} |`,
     `| Ignored ambient transcripts | ${report.ignoredAmbient} |`,

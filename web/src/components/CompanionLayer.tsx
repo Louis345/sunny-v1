@@ -6,6 +6,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { MutedPicture } from "./CompanionMutedButton";
 import * as THREE from "three";
 import { VRMUtils } from "@pixiv/three-vrm";
 import {
@@ -65,6 +66,8 @@ export interface CompanionLayerProps {
   speechBubbleText?: string | null;
   /** Current muted state for the selected control kind. Controls 🔇 overlay in portrait mode. */
   micMuted?: boolean;
+  /** The mute is on (not only a reading game resting her voice): the portrait shows it and a tap on it undoes it. */
+  companionMuted?: boolean;
   /** Controls whether this button represents the microphone or companion speech. */
   muteControlKind?: "microphone" | "companion";
   /** Called when the explicit mute/quiet button is pressed. */
@@ -138,6 +141,7 @@ export function CompanionLayer({
   analyserNodeRef: analyserNodeRefProp,
   speechBubbleText,
   micMuted = false,
+  companionMuted = false,
   muteControlKind = "microphone",
   onToggleMute,
   summoned = true,
@@ -736,7 +740,8 @@ export function CompanionLayer({
   if (mode === "portrait") {
     const portraitSize = summoned ? 188 : 68;
     const showRaisedHand = Boolean(raisedHandAt) && !summoned;
-    const activatePortrait = () => (summoned ? onDismiss : onSummon)?.();
+    const tapUnmutes = companionMuted && Boolean(onToggleMute); // muted, she cannot be called back by voice: the picture itself is the way
+    const activatePortrait = () => (tapUnmutes ? onToggleMute : summoned ? onDismiss : onSummon)?.();
     return (
       <>
         <div
@@ -780,7 +785,7 @@ export function CompanionLayer({
             onClick={activatePortrait}
             role="button"
             tabIndex={0}
-            aria-label={summoned ? "Dismiss companion" : "Ask companion for help"}
+            aria-label={tapUnmutes ? "Unmute companion" : summoned ? "Dismiss companion" : "Ask companion for help"}
             onKeyDown={(event) => {
               if (event.key !== "Enter" && event.key !== " ") return;
               event.preventDefault();
@@ -823,7 +828,7 @@ export function CompanionLayer({
                   pointerEvents: "none",
                 }}
               >
-                🔇
+                {tapUnmutes ? <MutedPicture size={summoned ? 96 : 52} /> : "🔇"}
               </div>
             ) : null}
           </div>
@@ -851,7 +856,7 @@ export function CompanionLayer({
                   : "Mute microphone"}
             </button>
           ) : null}
-          {summoned ? (
+          {summoned && !tapUnmutes ? (
             <div
               data-testid="companion-dismiss-hint"
               style={{

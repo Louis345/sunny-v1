@@ -542,6 +542,14 @@ export function useSession(options?: UseSessionOptions) {
   const [companionSpeechMuted, setCompanionSpeechMuted] = useState(false);
   const companionSpeechMutedRef = useRef(false);
   companionSpeechMutedRef.current = companionSpeechMuted;
+  /** The one mute, whoever asks: the button, her spoken word, or her companion. The server follows what is sent here. */
+  const muteCompanionSpeech = useCallback((muted: boolean, reason: string) => {
+    companionSpeechMutedRef.current = muted;
+    setCompanionSpeechMuted(muted);
+    sendMessageRef.current("client_audio_status", {event:"companion_speech_mute",muted,reason,
+      requestId:activePlaybackRequestIdRef.current, speaking:isPlayingRef.current});
+    console.log(` 🎮 [session-audio] [companion-speech] [${muted ? "quiet" : "audible"}] reason=${reason}`);
+  }, []);
   const [mapNodeType, setMapNodeType] = useState<string | null>(null);
   const registerMapNodeType = useCallback((t: string | null) => {
     setMapNodeType(t);
@@ -856,6 +864,7 @@ export function useSession(options?: UseSessionOptions) {
           const held = actionOutboxRef.current.take();
           if (held) queueMicrotask(() => sendMessageRef.current(held.type, held.payload));
         }
+        if (companionSpeechMutedRef.current) muteCompanionSpeech(true, "session_resumed"); // a new server session starts unmuted
         sessionReconnectAttemptRef.current = 0;
         if (sessionStartTimeoutRef.current) {
           clearTimeout(sessionStartTimeoutRef.current);
@@ -948,6 +957,10 @@ export function useSession(options?: UseSessionOptions) {
           words: typeof opened.words === "string" ? opened.words : undefined } }));
         break;
       }
+      case "companion_mute":
+        muteCompanionSpeech(true, msg.by === "companion" ? "companion" : "code_word");
+        break;
+
       case "companion_command": {
         const command = (msg as Record<string, unknown>).command;
         if (!command || typeof command !== "object") break;
@@ -2016,14 +2029,7 @@ export function useSession(options?: UseSessionOptions) {
     sendMessage("client_audio_status", {event:"microphone_mute",muted:next});
   }, [sendMessage]);
 
-  const toggleCompanionSpeechMute = useCallback(() => {
-    const next = !companionSpeechMutedRef.current;
-    companionSpeechMutedRef.current = next;
-    setCompanionSpeechMuted(next);
-    sendMessageRef.current("client_audio_status", {event:"companion_speech_mute",muted:next,
-      requestId:activePlaybackRequestIdRef.current, speaking:isPlayingRef.current});
-    console.log(` 🎮 [session-audio] [companion-speech] [${next ? "quiet" : "audible"}]`);
-  }, []);
+  const toggleCompanionSpeechMute = useCallback(() => muteCompanionSpeech(!companionSpeechMutedRef.current, "mute_button"), [muteCompanionSpeech]);
 
   useEffect(() => {
     mediaStreamRef.current?.getAudioTracks().forEach((t) => {

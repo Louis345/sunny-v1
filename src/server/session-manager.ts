@@ -1,7 +1,7 @@
 import { setCompanionPaceForChild } from "./currencyAward";
 import { liveItemNode } from "./liveItemBinding";
 import { openAnswerItem, type OpenAnswerItem } from "./answerRevealGate";
-import { isOnlyStopWords } from "../shared/stopWords";
+import { isMuteRequest } from "../shared/muteWords"; import { handleBareStop, handleSpokenMute } from "./companionVoiceMute";
 import { itemAnsweredRight } from "./itemAttemptFacts";
 import { canonicalJourneyLaunchable } from '../engine/learningCycleRepository';
 import { reactToRewardDrop } from "./bossDropAward";
@@ -1652,7 +1652,7 @@ export class SessionManager {
         // Letter-by-letter spelling (spaces between single letters). Not the
         // naive /^([a-zA-Z]\s?)+$/ — that matches normal words like "I want".
         const isSpelling = /^([a-zA-Z]\s+)+[a-zA-Z]$/i.test(transcript.trim());
-        if (isSpelling) {
+        if (isSpelling || isMuteRequest(transcript, wakeNamesFor(this.companion))) { // mute waits for the end of her sentence
           return;
         }
         // Only stamp the dedup token when we actually process the eager transcript.
@@ -1809,6 +1809,8 @@ export class SessionManager {
       return;
     }
 
+    if (handleSpokenMute(this, transcript)) return; // before her name can wake her companion
+
     const activeGame = String(this.currentBoardSnapshot?.game ?? "").toLowerCase();
     const generatedMathActivity =
       activeGame === "generated-baseline" || activeGame === "generated-math";
@@ -1841,15 +1843,7 @@ export class SessionManager {
 
     let state = this.turnSM.getState();
     if (state === "IDLE") this.preAudioRestarts = 0;
-    // Her bare stop ends her companion's turn in a game too (a5811f4c did the call screen); it is never a question.
-    if (isOnlyStopWords(transcript) && (this.companionPresence === "summoned" || state === "PROCESSING" || state === "SPEAKING")) {
-      if (state === "PROCESSING" || state === "SPEAKING" || state === "CANVAS_PENDING") this.bargeIn("child_speech");
-      this.turnSM.clearPendingTranscript("child_said_stop");
-      this.debugRecorder.recordTranscript("user", transcript);
-      this.send("final", { text: transcript });
-      console.log(` 🎮 [companion] [stopped] [by-child] reason=bare_stop state=${state}`);
-      return void this.voiceLatency?.discardLatest("ignored");
-    }
+    if (handleBareStop(this, transcript)) return;
     if (
       !opts?.fromReadingComplete &&
       state === "IDLE" &&

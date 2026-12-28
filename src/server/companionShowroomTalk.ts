@@ -8,6 +8,7 @@ import {
   type AnimationName,
 } from "../shared/companions/companionContract";
 import { COMPANION_CAPABILITIES } from "../shared/companions/registry";
+import { muteCapability } from "../shared/companions/registry/mute.capability";
 import { validateCompanionCommand } from "../shared/companions/validateCompanionCommand";
 import {
   resolveAllowedShowroomVoiceId,
@@ -288,7 +289,9 @@ export type ShowroomClaudeMessage = {
       >;
 };
 
-export function getShowroomCompanionActTools() {
+export function getShowroomCompanionActTools(mode?: string) {
+  // Only a call has a mute to turn on; the showroom has no microphone open and no way back from one.
+  const offered = (type: string) => type !== "mute" || mode === "video_call";
   return [
     {
       name: "companionAct",
@@ -299,7 +302,7 @@ export function getShowroomCompanionActTools() {
         properties: {
           type: {
             type: "string",
-            enum: SHOWROOM_COMPANION_ACT_CAPABILITIES,
+            enum: SHOWROOM_COMPANION_ACT_CAPABILITIES.filter(offered),
             description:
               "Capability id. Use animate for gestures, emote for facial feeling, camera for framing, and move for small symbolic shifts.",
           },
@@ -855,6 +858,7 @@ export function buildShowroomTalkSystemPrompt(input: {
     "She may be playing, chatting, joking, testing the call, or asking for help.",
     "lookUp reads her records (what she told you or her other companions, her pets, her schoolwork). note keeps what you noticed, including a nickname or a role she gives you.",
     "companionAct moves your body (a wave, a nod, a dance).",
+    ...(isVideoCall ? [`companionAct type mute, payload {}: ${muteCapability.description}`] : []),
     `openCompanionActivity with activityId (${COMPANION_ACTIVITY_IDS.join(", ")}) and surface=video_call_overlay opens a game on the call: ${describeCompanionActivityChoices()}.`,
     "A reply can be words, a movement, both, or nothing.",
     "This chat cannot grant coins, XP, store purchases, or talent unlocks.",
@@ -1116,8 +1120,11 @@ export function shouldRunShowroomToolFollowup(input: {
   relationshipToolUseCount?: number;
   /** lookUp calls: their result matters, so a follow-up runs even after she spoke (Part 4b, 12/16). */
   lookUpToolUseCount?: number;
+  /** She muted herself: nothing more is heard, so nothing more is paid for (owner, 12/24). */
+  mutedHerself?: boolean;
   activityReactionEventType?: ShowroomActivityReactionEventType;
 }): boolean {
+  if (input.mutedHerself) return false;
   const toolUseCount =
     input.companionActToolUseCount + input.activityToolUseCount + (input.relationshipToolUseCount ?? 0);
   if (toolUseCount === 0) return false;

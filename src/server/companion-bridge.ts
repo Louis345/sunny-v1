@@ -160,6 +160,13 @@ export class ServerCompanionBridge {
       if (result.ok) deliver(cmd);
       return { type: cmd.type, ...result };
     }
+    // Her companion mutes herself: the screen presses its own mute button, the one mute there is (2026-12-27).
+    if (cmd.type === "mute") {
+      console.log(` 🎮 [companion-mute] [companion] [${send ? "sent-to-screen" : "no-screen"}] child=${childId}`);
+      if (!send) return { ok: false, type: cmd.type, error: "no_screen_to_mute" };
+      send("companion_mute", { by: "companion" });
+      return { ok: true, type: cmd.type };
+    }
     deliver(cmd);
     console.log(`  [companion] companionAct type=${cmd.type} childId=${childId}`);
     return { ok: true, type: cmd.type };

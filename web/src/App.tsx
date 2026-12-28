@@ -31,6 +31,7 @@ import type { NodeConfig } from "../../src/shared/adventureTypes";
 import { buildNodeLaunchAction } from "../../src/shared/homeworkNodeRouting";
 import { RewardBreakPicker } from "./components/RewardBreakPicker";
 import { BonusLayer } from "./bonus/BonusLayer";
+import { CompanionMutedButton } from "./components/CompanionMutedButton";
 import type { DoorClaim } from "./components/SubjectDoors/doorTrip";
 import { ArcadeClock, rewardBreakArcadeTerms } from "./components/CallClock";
 import { CompanionLayer, type CompanionLayerProps } from "./components/CompanionLayer";
@@ -2528,6 +2529,10 @@ function App() {
     plannerBoardLaunch != null ||
     (state.phase === "active" && state.canvas.mode === "pronunciation");
 
+  // Muted by voice she can be on a screen without the portrait and its tap (her doors, her farm, a free board): one picture is the way back.
+  const mutedPortraitShown = companionPortraitMode && effectiveCompanion != null && !(subjectHallway.shown && !tutorRoad) && !orbCompanionInScene && !petFarmOpen;
+  const studyingAlone = ["check", "score_sheet", "lesson", "practice"].includes(tutorScreen?.stage ?? ""); // her companion is silent there by rule, and nothing covers her work
+
   return (
     <>
       {state.warning ? (
@@ -2645,6 +2650,7 @@ function App() {
         analyserNodeRef={analyserNodeRef}
         speechBubbleText={preparationScreenActive ? null : companionBubbleText}
         micMuted={companionSpeechMuted || voiceGameCompanionSpeechMuted}
+        companionMuted={companionSpeechMuted}
         muteControlKind="companion"
         onToggleMute={toggleCompanionSpeechMute}
         summoned={
@@ -2665,6 +2671,9 @@ function App() {
       />
       )}
       </CompanionCareProvider>
+      {companionSpeechMuted && !mutedPortraitShown && !homeworkSessionFinished && !studyingAlone ? (
+        <CompanionMutedButton onUnmute={toggleCompanionSpeechMute} />
+      ) : null}
       {/* Her pet farm (2026-12-27): its round button at her doors and on her map; the farm covers everything until she leaves it. */}
       {subjectHallway.shown && !onDoorTrip && !homeworkSessionFinished && !petFarmOpen && (!tutorScreen || tutorScreen.stage === "door") ? (
         <FarmButton place="doors" farm={creatureSnapshot?.farm} onOpen={() => setPetFarmOpen(true)} />

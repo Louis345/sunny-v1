@@ -2549,6 +2549,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         activityToolUseCount: activityToolUseBlocks.length,
         relationshipToolUseCount: relationshipToolResults.length,
         lookUpToolUseCount: lookUps,
+        mutedHerself: companionCommands.some((command) => command.type === "mute"),
         activityReactionEventType: talk.activityReaction?.eventType,
       });
       if (shouldRunToolFollowup) {
@@ -3137,6 +3138,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           activityToolUseCount: activityToolUseBlocks.length,
           relationshipToolUseCount: relationshipToolResults.length,
           lookUpToolUseCount: lookUps,
+          mutedHerself: companionCommands.some((command) => command.type === "mute"),
           activityReactionEventType: talk.activityReaction?.eventType,
         });
         if (shouldRunToolFollowup && !aborted) {
