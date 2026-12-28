@@ -1,10 +1,12 @@
+import { TutorDoorsDone } from "../components/TutorDoorPicture";
+import { doorLight } from "../bonus/bonusFlow";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BonusLayer, forgetBonusSessions } from "../bonus/BonusLayer";
 import { curtainData, doorAction, nextThing, tutorDoorLook, type BonusView } from "../bonus/bonusFlow";
-import { bothTutorScreens, type TutorScreen } from "../utils/kioskScreenReport";
+import { bothTutorScreens, type DoorLightNow, type TutorScreen } from "../utils/kioskScreenReport";
 
 /**
  * Contract 91, her side: the door shows how far today's star is, a round ends with its result and one next thing, a door
@@ -70,9 +72,18 @@ describe("the door", () => {
     expect(Math.min(...[...pips].map((pip) => Number(pip.querySelector("circle")!.getAttribute("r"))))).toBeGreaterThanOrEqual(6.8); // twice what a reader could not make out
     expect([...pips].map((pip) => pip.getAttribute("data-pip"))).toEqual(["1", "1", "0", "0", "0", "0", "0"]);
   });
+  // A fresh reader took the big star on a lit door for one already won: a star is only ever a star she won today.
+  it("a lit door invites with a pencil or a ruler, never a star; a door asleep without a win has none either", async () => {
+    await mount(); const math = await door(), sign = math.querySelector("[data-invite]")!; expect(sign.getAttribute("data-invite")).toBe("math"); expect(sign.getAttribute("href")).toBe("/bonus/curtain/door-math.svg"); expect(math.querySelector("polygon")).toBeNull(); cleanup();
+    for (const visit of ["words", "lesson"]) {
+      now = { ...base, ...lessonReady, everyVisit: true, visit } as BonusView; await mount({ subject: "spelling" }); const button = await door("spelling tutor door");
+      expect(button.querySelector("[data-invite]")!.getAttribute("href")).toBe("/bonus/curtain/door-spelling.svg"); expect(button.querySelector("polygon")).toBeNull(); cleanup();
+    }
+    now = { ...base, phase: "waiting", practice: false, door: { state: "sleeping" } } as BonusView; await mount(); expect((await door()).dataset.state).toBe("sleeping"); expect((await door()).querySelector("polygon")).toBeNull();
+  });
   it("its moving picture keeps its place: what the animation turns carries no place of its own", async () => {
     now = { ...base, ...lessonReady, everyVisit: true, visit: "words" }; await mount({ subject: "spelling" });
-    const button = await door("spelling tutor door"), moving = button.querySelector(".tutor-door-star")!; expect(moving.getAttribute("transform")).toBeNull(); expect(moving.parentElement!.getAttribute("transform")).toMatch(/translate/);
+    const button = await door("spelling tutor door"), moving = button.querySelector(".tutor-door-star")!; expect(moving.getAttribute("transform")).toBeNull(); expect(moving.getAttribute("x")).toBeTruthy();
   });
   it("closes with the being-made picture, no moon, no glow, and lights by itself when the lesson is ready", async () => {
     now = { ...base, ...making }; vi.useFakeTimers({ shouldAdvanceTime: true }); const { seen } = await mount(); const button = await door();
@@ -167,7 +178,10 @@ describe("the pictures", () => {
       expect(host.querySelectorAll("[data-spot]")).toHaveLength(7); stage.destroy();
     });
     it("the door is a picture that does not glow, a won star stays gold beside the moon, and the prize is locked until it is won", async () => {
-      const lit = await draw({ next: "more", spots: spots(2) }); expect(lit.host.querySelector("[data-next]")!.getAttribute("style") ?? "").not.toMatch(/shadow/); lit.stage.destroy();
+      const lit = await draw({ next: "more", spots: spots(2) }); expect(lit.host.querySelector("[data-next]")!.getAttribute("style") ?? "").not.toMatch(/shadow/);
+      expect(lit.host.querySelector("[data-next] .star")).toBeNull(); expect(lit.host.querySelector("[data-next] image")!.getAttribute("href")).toContain("door-math.svg"); lit.stage.destroy();
+      const words = await draw({ next: "more", spots: spots(2), subject: "spelling" }); expect(words.host.querySelector("[data-next] image")!.getAttribute("href")).toContain("door-spelling.svg"); words.stage.destroy();
+      const lesson = await draw({ next: "lesson" }); expect(lesson.host.querySelector("[data-next]")!.innerHTML).not.toContain("#ffd04a"); lesson.stage.destroy();
       const won = await draw({ mode: "progress", filled: 2, next: "tomorrow", won: true }); expect(won.host.querySelector("[data-next] [data-won-star]")).toBeTruthy(); won.stage.destroy();
       const not = await draw({ next: "tomorrow" }); expect(not.host.querySelector("[data-next] [data-won-star]")).toBeNull(); not.stage.destroy();
       const owed = await draw({ filled: 4, needsLesson: true }); expect(owed.host.querySelector(".pr-screen .pr-lock")).toBeTruthy(); owed.stage.destroy();
@@ -180,5 +194,28 @@ describe("the pictures", () => {
   });
   it("both doors' spots reach the screen report", () => {
     expect(bothTutorScreens({ stage: "door", door: "making" }, { stage: "door", subject: "spelling", door: "glowing", spots: spots(3) })).toEqual({ stage: "door", door: "making", spellingDoor: "glowing", spellingSpots: spots(3) });
+  });
+});
+
+describe("all done for today", () => {
+  const today = new Date().toISOString(), later = new Date(Date.now() + 86_400_000).toISOString(), asleep = { ...base, practice: false, phase: "waiting", door: { state: "sleeping", nextAt: later } } as BonusView;
+  it("a door is done only when it sleeps until another day: not lit, not making, not dark for this session, not unknown", () => {
+    const none = { check: false, lesson: false };
+    expect(doorLight(asleep, none)).toBe("rest"); expect(doorLight({ ...asleep, earnedToday: true }, none)).toBe("won"); expect(doorLight({ ...base, ...slept } as BonusView, none)).toBe("won");
+    expect(doorLight({ ...asleep, door: { state: "sleeping", nextAt: today } }, none)).toBe("off"); // it lights again today
+    expect(doorLight({ ...asleep, phase: "not-ready", door: { state: "sleeping" } }, none)).toBe("off"); // a lesson may still come
+    expect(doorLight({ ...base, ...making } as BonusView, none)).toBe("off"); expect(doorLight(base as BonusView, none)).toBe("work"); expect(doorLight({ ...asleep, door: { state: "glowing" } }, none)).toBe("dark");
+    expect(doorLight(null, none)).toBe("off"); expect(doorLight({ enabled: false } as BonusView, none)).toBe("none"); expect(doorLight({ error: "door_off" } as BonusView, none)).toBe("none");
+    expect(doorLight({ error: "practice_door_failed" } as BonusView, none)).toBe("off"); // a door that could not be read is not a missing one
+  });
+  it("shows every door she has, ticked, with no words, only when all are done and no homework waits", () => {
+    const shown = (math: DoorLightNow, spelling: DoorLightNow, homeworkDone = true) => { cleanup(); render(<TutorDoorsDone math={math} spelling={spelling} homeworkDone={homeworkDone} />); return screen.queryByRole("img", { name: "all done for today" }); };
+    const both = shown("won", "rest")!; expect(both.querySelectorAll("[data-done-tick]")).toHaveLength(2); expect(both.querySelectorAll("[data-won-star]")).toHaveLength(1); expect(both.style.pointerEvents).toBe("none"); expect(both.textContent!.replace(/abc|1\+2/g, "")).toBe("");
+    expect(shown("won", "none")!.querySelectorAll("[data-done-tick]")).toHaveLength(1);
+    for (const open of ["work", "dark", "off"] as const) { expect(shown("won", open)).toBeNull(); expect(shown(open, "won")).toBeNull(); }
+    expect(shown("none", "none")).toBeNull(); expect(shown("won", "won", false)).toBeNull();
+  });
+  it("hangs in her hallway, told the truth about both doors and her homework", () => {
+    const app = readFileSync(resolve(__dirname, "../App.tsx"), "utf8"); expect(app).toMatch(/subjectHallway\.shown && !onDoorTrip[^\n]*\n(?:[^\n]*\n){0,4}[^\n]*<TutorDoorsDone math=\{mathLight\} spelling=\{spellingLight\} homeworkDone=\{homeworkAllLocked\(/);
   });
 });

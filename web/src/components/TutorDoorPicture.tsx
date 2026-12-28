@@ -1,4 +1,4 @@
-import type { DoorLook, Spots } from "../utils/kioskScreenReport";
+import type { DoorLightNow, DoorLook, Spots } from "../utils/kioskScreenReport";
 
 /** The one waiting sign (contract 91): a turning hourglass, on her doors, the waiting screen and the stage. */
 export const WAITING_SIGN = "/bonus/curtain/hourglass.svg";
@@ -15,12 +15,12 @@ function DoorSpots({ spots }: { spots: Spots }) {
 }
 
 /**
- * A tutor door as a picture, no words: gold light with a star (practice), her words or her challenge when it is lit; dim
- * with a moon when it sleeps, beside a gold star if she won one today; grey with an hourglass while her next lesson is made.
- * Each subject has its own color and picture: letters on one, a sum on the other. Drawn in her hallway, and small on her
+ * A tutor door as a picture, no words: gold light with an invitation (a pencil, a ruler) or her challenge when it is lit; dim
+ * with a moon when it sleeps. A star is only ever one she won today, gold beside the moon; grey with an hourglass while her next lesson is made.
+ * Each subject has its own color and picture: letters and a pencil on one, a sum and a ruler on the other. Drawn in her hallway, and small on her
  * closed pet farm, so she sees the same door in both places. What the animation turns (.tutor-door-star) carries no place of its own.
  */
-export function TutorDoorPicture({ subject, state, challenge = false, words = false, spots, won = false }: { subject?: string; state: DoorLook; challenge?: boolean; words?: boolean; spots?: Spots; won?: boolean }) {
+export function TutorDoorPicture({ subject, state, challenge = false, spots, won = false }: { subject?: string; state: DoorLook; challenge?: boolean; spots?: Spots; won?: boolean }) {
   const glowing = state === "glowing", making = state === "making", counted = glowing && spots;
   const paint = subject ? { frame: "#b83f2a", door: "#ff7a59" } : { frame: "#5a3399", door: "#7b4fd6" };
   return (
@@ -41,15 +41,30 @@ export function TutorDoorPicture({ subject, state, challenge = false, words = fa
             <rect x="38" y="24" width="24" height="29" rx="3" fill="#fff" />
             {[0, 1, 2].map((i) => <path key={i} d={`M42 ${31 + i * 8} l3 3 l6 -6`} stroke="#ff5fb8" strokeWidth="2.6" fill="none" />)}
           </g></g>
-        ) : glowing && words ? (
-          <g transform={`translate(50 ${counted ? 46 : 50}) rotate(40)`}><g data-testid="tutor-door-pencil" className="tutor-door-star" style={{ transformOrigin: "0 0" }} stroke="#fff" strokeWidth="2.5" strokeLinejoin="round">
-            <rect x="-8" y="-20" width="16" height="32" fill="#ffd23f" /><path d="M-8 12 L0 28 L8 12Z" fill="#ffe9c7" /><rect x="-8" y="-30" width="16" height="10" rx="3" fill="#ff6f91" /><path d="M-3 22 L0 28 L3 22Z" fill="#241332" stroke="none" />
-          </g></g>
-        ) : making || won ? null : <g transform="translate(0 12)"><polygon className="tutor-door-star" points={STAR} fill={glowing ? "#b6ff3b" : "#9a93ad"} stroke="#ff4fd8" strokeWidth={glowing ? 3 : 0} strokeLinejoin="round" /></g>}
+        ) : glowing ? <image data-invite={subject ?? "math"} className="tutor-door-star" href={`/bonus/curtain/door-${subject ?? "math"}.svg`} x="22" y={counted ? 18 : 28} width="56" height="56" /> : null}
       </g>
       {making ? <image data-testid="tutor-door-making" href={WAITING_SIGN} x="22" y="34" width="56" height="56" /> : null}
       {state === "sleeping" && won ? <polygon data-won-star="" points={STAR} transform="translate(0 12)" fill="#ffd04a" stroke="#fff1c4" strokeWidth="2" strokeLinejoin="round" /> : null}
-      {state === "sleeping" ? <path data-testid="tutor-door-moon" d="M50 72 A14 14 0 1 0 62 95 A15 15 0 0 1 50 72Z" fill="#f4e7a1" /> : null}
+      {state === "sleeping" ? <path data-testid="tutor-door-moon" transform={won ? undefined : "translate(-22 -54) scale(1.35)"} d="M50 72 A14 14 0 1 0 62 95 A15 15 0 0 1 50 72Z" fill="#f4e7a1" /> : null}
     </svg>
+  );
+}
+
+/**
+ * All done for today (contract 91): her tutor doors, asleep and ticked, hung on the hallway wall. Only when every door she
+ * has is done until another day, and never while homework waits: then her homework doors are what is next. Not a button.
+ */
+export function TutorDoorsDone({ math, spelling, homeworkDone }: { math: DoorLightNow; spelling: DoorLightNow; homeworkDone: boolean }) {
+  const doors = [{ subject: "spelling", light: spelling }, { subject: undefined, light: math }].filter((door) => door.light !== "none");
+  if (!homeworkDone || !doors.length || doors.some((door) => door.light !== "won" && door.light !== "rest")) return null;
+  return (
+    <div role="img" aria-label="all done for today" style={{ position: "fixed", left: "50%", top: "13vh", translate: "-50% 0", zIndex: 34, display: "flex", gap: "3vmin", padding: "2vmin 3vmin", borderRadius: "2vmin", background: "#fffdf4", border: ".8vmin solid #b98552", boxShadow: "0 .8vmin 2vmin rgba(60,40,20,.3)", pointerEvents: "none" }}>
+      {doors.map((door) => (
+        <div key={door.subject ?? "math"} style={{ position: "relative", width: "9vmin", height: "14.4vmin" }}>
+          <TutorDoorPicture subject={door.subject} state="sleeping" won={door.light === "won"} />
+          <svg data-done-tick="" viewBox="0 0 24 24" aria-hidden="true" style={{ position: "absolute", right: "-1.8vmin", bottom: "-1vmin", width: "6vmin" }}><circle cx="12" cy="12" r="11" fill="#2f9e44" stroke="#fff" strokeWidth="2" /><path d="M6.500 12.500l4 4 7.500-8" fill="none" stroke="#fff" strokeWidth="3.200" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </div>
+      ))}
+    </div>
   );
 }

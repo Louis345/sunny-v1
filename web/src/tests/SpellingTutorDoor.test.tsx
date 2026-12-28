@@ -60,7 +60,7 @@ describe("the spelling tutor door", () => {
     await waitFor(() => expect(door.getAttribute("data-state")).toBe("sleeping"));
     expect(door.getAttribute("data-shake")).toBe("false");
   });
-  it("tells her farm its light: work to do, off (also while a lesson is being made), or dark for this session though the server has work", async () => {
+  it("tells her farm its light: work to do, off (also while a lesson is being made), dark for this session though the server has work, or at rest", async () => {
     stub();
     const onLight = vi.fn(), layer = (calls: number) => <BonusLayer childId="demo-child" subject="spelling" inHallway onCompanion={() => {}} onLight={onLight} farmCalls={calls} />, { rerender } = render(layer(0));
     await waitFor(() => expect(onLight).toHaveBeenLastCalledWith("work"));
@@ -69,7 +69,7 @@ describe("the spelling tutor door", () => {
     over = { phase: "waiting", readyLesson: null, door: { state: "glowing" } }; rerender(layer(2));
     await waitFor(() => expect(onLight).toHaveBeenLastCalledWith("dark"));
     over = { phase: "waiting", readyLesson: null, door: { state: "sleeping" } }; rerender(layer(3));
-    await waitFor(() => expect(onLight).toHaveBeenLastCalledWith("off"));
+    await waitFor(() => expect(onLight).toHaveBeenLastCalledWith("rest"));
   });
 
   it("sends each first try to be marked, keeps trying when it does not land, and finishes only when all are in", async () => {
@@ -148,12 +148,12 @@ describe("the spelling tutor door", () => {
     expect(screen.queryByRole("img", { name: "getting ready" })).toBeNull();
   });
 
-  it("shows a pencil on the door for words that come back, and a star for a lesson", async () => {
+  it("shows a pencil on the lit door for words that come back and for a lesson", async () => {
     over = { visit: "words" }; stub();
     const { unmount } = render(<BonusLayer childId="demo-child" subject="spelling" inHallway onCompanion={() => {}} />);
-    expect((await screen.findByRole("button", { name: "spelling tutor door" })).querySelector("[data-testid=tutor-door-pencil]")).not.toBeNull(); unmount();
+    expect((await screen.findByRole("button", { name: "spelling tutor door" })).querySelector("[data-invite=spelling]")).not.toBeNull(); unmount();
     over = { visit: "lesson" }; render(<BonusLayer childId="demo-child" subject="spelling" inHallway onCompanion={() => {}} />);
-    expect((await screen.findByRole("button", { name: "spelling tutor door" })).querySelector("[data-testid=tutor-door-pencil]")).toBeNull();
+    expect((await screen.findByRole("button", { name: "spelling tutor door" })).querySelector("[data-invite=spelling]")).not.toBeNull();
   });
 
   it("the screen report names the door she is behind, and both doors in her hallway", () => {

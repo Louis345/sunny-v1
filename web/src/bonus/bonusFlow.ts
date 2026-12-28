@@ -1,6 +1,6 @@
 import { REWARD_CATALOG } from "../../../src/shared/itemLedger";
 import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
-import type { DoorLook, RoadPlace, Spots } from "../utils/kioskScreenReport";
+import type { DoorLightNow, DoorLook, RoadPlace, Spots } from "../utils/kioskScreenReport";
 
 /** Pure rules for the bonus layer (bonus-node ticket), so the screen logic has tests. */
 export type BonusView = {
@@ -31,6 +31,8 @@ export type BonusView = {
   door?: { state: DoorLook; nextAt?: string };
   /** What a tap opens (contract 85): a lesson, words that come back, or the challenge. */
   visit?: "lesson" | "words" | "challenge" | "check";
+  /** The server's refusal: "door_off" = she has no such door. */
+  error?: string;
   /** The light is off: nothing here earns a star now, and a tap plays her last lesson or words again. */
   again?: boolean;
   /** Today's star is lit, so the light is off until tomorrow. */
@@ -88,6 +90,16 @@ export function tutorDoorLook(view: BonusView | null, done: SessionDone): DoorLo
   const action = doorAction(view, done);
   // Today's star is lit: the moon, also while tomorrow's lesson is made.
   return view.again || action === "none" || (action === "wait" && view.door?.state === "sleeping") ? "sleeping" : action === "wait" ? "making" : "glowing";
+}
+
+/** Her door's light for the rest of her hallway; what each word means is with DoorLightNow. */
+export function doorLight(view: BonusView | null, done: SessionDone): DoorLightNow {
+  if (!view?.enabled) return view?.enabled === false || view?.error === "door_off" ? "none" : "off";
+  if (tutorDoorLook(view, done) === "glowing") return "work";
+  if (view.door?.state !== "sleeping") return view.door?.state === "glowing" ? "dark" : "off";
+  if (view.earnedToday || view.meter?.wrapped) return "won";
+  const wakes = view.door.nextAt ? new Date(view.door.nextAt) : null, today = new Date();
+  return view.phase === "building" || view.phase === "not-ready" || (wakes && (wakes < today || wakes.toDateString() === today.toDateString())) ? "off" : "rest";
 }
 
 /** The one thing that comes next, for the end of a round (contract 91): the same answer her door's look gives. */

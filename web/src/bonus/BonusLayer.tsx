@@ -2,10 +2,10 @@ import type { DoorClaim } from "../components/SubjectDoors/doorTrip";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CallGamePlayer } from "../components/CallGamePlayer";
 import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
-import type { DoorLook, Spots, TutorScreen } from "../utils/kioskScreenReport";
+import type { DoorLightNow, DoorLook, Spots, TutorScreen } from "../utils/kioskScreenReport";
 import { loadCurtain, playCurtain as playSharedCurtain } from "../utils/prizeCurtain";
 import { WayBack } from "../components/WayBack";
-import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForToday, doorAction, LESSON_WATCH, lessonBeat, lessonBroken, lessonOf, masteryCurtain, nextThing, practiceAnswer, prizeGame, roundOnStage, shouldPlayPrizeCeremony, tutorDoorLook, type BonusView, type LessonPulse, type NextThing, type RoundResult, type SessionDone } from "./bonusFlow";
+import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForToday, doorAction, doorLight, LESSON_WATCH, lessonBeat, lessonBroken, lessonOf, masteryCurtain, nextThing, practiceAnswer, prizeGame, roundOnStage, shouldPlayPrizeCeremony, tutorDoorLook, type BonusView, type LessonPulse, type NextThing, type RoundResult, type SessionDone } from "./bonusFlow";
 import { TutorDoorPicture, WAITING_SIGN } from "../components/TutorDoorPicture";
 
 /**
@@ -22,8 +22,6 @@ type Stage = "door" | "curtain" | "check" | "waiting" | "lesson" | "practice";
 export type CompanionMoment = { moment: "door" | "reveal" | "progress" | "bar" | "wrapped" | "unlock" | "passed" | "not-yet"; prize: string; /** She has seen this prize's curtain show; until then its name is a surprise. */ seen?: boolean; filled: number; total: number; /** She already owns the prize: nothing new is promised. */ owned?: boolean; /** How full her next star is. */ part?: number } | { moment: "check-open" | "check-closed" | "tutor-open" | "tutor-closed" } | { moment: "prize-play"; prize: string } | RoundOver;
 /** Contract 91: a visit is over and she is back at her doors. Facts only; no count for a check or a challenge. */
 type RoundOver = { moment: "round"; id: string; what: "practice" | "lesson" | "check" | "passed" | "not-yet"; right?: number; asked?: number; filled: number; total: number; spots?: Spots; lit?: boolean; needsLesson?: boolean; next: NextThing };
-/** work: lit, and a tap opens something. dark: asleep for this session though the server still has work (one check or lesson a session). off: anything else, also while her lesson is made. */
-export type DoorLightNow = "work" | "dark" | "off";
 type DoorMoment = CompanionMoment & { door?: "spelling" };
 
 const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [${action}] ${result}`);
@@ -440,7 +438,7 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
     screenNow.current?.(JSON.parse(shownKey) as TutorScreen | null);
   }, [shownKey]);
   useEffect(() => () => screenNow.current?.(null), []);
-  const lightOf = (row: BonusView | null): DoorLightNow => tutorDoorLook(row, done) === "glowing" ? "work" : row?.enabled && row.door?.state === "glowing" ? "dark" : "off";
+  const lightOf = (row: BonusView | null) => doorLight(row, done);
   const light = lightOf(view), lightNow = useRef(onLight), lightIs = useRef(lightOf);
   lightNow.current = onLight;
   lightIs.current = lightOf;
@@ -457,7 +455,7 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
   return (
     <>
       {prizeOn ? <CallGamePlayer game={prizeOn} from="prize" childId={childId} childName={childName} companionName={companionName} backLabel="Back to my doors" onBack={closePrize} onFinished={closePrize} /> : null}
-      {inHallway && stage === "door" && look ? <TutorDoorButton subject={subject} state={look} challenge={view.challenge === true || (view.phase === "check" && (view.kind === "mastery" || view.kind === "retention"))} words={view.visit === "words"} spots={view.meter?.spots} won={Boolean(view.earnedToday || view.meter?.wrapped)} opens={doneForToday(view) || Boolean(view.again)} away={doorAway} tapped={tapped} onStill={() => setTapped((now) => (now === "shake" ? null : now))} onTap={() => void tapDoor()} /> : null}
+      {inHallway && stage === "door" && look ? <TutorDoorButton subject={subject} state={look} challenge={view.challenge === true || (view.phase === "check" && (view.kind === "mastery" || view.kind === "retention"))} spots={view.meter?.spots} won={Boolean(view.earnedToday || view.meter?.wrapped)} opens={doneForToday(view) || Boolean(view.again)} away={doorAway} tapped={tapped} onStill={() => setTapped((now) => (now === "shake" ? null : now))} onTap={() => void tapDoor()} /> : null}
       {stage === "check" && view.phase === "check" && view.items ? (
         <><BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onProgress={setCheckProgress} onDone={(result) => void afterCheck(result)} /><WayBack label="Leave" onBack={leave} /></>
       ) : null}
@@ -473,15 +471,15 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
   );
 }
 
-/** The tutor door: a picture door, no words. Glowing: gold light and a bob, with a star (practice) or her challenge. Sleeping: dim, with a moon. Making (contract 91): closed and grey, with the turning hourglass. */
-function TutorDoorButton({ subject, state, challenge, words, spots, won, opens, away, tapped, onStill, onTap }: { subject?: "spelling"; state: DoorLook; challenge: boolean; words: boolean; spots?: Spots; won: boolean; opens: boolean; away: boolean; tapped: "opening" | "shake" | null; onStill: () => void; onTap: () => void }) {
+/** The tutor door: a picture door, no words. Glowing: gold light and a bob, with a pencil or a ruler, or her challenge. Sleeping: dim, with a moon, and a star only if she won it today. Making (contract 91): closed and grey, with the turning hourglass. */
+function TutorDoorButton({ subject, state, challenge, spots, won, opens, away, tapped, onStill, onTap }: { subject?: "spelling"; state: DoorLook; challenge: boolean; spots?: Spots; won: boolean; opens: boolean; away: boolean; tapped: "opening" | "shake" | null; onStill: () => void; onTap: () => void }) {
   const glowing = state === "glowing";
   const at = subject ? { left: "1.5vw", bottom: "5vh" } : { right: "5vw", bottom: "12vh" };
   return (
     <button type="button" aria-label={subject ? `${subject} tutor door` : "tutor door"} data-state={state} data-challenge={String(glowing && challenge)} data-opening={String(tapped === "opening")} data-shake={String(tapped === "shake")} onClick={onTap} onAnimationEnd={onStill} className="tutor-door"
       style={{ position: "fixed", ...at, zIndex: 35, width: "17vmin", height: "27vmin", border: 0, padding: 0, background: "transparent", cursor: state !== "sleeping" || opens ? "pointer" : "default", opacity: away ? 0 : 1, pointerEvents: away ? "none" : "auto", transition: "opacity .25s ease-out" }}>
       <style>{"@media (prefers-reduced-motion:no-preference){.tutor-door[data-state=glowing]{animation:tutorDoorBob 2.4s ease-in-out infinite}.tutor-door[data-state=glowing] .tutor-door-star{animation:tutorDoorStar 1.4s ease-in-out infinite;transform-origin:50px 36px}}.tutor-door[data-opening=true]{scale:.93;filter:brightness(1.2)}.tutor-door[data-shake=true][data-state]{animation:tutorDoorShake .45s ease-in-out}@keyframes tutorDoorShake{20%,60%{transform:rotate(-4deg)}40%,80%{transform:rotate(4deg)}}@keyframes tutorDoorBob{50%{transform:translateY(-.8vmin)}}@keyframes tutorDoorStar{50%{transform:scale(1.12) rotate(8deg)}}"}</style>
-      <TutorDoorPicture subject={subject} state={state} challenge={challenge} words={words} spots={spots} won={won} />
+      <TutorDoorPicture subject={subject} state={state} challenge={challenge} spots={spots} won={won} />
     </button>
   );
 }
@@ -720,7 +718,7 @@ function MakingBonus({ lesson = false }: { lesson?: boolean }) {
     <div role="img" aria-label="your lesson is being made" style={{ position: "fixed", inset: 0, zIndex: 300, background: "radial-gradient(circle at 50% 40%, #56657c, #1d2430)", display: "grid", placeItems: "center" }}>
       <div style={{ position: "relative", width: "64vmin", height: "64vmin" }}>
         <svg viewBox="0 0 24 24" aria-hidden="true" style={{ position: "absolute", right: "2%", top: "6%", width: "38%", opacity: 0.55, transform: "rotate(10deg)" }}>
-          <rect x="4" y="1.5" width="16" height="21" rx="2" fill="#fffdf4" /><path d="M12 4l1 2.1 2.300.3-1.700 1.600.4 2.300-2-1.100-2 1.100.4-2.300-1.700-1.600 2.300-.3z" fill="#ffd04a" /><path d="M7.500 14h9M7.500 17h9M7.500 20h5" stroke="#9fb0c8" strokeWidth="1.5" strokeLinecap="round" />
+          <rect x="4" y="1.5" width="16" height="21" rx="2" fill="#fffdf4" /><path d="M7.500 7h9" stroke="#5ec8f2" strokeWidth="3" strokeLinecap="round" /><path d="M7.500 14h9M7.500 17h9M7.500 20h5" stroke="#9fb0c8" strokeWidth="1.5" strokeLinecap="round" />
         </svg>
         <img alt="" src={WAITING_SIGN} style={{ position: "relative", width: "100%", height: "100%" }} />
       </div>

@@ -30,7 +30,9 @@ import type {
 import type { NodeConfig } from "../../src/shared/adventureTypes";
 import { buildNodeLaunchAction } from "../../src/shared/homeworkNodeRouting";
 import { RewardBreakPicker } from "./components/RewardBreakPicker";
-import { BonusLayer, type DoorLightNow } from "./bonus/BonusLayer";
+import { BonusLayer } from "./bonus/BonusLayer";
+import type { DoorLightNow } from "./utils/kioskScreenReport";
+import { TutorDoorsDone } from "./components/TutorDoorPicture";
 import { CompanionMutedButton } from "./components/CompanionMutedButton";
 import type { DoorClaim } from "./components/SubjectDoors/doorTrip";
 import { ArcadeClock, rewardBreakArcadeTerms } from "./components/CallClock";
@@ -2680,7 +2682,10 @@ function App() {
       ) : null}
       {/* Her pet farm (2026-12-27): its round button at her doors and on her map; the farm covers everything until she leaves it. */}
       {subjectHallway.shown && !onDoorTrip && !homeworkSessionFinished && !petFarmOpen && (!tutorScreen || tutorScreen.stage === "door") ? (
+        <>
         <FarmButton place="doors" farm={creatureSnapshot?.farm} closedBy={creatureSnapshot?.farmClosedBy} onClosedTap={farmClosedTap} onOpen={() => setPetFarmOpen(true)} />
+        <TutorDoorsDone math={mathLight} spelling={spellingLight} homeworkDone={homeworkAllLocked(plannerBoardPacket?.subjects ?? [])} />
+        </>
       ) : null}
       {petFarmOpen && adventureChildId && !homeworkSessionFinished ? (
         <PetFarmOverlay childId={adventureChildId} onClose={() => { setPetFarmOpen(false); refreshCreatures(); }} />

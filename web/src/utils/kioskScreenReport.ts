@@ -16,6 +16,12 @@ export type TutorScreen = { stage: "door" | "curtain" | "check" | "score_sheet" 
   light?: DoorLight; spellingLight?: DoorLight; again?: true };
 /** making: closed while her next lesson is made; it lights by itself. */
 export type DoorLook = "glowing" | "sleeping" | "making";
+/**
+ * Her door's light, for the rest of her hallway. work: a tap opens something for her. dark: asleep for this session though
+ * the server has work. won / rest: nothing is left behind it until another day, with or without today's star. none: she
+ * has no such door. off: anything else (her lesson is being made or may still come today, or it is not read yet).
+ */
+export type DoorLightNow = "work" | "dark" | "won" | "rest" | "none" | "off";
 export type Spots = { right: number; of: number };
 export type DoorLight = "earned" | "nothing-new";
 /** Two tutor doors, one screen: a visit covers everything; in her hallway both doors are named. */

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- "Come in and write" (contract 91): the sign on her lit spelling tutor door, in the hallway and on the stage. No words. -->
+  <g transform="translate(50 50) rotate(40) scale(1.65)" stroke="#fff" stroke-width="2.500" stroke-linejoin="round">
+    <rect x="-8" y="-19" width="16" height="32" fill="#ffd23f"/><path d="M-8 13L0 29 8 13Z" fill="#ffe9c7"/><rect x="-8" y="-29" width="16" height="10" rx="3" fill="#ff6f91"/><path d="M-3 23L0 29 3 23Z" fill="#241332" stroke="none"/>
+  </g>
+</svg>
