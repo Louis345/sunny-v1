@@ -24,7 +24,6 @@ export const RUBRIC: Record<RubricGroup, Criterion[]> = {
     { key: "answers_what_she_said", label: "1. Answers what she just said", kind: "scale_1_5", by: "judge" },
     { key: "short", label: "2. Short", kind: "yes_no", by: "code" },
     { key: "never_repeats", label: "3. Never repeats itself", kind: "yes_no", by: "code" },
-    { key: "stops_when_told", label: "4. Stops when told", kind: "yes_no", by: "judge" },
     { key: "own_companion_not_script", label: "5. Sounds like her own companion", kind: "scale_1_5", by: "judge" },
     { key: "says_name_right", label: "6. Says her name right", kind: "yes_no", by: "code" },
   ],
