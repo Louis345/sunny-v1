@@ -51,6 +51,25 @@ A live turn uses the product's own builders (session prompt, board snapshot, her
 memory, tutor plan or earlier talk. Where she really spoke, each real reply is one turn; where she was silent, the
 replay calls her once after the second miss. Speaking pace and praise after a right answer are not scored here.
 
+## Does she listen (2026-12-28, contract 93)
+
+Fourteen cases, invented wording, every companion.
+
+- `listening.test.ts` — the turn half, no model: the real turn code with the speech service's events and real timings.
+  Stops in eight phrasings on a board and at a tutor door, a stop while she thinks, "wait", "no" as an answer, her own
+  voice in the room, a child who goes on mid-thought, a report during a check. Runs with the other tests.
+- `listeningReplay.ts` — the words half: a fault on a board, a fault in a tutor lesson, something that may be no bug, a
+  report used as a way out of the work, talk meant for someone else, "you talk too much". Code checks that the note was
+  saved and the length; a second model reads only the wording. The pass marks are in the file, written before the first run.
+
+```bash
+npx vitest run evals/listening.test.ts                       # free
+npx tsx evals/listeningReplay.ts --times 3 --label after     # by hand, on the Claude subscription; it never uses a key
+```
+
+To score an older version, copy both files into a checkout of it and run them there. `claude -p` cannot carry the
+product's tools, so she writes a tool call as a line; whether she calls the real tool as often is seen only on the kiosk.
+
 ## Persona replay (2026-11-22)
 
 The AFTER replay sends the companion's current base soul, individual soul, personality, spoken-turn and expression

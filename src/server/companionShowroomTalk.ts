@@ -860,7 +860,6 @@ export function buildShowroomTalkSystemPrompt(input: {
     "companionAct moves your body (a wave, a nod, a dance).",
     ...(isVideoCall ? [`companionAct type mute, payload {}: ${muteCapability.description}`] : []),
     `openCompanionActivity with activityId (${COMPANION_ACTIVITY_IDS.join(", ")}) and surface=video_call_overlay opens a game on the call: ${describeCompanionActivityChoices()}.`,
-    "A reply can be words, a movement, both, or nothing.",
     "This chat cannot grant coins, XP, store purchases, or talent unlocks.",
     "The message text of this reply is what she hears; tool results come back after it is sent.",
     STABLE_PROMPT_END,

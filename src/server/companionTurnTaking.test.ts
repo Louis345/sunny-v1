@@ -98,15 +98,6 @@ describe("speech before the companion's reply is heard", () => {
   });
 });
 
-describe("prompt truth (12/18 duplex review)", () => {
-  // The prompt promised "She can talk over you" while the browser stopped sending the mic during her audio,
-  // so the promise almost never held (12 mid-speech interruptions vs 26 before audio in a week).
-  it("never promises she can talk over Elli while the mic is paused during Elli's audio", () => {
-    expect(COMPANION_SPOKEN_TURN_PROMPT).not.toMatch(/can talk over you/i);
-    expect(COMPANION_SPOKEN_TURN_PROMPT).toMatch(/microphone is paused while your voice plays/i);
-  });
-});
-
 describe("what the child heard before she cut in (12/18 duplex review)", () => {
   // spokenText() is text SENT to the voice, not text played: after a barge-in her memory claimed words the child never
   // heard. The heard part is now estimated from playback time, capped by the audio actually delivered.
@@ -141,12 +132,14 @@ describe("what the child heard before she cut in (12/18 duplex review)", () => {
 });
 
 describe("the live-talk prompt follows the duplex mode", () => {
-  it("live: she can talk over you; off and shadow: the mic is paused", () => {
-    expect(companionSpokenTurnPrompt("live")).toMatch(/she can talk over you/i);
-    expect(companionSpokenTurnPrompt("live")).not.toMatch(/paused/i);
-    for (const mode of ["off", "shadow"] as const) {
-      expect(companionSpokenTurnPrompt(mode)).toMatch(/microphone is paused while your voice plays/i);
-      expect(companionSpokenTurnPrompt(mode)).not.toMatch(/can talk over you/i);
+  // 12/18: she was told the child could talk over her while the browser had closed the microphone.
+  // 12/28: shadow keeps the microphone open and stops her for a finished turn, yet she was told no one could cut in.
+  it("off: the mic is paused; live and shadow: she can talk over you", () => {
+    expect(companionSpokenTurnPrompt("off")).toMatch(/microphone is paused while your voice plays/i);
+    expect(companionSpokenTurnPrompt("off")).not.toMatch(/can talk over you/i);
+    for (const mode of ["live", "shadow"] as const) {
+      expect(companionSpokenTurnPrompt(mode)).toMatch(/she can talk over you/i);
+      expect(companionSpokenTurnPrompt(mode)).not.toMatch(/paused/i);
     }
   });
 });

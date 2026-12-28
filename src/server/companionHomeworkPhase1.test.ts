@@ -23,10 +23,10 @@ import { createSessionContext } from "./session-context";
 import { TurnStateMachine } from "./session-state";
 import { WsTtsBridge } from "./ws-tts-bridge";
 import { maybeCompactCompanionInteractionMemory, readCompanionCareMemoryForPrompt, recordCompanionInteractionEvent } from "./companionInteractionMemory";
-import { COMPANION_SPOKEN_TURN_PROMPT } from "./companionTurnTaking";
+import { companionSpokenTurnPrompt } from "./companionTurnTaking";
 
 // 11/24 prompt sweep: the live-talk facts replaced the old brevity rule.
-const liveTalk = COMPANION_SPOKEN_TURN_PROMPT;
+const liveTalk = companionSpokenTurnPrompt("off"); // the lab session has no duplex mode
 let root: string;
 const child = "arrival-demo";
 const context = (policy = "context_start_short") => ({

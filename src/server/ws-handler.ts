@@ -249,7 +249,7 @@ export function handleWsConnection(
         if (!session) return;
         const state = (msg as Record<string, unknown>).state;
         if (state === "collapsed" || state === "summoned") {
-          session.setCompanionPresence(state, "client");
+          session.setCompanionPresence(state, (msg as Record<string, unknown>).by === "tap" ? "tap" : "client");
         }
         break;
       }

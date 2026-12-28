@@ -121,7 +121,8 @@ export type CompanionPresenceTranscriptRoute =
   | { action: "ignore_ambient" };
 
 export type CompanionPresence = "collapsed" | "summoned";
-export type CompanionPresenceReason = "client" | "voice" | "read_instruction";
+/** "client" is her screen changing by itself; "tap" is the child asking for her companion. */
+export type CompanionPresenceReason = "client" | "tap" | "voice" | "read_instruction";
 export type CompanionDisposition = "standby_after_speech" | "await_child_response";
 export type CompanionInteractionMode = "activity_help" | "conversation";
 
@@ -552,6 +553,7 @@ export function handleCompanionPresenceTranscript(input: {
   checkOpen?: boolean;
   /** Tutor mode, on the road screen: a question reaches her without her name; any other room talk does not (TUTOR-04). */
   proctor?: boolean;
+  resting?: boolean;
   nodeId?: string;
   sendFinal: (text: string) => void;
   setPresence: (state: CompanionPresence, reason: CompanionPresenceReason) => void;
@@ -607,6 +609,8 @@ export function routeCompanionPresenceTranscript(input: {
   checkOpen?: boolean;
   /** Tutor mode, on the road screen: a question reaches her without her name; any other room talk does not (TUTOR-04). */
   proctor?: boolean;
+  /** She told her companion to stop: only her companion's name wakes her, a question does not (contract 93). */
+  resting?: boolean;
 }): CompanionPresenceTranscriptRoute {
   const text = normalizeSpeechText(input.transcript);
   if (!text || input.checkOpen) return { action: "ignore_ambient" };
@@ -639,7 +643,7 @@ export function routeCompanionPresenceTranscript(input: {
   }
   const wake = new RegExp(`(?:^|\\s)(?:${aliasPattern})(?:\\b|$)`, "i");
   if (wake.test(text)) return { action: "summon_and_respond" };
-  if (input.proctor) return { action: ASKS.test(input.transcript) ? "summon_and_respond" : "ignore_ambient" };
+  if (input.proctor) return { action: !input.resting && ASKS.test(input.transcript) ? "summon_and_respond" : "ignore_ambient" };
   if (input.speechCaptureArmed) return { action: "route_to_game" };
   return input.presence === "summoned"
     ? { action: "respond" }

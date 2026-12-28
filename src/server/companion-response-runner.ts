@@ -6,6 +6,7 @@ import { companionTurnTools } from "./companionCoreTools";
 import { sideTalkKey as companionSideTalkKey } from "./companionChildFacts";
 import { noteCompanionReply } from "./urgentLearningSupport";
 import { isCompanionSpeechMuted } from "./companionItemHelp";
+import { replyHeldByStop } from "./companionVoiceMute";
 import { wakeNamesFor } from "../companions/loader";
 import { isMuteRequest } from "../shared/muteWords";
 import { randomUUID } from "node:crypto";
@@ -242,6 +243,10 @@ export async function runCompanionResponseForSession(
       if (session.turnSM.getState() === "PROCESSING") session.turnSM.onInterrupt();
       return;
     }
+    if (replyHeldByStop(session, source)) {
+      console.log(` 🎮 [companion] [reply] [held] reason=child_said_stop source=${source}`);
+      return;
+    }
     if (source === "system" && session.tutorVisit) { // tutor mode: a proctor answers, she never speaks first (12/20)
       console.log(" 🎮 [companion] [reply] [held] reason=tutor_quiet source=system");
       return;
@@ -289,6 +294,7 @@ export async function runCompanionResponseForSession(
     const startAudio = () => {
       if (audioStarted || !session.ttsBridge) return;
       audioStarted = true;
+      session.companionSpokeAt = Date.now();
       const previousText = session.conversationHistory
         .filter((m) => m.role === "assistant")
         .slice(-3)

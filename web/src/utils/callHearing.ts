@@ -1,4 +1,5 @@
 import { assign, createActor, setup } from "xstate";
+import { callRest } from "./callTurnFloor";
 
 /**
  * What her companion hears on a call (owner, 2026-12-24). Two children playing each other talk to each other, not to
@@ -60,13 +61,13 @@ export function createCallHearing(onChange?: (state: CallHearingState) => void) 
     /** Whether her microphone is sent anywhere now. */
     hears: () => current() === "open" || current() === "asking",
     /** Whether a paid reply may start: to words said to the companion, or to a moment the app noticed. */
-    mayAnswer: (to: "child" | "app") => current() === "open" || (to === "child" && (current() === "asking" || current() === "answering")),
+    mayAnswer: (to: "child" | "app") => (current() === "open" && !(to === "app" && callRest.get())) || (to === "child" && (current() === "asking" || current() === "answering")),
     twoPlayers: (two: boolean) => actor.send({ type: "TWO", two }),
-    tapped: () => actor.send({ type: "TAP" }),
+    tapped: () => { callRest.set(null, "tap"); actor.send({ type: "TAP" }); },
     heardHer: () => actor.send({ type: "HEARD" }),
     answered: () => actor.send({ type: "ANSWERED" }),
     mute: (on: boolean) => actor.send({ type: "MUTE", on }),
-    newCall: () => actor.send({ type: "NEW_CALL" }),
+    newCall: () => { callRest.set(null, "new_call"); actor.send({ type: "NEW_CALL" }); },
   };
 }
 

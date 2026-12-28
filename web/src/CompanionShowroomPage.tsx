@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CallRestingButton } from "./components/CompanionRestingButton";
 import { CompanionShowroom } from "./components/CompanionShowroom";
 
 function shouldUseGrokBackground(): boolean {
@@ -65,7 +66,8 @@ export function CompanionShowroomPage() {
     };
   }, [useGrokBackground]);
 
-  return (
+  return (<>
+    <CallRestingButton />
     <CompanionShowroom
       onSelect={(id) => {
         console.log("[CompanionShowroom] selected:", id);
@@ -76,5 +78,5 @@ export function CompanionShowroomPage() {
       generatedBackgroundLoading={grokBackgroundLoading}
       enableBackgroundMusic
     />
-  );
+  </>);
 }

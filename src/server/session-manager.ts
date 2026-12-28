@@ -1,7 +1,7 @@
 import { setCompanionPaceForChild } from "./currencyAward";
 import { liveItemNode } from "./liveItemBinding";
 import { openAnswerItem, type OpenAnswerItem } from "./answerRevealGate";
-import { isMuteRequest } from "../shared/muteWords"; import { handleBareStop, handleSpokenMute } from "./companionVoiceMute";
+import { isMuteRequest } from "../shared/muteWords"; import { handleSpokenMute, handleStop, staysAsleep } from "./companionVoiceMute";
 import { itemAnsweredRight } from "./itemAttemptFacts";
 import { canonicalJourneyLaunchable } from '../engine/learningCycleRepository';
 import { reactToRewardDrop } from "./bossDropAward";
@@ -137,7 +137,7 @@ import * as gev from "./game-event-handler";
 import { runHandleToolCall } from "./tool-call-router";
 import { runSessionStart } from "./session-bootstrap";
 import { runDirectCompanionTurnForSession, runCompanionResponseForSession } from "./companion-response-runner";
-import { dropCompanionSpeculation, duplexInterim, heardCompanionText, shadowStopsTurnHeardWhileSpeaking, speculateCompanionTurn } from "./companionDuplex";
+import { dropCompanionSpeculation, duplexInterim, heardCompanionText, joinHeldThought, shadowStopsTurnHeardWhileSpeaking, speculateCompanionTurn } from "./companionDuplex";
 import type { CompanionSpeculation } from "./companionSpeculation"; import { readDuplexMode, type DuplexMode } from "../shared/duplexMode";
 import {
   hostCanvasClear,
@@ -179,7 +179,7 @@ import {
 } from "./sessionTextHelpers";
 import { buildActivityCompanionContext, companionActivityOnScreen, companionPresenceAfterSpeech, companionScreenReport, dispositionAfterReset,
   handleCompanionPresenceTranscript, routeCompanionPresenceTranscript, prepareInstructionReadRequest, recordActivityCompanionHelp,
-  resolveCompanionHelpTarget, writeCompanionHelpTarget, transitionCompanionPresence } from "./urgentLearningSupport";
+  resolveCompanionHelpTarget, writeCompanionHelpTarget, transitionCompanionPresence, type CompanionPresenceReason } from "./urgentLearningSupport";
 
 export {
   tryPushCreatorDiagPronunciation,
@@ -233,6 +233,7 @@ export class SessionManager {
   inFlightReply: string | null = null;
   /** Replies restarted by the child's speech before any of the reply was heard. */
   private preAudioRestarts = 0;
+  heldThought: { text: string; timer?: NodeJS.Timeout } | null = null; companionRest: "until_called" | "until_next_words" | null = null; childSpeechStartedAt = 0;
   readonly voiceLatency = createLoggedVoiceTurnLatency((record) => this.debugRecorder.recordEvent("latency", "turn", record));
   private currentAbort: AbortController | null = null;
   private companionResponseTurnId = 0;
@@ -839,8 +840,9 @@ export class SessionManager {
 
   public setCompanionPresence(
     state: "collapsed" | "summoned",
-    reason: "client" | "voice" | "read_instruction" = "client",
+    reason: CompanionPresenceReason = "client",
   ): void {
+    if (state === "summoned" && staysAsleep(this, reason)) return;
     if (state === "collapsed") {
       this.clearHeldCompanionEagerTranscript("presence_collapsed");
     }
@@ -858,7 +860,7 @@ export class SessionManager {
     if (state === "summoned" && math && !math.supportIds.length
       && companionActivityOnScreen({ childId: this.chartChildId, ...companionScreenReport(this.options, this.screenReport), activityNodeId: math.nodeId })) math.supportIds.push(`support:${this.sessionId}:${math.itemId}`);
     this.companionInteractionMode = next.mode;
-    this.send("companion_presence", { state, reason });
+    this.send("companion_presence", { state, reason, ...(this.companionRest === "until_called" && { resting: true }) });
     console.log(`  🎮 [companion-presence] [${state}] reason=${reason}`);
   }
 
@@ -1617,7 +1619,7 @@ export class SessionManager {
     const handle = await connectFlux({
       onOpen: () => console.log("  ✅ Deepgram Flux connected"),
       // A bare start-of-speech sound no longer stops Elli; real words in the live transcript do (onInterim).
-      onStartOfTurn: () => {},
+      onStartOfTurn: () => { this.childSpeechStartedAt = Date.now(); },
       onEagerEndOfTurn: (transcript: string) => this.handleFluxEndOfTurn(transcript, "eager"),
       onTurnResumed: () => { this.clearHeldCompanionEagerTranscript("turn_resumed"); dropCompanionSpeculation(this, "turn_resumed"); },
       onInterim: (text) => { this.send("interim", { text }); duplexInterim(this, text); },
@@ -1815,11 +1817,12 @@ export class SessionManager {
     const generatedMathActivity =
       activeGame === "generated-baseline" || activeGame === "generated-math";
     const speechCaptureArmed = this.currentBoardSnapshot?.speechCaptureArmed === true;
-    const checkOpen = this.bonusCheckOpen === true, proctor = this.tutorVisit === true && !checkOpen; // a tutor-door check: she works on her own (12/19); else a proctor (12/20)
+    const checkOpen = this.bonusCheckOpen === true, proctor = this.tutorVisit === true && !checkOpen, resting = this.companionRest === "until_called"; // a tutor-door check: she works on her own (12/19); else a proctor (12/20)
     const presenceRoute = routeCompanionPresenceTranscript({
       transcript, presence: this.companionPresence,
-      companionWakeNames: wakeNamesFor(this.companion), speechCaptureArmed, checkOpen, proctor,
+      companionWakeNames: wakeNamesFor(this.companion), speechCaptureArmed, checkOpen, proctor, resting,
     });
+    if (!opts?.fromReadingComplete && handleStop(this, transcript, presenceRoute.action === "dismiss")) return;
     if (this.companionPresence === "collapsed" && presenceRoute.action === "summon_and_respond") {
       this.setCompanionPresence("summoned", "voice");
     }
@@ -1831,7 +1834,7 @@ export class SessionManager {
       transcript,
       presence: this.companionPresence,
       companionWakeNames: wakeNamesFor(this.companion),
-      speechCaptureArmed, checkOpen, proctor,
+      speechCaptureArmed, checkOpen, proctor, resting,
       nodeId: this.currentBoardSnapshot?.nodeId,
       sendFinal: (text) => this.send(/^[a-z]$/i.test(text.trim()) ? "interim" : "final", { text }),
       setPresence: (state, reason) => this.setCompanionPresence(state, reason),
@@ -1842,8 +1845,8 @@ export class SessionManager {
     })) return void this.voiceLatency?.discardLatest("ignored");
 
     let state = this.turnSM.getState();
-    if (state === "IDLE") this.preAudioRestarts = 0;
-    if (handleBareStop(this, transcript)) return;
+    if (state === "IDLE" && !this.heldThought) this.preAudioRestarts = 0;
+    transcript = joinHeldThought(this, transcript);
     if (
       !opts?.fromReadingComplete &&
       state === "IDLE" &&

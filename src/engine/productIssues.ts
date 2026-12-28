@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { familyDay } from "../utils/familyCalendar";
 
 export const PRODUCT_ISSUE_TYPES = [
   "bug_report",
@@ -202,12 +203,7 @@ export function recordProductIssue(
   return { record, persisted: true };
 }
 
-/**
- * What she (or a parent) said about Sunny's games, oldest first, newest `limit` kept: her words, never an
- * automated audit's summary. Read from the same folder recordProductIssue writes; an unreadable line is logged
- * and skipped, so one bad line never hides the rest.
- */
-export function listChildProductIssues(childId: string, opts: Pick<ProductIssueOptions, "rootDir"> & { limit?: number } = {}): ProductIssueRecord[] {
+function readProductIssues(childId: string, opts: Pick<ProductIssueOptions, "rootDir">): ProductIssueRecord[] {
   const dir = productIssueDir(childId, opts);
   if (!fs.existsSync(dir)) return [];
   const rows: ProductIssueRecord[] = [];
@@ -218,8 +214,22 @@ export function listChildProductIssues(childId: string, opts: Pick<ProductIssueO
       catch { console.warn(`  🎮 [product-issue] [read] [skipped-line] child=${safeChildId(childId)} file=${file}`); }
     }
   }
+  return rows;
+}
+
+/** What her companions took down since a day, for the nightly note, which decides what is real. The look after a session lists its own finds. */
+export function companionReportsSince(childId: string, day: string, opts: Pick<ProductIssueOptions, "rootDir"> = {}): ProductIssueRecord[] {
+  return readProductIssues(childId, opts).filter(row => row.heardBy && row.activityId !== "session_look" && familyDay(row.createdAt) >= day);
+}
+
+/**
+ * What she (or a parent) said about Sunny's games, oldest first, newest `limit` kept: her words, never an
+ * automated audit's summary. Read from the same folder recordProductIssue writes; an unreadable line is logged
+ * and skipped, so one bad line never hides the rest.
+ */
+export function listChildProductIssues(childId: string, opts: Pick<ProductIssueOptions, "rootDir"> & { limit?: number } = {}): ProductIssueRecord[] {
   const seen = new Set<string>();
-  const heard = rows.filter(row => row.source !== "observed_behavior" && typeof row.childUtterance === "string" && row.childUtterance.trim())
+  const heard = readProductIssues(childId, opts).filter(row => row.source !== "observed_behavior" && typeof row.childUtterance === "string" && row.childUtterance.trim())
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
     .filter(row => { const key = row.childUtterance.trim().toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; });
   return heard.slice(-(opts.limit ?? 8));
