@@ -6,6 +6,7 @@ import type {
   ChildQuality,
   WordEntry,
 } from "../algorithms/types";
+import { familyDay } from "../utils/familyCalendar";
 import type { LearningProfile } from "../context/schemas/learningProfile";
 import type { TodaysPlanActivity } from "../agents/psychologist/today-plan";
 import type { RewardTrigger, SessionRewardState } from "./rewardEngine";
@@ -436,7 +437,7 @@ export function recordAttempt(childId: string, attempt: AttemptInput): AttemptRe
   const currentTrack = previousTrack ?? createFreshSM2Track(new Date().toISOString().slice(0, 10));
 
   const quality = computeQualityFromAttempt(attempt);
-  const updatedTrack = computeSM2(currentTrack, quality, sm2Params);
+  const updatedTrack = computeSM2(currentTrack, quality, sm2Params, familyDay(new Date()));
   const snap: AttemptSnapshot = {
     date: new Date().toISOString().slice(0, 10),
     quality,

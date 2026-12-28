@@ -44,6 +44,7 @@ describe("what she sees", () => {
     expect(text).toMatch(/review:naming .*due 2026-10-08/);
     expect(text).not.toMatch(/review:flips/); // not due: a calendar, not a nag
     expect(text).toMatch(/not marked yet/);
+    expect(text).toMatch(/T4 .*it asked: "turn zib", "turn mup"/);
   });
   it("is told the calendar never decides for her", () => expect(sit().desk!.text()).toMatch(/calendar.*you decide/is));
 });

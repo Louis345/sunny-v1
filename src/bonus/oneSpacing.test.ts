@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeSM2, freshTrack, reviewSchedule, SM2_DEFAULTS } from "../algorithms/spacedRepetition";
+import { familyDay } from "../utils/familyCalendar";
 import { wordsDue } from "../engine/wordsDue";
 import { reviewDue, settleReview, startRetention } from "./retention";
 import type { BonusState } from "./bonusPhase";
@@ -18,13 +19,13 @@ afterEach(() => { vi.useRealTimers(); });
 describe("the wait grows only when she remembers after waiting", () => {
   it("cramming in one evening is one review, whoever asks", () => {
     vi.setSystemTime(new Date(at(1)));
-    let track = computeSM2(freshTrack(day(1)), 5, SM2_DEFAULTS);
-    for (let i = 0; i < 5; i++) track = computeSM2(track, 5, SM2_DEFAULTS);
+    let track = computeSM2(freshTrack(day(1)), 5, SM2_DEFAULTS, familyDay(new Date()));
+    for (let i = 0; i < 5; i++) track = computeSM2(track, 5, SM2_DEFAULTS, familyDay(new Date()));
     expect(track).toMatchObject({ interval: 1, repetition: 1, mastered: false, nextReviewDate: day(2) });
   });
   it("an evening is still that day for the family, not tomorrow", () => {
     vi.setSystemTime(new Date("2027-01-03T01:30:00.000Z")); // 8:30 pm on the 2nd
-    expect(computeSM2(freshTrack(day(1)), 5, SM2_DEFAULTS).nextReviewDate).toBe(day(3));
+    expect(computeSM2(freshTrack(day(1)), 5, SM2_DEFAULTS, familyDay(new Date())).nextReviewDate).toBe(day(3));
   });
   it("right each time it is due: the wait grows, and it is kept only after a wait of more than three weeks", () => {
     const tries = [{ day: day(1), correct: false }], waits: number[] = [];

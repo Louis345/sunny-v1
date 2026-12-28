@@ -44,60 +44,60 @@ function makeWord(word: string, overrides?: Partial<WordEntry>): WordEntry {
 describe("computeSM2", () => {
   it("resets repetition and interval on quality < 3", () => {
     const track = freshTrack({ repetition: 3, interval: 10 });
-    const result = computeSM2(track, 2, DEFAULT_PARAMS);
+    const result = computeSM2(track, 2, DEFAULT_PARAMS, "2026-04-01");
     expect(result.repetition).toBe(0);
     expect(result.interval).toBe(1);
   });
 
   it("sets interval=1 on first successful review (repetition 0→1)", () => {
     const track = freshTrack({ repetition: 0, interval: 0 });
-    const result = computeSM2(track, 4, DEFAULT_PARAMS);
+    const result = computeSM2(track, 4, DEFAULT_PARAMS, "2026-04-01");
     expect(result.interval).toBe(1);
     expect(result.repetition).toBe(1);
   });
 
   it("sets interval=4 on second successful review (child-adapted, not 6)", () => {
     const track = freshTrack({ repetition: 1, interval: 1 });
-    const result = computeSM2(track, 4, DEFAULT_PARAMS);
+    const result = computeSM2(track, 4, DEFAULT_PARAMS, "2026-04-01");
     expect(result.interval).toBe(4);
     expect(result.repetition).toBe(2);
   });
 
   it("calculates interval with EF * intervalModifier on rep >= 2", () => {
     const track = freshTrack({ repetition: 2, interval: 4, easinessFactor: 2.5 });
-    const result = computeSM2(track, 4, DEFAULT_PARAMS);
+    const result = computeSM2(track, 4, DEFAULT_PARAMS, "2026-04-01");
     expect(result.interval).toBe(Math.round(4 * 2.5 * 1.0));
   });
 
   it("applies intervalModifier from params", () => {
     const track = freshTrack({ repetition: 2, interval: 4, easinessFactor: 2.5 });
     const params = { ...DEFAULT_PARAMS, intervalModifier: 0.8 };
-    const result = computeSM2(track, 4, params);
+    const result = computeSM2(track, 4, params, "2026-04-01");
     expect(result.interval).toBe(Math.round(4 * 2.5 * 0.8));
   });
 
   it("caps interval at 60 days", () => {
     const track = freshTrack({ repetition: 5, interval: 30, easinessFactor: 2.5 });
-    const result = computeSM2(track, 5, DEFAULT_PARAMS);
+    const result = computeSM2(track, 5, DEFAULT_PARAMS, "2026-04-01");
     expect(result.interval).toBeLessThanOrEqual(60);
   });
 
   it("never lets EF drop below minEasinessFactor", () => {
     const track = freshTrack({ easinessFactor: 1.4 });
-    const result = computeSM2(track, 0, DEFAULT_PARAMS);
+    const result = computeSM2(track, 0, DEFAULT_PARAMS, "2026-04-01");
     expect(result.easinessFactor).toBeGreaterThanOrEqual(DEFAULT_PARAMS.minEasinessFactor);
   });
 
   it("updates EF using SM-2 formula for quality >= 3", () => {
     const track = freshTrack({ easinessFactor: 2.5 });
-    const result = computeSM2(track, 4, DEFAULT_PARAMS);
+    const result = computeSM2(track, 4, DEFAULT_PARAMS, "2026-04-01");
     const expectedEF = 2.5 + (0.1 - (5 - 4) * (0.08 + (5 - 4) * 0.02));
     expect(result.easinessFactor).toBeCloseTo(expectedEF, 5);
   });
 
   it("marks mastered when interval exceeds 21 days", () => {
     const track = freshTrack({ repetition: 4, interval: 10, easinessFactor: 2.5 });
-    const result = computeSM2(track, 5, DEFAULT_PARAMS);
+    const result = computeSM2(track, 5, DEFAULT_PARAMS, "2026-04-01");
     if (result.interval > 21) {
       expect(result.mastered).toBe(true);
       expect(result.masteredDate).toBeDefined();
@@ -112,7 +112,7 @@ describe("computeSM2", () => {
       repetition: 5,
       regressionCount: 0,
     });
-    const result = computeSM2(track, 1, DEFAULT_PARAMS);
+    const result = computeSM2(track, 1, DEFAULT_PARAMS, "2026-04-01");
     expect(result.interval).toBe(Math.max(1, Math.floor(28 / 4)));
     expect(result.mastered).toBe(false);
     expect(result.regressionCount).toBe(1);
@@ -124,13 +124,13 @@ describe("computeSM2", () => {
       interval: 40,
       regressionCount: 0,
     });
-    const result = computeSM2(track, 0, DEFAULT_PARAMS);
+    const result = computeSM2(track, 0, DEFAULT_PARAMS, "2026-04-01");
     expect(result.interval).toBe(10);
     expect(result.interval).toBeGreaterThan(1);
   });
 
   it("stores quality on returned track", () => {
-    const result = computeSM2(freshTrack(), 3, DEFAULT_PARAMS);
+    const result = computeSM2(freshTrack(), 3, DEFAULT_PARAMS, "2026-04-01");
     expect(result.quality).toBe(3);
   });
 });

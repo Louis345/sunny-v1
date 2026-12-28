@@ -1,4 +1,5 @@
 import fs from "fs";
+import { familyDay } from "../utils/familyCalendar";
 import path from "path";
 import { computeSM2, SM2_DEFAULTS } from "../algorithms/spacedRepetition";
 import type { FactBankFile, FactEntry } from "../context/schemas/factBank";
@@ -95,7 +96,7 @@ export function recordFactAttempt(
     scaffoldLevel: 0 as const,
     regressionCount: 0,
   };
-  const updated = computeSM2(trackBase, quality as 0 | 1 | 2 | 3 | 4 | 5, SM2_DEFAULTS);
+  const updated = computeSM2(trackBase, quality as 0 | 1 | 2 | 3 | 4 | 5, SM2_DEFAULTS, familyDay(new Date()));
   entry.tracks[domain] = {
     interval: updated.interval,
     easinessFactor: updated.easinessFactor,

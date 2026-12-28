@@ -24,7 +24,7 @@ type Audited = Payloads["tutor.audited"]["rows"][number];
 export type AuditMark = { mark: GameVerdict; why: string; change: string; on: string; right: number; total: number };
 const MARKS = ["reuse", "repair", "enhance", "retire", "watch"] as const, CHOICES = ["now", "later", "not needed"] as const;
 /** Shown on her list at most, the newest; every one can still be marked. A starting choice. */
-const SHOWN = 40, DUE_SHOWN = 12;
+const SHOWN = 40, DUE_SHOWN = 12, ASKED_SHOWN = 3;
 
 const clean = (value: unknown, most: number) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();
 const daysSince = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
@@ -70,7 +70,7 @@ const AUDIT = z.object({ rows: z.array(z.object({
 }).strict()) }).strict();
 
 const WHO = "You are also her outside tutor, the one a family goes to and asks: is the teaching working? School moves on whether she has it or not, and so can Sunny. You look at what was taught, find out whether it stuck and whether she can use it on something new, and say plainly what went well, what went wrong and what would make it better.";
-const HOW = "audit_teaching saves your marks and choices. Whoever builds her next game reads the marks. The calendar only says when remembering is due for a check; you decide what matters most for her now, and that may be something on no list. What you put off stays here with your reason. Checks that code gives on set days go on by themselves.";
+const HOW = "audit_teaching saves your marks and choices; send only the rows you have something to say about. Whoever builds her next game reads the marks. The calendar only says when remembering is due for a check; you decide what matters most for her now, and that may be something on no list. What you put off stays here with your reason. Checks that code gives on set days go on by themselves.";
 
 export function auditDesk(input: { childId: string; subject: string; model: string; now: Date; cycles: readonly LearningCycleRecordV2[]; events: readonly ChartEvent[]; answers: readonly RecordAnswer[]; calendar?: readonly CalendarRow[] }): { text: (events: readonly ChartEvent[]) => string; tool: PlannerTool<null> } {
   const { childId, subject, answers } = input, today = familyDay(input.now), who = `child=${childId} subject=${subject}`;
@@ -95,7 +95,7 @@ export function auditDesk(input: { childId: string; subject: string; model: stri
     const marks = auditMarks(events), choices = new Map(audits(events).flatMap(({ on, row }) => row.choice ? [[row.id, { on, choice: row.choice, why: row.why }] as const] : []));
     const said = (id: string) => { const row = choices.get(id); return !row ? "" : row.choice === "later" ? ` You put it off ${daysSince(row.on, today)} days ago: ${row.why}` : ` On ${row.on} you said ${row.choice}: ${row.why}`; };
     const line = (row: Taught) => { const again = mine.filter(answer => row.asked.has(answer.asked) && familyDay(answer.at) > row.lastOn), mark = marks.get(row.id);
-      return `- ${refs.get(row.id)} (${row.kind}${row.from ? `, from ${refs.get(row.from)}` : ""}) "${row.title}", last ${row.lastOn}, ${row.alone.total ? `alone ${row.alone.right} of ${row.alone.total} right` : "nothing done alone"}; the same questions alone since: ${again.length ? `${again.filter(answer => answer.mark === "right").length} of ${again.length} right` : "none"}; ${mark ? `your mark: ${markLine(mark)}` : "not marked yet"}.${said(row.id)}`; };
+      return `- ${refs.get(row.id)} (${row.kind}${row.from ? `, from ${refs.get(row.from)}` : ""}) "${row.title}", last ${row.lastOn}, ${row.alone.total ? `alone ${row.alone.right} of ${row.alone.total} right` : "nothing done alone"}${row.kind === "game" ? `; it asked: ${[...row.asked].slice(0, ASKED_SHOWN).map(asked => `"${clean(asked, 45)}"`).join(", ")}${row.asked.size > ASKED_SHOWN ? ` and ${row.asked.size - ASKED_SHOWN} more` : ""}` : ""}; the same questions alone since: ${again.length ? `${again.filter(answer => answer.mark === "right").length} of ${again.length} right` : "none"}; ${mark ? `your mark: ${markLine(mark)}` : "not marked yet"}.${said(row.id)}`; };
     console.log(` 🎮 [tutor-audit] [list] [read] ${who} taught=${taught.length} marked=${taught.filter(row => marks.has(row.id)).length} due=${due.length}`);
     return [WHO, HOW, "", taught.length ? "What was taught, the newest first (the counts are code's):" : "Nothing taught is on her record yet.", ...taught.slice(0, SHOWN).map(line), ...(taught.length > SHOWN ? [`${taught.length - SHOWN} older ones are not shown.`] : []),
       ...(due.length ? ["", "On the calendar:", ...due.slice(0, DUE_SHOWN).map(row => `- ${row.id} ${row.what}, due ${row.dueOn}.${said(row.id)}`), ...(due.length > DUE_SHOWN ? [`${due.length - DUE_SHOWN} more are due.`] : [])] : [])].join("\n");

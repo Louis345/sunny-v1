@@ -6,7 +6,6 @@ import type {
   Domain,
   AttemptInput,
 } from "./types";
-import { familyDay } from "../utils/familyCalendar";
 
 export const SM2_DEFAULTS: SM2Params = { defaultEasinessFactor: 2.5, minEasinessFactor: 1.3, intervalModifier: 1.0, maxNewWordsPerSession: 5, maxReviewWordsPerSession: 12 };
 
@@ -23,7 +22,8 @@ export function computeSM2(
   track: SM2Track,
   quality: ChildQuality,
   params: SM2Params,
-  today: string = familyDay(new Date()),
+  /** Her day on the family calendar. */
+  today: string,
 ): SM2Track {
   if (quality >= 3 && track.interval > 0 && track.nextReviewDate > today) return { ...track, quality, lastReviewDate: today };
   let { easinessFactor, interval, repetition, mastered, masteredDate, regressionCount } = track;
