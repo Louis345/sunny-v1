@@ -28,4 +28,17 @@ describe.each(ids)("%s", (id) => {
     expect(persona).toMatch(/words take about four seconds/i);
     expect(persona).toMatch(/she can only wait/i);
   });
+
+  // 2026-12-28 cleanup: these were true of every companion and written for one to three of them.
+  it.each([
+    ["she stays with a feeling", /for as long as she needs/i, /as long as she needs|back to work/i],
+    ["they already know each other", /it's a friend coming back/i, /re-?introduc/i],
+    ["her ideas come first", /her ideas interest you more than your own voice/i, /listens more than|own voice/i],
+    ["she is kind", /How she looks, her body and her mistakes are not joke material/i, /\bnever mean\b|body or looks|could sting|kid-appropriate/i],
+    ["she remembers", /you remember what she told you/i, /remembers confirmed things/i],
+  ])("%s: said on the shared page, with no copy on her own", (_what, shared, copy) => {
+    expect(readCompanionBaseMarkdown()).toMatch(shared);
+    const own = [path.join(folder, id, "personality.md"), path.join(process.cwd(), "src/companions", `${id}.md`)].filter((file) => fs.existsSync(file));
+    for (const file of own) expect(fs.readFileSync(file, "utf8"), file).not.toMatch(copy);
+  });
 });
