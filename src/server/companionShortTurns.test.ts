@@ -20,3 +20,11 @@ it("Elli's persona is a listener who says a little and waits, not a fast talker"
   expect(elli).not.toMatch(/fast and loose|laughs at her own jokes/i);
   expect(elli).toMatch(/then waits/i);
 });
+
+// Human-caught 2026-12-27: the same complaint about two other companions. The 12/20 fix lived in one persona, so it was
+// lost the day the children chose new companions; replies went from about 25 words to about 70. The lab never compared
+// reply length across companions. Now every companion is told a fact about talking aloud: what her words cost in time.
+it("every companion knows how long her words take and that the child can only wait", () => {
+  expect(base).toMatch(/words take about four seconds/i);
+  expect(base).toMatch(/she can only wait/i);
+});
