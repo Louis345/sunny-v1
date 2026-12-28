@@ -12,6 +12,7 @@ import { writeSessionHandoff } from "../engine/sessionHandoff";
 import { answerFixIt } from "../engine/fixIt";
 import { afterStop } from "../engine/loopWatch";
 import { awardBossDropOnCompletion, awardDiscoveryChest, awardNodeChestOnCompletion, boardFinishedForCall, stopEarnsChest } from "./bossDropAward";
+import { registerPetFarmRoutes } from "./petFarm";
 import { awardBirthdayGiftOnCompletion, awardCreatureEncounterOnCompletion, countBoardForCreatures, registerCreatureRoutes } from "./creatureCare";
 import type { CoinOffer } from "../shared/companionCareTypes";
 import { runOriginalSpellingForecast } from '../chart/spelling/originalForecast';
@@ -1278,6 +1279,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
   });
 
   registerCreatureRoutes(app);
+  registerPetFarmRoutes(app);
 
   // Owner, 2026-11-07: the earned call burns saved minutes; the server owns the clock.
   app.get("/api/rewards/call/:childId", (req: Request, res: Response) => {

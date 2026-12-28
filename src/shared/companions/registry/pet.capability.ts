@@ -17,10 +17,10 @@ export const petCapability: CapabilityDefinition = {
   type: "pet",
   version: "1.0",
   phase: 0.5,
-  description: `Bring out one of her caught pets to stay beside you on her screen, send it home to her den, or save the name she gives it.
+  description: `Bring out one of her caught pets to stay beside you on her screen, send it home to her farm, or save the name she gives it.
      action: bring | dismiss | name. name: the pet's name or kind as she said it (leave it out to send the current pet home, or to name her newest unnamed pet).
      newName (action name only): the name she chose, as she said it; up to 16 letters are kept.
-     The result says what happened, or why not (no pets yet, no pet by that name with her pets' names, or it needs more bond: feed it in her Den).`,
+     The result says what happened, or why not (no pets yet, no pet by that name with her pets' names, or it needs more bond: feed it on her farm, or it floated away unfed until her next finished schoolwork).`,
   whenToUse: [
     "When she asks you to bring out, call, show or summon her pet or creature.",
     "When she asks you to send her pet home, dismiss it, or put it away.",

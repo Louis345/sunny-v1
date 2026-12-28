@@ -1,4 +1,5 @@
 import type { DenCreature } from "./creatureDenRules";
+import type { FarmFoodId, PetFarmState } from "./petFarmRules";
 import type { TamagotchiState } from "./vrrTypes";
 
 export type CompanionCareRarity = "common" | "uncommon" | "rare";
@@ -103,7 +104,8 @@ export interface NodeChest {
 export type CoinOffer =
   | { kind: "call_minutes"; minutes: 5 }
   | { kind: "game_play"; itemId: string; trial?: boolean }
-  | { kind: "outfit"; itemId: string };
+  | { kind: "outfit"; itemId: string }
+  | { kind: "pet_food"; foodId: FarmFoodId };
 export interface CoinPurchase { receiptId: string; offer: CoinOffer; price: number; purchasedAt: string }
 
 /** A creature encounter the server rolled for a Planner-placed stop, waiting for her catch or let-go. */
@@ -147,6 +149,8 @@ export interface CreaturePlanState {
   pending: PendingCreatureEncounter[];
   /** Encounters already caught or let go (receipts, newest last). */
   resolvedEncounterIds: string[];
+  /** Her pet farm: food, how each pet is doing, and the books on the road to her dream pet. Absent until first used. */
+  farm?: PetFarmState;
 }
 
 /** One companion's look by wardrobe item id, and when the child chose it. */

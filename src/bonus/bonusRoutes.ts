@@ -28,6 +28,7 @@ import { exportEvents } from "../chart/exportEvents";
 import { withLedgerChart } from "../chart/ledgerWrite";
 import { getChildChart } from "../profiles/childChart";
 import { makeFixIt } from "../engine/fixIt";
+import { recordTutorWorkForFarm } from "../server/petFarm";
 import { registerPracticeDoorRoutes } from "./practiceDoorRoutes";
 import { getLearningCycle } from "../engine/learningCycleRepository";
 
@@ -56,6 +57,8 @@ export type BonusRouteDeps = {
   reviewFirst?: boolean;
   /** Contract 85: makes her next lesson for a subject's own tutor door, if one is due. */
   nextLesson?: (childId: string, subject: string) => Promise<unknown>;
+  /** She finished work behind a tutor door (a lesson, a practice set, a visit): her pet farm counts it. Missing = not counted. */
+  workFinished?: (childId: string, door: "math" | "spelling", now: Date) => void;
 };
 
 const MAX_SAY_CHARS = 600;
@@ -88,6 +91,7 @@ export function defaultBonusDeps(): BonusRouteDeps {
     alertParent: (input, once) => raiseParentAlert(input, { once }),
     reviewFirst: true,
     nextLesson: (childId, subject) => makeFixIt({ childId, subject }),
+    workFinished: recordTutorWorkForFarm,
   };
 }
 
@@ -643,6 +647,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     const meter = meterOf(judged);
     appendBonusEvent(childId, { type: "bonus_finished", bonusId: row.bonusId, ownScore: score, meter, ...(row.kind ? { kind: row.kind } : {}) }, root);
     console.log(` 🎮 [bonus] [lesson] [finished] child=${childId} bonus=${row.bonusId} meter=${meter.filled}/${meter.total} test=${testWait(judged, deps.now()) ?? "meter-not-full"}`);
+    deps.workFinished?.(childId, "math", deps.now());
     res.json({ before, meter, unlocked: false });
   });
 
@@ -708,6 +713,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       const before = { ...meter, filled: out.lit ? meter.filled - 1 : meter.filled };
       if (out.changed) {
         console.log(` 🎮 [practice] [set] [finished] child=${childId} set=${out.done.setId} right=${out.done.right}/${out.done.total} bar=${out.lit ? "lit" : !out.done.reviewOnly && !setLightsBar(out.done) ? `adds-to-next(${meter.part ?? 0})` : meter.filled < meter.total ? "waits-for-lesson" : "meter-already-full"} meter=${meter.filled}/${meter.total} test=${testWait(out.state, deps.now()) ?? "meter-not-full"}`);
+        deps.workFinished?.(childId, "math", deps.now());
         try {
           appendBonusEvent(childId, { type: "practice_set_finished", provenance: "practice", source: "practice-set", runId: runId(state), setId: out.done.setId, skill: out.done.skill, right: out.done.right, total: out.done.total, lit: out.lit, meter }, root);
           if (out.review) {
@@ -800,6 +806,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     writeBonusState(after, root);
     appendBonusEvent(childId, { type: "bonus_finished", bonusId, focus: "urgent", homeworkId: focus.homeworkId, ownScore: score, meter }, root);
     console.log(` 🎮 [bonus] [lesson] [finished] child=${childId} bonus=${bonusId} focus=urgent meter=${meter.filled}/${meter.total}`);
+    deps.workFinished?.(childId, "math", deps.now());
     return res.json({ before, meter, unlocked: false });
   }
 
@@ -939,7 +946,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     catch (error) { console.error(` 🎮 [bonus] [place] [failed] child=${childId} bonus=${bonusId}`, error); res.status(500).json({ error: "bonus_place_failed" }); }
   });
 
-  const doors = registerPracticeDoorRoutes(app, { root, now: deps.now, enabled, prizeShow, settlePrize, nextLesson: deps.nextLesson });
+  const doors = registerPracticeDoorRoutes(app, { root, now: deps.now, enabled, prizeShow, settlePrize, nextLesson: deps.nextLesson, workFinished: deps.workFinished });
 
   // Contract 84: the observer asks what happened in here, and may ask for a different lesson.
   registerLookHelper({ name: "tutor-door", evidence: (childId, window) => enabled(childId) ? lessonEvidence(childId, window, root) : { rows: [], given: [] }, act: async (childId, look) => {

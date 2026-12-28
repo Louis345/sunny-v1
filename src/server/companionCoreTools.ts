@@ -95,7 +95,7 @@ function readCycle(place: CompanionPlace) {
 
 export const DEFAULT_LOOK_UP_READERS: LookUpReaders = {
   herWords: readHerWords,
-  pets: place => petFacts(place.childId, { rootDir: place.rootDir }),
+  pets: place => petFacts(place.childId, { rootDir: place.rootDir, farm: true }),
   // Part 6: what each turn no longer carries lives here: today's play, school results, and in a game her pace.
   schoolwork: place => {
     const game = place.activityOnScreen ? (() => {

@@ -14,7 +14,7 @@ const FINISHED_RETURN_MS = 7000;
  * PLAY-01 (owner 2026-12-21: "everything should be recorded"): each game she plays here goes to her chart once, as the
  * game measured it. A finished game sends the game's own result; a game she leaves before it ends is sent as left.
  */
-function sendGamePlay(childId: string, body: Record<string, unknown>): void {
+export function sendGamePlay(childId: string, body: Record<string, unknown>): void {
   fetch(`/api/game-play/${encodeURIComponent(childId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: true })
     .then((res) => console.log(` 🎮 [call-game] [recorded] game=${String(body.gameId)} ended=${String(body.endedBy)} ok=${res.ok}`))
     .catch((error: unknown) => console.error(` 🎮 [call-game] [record] [failed] game=${String(body.gameId)}`, error));
