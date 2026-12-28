@@ -95,7 +95,7 @@ describe("the prizes, one after another", () => {
   it("a door asleep because both prizes were won wakes up for air hockey, and nothing she earned changes", async () => {
     const before = ready({ prizes: both, loops: [passedLoop(0), passedLoop(1)], practice: undefined, skills: undefined, checks: [], run: 2 });
     const ctx = start(before), view = await ctx.view();
-    expect(view).toMatchObject({ phase: "building", door: { state: "glowing" }, meter: { filled: 0, unlocked: false }, showSeen: false,
+    expect(view).toMatchObject({ phase: "building", door: { state: "making" }, meter: { filled: 0, unlocked: false }, showSeen: false,
       prize: { id: "game:air-hockey", name: "Air Hockey", previewVideo: "/bonus/curtain/prize/air-hockey-demo.webm", poster: "/bonus/curtain/prize/air-hockey-poster.jpg" } });
     expect(ctx.grantPrize).not.toHaveBeenCalled();
     expect(ctx.state()).toMatchObject({ prizes: both, loops: before.loops });

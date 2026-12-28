@@ -5,19 +5,24 @@ import type { PreparationWaitingReport } from "../components/AdventurePreparatio
  * The tutor door's visible stage (12/19): a check sends only its progress, never its questions, answers or score sheet.
  * A practice set (TUTOR-02) is not a check: it sends the question on her screen, never its answer.
  */
-export type TutorScreen = { stage: "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice" | "prize"; door?: "glowing" | "sleeping"; answered?: number; total?: number; question?: string;
+export type TutorScreen = { stage: "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice" | "prize"; door?: DoorLook; answered?: number; total?: number; question?: string;
   /** The road to her prize on the stage (TUTOR-04): her stars, and where her marker stands. */
   road?: { stars: number; total: number; at: RoadPlace; prize: string };
   /** Contract 85: which subject's own tutor door this is (absent = her first one), and that door's look beside the first one. */
-  subject?: "spelling"; spellingDoor?: "glowing" | "sleeping";
+  subject?: "spelling"; spellingDoor?: DoorLook;
+  /** Contract 91: the right answers her next star holds, of how many it takes. */
+  spots?: Spots; spellingSpots?: Spots;
   /** Why a door that still opens has its light off, and that what is open is her last lesson again: no star either way. */
   light?: DoorLight; spellingLight?: DoorLight; again?: true };
+/** making: closed while her next lesson is made; it lights by itself. */
+export type DoorLook = "glowing" | "sleeping" | "making";
+export type Spots = { right: number; of: number };
 export type DoorLight = "earned" | "nothing-new";
 /** Two tutor doors, one screen: a visit covers everything; in her hallway both doors are named. */
 export function bothTutorScreens(first: TutorScreen | null, spelling: TutorScreen | null): TutorScreen | null {
   const visit = [first, spelling].find((row) => row && row.stage !== "door");
   if (visit || !spelling?.door) return visit ?? first;
-  return { ...(first ?? { stage: "door" as const }), spellingDoor: spelling.door, ...(spelling.light ? { spellingLight: spelling.light } : {}) };
+  return { ...(first ?? { stage: "door" as const }), spellingDoor: spelling.door, ...(spelling.light ? { spellingLight: spelling.light } : {}), ...(spelling.spots ? { spellingSpots: spelling.spots } : {}) };
 }
 export type RoadPlace = "stars" | "moon" | "challenge" | "prize";
 

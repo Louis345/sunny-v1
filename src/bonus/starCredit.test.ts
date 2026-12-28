@@ -34,7 +34,7 @@ describe("right answers fill her next star and stay there", () => {
     expect(testWait(raced, now)).toBeNull();
   });
   it("nothing right is nothing filled, and a review visit is not part of it", () => {
-    expect(meter(child([]))).toEqual({ filled: 0, total: METER_BARS, unlocked: false, wrapped: false });
+    expect(meter(child([]))).toEqual({ filled: 0, total: METER_BARS, unlocked: false, wrapped: false, spots: { right: 0, of: 7 } });
     expect(meter(child([set(3, 3, { reviewOnly: true })]))).not.toHaveProperty("part");
   });
   it("the set that fills the star is the one that lights it, once", () => {
@@ -59,7 +59,7 @@ describe("a lesson counts before it is finished", () => {
     expect(meter(child([], [lesson("b1", { right: 8 })]))).toMatchObject({ filled: 0, part: 0.38 });
     const open = child([], [lesson("b1", { right: 8, finishedAt: at(3) })]);
     const done = { ...open, cycle: { ...open.cycle!, finished: [{ bonusId: "b1", finishedAt: at(3), score: { right: 8, total: 11 } }] } };
-    expect(meter(done)).toEqual({ filled: 1, total: METER_BARS, unlocked: false, wrapped: false });
+    expect(meter(done)).toEqual({ filled: 1, total: METER_BARS, unlocked: false, wrapped: false, spots: { right: 0, of: 7 } });
   });
   it("a lesson that was put away keeps what she earned in it", () => {
     expect(meter(child([], [lesson("b1", { right: 8, setAsideAt: at(3) }), lesson("b2", { builtAt: at(3), startedAt: null })]))).toMatchObject({ filled: 0, part: 0.38 });
@@ -78,7 +78,7 @@ describe("a lesson counts before it is finished", () => {
 describe("the last star after a not-yet waits for the lesson", () => {
   const owed = (bonuses: BonusRecord[]) => child([3, 4, 5, 6].map((n) => set(n, 8)).concat(set(7, 5)), bonuses, { loops: [{ skill: "rounding", loop: 1, why: "w", startedAt: at(1), endedAt: at(2), outcome: "not-yet", test: { checkpoint: "mastery-1", right: 4, total: 10, nearRight: 3, nearTotal: 6, farRight: 1, farTotal: 4 }, bets: [], items: [] }] });
   it("practice does not look as if it fills it; the lesson does", () => {
-    expect(meter(owed([lesson("b2", { startedAt: null })]))).toEqual({ filled: 4, total: METER_BARS, unlocked: false, wrapped: false });
+    expect(meter(owed([lesson("b2", { startedAt: null })]))).toEqual({ filled: 4, total: METER_BARS, unlocked: false, wrapped: false, needsLesson: true });
     expect(meter(owed([lesson("b2", { right: 6, startedAt: at(12) })]))).toMatchObject({ filled: 4, part: 0.29 });
   });
 });

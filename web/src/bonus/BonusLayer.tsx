@@ -2,10 +2,10 @@ import type { DoorClaim } from "../components/SubjectDoors/doorTrip";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CallGamePlayer } from "../components/CallGamePlayer";
 import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
-import type { TutorScreen } from "../utils/kioskScreenReport";
+import type { DoorLook, Spots, TutorScreen } from "../utils/kioskScreenReport";
 import { loadCurtain, playCurtain as playSharedCurtain } from "../utils/prizeCurtain";
 import { WayBack } from "../components/WayBack";
-import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForToday, doorAction, LESSON_WATCH, lessonBeat, lessonBroken, lessonOf, masteryCurtain, practiceAnswer, prizeGame, shouldPlayPrizeCeremony, tutorDoorLook, type BonusView, type LessonPulse, type SessionDone } from "./bonusFlow";
+import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForToday, doorAction, LESSON_WATCH, lessonBeat, lessonBroken, lessonOf, masteryCurtain, nextThing, practiceAnswer, prizeGame, roundOnStage, shouldPlayPrizeCeremony, tutorDoorLook, type BonusView, type LessonPulse, type NextThing, type RoundResult, type SessionDone } from "./bonusFlow";
 
 /**
  * The tutor door (TUTOR-01, docs/tickets/session-2026-12-19/TUTOR-01-the-tutor-door.md): a third door in her hallway,
@@ -18,7 +18,9 @@ import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForTod
  * /api/bonus. Off unless the server enables it.
  */
 type Stage = "door" | "curtain" | "check" | "waiting" | "lesson" | "practice";
-export type CompanionMoment = { moment: "door" | "reveal" | "progress" | "bar" | "wrapped" | "unlock" | "passed" | "not-yet"; prize: string; /** She has seen this prize's curtain show; until then its name is a surprise. */ seen?: boolean; filled: number; total: number; /** She already owns the prize: nothing new is promised. */ owned?: boolean; /** How full her next star is. */ part?: number } | { moment: "check-open" | "check-closed" | "tutor-open" | "tutor-closed" } | { moment: "prize-play"; prize: string };
+export type CompanionMoment = { moment: "door" | "reveal" | "progress" | "bar" | "wrapped" | "unlock" | "passed" | "not-yet"; prize: string; /** She has seen this prize's curtain show; until then its name is a surprise. */ seen?: boolean; filled: number; total: number; /** She already owns the prize: nothing new is promised. */ owned?: boolean; /** How full her next star is. */ part?: number } | { moment: "check-open" | "check-closed" | "tutor-open" | "tutor-closed" } | { moment: "prize-play"; prize: string } | RoundOver;
+/** Contract 91: a visit is over and she is back at her doors. Facts only; no count for a check or a challenge. */
+type RoundOver = { moment: "round"; id: string; what: "practice" | "lesson" | "check" | "passed" | "not-yet"; right?: number; asked?: number; filled: number; total: number; spots?: Spots; lit?: boolean; needsLesson?: boolean; next: NextThing };
 type DoorMoment = CompanionMoment & { door?: "spelling" };
 
 const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [${action}] ${result}`);
@@ -29,7 +31,9 @@ const POLL_MS = 4000;
 const WAKE_LOOK_MAX_MS = 6 * 60 * 60 * 1000;
 /** How long her tap on the door may wait for an answer or the curtain (Law 2). */
 const ANSWER_LIMIT_MS = 8000;
-const MAX_POLLS = 150; // ten minutes of waiting for the tutor, then stop asking (Law 2)
+const MAX_POLLS = 400, SLOW_POLLS_FROM = 150, SLOW_POLL_MS = 20_000; // every 4 s for ten minutes, then every 20 s for as long as a lesson may take, then stop asking (Law 2)
+/** Back at her doors a moment before her companion speaks, so the screen it is told about is the one she sees. */
+const BACK_MS = 600;
 
 /**
  * Once per session, outside the component (BONUS-01): drawing the hallway again must not announce the door a second
@@ -204,9 +208,10 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
 
   // While the tutor builds her visit, check every few seconds (bounded): on the waiting screen, or with the door in view.
   useEffect(() => {
+    if (view && view.phase !== "building") polls.current = 0; // the next lesson gets its own wait
     if (view?.phase !== "building" || !(stage === "waiting" || (stage === "door" && inHallway))) return;
     if (polls.current >= MAX_POLLS) { log("poll", "stopped after limit"); return; }
-    const timer = setTimeout(() => { polls.current += 1; void refresh(); }, POLL_MS);
+    const timer = setTimeout(() => { polls.current += 1; void refresh(); }, polls.current < SLOW_POLLS_FROM ? POLL_MS : SLOW_POLL_MS);
     return () => clearTimeout(timer);
   }, [view, stage, inHallway, refresh]);
 
@@ -225,6 +230,17 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
     companionNow.current({ moment: "tutor-open" });
     return () => companionNow.current({ moment: "tutor-closed" });
   }, [visiting]);
+  // Contract 91: how it went and what comes next, told once she is out. A new tap on the door drops what was not told yet.
+  const over = useRef<RoundOver | null>(null);
+  useEffect(() => {
+    if (visiting || !over.current) return;
+    const timer = setTimeout(() => { const told = over.current; over.current = null; if (told) { log("round", `[over] what=${told.what} next=${told.next} lit=${told.lit === true}`); companionNow.current(told); } }, BACK_MS);
+    return () => clearTimeout(timer);
+  }, [visiting]);
+  const roundOver = useCallback((what: RoundOver["what"], next: NextThing, meter: BonusView["meter"], result?: RoundResult, lit?: boolean) => {
+    const spots = result && meter?.spots;
+    over.current = { moment: "round", id: `${Date.now()}`, what, ...(result?.round ?? {}), filled: meter?.filled ?? 0, total: meter?.total ?? 0, ...(spots ? { spots } : {}), ...(result ? { lit: lit === true } : {}), ...(result && meter?.needsLesson ? { needsLesson: true } : {}), next };
+  }, []);
 
   const go = useCallback((next: BonusView | null, memory: SessionDone) => {
     const action = doorAction(next, memory);
@@ -250,7 +266,8 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
   // Tap the door: the stage shows what she's practising for, then the work. A sleeping door stays shut; with
   // five stars a tap on it shows her the road (her marker on the moon), so she sees why, and nothing else opens.
   const tapDoor = useCallback(async () => {
-    const asleep = tutorDoorLook(view, done) !== "glowing";
+    over.current = null;
+    const was = tutorDoorLook(view, done), asleep = was === "sleeping";
     const again = Boolean(view?.again && (lessonOf(view) || view.practice));
     if (asleep && !again && !doneForToday(view)) { log("door", "[sleeping-tap]"); return; }
     if (claim.current) {
@@ -261,12 +278,14 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
     claim.current = "tutor";
     setTapped("opening");
     if (asleep) log("door", again ? "[again] no star now" : "[road-shown] done for today");
+    else if (was === "making") log("door", "[making-tap] her lesson is being made");
     else void fetch(`${base}/door-opened`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ homeworkLocked }) })
       .catch((error: unknown) => console.error(" 🎮 [bonus-layer] [door] [record-failed]", error));
     const next = (await refresh()) ?? view;
     setTapped(null);
     if (!next) { release(); return; }
     if (!inHallwayNow.current) { log("door", "[tap-ignored-off-hallway]"); release(); return; } // a subject door opened while the tap loaded
+    if (tutorDoorLook(next, done) === "making") { setStage("waiting"); return; } // her lesson comes first; the picture says so
     // The light is off and she wants to play it again: straight in, no stage, so no prize is dangled in front of her.
     if (next.again && (lessonOf(next) || next.practice)) { setStage(lessonOf(next) ? "lesson" : "practice"); return; }
     // The big curtain show plays once per prize (the server remembers); after that the stage appears at once with her bars.
@@ -312,9 +331,10 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
       if (!await showCurtain(data).catch((error: unknown) => { console.error(" 🎮 [bonus-layer] [mastery] [curtain-failed]", error); return true; })) return;
       if (outcome === "unlock" && playPrize(prize?.id)) return; // she plays it at once
     }
+    if (next) roundOver(outcome ? (passed ? "passed" : "not-yet") : "check", nextThing(next, bonusSessions.get(key) ?? FRESH_SESSION), next.meter);
     log("door", `[check-done] ${passed ? "mastery test passed" : outcome ? "mastery test finished; one check per session" : "check finished; one check per session"}`);
     toDoor();
-  }, [hold, onCompanion, playPrize, refresh, remember, showCurtain, toDoor, view]);
+  }, [hold, key, onCompanion, playPrize, refresh, remember, roundOver, showCurtain, toDoor, view]);
 
   // A finished practice set: the stage at once, its new bar lighting; a full meter shows the wrapped prize, never the win.
   const finishSet = useCallback(async (result: SetResult) => {
@@ -322,34 +342,39 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
     if (!hold()) return;
     if (view?.again) { log("practice", "extra set finished; no star"); toDoor(); return; }
     if (next) {
-      const data = { ...curtainData({ ...next, meter: result.meter }, result.lit ? "progress" : "reveal", true), home: true };
+      const after = nextThing(next, done);
+      const data = { ...curtainData({ ...next, meter: result.meter }, result.lit ? "progress" : "reveal", true), ...roundOnStage(result, result.lit, after), home: true };
+      roundOver("practice", after, result.meter, result, result.lit);
       log("practice", `[set-finished] bar=${result.lit ? "lit" : "none"} meter=${data.filled}/${data.total} wrapped=${data.wrapped}`);
       setStage("curtain");
       onCompanion({ moment: data.wrapped ? "wrapped" : result.lit ? "bar" : "progress", prize: data.prizeName, filled: data.filled, total: data.total, ...ownedFact(data) });
       if (!await showCurtain(data).catch((error: unknown) => { console.error(" 🎮 [bonus-layer] [practice] [curtain-failed]", error); return true; })) return;
     }
     toDoor();
-  }, [hold, onCompanion, refresh, showCurtain, toDoor, view]);
+  }, [done, hold, onCompanion, refresh, roundOver, showCurtain, toDoor, view]);
 
   // After the lesson: the stage again, one more bar lit. One tutor lesson per session.
   const lesson = lessonOf(view);
   const finishLesson = useCallback(async (right: number, total: number) => {
     if (!view || !lesson) return;
     if (view.again) { log("lesson", "again finished; no star"); if (hold()) toDoor(); return; }
-    remember({ lesson: true });
+    const memory = remember({ lesson: true });
     try {
       const res = await fetch(`${base}/finish`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bonusId: lesson.bonusId, right, total }), signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
       });
-      const finished = (await res.json()) as { before?: { filled: number }; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean; part?: number }; sheet?: SheetRow[] } & CheckResult;
+      const finished = (await res.json()) as RoundResult & { what?: "practice" | "lesson" | "check"; sheet?: SheetRow[] } & CheckResult;
       if (finished.sheet?.length) { const rows = finished.sheet; await new Promise<void>((next) => setTestSheet({ rows, next })); }
       // Contract 85: the visit was her challenge, so what follows is the win, or her stars starting again.
       if (finished.outcome) { await afterCheck(finished); return; }
       if (!hold()) return;
       // A lesson never wins the prize (TUTOR-02: only a passed test does), so this is never the win.
-      const mode = finished.before && finished.before.filled >= finished.meter.filled ? "reveal" : "progress";
-      const data = { ...curtainData({ ...view, meter: finished.meter }, mode, true), home: !view.urgent };
-      setStage("curtain");
+      const mode = finished.before && (finished.before.filled ?? 0) >= finished.meter.filled ? "reveal" : "progress";
+      setStage("curtain"); // before the next look, so a new lesson behind the door never opens under this one
+      const next = await refresh(), after = next && nextThing(next, memory), what = finished.what ?? "lesson";
+      const data = { ...curtainData({ ...view, meter: finished.meter }, mode, true), ...(after && !view.urgent ? { ...roundOnStage(finished, mode === "progress", after), subject } : {}), home: !view.urgent };
+      // The questions that judge this lesson come right after it: she is not out yet.
+      if (after && afterLessonStage(next) !== "check") roundOver(what, after, finished.meter, what === "check" ? undefined : finished, mode === "progress");
       onCompanion({ moment: data.wrapped ? "wrapped" : mode === "progress" ? "bar" : "progress", prize: data.prizeName, filled: finished.meter.filled, total: finished.meter.total, ...ownedFact(data) });
       if (!await showCurtain(data)) return;
     } catch (error) {
@@ -360,7 +385,7 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
     log("lesson", `finished; next=${after}`);
     if (!hold()) return;
     if (after === "check") setStage("check"); else toDoor();
-  }, [afterCheck, base, hold, view, lesson, refresh, onCompanion, remember, showCurtain, toDoor]);
+  }, [afterCheck, base, hold, view, lesson, refresh, onCompanion, remember, roundOver, showCurtain, subject, toDoor]);
 
   // Her Classroom lesson's page broke while she played it (TUTOR-02 part 3): logged, recorded, and she is back in her
   // hallway with her door, never left on a dead screen. The tutor's usual lesson is built in its place.
@@ -391,7 +416,7 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
     : stage === "lesson" && testSheet ? { stage: "score_sheet" }
     : stage === "lesson" && lesson ? { stage: "lesson", ...(view.again ? { again: true as const } : {}), ...(lessonLine ? { question: lessonLine } : {}) }
     : stage === "practice" ? { stage: "practice", ...(view.again ? { again: true as const } : {}), ...(question ?? {}) }
-    : inHallway && stage === "door" && look ? { stage: "door", door: look, ...(look === "sleeping" && view.again ? { light: view.earnedToday ? "earned" as const : "nothing-new" as const } : {}) } : null;
+    : inHallway && stage === "door" && look ? { stage: "door", door: look, ...(look === "glowing" && view.meter?.spots ? { spots: view.meter.spots } : {}), ...(look === "sleeping" && view.again ? { light: view.earnedToday ? "earned" as const : "nothing-new" as const } : {}) } : null;
   const shownKey = JSON.stringify(shown && subject ? { ...shown, subject } : shown);
   // Nothing of her visit is drawn (the bonus turned off, or its check or lesson is gone): the visit is over. A moment's
   // grace, because a stage may be on its way; a curtain ends by itself.
@@ -413,53 +438,57 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
   return (
     <>
       {prizeOn ? <CallGamePlayer game={prizeOn} from="prize" childId={childId} childName={childName} companionName={companionName} backLabel="Back to my doors" onBack={closePrize} onFinished={closePrize} /> : null}
-      {inHallway && stage === "door" && look ? <TutorDoorButton subject={subject} state={look} challenge={view.challenge === true || (view.phase === "check" && (view.kind === "mastery" || view.kind === "retention"))} words={view.visit === "words"} opens={doneForToday(view) || Boolean(view.again)} away={doorAway} tapped={tapped} onStill={() => setTapped((now) => (now === "shake" ? null : now))} onTap={() => void tapDoor()} /> : null}
+      {inHallway && stage === "door" && look ? <TutorDoorButton subject={subject} state={look} challenge={view.challenge === true || (view.phase === "check" && (view.kind === "mastery" || view.kind === "retention"))} words={view.visit === "words"} spots={view.meter?.spots} opens={doneForToday(view) || Boolean(view.again)} away={doorAway} tapped={tapped} onStill={() => setTapped((now) => (now === "shake" ? null : now))} onTap={() => void tapDoor()} /> : null}
       {stage === "check" && view.phase === "check" && view.items ? (
         <><BlindCheck key={`${view.checkpoint}:${view.skill}`} childId={childId} view={view} onProgress={setCheckProgress} onDone={(result) => void afterCheck(result)} /><WayBack label="Leave" onBack={leave} /></>
       ) : null}
       {curtainOn ? <WayBack label="Leave" onBack={leave} zIndex={410} /> : null}
-      {stage === "waiting" ? <><MakingBonus /><WayBack label="Leave" onBack={leave} /></> : null}
+      {stage === "waiting" ? <><MakingBonus lesson /><WayBack label="Leave" onBack={leave} /></> : null}
       {stage === "lesson" && lesson ? (
         <><BonusLesson childId={childId} base={base} bonusId={lesson.bonusId} url={lesson.lessonUrl} classroom={lesson.kind === "classroom"} onComplete={(r, t) => void finishLesson(r, t)} onLine={setLessonLine} onBroken={(reason) => void brokenLesson(reason)} />{testSheet ? <ScoreSheet rows={testSheet.rows} onNext={testSheet.next} /> : null}<WayBack label="Leave" onBack={leave} /></>
       ) : null}
       {stage === "practice" ? (
-        <><PracticeSet childId={childId} onQuestion={setQuestion} onDone={(result) => void finishSet(result)} onClosed={leave} /><WayBack label="Leave" onBack={leave} /></>
+        <><PracticeSet childId={childId} onQuestion={setQuestion} onDone={(result) => void finishSet(result)} onClosed={() => { void refresh(); leave(); }} /><WayBack label="Leave" onBack={leave} /></>
       ) : null}
     </>
   );
 }
 
-/** The tutor door: a picture door, no words. Glowing: gold light and a bob, with a star (practice) or her challenge. Sleeping: dim, with a moon. */
-function TutorDoorButton({ subject, state, challenge, words, opens, away, tapped, onStill, onTap }: { subject?: "spelling"; state: "glowing" | "sleeping"; challenge: boolean; words: boolean; opens: boolean; away: boolean; tapped: "opening" | "shake" | null; onStill: () => void; onTap: () => void }) {
-  const glowing = state === "glowing";
+/** The tutor door: a picture door, no words. Glowing: gold light and a bob, with a star (practice) or her challenge. Sleeping: dim, with a moon. Making (contract 91): closed and cool blue, with her lesson being drawn on it. */
+function TutorDoorButton({ subject, state, challenge, words, spots, opens, away, tapped, onStill, onTap }: { subject?: "spelling"; state: DoorLook; challenge: boolean; words: boolean; spots?: Spots; opens: boolean; away: boolean; tapped: "opening" | "shake" | null; onStill: () => void; onTap: () => void }) {
+  const glowing = state === "glowing", making = state === "making";
   // Each door has its subject's own color and picture: letters on one, a sum on the other.
   const paint = subject ? { frame: "#b83f2a", door: "#ff7a59", at: { left: "1.5vw", bottom: "5vh" } } : { frame: "#5a3399", door: "#7b4fd6", at: { right: "5vw", bottom: "12vh" } };
   return (
     <button type="button" aria-label={subject ? `${subject} tutor door` : "tutor door"} data-state={state} data-challenge={String(glowing && challenge)} data-opening={String(tapped === "opening")} data-shake={String(tapped === "shake")} onClick={onTap} onAnimationEnd={onStill} className="tutor-door"
-      style={{ position: "fixed", ...paint.at, zIndex: 35, width: "17vmin", height: "27vmin", border: 0, padding: 0, background: "transparent", cursor: glowing || opens ? "pointer" : "default", opacity: away ? 0 : 1, pointerEvents: away ? "none" : "auto", transition: "opacity .25s ease-out" }}>
+      style={{ position: "fixed", ...paint.at, zIndex: 35, width: "17vmin", height: "27vmin", border: 0, padding: 0, background: "transparent", cursor: glowing || making || opens ? "pointer" : "default", opacity: away ? 0 : 1, pointerEvents: away ? "none" : "auto", transition: "opacity .25s ease-out" }}>
       <style>{"@media (prefers-reduced-motion:no-preference){.tutor-door[data-state=glowing]{animation:tutorDoorBob 2.4s ease-in-out infinite}.tutor-door[data-state=glowing] .tutor-door-star{animation:tutorDoorStar 1.4s ease-in-out infinite;transform-origin:50px 36px}}.tutor-door[data-opening=true]{scale:.93;filter:brightness(1.2)}.tutor-door[data-shake=true][data-state]{animation:tutorDoorShake .45s ease-in-out}@keyframes tutorDoorShake{20%,60%{transform:rotate(-4deg)}40%,80%{transform:rotate(4deg)}}@keyframes tutorDoorBob{50%{transform:translateY(-.8vmin)}}@keyframes tutorDoorStar{50%{transform:scale(1.12) rotate(8deg)}}"}</style>
       <svg viewBox="0 0 100 160" width="100%" height="100%" aria-hidden="true"
-        style={{ filter: glowing ? "drop-shadow(0 0 2.4vmin rgba(255,214,90,.95))" : "saturate(.35) brightness(.7)" }}>
+        style={{ filter: glowing ? "drop-shadow(0 0 2.4vmin rgba(255,214,90,.95))" : making ? "none" : "saturate(.35) brightness(.7)" }}>
         <path d="M6 158 V52 Q6 6 50 6 Q94 6 94 52 V158Z" fill={paint.frame} />
-        <path d="M14 158 V54 Q14 14 50 14 Q86 14 86 54 V158Z" fill={glowing ? "#ffd77a" : "#6b5a8a"} />
-        <path d="M20 158 V56 Q20 20 50 20 Q80 20 80 56 V158Z" fill={paint.door} />
-        <circle cx="71" cy="98" r="4.5" fill="#ffd34d" />
+        <path d="M14 158 V54 Q14 14 50 14 Q86 14 86 54 V158Z" fill={glowing ? "#ffd77a" : making ? "#23406e" : "#6b5a8a"} />
+        <path d="M20 158 V56 Q20 20 50 20 Q80 20 80 56 V158Z" fill={making ? "#35609c" : paint.door} />
+        {glowing && spots ? null : <circle cx="71" cy="98" r="4.5" fill="#ffd34d" />}
+        {glowing && spots ? Array.from({ length: spots.of }, (_, i) => {
+          const full = Math.min(1, Math.max(0, spots.right - i)), x = 50 + (i - (spots.of - 1) / 2) * 8;
+          return <g key={i} data-pip={String(full)}><circle cx={x} cy="96" r="3.4" fill="#2a1546" stroke="#fff" strokeWidth="1" />{full ? <circle cx={x} cy="96" r={3 * Math.sqrt(full)} fill="#b6ff3b" /> : null}</g>;
+        }) : null}
         <g data-emblem={subject ?? "math"} transform="translate(50 126)" fontFamily="system-ui" fontWeight="900" textAnchor="middle">
           <rect x="-24" y="-17" width="48" height="32" rx="6" fill={glowing ? "#fff" : "#c9c2d6"} stroke={paint.frame} strokeWidth="3" />
           <text y="7" fontSize="22" fill={paint.frame}>{subject ? "abc" : "1+2"}</text>
         </g>
         {glowing && challenge ? (
-          <g className="tutor-door-star" transform="translate(0 22)">
+          <g transform="translate(0 22)"><g className="tutor-door-star">
             <circle cx="50" cy="38" r="24" fill="#5b1f52" stroke="#ff5fb8" strokeWidth="4" />
             <rect x="38" y="24" width="24" height="29" rx="3" fill="#fff" />
             {[0, 1, 2].map((i) => <path key={i} d={`M42 ${31 + i * 8} l3 3 l6 -6`} stroke="#ff5fb8" strokeWidth="2.6" fill="none" />)}
-          </g>
+          </g></g>
         ) : glowing && words ? (
-          <g data-testid="tutor-door-pencil" className="tutor-door-star" transform="translate(50 50) rotate(40)" stroke="#fff" strokeWidth="2.5" strokeLinejoin="round">
+          <g transform="translate(50 50) rotate(40)"><g data-testid="tutor-door-pencil" className="tutor-door-star" style={{ transformOrigin: "0 0" }} stroke="#fff" strokeWidth="2.5" strokeLinejoin="round">
             <rect x="-8" y="-20" width="16" height="32" fill="#ffd23f" /><path d="M-8 12 L0 28 L8 12Z" fill="#ffe9c7" /><rect x="-8" y="-30" width="16" height="10" rx="3" fill="#ff6f91" /><path d="M-3 22 L0 28 L3 22Z" fill="#241332" stroke="none" />
-          </g>
-        ) : <polygon className="tutor-door-star" points="50,14 57,32 76,32 61,44 66,62 50,51 34,62 39,44 24,32 43,32" fill={glowing ? "#b6ff3b" : "#9a93ad"} stroke="#ff4fd8" strokeWidth={glowing ? 3 : 0} strokeLinejoin="round" transform="translate(0 12)" />}
-        {glowing ? null : <path data-testid="tutor-door-moon" d="M50 72 A14 14 0 1 0 62 95 A15 15 0 0 1 50 72Z" fill="#f4e7a1" />}
+          </g></g>
+        ) : making ? <image data-testid="tutor-door-making" href={LESSON_MAKING} x="20" y="26" width="60" height="78" /> : <g transform="translate(0 12)"><polygon className="tutor-door-star" points="50,14 57,32 76,32 61,44 66,62 50,51 34,62 39,44 24,32 43,32" fill={glowing ? "#b6ff3b" : "#9a93ad"} stroke="#ff4fd8" strokeWidth={glowing ? 3 : 0} strokeLinejoin="round" /></g>}
+        {glowing || making ? null : <path data-testid="tutor-door-moon" d="M50 72 A14 14 0 1 0 62 95 A15 15 0 0 1 50 72Z" fill="#f4e7a1" />}
       </svg>
     </button>
   );
@@ -472,7 +501,7 @@ function nextOpen(items: { id: string }[], done: Set<string>, from: number): num
 
 type PracticeQuestion = { question: string; answered: number; total: number };
 type SetView = { setId: string; index: number; total: number; marks: boolean[]; item: { id: string; prompt: string; transfer: "near" | "far" } };
-type SetResult = { lit: boolean; meter: { filled: number; total: number; unlocked: boolean; wrapped?: boolean; part?: number } };
+type SetResult = RoundResult & { lit: boolean };
 const MARK_MS = 900; // how long her right or wrong mark stays before the next question
 
 /**
@@ -518,7 +547,7 @@ function PracticeSet({ childId, onQuestion, onDone, onClosed }: { childId: strin
       log("practice", `[answer-saved] set=${set.setId} question=${set.index + 1}/${set.total} correct=${saved.correct}`);
       setMark({ correct: saved.correct, marks: [...set.marks, saved.correct] });
       timer.current = setTimeout(() => {
-        if (saved.finished && saved.meter) { onDone({ lit: saved.lit === true, meter: saved.meter }); return; }
+        if (saved.finished && saved.meter) { onDone({ lit: saved.lit === true, meter: saved.meter, ...(saved.round ? { round: saved.round } : {}), ...(saved.before ? { before: saved.before } : {}) }); return; }
         if (saved.set) setSet(saved.set);
         setAnswer("");
         setMark(null);
@@ -693,7 +722,11 @@ function ScoreSheet({ rows, onNext }: { rows: SheetRow[]; onNext: () => void }) 
   );
 }
 
-function MakingBonus() {
+/** Her next lesson being drawn: the one picture for the door, the waiting screen and the stage. */
+const LESSON_MAKING = "/bonus/curtain/lesson-making.svg";
+/** A screen that is loading spins a star; with `lesson`, her lesson is being made and that is what she sees. */
+function MakingBonus({ lesson = false }: { lesson?: boolean }) {
+  if (lesson) return <div style={{ position: "fixed", inset: 0, zIndex: 300, background: "radial-gradient(circle at 50% 40%, #35609c, #10203c)", display: "grid", placeItems: "center" }}><img alt="your lesson is being made" src={LESSON_MAKING} style={{ width: "56vmin", height: "56vmin" }} /></div>;
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(18,6,31,.92)", display: "grid", placeItems: "center" }}>
       <svg role="img" aria-label="getting ready" viewBox="0 0 100 100" width="180" height="180" style={{ animation: "bonusMake 1.6s linear infinite", filter: "drop-shadow(0 0 22px rgba(182,255,59,.8))" }}>

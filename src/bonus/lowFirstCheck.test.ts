@@ -182,7 +182,7 @@ describe("a very low first check opens the Classroom, and the lesson is judged a
     expect(await ctx.view()).toMatchObject({ readyLesson: null, earnedToday: true, door: { state: "sleeping" } }); // contract 85: the new lesson waits for tomorrow
     ctx.clock.now = new Date(ctx.clock.now.getTime() + DAY);
     const ready = await ctx.view();
-    expect(ready).toMatchObject({ readyLesson: { bonusId: "b2", kind: "classroom" }, practice: true });
+    expect(ready).toMatchObject({ readyLesson: { bonusId: "b2", kind: "classroom" }, practice: false }); // contract 91: the lesson made again comes before more rounds
     expect(ctx.deliver).toHaveBeenCalledTimes(1);
     const ask = ctx.deliver.mock.calls[0]![0] as any;
     expect(ask).toMatchObject({ classroom: true, skill: SKILL, firstBonus: false });

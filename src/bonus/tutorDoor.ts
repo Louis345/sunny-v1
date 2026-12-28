@@ -213,6 +213,7 @@ export function masteryMisses(state: BonusState) {
 /** The door's look: it glows when a visit is due, and sleeps (with when) when the next one is days away. */
 export function tutorDoorView(phase: BonusPhase | { phase: "building" | "not-ready" }): TutorDoor {
   if (phase.phase === "waiting") return { state: "sleeping", nextAt: phase.nextAt };
+  if (phase.phase === "building") return { state: "making" };
   if (phase.phase === "complete" || phase.phase === "not-ready") return { state: "sleeping" };
   return { state: "glowing" };
 }

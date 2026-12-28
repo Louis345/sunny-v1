@@ -5,6 +5,7 @@ vi.mock("../agents/elli/run", () => ({ runAgent: vi.fn(async () => "") }));
 
 import { runAgent } from "../agents/elli/run";
 import { handleGameEventForSession } from "./game-event-handler";
+import { describeScreenForCompanion, normalizeScreenReport } from "./screenReport";
 import { SessionManager } from "./session-manager";
 import { runCompanionResponseForSession } from "./companion-response-runner";
 
@@ -94,6 +95,23 @@ describe("a system moment is a fact on her screen, never her words", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(runAgent).not.toHaveBeenCalled();
     expect(userText(h)).not.toContain("board_event");
+  });
+
+  // Contract 91: silent through the whole visit; back at her doors her companion wakes and tells her how it went, whoever the companion is.
+  it("a round that is over is told once she is out of the tutor door, not before", async () => {
+    const h = session("summoned"), send = (moment: string, more = {}) => handleGameEventForSession(h, { type: "bonus_event", moment, ...more });
+    const over = { id: "r1", what: "practice", right: 2, asked: 10, filled: 1, total: 5, spots: { right: 4, of: 7 }, next: "making" };
+    send("tutor-open"); send("check-open"); send("check-closed"); send("round", over);
+    await new Promise((resolve) => setTimeout(resolve, 10)); expect(runAgent).not.toHaveBeenCalled();
+    send("tutor-closed"); expect(h.companionPresence).toBe("collapsed"); send("round", { ...over, id: "r2" });
+    await vi.waitFor(() => expect(runAgent).toHaveBeenCalledTimes(1)); expect(h.companionPresence).toBe("summoned");
+    expect(JSON.stringify(vi.mocked(runAgent).mock.calls[0])).toContain(`${over.right} of ${over.asked} right`);
+  });
+
+  it("a door closed for a lesson, and how far each next star is, are on her screen record; made-up looks are not", () => {
+    const says = (tutor: Record<string, unknown>) => describeScreenForCompanion({ report: normalizeScreenReport({ screen: "hallway", tutor: { stage: "door", ...tutor } })! } as never);
+    expect(says({ door: "making", spellingDoor: "glowing", spellingSpots: { right: 3, of: 7 } })).toMatch(/closed while her next lesson is being made[\s\S]*3 of the 7/);
+    expect(normalizeScreenReport({ screen: "hallway", tutor: { stage: "door", door: "open wide", spots: { right: "3", of: 7 } } })!.tutor).toEqual({ stage: "door" });
   });
 
   // 2026-12-19, second catch: the check put her companion to sleep, but a greeting already playing talked on over question 1.

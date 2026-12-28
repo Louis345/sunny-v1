@@ -2,7 +2,7 @@ import { BLIND_CHECKPOINTS, generateBlindCheck, gradeBlindAnswer, practiceDraft,
 import { bonusSkills, openLesson, prizeLocked, runCheckpoint, runId, taken, type BonusRecord, type BonusState, BAR_RIGHT, setLightsBar } from "./bonusPhase";
 export { BAR_RIGHT };
 import { REVIEW_PLACES, REVIEW_TYPES, retentionDue, reviewDue, settleReview, type ReviewRow } from "./retention";
-import { ALMOST, doorStars, METER_BARS, type DoorStars, type Earned } from "./doorStars";
+import { ALMOST, doorStars, METER_BARS, starSpots, type DoorStars, type Earned, type StarSpots } from "./doorStars";
 import { lessonCheckOpen } from "./classroomLesson";
 import { checkPrompts, currentLoop, missedPrompts, notYets } from "./tutorDoor";
 
@@ -119,10 +119,13 @@ export function testWait(state: BonusState, now: Date): "open" | "tomorrow" | nu
   return !fullAt ? null : ready || state.earlyTest?.fullAt === fullAt ? "open" : "tomorrow";
 }
 
+/** needsLesson: her last star is lit by a finished lesson, so no spots are drawn for it. */
+export type PrizeMeter = { filled: number; total: number; unlocked: boolean; wrapped: boolean; part?: number; spots?: StarSpots; needsLesson?: boolean };
 /** What her stage shows: always 5 bars; unlocked = she already owns this prize; wrapped = full, waiting for tomorrow's test (never the win); part = how full her next bar is, when she has earned some of it. */
-export function prizeMeter(state: BonusState, now: Date, owned: boolean): { filled: number; total: number; unlocked: boolean; wrapped: boolean; part?: number } {
-  const stars = mathStars(state, now), part = nextStarPart(state, now, stars);
-  return { filled: stars.filled, total: METER_BARS, unlocked: owned, wrapped: testWait(state, now) === "tomorrow", ...(part ? { part } : {}) };
+export function prizeMeter(state: BonusState, now: Date, owned: boolean): PrizeMeter {
+  const stars = mathStars(state, now), part = nextStarPart(state, now, stars), open = !owned && !stars.earned && stars.filled < METER_BARS, needsLesson = open && stars.filled === METER_BARS - 1 && lessonOwed(state, now);
+  return { filled: stars.filled, total: METER_BARS, unlocked: owned, wrapped: testWait(state, now) === "tomorrow", ...(part ? { part } : {}),
+    ...(needsLesson ? { needsLesson } : open ? { spots: starSpots(part) } : {}) };
 }
 
 /**
@@ -221,7 +224,7 @@ export function openSet(state: BonusState, now: Date): { state: BonusState; star
 export type SetAnswer =
   | { ok: false; status: 400 | 409; error: string }
   | { ok: true; state: BonusState; changed: boolean; correct: boolean; finished: false; set: SetView }
-  | { ok: true; state: BonusState; changed: boolean; correct: boolean; finished: true; lit: boolean; done: FinishedSet; review?: { row: ReviewRow; skill: BlindCheckSkill; waitDays: number } };
+  | { ok: true; state: BonusState; changed: boolean; correct: boolean; finished: true; lit: boolean; /** Her star when this set began. */ part?: number; done: FinishedSet; review?: { row: ReviewRow; skill: BlindCheckSkill; waitDays: number } };
 
 /**
  * One answer, graded here. Blank is refused. The same answer sent again changes nothing and gets the same reply, so a
@@ -273,7 +276,7 @@ export function answerSet(state: BonusState, input: { setId: string; itemId: str
   // One rule for the star (doorStars.ts): the set lit one if the meter grew with it.
   const lit = !open.reviewOnly && mathStars(next(true), now).filled > barsBefore;
   return {
-    ok: true, state: next(lit), changed: true, correct, finished: true, lit, done: { ...row, lit },
+    ok: true, state: next(lit), changed: true, correct, finished: true, lit, part: mathStars(state, now).part, done: { ...row, lit },
     ...(reviewed?.row ? { review: { row: reviewed.row, skill: open.review!.skill, waitDays: reviewed.waitDays! } } : {}),
   };
 }

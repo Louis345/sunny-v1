@@ -1,6 +1,6 @@
 import { REWARD_CATALOG } from "../../../src/shared/itemLedger";
 import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
-import type { RoadPlace } from "../utils/kioskScreenReport";
+import type { DoorLook, RoadPlace, Spots } from "../utils/kioskScreenReport";
 
 /** Pure rules for the bonus layer (bonus-node ticket), so the screen logic has tests. */
 export type BonusView = {
@@ -25,12 +25,12 @@ export type BonusView = {
   bonusId?: string;
   lessonUrl?: string;
   /** unlocked: she already owns this prize (it is won only by passing its test). wrapped (TUTOR-02): the meter is full and her test opens on a later day; the stage shows the prize wrapped. */
-  meter?: { filled: number; total: number; unlocked: boolean; wrapped?: boolean; /** How full her next star is (0 to just under 1): right answers she already gave. */ part?: number };
+  meter?: { filled: number; total: number; unlocked: boolean; wrapped?: boolean; /** How full her next star is (0 to just under 1): right answers she already gave. */ part?: number; /** Contract 91: that star as spots, one a right answer; absent when no right answer can fill one now. */ spots?: Spots; /** Only a finished lesson lights her last star. */ needsLesson?: boolean };
   prize?: { id: string; name: string; previewVideo: string; poster: string; icon?: string };
-  /** TUTOR-01: the tutor door's look, from the server: glowing (a visit is due) or sleeping until nextAt. */
-  door?: { state: "glowing" | "sleeping"; nextAt?: string };
+  /** TUTOR-01: the tutor door's look, from the server: glowing (a visit is due), sleeping until nextAt, or closed while her next lesson is made. */
+  door?: { state: DoorLook; nextAt?: string };
   /** What a tap opens (contract 85): a lesson, words that come back, or the challenge. */
-  visit?: "lesson" | "words" | "challenge";
+  visit?: "lesson" | "words" | "challenge" | "check";
   /** The light is off: nothing here earns a star now, and a tap plays her last lesson or words again. */
   again?: boolean;
   /** Today's star is lit, so the light is off until tomorrow. */
@@ -65,7 +65,8 @@ export function lessonOf(view: BonusView | null): ReadyLesson | null {
 
 /**
  * What a tap on the tutor door does (TUTOR-02): a due check or test, then a ready lesson, then practice. A check or test
- * she left partway is finished first. A lesson being built, one that failed or one she already had never blocks practice.
+ * she left partway is finished first. A lesson that failed or one she already had never blocks practice; one that
+ * rounds wait for (contract 91: practice is closed) opens even when she had one today.
  */
 export function doorAction(view: BonusView | null, done: SessionDone): "check" | "lesson" | "practice" | "wait" | "none" {
   if (!view?.enabled) return "none";
@@ -73,18 +74,37 @@ export function doorAction(view: BonusView | null, done: SessionDone): "check" |
   const leftPartway = view.phase === "check" && (view.answered?.length ?? 0) > 0;
   // Her challenge is the one thing left on a full road, so it never waits for another session (TUTOR-04).
   if (view.phase === "check" && (leftPartway || !done.check || view.kind === "mastery" || view.lessonCheck)) return "check";
-  if (lessonOf(view) && (view.everyVisit || !done.lesson)) return "lesson";
+  if (lessonOf(view) && (view.everyVisit || !done.lesson || view.practice === false)) return "lesson";
   if (view.practice) return "practice";
   return view.phase === "building" ? "wait" : "none";
 }
 
 /**
  * The tutor door's look: absent when the bonus is off; glowing while a tap would open something for her this session
- * (TUTOR-02: practice counts); sleeping otherwise.
+ * (TUTOR-02: practice counts); making while her next lesson is made (contract 91); sleeping otherwise.
  */
-export function tutorDoorLook(view: BonusView | null, done: SessionDone): "glowing" | "sleeping" | null {
+export function tutorDoorLook(view: BonusView | null, done: SessionDone): DoorLook | null {
   if (!view?.enabled) return null;
-  return view.again || doorAction(view, done) === "none" ? "sleeping" : "glowing";
+  const action = doorAction(view, done);
+  // Today's star is lit: the moon, also while tomorrow's lesson is made.
+  return view.again || action === "none" || (action === "wait" && view.door?.state === "sleeping") ? "sleeping" : action === "wait" ? "making" : "glowing";
+}
+
+/** The one thing that comes next, for the end of a round (contract 91): the same answer her door's look gives. */
+export type NextThing = "tomorrow" | "rest" | "making" | "lesson" | "check" | "more";
+export function nextThing(view: BonusView, done: SessionDone): NextThing {
+  const look = tutorDoorLook(view, done), action = doorAction(view, done);
+  if (look === "making") return "making";
+  if (look !== "glowing") return view.earnedToday || view.meter?.wrapped || view.door?.nextAt ? "tomorrow" : "rest";
+  if (action === "lesson" && view.visit) return view.visit === "lesson" ? "lesson" : view.visit === "words" ? "more" : "check";
+  return action === "lesson" || action === "check" ? action : "more";
+}
+/** What the server says a round came to: a set, a words round or a lesson. */
+export type RoundResult = { round?: { right: number; asked: number }; before?: { filled?: number; spots?: Spots }; meter: NonNullable<BonusView["meter"]> };
+/** Her result on the stage: right of asked, her spots before and after (all of them when the star is won), and what comes next. */
+export function roundOnStage(result: RoundResult, lit: boolean, next: NextThing) {
+  const before = result.before?.spots ?? null;
+  return { round: result.round ?? null, before, spots: lit && before ? { right: before.of, of: before.of } : result.meter.spots ?? null, next };
 }
 
 /** Where her marker stands on the road to the prize (TUTOR-04): her next star, the moon (done for today), the challenge, the prize. */
@@ -136,6 +156,8 @@ export function curtainData(view: BonusView, mode: "reveal" | "progress" | "unlo
     filled,
     total,
     part: filled < total ? view.meter?.part ?? 0 : 0,
+    spots: view.urgent ? null : view.meter?.spots ?? null,
+    needsLesson: !view.urgent && view.meter?.needsLesson === true,
     mode,
     quick: quick && mode !== "unlock",
     wrapped: Boolean(view.meter?.wrapped) && mode !== "unlock" && mode !== "cheer" && !owned,

@@ -10,8 +10,8 @@ import { checkPrompts, closeLoop, currentLoop, cycleSkills, isMasteryCheckpoint,
 import { READY_LESSONS } from "./readyLessons";
 import { proofVerdict } from "./classroomProof";
 import { answerLessonCheck, CLASSROOM_BROKEN_PAGE, classroomDue, classroomPage, interventionBroken, interventionFacts, interventionFinished, lessonCheckOpen, lessonVersion, MAX_LESSON_VERSIONS, proofRow, reworkDue, startIntervention, withLessonCheck, withTestAfter } from "./classroomLesson";
-import { mathStars, answerSet, openSet, practiceOpen, prizeMeter, setView, testWait } from "./practiceLoop";
-import { lightOff } from "./doorStars";
+import { localDay, mathStars, answerSet, openSet, practiceOpen, prizeMeter, setView, testWait } from "./practiceLoop";
+import { lightOff, starSpots, stillMaking } from "./doorStars";
 import { settleRetentionCheck, retentionCalendar } from "./retention";
 import { raiseParentAlert } from "../engine/sunnyHealth";
 import { nextPrize, PRIZES, type PrizeId, prizeLocked, rescueDue, setLightsBar, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
@@ -27,7 +27,7 @@ import { registerLookHelper } from "../engine/sessionLook";
 import { exportEvents } from "../chart/exportEvents";
 import { withLedgerChart } from "../chart/ledgerWrite";
 import { getChildChart } from "../profiles/childChart";
-import { makeFixIt } from "../engine/fixIt";
+import { fixItSince, makeFixIt } from "../engine/fixIt";
 import { recordTutorWorkForFarm } from "../server/petFarm";
 import { registerPracticeDoorRoutes } from "./practiceDoorRoutes";
 import { getLearningCycle } from "../engine/learningCycleRepository";
@@ -57,6 +57,8 @@ export type BonusRouteDeps = {
   reviewFirst?: boolean;
   /** Contract 85: makes her next lesson for a subject's own tutor door, if one is due. */
   nextLesson?: (childId: string, subject: string) => Promise<unknown>;
+  /** When the lesson being made for that door now was begun; undefined = none is. */
+  lessonBeingMade?: (childId: string, subject: string) => number | undefined;
   /** She finished work behind a tutor door (a lesson, a practice set, a visit): her pet farm counts it. Missing = not counted. */
   workFinished?: (childId: string, door: "math" | "spelling", now: Date) => void;
 };
@@ -92,6 +94,7 @@ export function defaultBonusDeps(): BonusRouteDeps {
     alertParent: (input, once) => raiseParentAlert(input, { once }),
     reviewFirst: true,
     nextLesson: (childId, subject) => makeFixIt({ childId, subject }),
+    lessonBeingMade: fixItSince,
     workFinished: recordTutorWorkForFarm,
   };
 }
@@ -134,7 +137,8 @@ export function experimentFacts(state: BonusState): ChildExperimentFacts {
 }
 
 export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = defaultBonusDeps()): void {
-  const building = new Map<string, Promise<void>>();
+  /** When each running build began. */
+  const building = new Map<string, number>();
   const notReady = new Map<string, { key: string; at: number }>();
   /** Said once per server run (the parent alert's own `once` key keeps it to one for good). */
   const said = new Set<string>();
@@ -300,7 +304,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     const missing = script ? [] : lessonWishes(delivery.lessonHtml!);
     if (missing.length) console.warn(` 🎮 [bonus] [tutor] [page-lacks] child=${childId} bonus=${bonusId} ${missing.join("; ")}`);
     next = {
-      ...next, bonuses: [...next.bonuses, { bonusId, builtAt: now, startedAt: null, finishedAt: null, costUsd, ...(delivery.bet ? { bet: delivery.bet } : {}), ...(rescue ? { rescue: true } : {}), ...(script ? { kind: "classroom" as const } : {}) }],
+      ...next, bonuses: [...next.bonuses, { bonusId, builtAt: now, startedAt: null, finishedAt: null, costUsd, ...(delivery.bet ? { bet: delivery.bet } : {}), ...(rescue ? { rescue: true } : {}), ...(rework ? { rework: true } : {}), ...(script ? { kind: "classroom" as const } : {}) }],
       ...(record ? { interventions: [...(next.interventions ?? []), record] } : {}),
     };
     writeBonusState(next, root);
@@ -391,11 +395,13 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (building.has(childId) || isNotReady(childId, state)) return;
     const key = askKey(state);
     console.log(` 🎮 [bonus] [tutor] [building] child=${childId}${state.focus ? ` focus=urgent homework=${state.focus.homeworkId}` : ""}`);
-    const job = build(childId)
+    building.set(childId, deps.now().getTime());
+    void build(childId)
       .catch((error: unknown) => {
         const reason = error instanceof Error ? error.message : String(error);
         notReady.set(childId, { key, at: deps.now().getTime() });
         console.error(` 🎮 [bonus] [tutor] [not-ready] child=${childId} ask=${key} ${reason}`);
+        if (bonusSkills(state)) console.log(` 🎮 [bonus] [door] [rounds-open-again] child=${childId} reason=lesson-not-made`);
         try {
           appendBonusEvent(childId, { type: "bonus_not_ready", ask: key, reason }, root);
           // No lesson can be built for this loop (the attempts are used up): practice may light its last bar (TUTOR-02).
@@ -408,8 +414,25 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
         catch (logError) { console.error(" 🎮 [bonus] [event] [failed]", logError); }
       })
       .finally(() => building.delete(childId));
-    building.set(childId, job);
   }
+
+  /**
+   * Contract 91: a lesson on her skill comes before another round of it. "making": it is being made, or a hard round (or a
+   * lesson that did not teach) asked for it and it is next. "ready": the lesson such a round brought waits for her. What
+   * decides that a lesson is made is unchanged (bonusPhase); this only keeps her from doing the same round meanwhile.
+   */
+  function lessonComing(childId: string, state: BonusState): "making" | "ready" | null {
+    const now = deps.now(), since = building.get(childId);
+    if (since !== undefined) {
+      if (stillMaking(since, now)) return "making";
+      if (!said.has(`late:${childId}:${since}`)) { said.add(`late:${childId}:${since}`); console.warn(` 🎮 [bonus] [door] [rounds-open-again] child=${childId} reason=lesson-late minutes=${Math.round((now.getTime() - since) / 60_000)}`); }
+    } else if ((rescueDue(state, now) || reworkDue(state)) && !isNotReady(childId, state) && bonusPhase(state, now).phase === "needs-tutor") return "making";
+    const open = openLesson(state);
+    // Opened on an earlier day and never finished: its page may be broken, so it holds nothing any more (as lessonOwed).
+    return open && (open.rescue || open.rework) && !(open.startedAt && localDay(new Date(open.startedAt)) < localDay(now)) ? "ready" : null;
+  }
+  /** Only rounds of the skill the lesson is on: a short review of a passed skill goes on. */
+  const roundsWait = (childId: string, state: BonusState) => Boolean(bonusSkills(state) && lessonComing(childId, state));
 
   /** Never for an urgent homework focus: that lesson cannot wait. */
   const waitsForLook = (childId: string, state: BonusState) => Boolean(deps.reviewFirst && !state.focus && !building.has(childId) && reviewOwed(readBonusEvents(childId, root), deps.now()));
@@ -438,10 +461,14 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     const meter = state.focus
       ? { ...(state.focus.meter ? meterView(state.focus.meter) : { filled: 0, total: 0 }), unlocked: owns(state, state.focus.meter?.prizeId ?? nextPrize(state)) }
       : meterOf(state);
-    const practice = practiceOpen(state, deps.now());
-    const off = !state.focus && practice ? lightOff(mathStars(state, deps.now()), deps.now()) : {};
+    const phase = bonusPhase(state, deps.now());
+    // Practice goes on meanwhile, except after a hard round. The look's end starts the build; so does her next visit once the wait is over.
+    if (phase.phase === "needs-tutor" && !isNotReady(childId, state) && !waitsForLook(childId, state)) kick(childId, state);
+    const making = lessonComing(childId, state) === "making", mayPractise = practiceOpen(state, deps.now()), practice = mayPractise && !roundsWait(childId, state);
+    const { again, ...light } = !state.focus && mayPractise ? lightOff(mathStars(state, deps.now()), deps.now()) : {} as Partial<ReturnType<typeof lightOff>>;
+    const off = { ...light, ...(again && practice ? { again } : {}) };
     // TUTOR-04: five stars or a won prize: the door rests, so a lesson that is ready waits too.
-    const resting = "again" in off || prizeLocked(state) || testWait(state, deps.now()) === "tomorrow";
+    const resting = again || prizeLocked(state) || testWait(state, deps.now()) === "tomorrow";
     const waiting = state.focus || resting ? undefined : openLesson(state);
     const base = {
       enabled: true, meter, prize: prizeShow(nextPrize(state)), practice, urgent: Boolean(state.focus), showSeen: showSeen(state, nextPrize(state)),
@@ -451,18 +478,12 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     };
     // The door glows whenever there is something for her to do, and practice is something to do.
     const withDoor = <T extends { phase: string }>(out: T) => ({ ...out, door: practice ? { state: "glowing" as const } : tutorDoorView(out as Parameters<typeof tutorDoorView>[0]), ...(out.phase === "check" ? {} : off) });
-    if (building.has(childId) && !resting) return withDoor({ ...base, phase: "building" as const });
-    const phase = bonusPhase(state, deps.now());
+    if (making && !resting) return withDoor({ ...base, phase: "building" as const });
     if (!state.focus && !prizeLocked(state) && !bonusSkills(state) && phase.phase !== "needs-tutor" && phase.phase !== "check" && !said.has(`none-left:${childId}`)) {
       said.add(`none-left:${childId}`);
       console.log(` 🎮 [bonus] [skills] [none-left] child=${childId} run=${runId(state)} no skill is left to pick; her door rests until a check on a passed skill is due`);
     }
-    if (phase.phase === "needs-tutor") {
-      // Practice goes on meanwhile. The look's end starts the build; so does her next visit once the wait is over.
-      if (isNotReady(childId, state) || waitsForLook(childId, state)) return withDoor({ ...base, phase: "not-ready" as const });
-      kick(childId, state);
-      return withDoor({ ...base, phase: "building" as const });
-    }
+    if (phase.phase === "needs-tutor") return withDoor({ ...base, phase: making ? "building" as const : "not-ready" as const });
     if (phase.phase === "check") {
       const { items } = writeCheck(state, phase.skill, phase.checkpoint);
       const partial = state.partial?.checkpoint === phase.checkpoint && state.partial.skill === phase.skill ? state.partial : null;
@@ -673,11 +694,14 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     try {
       const state = readBonusState(childId, root);
       if (!practiceOpen(state, deps.now())) return res.status(409).json({ error: "bonus_practice_closed" });
+      if (roundsWait(childId, state)) { console.log(` 🎮 [practice] [set] [lesson-first] child=${childId}`); return res.status(409).json({ error: "bonus_practice_lesson_first" }); }
       const opened = openSet(state, deps.now());
       const open = opened.state.practice!.open!;
       if (opened.started) {
         writeBonusState(opened.state, root);
-        console.log(` 🎮 [practice] [set] [started] child=${childId} set=${open.setId} skill=${open.skill}${open.review ? ` review=${open.review.id} review_skill=${open.review.skill}` : ""}`);
+        console.log(` 🎮 [practice] [set] [started] child=${childId} set=${open.setId} skill=${open.skill}${open.review ? ` review=${open.review.id} review_skill=${open.review.skill}` : ""} lesson_being_made=${building.has(childId) ? "yes" : "no"}`);
+        try { appendBonusEvent(childId, { type: "practice_set_started", at: deps.now().toISOString(), setId: open.setId, skill: open.skill, lessonBeingMade: building.has(childId) }, root); }
+        catch (error) { console.error(" 🎮 [practice] [set] [record-failed]", error); }
       }
       res.json({ set: setView(open), meter: meterOf(opened.state) });
     } catch (error) {
@@ -711,7 +735,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
         if (out.changed) console.log(` 🎮 [practice] [answer] [saved] child=${childId} set=${out.set.setId} ${out.set.index}/${out.set.total} correct=${out.correct}`);
         return res.json({ correct: out.correct, finished: false, set: out.set, meter });
       }
-      const before = { ...meter, filled: out.lit ? meter.filled - 1 : meter.filled };
+      const before = { ...meter, filled: out.lit ? meter.filled - 1 : meter.filled, ...(out.part !== undefined && (out.lit || meter.spots) ? { spots: starSpots(out.part) } : {}) };
       if (out.changed) {
         console.log(` 🎮 [practice] [set] [finished] child=${childId} set=${out.done.setId} right=${out.done.right}/${out.done.total} bar=${out.lit ? "lit" : !out.done.reviewOnly && !setLightsBar(out.done) ? `adds-to-next(${meter.part ?? 0})` : meter.filled < meter.total ? "waits-for-lesson" : "meter-already-full"} meter=${meter.filled}/${meter.total} test=${testWait(out.state, deps.now()) ?? "meter-not-full"}`);
         deps.workFinished?.(childId, "math", deps.now());
@@ -725,7 +749,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
         }
         catch (error) { console.error(` 🎮 [practice] [event] [failed] child=${childId}`, error); }
       }
-      res.json({ correct: out.correct, finished: true, lit: out.lit, before, meter });
+      res.json({ correct: out.correct, finished: true, lit: out.lit, before, meter, round: { ...(({ right, total }) => ({ right, asked: total }))(out.done.overall ?? out.done) } });
     } catch (error) {
       console.error(` 🎮 [practice] [answer] [failed] child=${childId}`, error);
       res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
@@ -947,7 +971,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     catch (error) { console.error(` 🎮 [bonus] [place] [failed] child=${childId} bonus=${bonusId}`, error); res.status(500).json({ error: "bonus_place_failed" }); }
   });
 
-  const doors = registerPracticeDoorRoutes(app, { root, now: deps.now, enabled, prizeShow, settlePrize, nextLesson: deps.nextLesson, workFinished: deps.workFinished });
+  const doors = registerPracticeDoorRoutes(app, { root, now: deps.now, enabled, prizeShow, settlePrize, nextLesson: deps.nextLesson, lessonBeingMade: deps.lessonBeingMade, workFinished: deps.workFinished });
 
   // Contract 84: the observer asks what happened in here, and may ask for a different lesson.
   registerLookHelper({ name: "tutor-door", evidence: (childId, window) => enabled(childId) ? lessonEvidence(childId, window, root) : { rows: [], given: [] }, act: async (childId, look) => {

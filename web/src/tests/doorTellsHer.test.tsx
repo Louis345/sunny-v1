@@ -1,0 +1,153 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BonusLayer, forgetBonusSessions } from "../bonus/BonusLayer";
+import { curtainData, doorAction, nextThing, tutorDoorLook, type BonusView } from "../bonus/bonusFlow";
+import { bothTutorScreens, type TutorScreen } from "../utils/kioskScreenReport";
+
+/**
+ * Contract 91, her side: the door shows how far today's star is, a round ends with its result and one next thing, a door
+ * whose lesson is being made is closed with that picture and lights by itself, and her companion hears it once she is out.
+ */
+const curtains: Array<Record<string, any>> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+let holdCurtain = false;
+vi.mock("/bonus/curtain/prize-reveal.js", () => ({ createPrizeReveal: () => ({ play: async (data: Record<string, unknown>) => { curtains.push(data); if (holdCurtain) await new Promise(() => {}); }, destroy: () => {} }) }));
+const spots = (right: number) => ({ right, of: 7 }), nothing = { check: false, lesson: false };
+const base = { enabled: true, prize: { id: "game:lab", name: "Lab Prize", previewVideo: "/v.webm", poster: "/p.jpg" }, showSeen: true, practice: true, urgent: false, readyLesson: null, phase: "complete", door: { state: "glowing" }, meter: { filled: 1, total: 5, unlocked: false, wrapped: false, spots: spots(2) } } as BonusView;
+const making = { phase: "building", practice: false, door: { state: "making" } } as Partial<BonusView>;
+const lessonReady = { phase: "ready", practice: false, readyLesson: { bonusId: "b2", lessonUrl: "/lesson" } } as Partial<BonusView>;
+const slept = { phase: "complete", practice: false, earnedToday: true, door: { state: "sleeping", nextAt: "2027-01-11T05:00:00.000Z" }, meter: { filled: 2, total: 5, unlocked: false, wrapped: false } } as Partial<BonusView>;
+
+let now: BonusView, answered: Record<string, unknown>, finished: Record<string, unknown>, setStatus = 200;
+beforeEach(() => {
+  now = base; setStatus = 200; for (const kind of ["log", "warn", "error"] as const) vi.spyOn(console, kind).mockImplementation(() => {});
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.endsWith("/set/answer")) return new Response(JSON.stringify(answered));
+    if (url.endsWith("/finish")) return new Response(JSON.stringify(finished));
+    if (url.endsWith("/set") && setStatus === 409) now = { ...base, ...making };
+    if (url.endsWith("/set")) return new Response(JSON.stringify({ set: { setId: "s1", index: 9, total: 10, marks: [], item: { id: "s1:9", prompt: "Round 67.", transfer: "near" } } }), { status: setStatus });
+    return new Response(JSON.stringify(now));
+  }));
+});
+afterEach(() => { forgetBonusSessions(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); curtains.length = 0; holdCurtain = false; });
+
+const door = (name = "tutor door") => screen.findByRole("button", { name });
+const mount = async (more: Record<string, unknown> = {}) => { const heard = vi.fn(), seen: Array<TutorScreen | null> = []; render(<BonusLayer childId="tells-child" inHallway onCompanion={heard} onScreen={(row) => seen.push(row)} {...more} />); return { heard, seen, rounds: () => heard.mock.calls.map(([row]) => row).filter((row) => row.moment === "round") }; };
+const tap = async (button: HTMLElement) => { await act(async () => { fireEvent.click(button); }); };
+async function round(after: Partial<BonusView>, result: Record<string, unknown>, stays = false) {
+  await tap(await door()); await screen.findByText("Round 67."); curtains.length = 0; holdCurtain = stays;
+  answered = { correct: true, finished: true, ...result }; now = { ...base, ...after } as BonusView;
+  fireEvent.click(screen.getByRole("button", { name: "6" })); await tap(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(curtains).toHaveLength(1), { timeout: 3000 });
+}
+
+describe("one next thing", () => {
+  it("says what comes next from what the door does", () => {
+    const next = (more: Partial<BonusView>) => nextThing({ ...base, ...more }, nothing);
+    expect(next({})).toBe("more"); expect(next(making)).toBe("making"); expect(next(lessonReady)).toBe("lesson"); expect(next(slept)).toBe("tomorrow");
+    expect(next({ phase: "complete", practice: false, door: { state: "sleeping" } })).toBe("rest"); expect(next({ phase: "check", items: [] })).toBe("check");
+    expect(next({ ...lessonReady, everyVisit: true, visit: "words" })).toBe("more"); expect(next({ ...lessonReady, everyVisit: true, visit: "challenge" })).toBe("check"); expect(next({ ...lessonReady, everyVisit: true, visit: "check" })).toBe("check"); expect(next({ ...lessonReady, everyVisit: true, visit: "lesson" })).toBe("lesson");
+  });
+  it("a door whose lesson is being made is not a glowing one, and a star lit today still sleeps", () => {
+    expect(tutorDoorLook({ ...base, ...making }, nothing)).toBe("making");
+    expect(tutorDoorLook({ ...base, ...slept, phase: "building" }, nothing)).toBe("sleeping");
+  });
+  it("a second lesson in one session opens when rounds wait for it", () => {
+    expect(doorAction({ ...base, ...lessonReady }, { check: false, lesson: true })).toBe("lesson");
+    expect(doorAction({ ...base, ...lessonReady, practice: true }, { check: false, lesson: true })).toBe("practice");
+  });
+  it("the stage gets her spots, and a lesson picture when only a lesson lights the last star", () => {
+    expect(curtainData(base, "reveal")).toMatchObject({ spots: spots(2) });
+    expect(curtainData({ ...base, meter: { filled: 4, total: 5, unlocked: false, needsLesson: true } }, "reveal")).toMatchObject({ spots: null, needsLesson: true });
+    expect(curtainData({ ...base, urgent: true }, "reveal")).toMatchObject({ spots: null });
+  });
+});
+
+describe("the door", () => {
+  it("shows one spot for each right answer the star takes, the earned ones filled", async () => {
+    await mount(); const pips = (await door()).querySelectorAll("[data-pip]");
+    expect([...pips].map((pip) => pip.getAttribute("data-pip"))).toEqual(["1", "1", "0", "0", "0", "0", "0"]);
+  });
+  it("its moving picture keeps its place: what the animation turns carries no place of its own", async () => {
+    now = { ...base, ...lessonReady, everyVisit: true, visit: "words" }; await mount({ subject: "spelling" });
+    const button = await door("spelling tutor door"), moving = button.querySelector(".tutor-door-star")!; expect(moving.getAttribute("transform")).toBeNull(); expect(moving.parentElement!.getAttribute("transform")).toMatch(/translate/);
+  });
+  it("closes with the being-made picture, no moon, no glow, and lights by itself when the lesson is ready", async () => {
+    now = { ...base, ...making }; vi.useFakeTimers({ shouldAdvanceTime: true }); const { seen } = await mount(); const button = await door();
+    expect(button.dataset.state).toBe("making"); expect(button.querySelector('[data-testid="tutor-door-making"]')).toBeTruthy();
+    expect(button.querySelector('[data-testid="tutor-door-moon"]')).toBeNull(); expect(button.querySelector("[data-pip]")).toBeNull();
+    await waitFor(() => expect(seen.at(-1)).toMatchObject({ stage: "door", door: "making" }));
+    now = { ...base, ...lessonReady }; await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    expect((await door()).dataset.state).toBe("glowing");
+  });
+  it("keeps looking for as long as a lesson may take, and then stops", async () => {
+    now = { ...base, ...making }; vi.useFakeTimers({ shouldAdvanceTime: true }); await mount(); await door();
+    await act(async () => { await vi.advanceTimersByTimeAsync(46 * 60_000); });
+    now = { ...base, ...lessonReady }; await act(async () => { await vi.advanceTimersByTimeAsync(21_000); }); expect((await door()).dataset.state).toBe("glowing");
+    now = { ...base, ...making }; await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
+    expect(vi.mocked(fetch).mock.calls.length).toBeLessThan(420);
+  }, 30_000);
+  it("a tap on it shows the waiting picture, never a round, and goes on by itself when the lesson is there", async () => {
+    now = { ...base, ...making }; const { heard } = await mount(); vi.useFakeTimers({ shouldAdvanceTime: true }); await tap(await door());
+    expect(await screen.findByRole("img", { name: "your lesson is being made" })).toBeTruthy(); expect(curtains).toHaveLength(0);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => /\/(set|door-opened)$/.test(String(url)))).toBe(false);
+    now = { ...base, ...lessonReady }; await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    await waitFor(() => expect(document.querySelector("iframe")).toBeTruthy()); expect(heard).not.toHaveBeenCalledWith(expect.objectContaining({ moment: "round" }));
+  });
+  it("a round the server refuses brings her back to a door that says why", async () => {
+    await mount(); const button = await door(); setStatus = 409; await tap(button);
+    await waitFor(async () => expect((await door()).dataset.state).toBe("making"));
+  });
+});
+
+describe("the end of a round", () => {
+  const low = { lit: false, round: { right: 2, asked: 10 }, before: { ...base.meter, spots: spots(2) }, meter: { ...base.meter, spots: spots(4) } };
+  it("shows what was right of what was asked, the spots before and after, and the one next thing", async () => {
+    await mount(); await round({ meter: low.meter as BonusView["meter"] }, low);
+    expect(curtains[0]).toMatchObject({ mode: "reveal", round: { right: 2, asked: 10 }, before: spots(2), spots: spots(4), next: "more", home: true });
+  });
+  it("a hard one says the lesson is being made; the door is closed when she is back", async () => {
+    await mount(); await round({ ...making, meter: low.meter as BonusView["meter"] }, low);
+    expect(curtains[0]).toMatchObject({ next: "making" }); await waitFor(async () => expect((await door()).dataset.state).toBe("making"));
+  });
+  it("one that wins the star fills every spot and says tomorrow", async () => {
+    await mount(); await round(slept, { lit: true, round: { right: 8, asked: 10 }, before: { ...base.meter, spots: spots(2) }, meter: slept.meter });
+    expect(curtains[0]).toMatchObject({ mode: "progress", before: spots(2), spots: spots(7), next: "tomorrow" });
+  });
+  it("her companion hears it once, after she is out of the questions", async () => {
+    const { heard, rounds } = await mount(); await round({ ...making, meter: low.meter as BonusView["meter"] }, low);
+    await waitFor(() => expect(rounds()).toHaveLength(1), { timeout: 3000 });
+    expect(rounds()[0]).toMatchObject({ what: "practice", right: 2, asked: 10, spots: spots(4), lit: false, filled: 1, total: 5, next: "making" });
+    const names = heard.mock.calls.map(([row]) => row.moment); expect(names.indexOf("round")).toBeGreaterThan(names.lastIndexOf("tutor-closed"));
+  });
+  it("and says nothing while the result is still up", async () => { const { rounds } = await mount(); await round({}, low, true); await new Promise((done) => setTimeout(done, 900)); expect(rounds()).toHaveLength(0); });
+  it("nothing is told when she left in the middle, or is already back in", async () => {
+    const { rounds } = await mount(); await tap(await door()); await screen.findByText("Round 67."); await tap(screen.getByRole("button", { name: "Leave" })); await new Promise((done) => setTimeout(done, 900)); expect(rounds()).toHaveLength(0);
+    await round({}, low); await waitFor(async () => door()); await tap(await door()); await new Promise((done) => setTimeout(done, 900)); expect(rounds()).toHaveLength(0);
+  });
+  it("behind the spelling door the same, and an opening check brings no count", async () => {
+    const words = { ...base, ...lessonReady, everyVisit: true, visit: "words" } as BonusView; now = words; const { rounds } = await mount({ subject: "spelling" });
+    const play = async () => { await tap(await door("spelling tutor door")); await waitFor(() => expect(document.querySelector("iframe")).toBeTruthy(), { timeout: 3000 }); curtains.length = 0;
+      const frame = document.querySelector("iframe")!; await act(async () => { window.dispatchEvent(new MessageEvent("message", { data: { type: "bonus_complete", right: 1, total: 3 }, source: frame.contentWindow })); }); await waitFor(() => expect(curtains).toHaveLength(1), { timeout: 3000 }); };
+    finished = { what: "practice", round: { right: 1, asked: 3 }, before: { filled: 1, spots: spots(2) }, meter: { ...base.meter, spots: spots(3) } }; await play();
+    expect(curtains[0]).toMatchObject({ round: { right: 1, asked: 3 }, before: spots(2), spots: spots(3), next: "more" }); await waitFor(() => expect(rounds()).toHaveLength(1), { timeout: 3000 }); expect(rounds()[0]).toMatchObject({ door: "spelling", what: "practice" });
+    finished = { what: "check", before: { filled: 1 }, meter: { filled: 1, total: 5, unlocked: false } }; await play();
+    expect(curtains[0]).toMatchObject({ round: null, spots: null }); await waitFor(() => expect(rounds()).toHaveLength(2), { timeout: 3000 }); expect(rounds()[1]).toMatchObject({ what: "check" }); expect(rounds()[1].right).toBeUndefined(); expect(rounds()[1].spots).toBeUndefined();
+  });
+});
+
+describe("the pictures", () => {
+  const stage = resolve(__dirname, "../../public/bonus/curtain"), normal = async (data: Record<string, unknown>) => ((await import(/* @vite-ignore */ "../../public/bonus/curtain/prize-reveal.js" as string)) as { normalize: (d: unknown) => Record<string, any> }).normalize(data); // eslint-disable-line @typescript-eslint/no-explicit-any
+  it("the stage keeps her spots inside what the star takes and her result inside what was asked", async () => {
+    expect(await normal({ filled: 1, total: 5, spots: spots(9), before: spots(-1), round: { right: 12, asked: 10 }, next: "making" })).toMatchObject({ spots: spots(7), before: spots(0), round: { right: 10, asked: 10 }, next: "making" });
+    expect(await normal({ filled: 1, total: 5, next: "spam" })).toMatchObject({ spots: null, before: null, round: null, next: null });
+  });
+  it("the being-made picture is one file for the door, the waiting screen and the stage, with no words in it", () => {
+    const file = resolve(stage, "lesson-making.svg"); expect(existsSync(file)).toBe(true); expect(readFileSync(file, "utf8")).not.toMatch(/<text[\s>]/);
+    expect(readFileSync(resolve(stage, "prize-reveal.js"), "utf8")).toContain("lesson-making.svg");
+  });
+  it("both doors' spots reach the screen report", () => {
+    expect(bothTutorScreens({ stage: "door", door: "making" }, { stage: "door", subject: "spelling", door: "glowing", spots: spots(3) })).toEqual({ stage: "door", door: "making", spellingDoor: "glowing", spellingSpots: spots(3) });
+  });
+});

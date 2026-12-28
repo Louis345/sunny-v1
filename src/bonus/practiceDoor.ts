@@ -2,8 +2,7 @@ import type { ChartEvent } from "../chart/eventTypes";
 import { nextStop, treatments, type CheckSet } from "../engine/fixItRecord";
 import { key, missedWords, wordsDue, type Tried } from "../engine/wordsDue";
 import { familyDay } from "../utils/familyCalendar";
-import { BAR_RIGHT } from "./bonusPhase";
-import { doorStars, type DoorStars, type Earned } from "./doorStars";
+import { BAR_RIGHT, doorStars, type DoorStars, type Earned } from "./doorStars";
 import { checkLeft, openingFrom, openingItems, type OpeningItem } from "./openingCheck";
 
 /**
@@ -54,6 +53,10 @@ function openingVisit({ chart, events, subject, tries, open }: Facts & { tries: 
   const items = open?.id === id ? openingFrom(open.words) : openingItems(met), left = checkLeft(items, openingAnswers(events, subject));
   return left.length ? { id, kind: "check", items, left } : undefined;
 }
+
+/** Contract 90: she is never told how her opening check went, so until the next day the door draws no count of what she has right. */
+export const checkIsFresh = ({ events, subject, today }: Facts): boolean => openingAnswers(events, subject).length > 0 && !events.some((row) => row.type === "door_check_done" && row.skill === subject && familyDay(String(row.at)) < today)
+  || events.some((row) => row.type === "door_check_done" && row.skill === subject && familyDay(String(row.at)) === today);
 
 /** What a tap on the door opens now, or nothing once today's star is lit: a challenge she left, her challenge, her opening check, the waiting lesson or its later check, words she left, the words that are due. */
 export function nextVisit(facts: Facts & { tries: readonly Tried[]; open?: OpenVisit }): Visit | undefined {

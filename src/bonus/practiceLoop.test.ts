@@ -118,7 +118,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
 
   it(`a set lights a bar at once only at ${BAR_RIGHT} of ${SET_SIZE} right: four low sets add up to one bar, never four, and no test opens`, async () => {
     const ctx = start();
-    ctx.seed(planDone("child-a"));
+    ctx.seed({ ...planDone("child-a"), rescueAskedAt: EVENING }); // today's lesson for low sets was asked already
     for (let n = 0; n < 4; n++) {
       const done = await ctx.playSet("child-a", lowSet);
       expect(done).toMatchObject({ finished: true, lit: n === 3, meter: { filled: n === 3 ? 2 : 1, total: 5, unlocked: false } }); // the lesson's bar, then the 8 right of 40
@@ -144,7 +144,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     await ctx.playSet("child-a", lowSet);
     const v = await ctx.view("child-a");
     expect(v.readyLesson).toMatchObject({ bonusId: "b2" });
-    expect(v.practice).toBe(true); // practice is never blocked by a lesson
+    expect(v.practice).toBe(false); // contract 91: that lesson comes before another set
     const asked = (ctx.deps.deliver as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     expect(asked).toMatchObject({ skill: "rounding", firstBonus: false });
     expect(JSON.stringify(asked.folder)).toContain("999999"); // her wrong answers reach the tutor
@@ -405,12 +405,11 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     expect((await ctx.post("/api/bonus/child-b/set")).status).toBe(409);
   });
 
-  it("a lesson being built, one that failed, or one she left never blocks practice", async () => {
+  it("practice waits while a lesson is built; one that failed, or one she left, never blocks it", async () => {
     const failing = start({ deliver: vi.fn(async () => { throw new Error("tutor down"); }) });
     failing.seed({ ...childB(), checks: [day0("rounding"), day0("three-digit-subtraction")] });
     const first = await failing.get("/api/bonus/child-b");
-    expect(first.body).toMatchObject({ phase: "building", practice: true, door: { state: "glowing" } });
-    expect((await failing.post("/api/bonus/child-b/set")).status).toBe(200); // while it builds
+    expect(first.body).toMatchObject({ phase: "building", practice: false, door: { state: "making" } });
     const broken = await failing.view("child-b");
     expect(broken).toMatchObject({ phase: "not-ready", practice: true, door: { state: "glowing" } });
     await failing.playSet("child-b");

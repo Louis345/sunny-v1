@@ -634,3 +634,16 @@ Owner: "if they do the work, do they learn, or are they just wasting their time?
 Why: the doors ran for weeks and could not say whether a lesson helped. A person asked where the evaluation was. The log showed every answer but no first score to compare with, and left out the week check of failed lessons without a word; the lab tested that each lesson runs and is marked, never whether the marks could answer that question.
 
 Her keyboard types into a question behind a door at once, without a click first (`ClassroomDoorLesson.test.tsx`). Why: a lesson sits in a locked frame, and keys typed around it go nowhere. No person had reported it; walking the check in a real browser showed it. The log said nothing because an ignored key is no event, and every earlier check pressed the keys on the screen.
+
+## The door says where she is and what comes next (contract 91, owner 2026-12-28)
+
+Owner: "It keeps violating don't make me think." One rule for every tutor door, from shared code (`doorStars.ts`, `bonusFlow.ts`, `prize-reveal.js`).
+
+- **How far.** Her next star is drawn as spots, one for each right answer it takes (`BAR_RIGHT`), on the door, on its stage and after a round. What she earned before is filled. A right answer in a lesson fills part of a spot, as the credit rule says. When only a finished lesson lights the last star, a lesson is drawn instead. No spots when there is no star to earn now, nor on the day of her opening check (contract 90).
+- **What happened, and one next thing.** A round ends with what was right of what was asked, those flying into the spots, and her door as she will find it: asleep until tomorrow, closed while a lesson is made, or lit.
+- **After a hard round, a lesson.** What asks for a lesson is unchanged (two low sets in a row, or a lesson that did not teach). From then until she has had it there are no more rounds of that skill, also while it waits for the look of contract 86. Any lesson being made closes rounds too; a planned one that is only waiting does not. The door is `making`, which is neither glowing nor asleep, and lights by itself. Her other doors stay open.
+- **Never closed for ever.** When the lesson fails, or takes longer than one AI call may run (`MAKING_LIMIT_MS`), rounds open again and ` 🎮 [bonus] [door] [rounds-open-again]` says why. A lesson she opened on an earlier day and left holds nothing.
+- **Her companion tells her once she is out**, from facts, in her own words. Silent during the work, and when she is muted. After a check or a challenge she says that it is done and what comes next, never how many were right.
+- **Measured.** `practice_set_started` with `lessonBeingMade: true` must be 0, except after a `reason=lesson-late`. Lessons marked `rescue` or `rework`: how many she opened, and how soon. Look again by 2027-01-27: if she opens fewer than half of them the day they are ready or the next day, closing the door did not bring her to the lesson and this section says so.
+
+Why: a child did a hard round and the door stayed lit, so she did the same again while her lesson was being made. A person beside her saw it, because neither of them could tell why. The log held every fact, but no line called a round started during a build wrong. The lab tested that a lesson is asked for and that practice is never blocked, and never asked what a child sees between the two.

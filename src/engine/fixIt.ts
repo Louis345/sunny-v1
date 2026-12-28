@@ -149,14 +149,16 @@ export function nextToTeach(events: readonly ChartEvent[], subject: string, toda
   return { ...(next ? { problem: next.problem, attempt: next.mine.length + 1 } : { none: pick ? "no_such_problem" : list.length ? "nothing_to_teach" : "no_problems" }), ...(needsPerson.length ? { needsPerson } : {}) };
 }
 
-const making = new Set<string>();
+const making = new Map<string, number>(), whose = (childId: string, subject: string) => `child=${childId} subject=${subject}`;
+/** When the lesson being made for her in this subject now was begun; undefined = none is. */
+export const fixItSince = (childId: string, subject: string): number | undefined => making.get(whose(childId, subject));
 export type FixItInput = { childId: string; subject: string; /** What the subject brings to the shared mind; absent = tutorSubjects.ts. */ tutor?: TutorSubject; client?: Anthropic; /** A parent's pick; absent = the look-back's order. */ problemId?: string; /** Make it and hand it back without giving it to her. */ draftOnly?: boolean; now?: Date; rootDir?: string;
   cycles?: readonly LearningCycleRecordV2[]; research?: (question: string) => Promise<Research>; write?: (question: string) => Promise<LessonDraft | Declined>; speak?: Speak };
 /** Make the next lesson if one is due. Never throws and never holds up her board. */
 export async function makeFixIt(input: FixItInput): Promise<Lesson | undefined> {
-  const { childId, subject } = input, who = `child=${childId} subject=${subject}`, now = input.now ?? new Date(), today = familyDay(now), started = Date.now();
+  const { childId, subject } = input, who = whose(childId, subject), now = input.now ?? new Date(), today = familyDay(now), started = Date.now();
   if (making.has(who)) { console.log(` 🎮 [fix-it] [skipped] ${who} reason=being_made`); return undefined; }
-  making.add(who);
+  making.set(who, started);
   let problem: Problem | undefined;
   const notMade = (reason: string, declined: boolean) => {
     console.error(` 🎮 [fix-it] [not-made] ${who} problem="${problem?.name ?? ""}" declined=${declined} ms=${Date.now() - started} reason=${reason}`);

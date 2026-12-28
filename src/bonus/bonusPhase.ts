@@ -4,6 +4,7 @@ import { focusPhase, type BonusFocus, type PastFocus } from "./bonusFocus";
 import { testWait, type PracticeState } from "./practiceLoop";
 import { nextRetentionAt, nextReviewAt, retentionDue, type SkillRetention } from "./retention";
 import { currentLoop, masteryCheckpoint, tutorMenu } from "./tutorDoor";
+import { BAR_RIGHT } from "./doorStars";
 import { lessonCheckOpen, reworkDue, type Intervention } from "./classroomLesson";
 
 /**
@@ -61,6 +62,8 @@ export type BonusRecord = {
   costUsd: number;
   /** #144: a rescue lesson, asked after two low sets in a row; one more lesson in the plan. */
   rescue?: boolean;
+  /** Made again because the lesson before it did not teach the skill. */
+  rework?: boolean;
   /** TUTOR-02: she had not finished it when its loop's test was graded, so it is set aside: never offered again, and it lights no bar. */
   setAsideAt?: string;
   /** Contract 84: why the observer put this lesson away. */
@@ -302,7 +305,7 @@ export function bonusPhase(state: BonusState, now: Date): BonusPhase {
  * opened her test). A practice set lights a bar at once at BAR_RIGHT of every BAR_OF questions right; a lower one only adds
  * its right answers toward the next bar (practiceLoop.ts), and two low ones in a row still bring the tutor back.
  */
-export const BAR_RIGHT = 7;
+export { BAR_RIGHT };
 const BAR_OF = 10;
 export function setLightsBar(row: { right: number; total: number; overall?: { right: number; total: number } }): boolean {
   // All of her answers in the set count, review questions included (#144 review): 7 of 10 means 7 of 10.
