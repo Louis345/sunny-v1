@@ -2,6 +2,7 @@ import type { Express, Request, Response } from "express";
 import { withLedgerChart } from "../chart/ledgerWrite";
 import type { Payloads } from "../chart/spelling/schemas";
 import { recordFact } from "../chart/spelling/record";
+import { leaveFarm } from "./farmGate";
 
 /**
  * PLAY-01 (owner 2026-12-21: "everything should be recorded"). Each game she plays in the game player (a prize she won,
@@ -51,6 +52,7 @@ export function setupGamePlayRoutes(app: Express): void {
   app.post("/api/game-play/:childId", (req: Request, res: Response) => {
     const childId = String(req.params.childId ?? "").trim().toLowerCase();
     if (!/^[a-z0-9-]{1,40}$/.test(childId)) return res.status(400).json({ ok: false, error: "bad_child" });
+    if (object(req.body).from === "farm") leaveFarm(childId);
     const outcome = recordGamePlay(childId, req.body);
     return res.status(outcome === "recorded" ? 200 : 400).json({ ok: outcome === "recorded" });
   });

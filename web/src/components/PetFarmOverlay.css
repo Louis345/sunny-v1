@@ -1,7 +1,14 @@
 .farm-button{position:fixed;left:16px;z-index:40;width:92px;height:92px;padding:0;border:5px solid #fff;border-radius:50%;background:linear-gradient(#bfe9ff 0 55%,#8fdc6a 55%);box-shadow:0 6px 18px rgba(20,16,60,.4);cursor:pointer;touch-action:manipulation}
-.farm-button[data-place=doors]{bottom:20px}
+/* Beside her spelling tutor door, never over it: that door may be the one she has to tap. */
+.farm-button[data-place=doors]{bottom:16px;left:calc(1.5vw + 17vmin + 16px)}
 .farm-button img{width:100%;height:100%;border-radius:50%;object-fit:contain;pointer-events:none;animation:farm-button-breathe 3s ease-in-out infinite}
 .farm-button__book{position:absolute;right:-12px;top:-12px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#ffc83d;border:4px solid #fff;font-size:20px;animation:farm-button-call 1s ease-in-out infinite}
+.farm-button[data-closed=true]{background:linear-gradient(#59606b 0 55%,#3d434c 55%);border-color:#8b919b}
+.farm-button[data-closed=true] img{animation:none;filter:grayscale(1) brightness(.4)}
+.farm-button__doors{position:absolute;left:calc(100% + 6px);top:12px;display:flex;gap:2px;pointer-events:none}
+.farm-button__doors span{width:36px;height:56px}
+.farm-button__doors[data-wiggle=true]{animation:farm-button-wiggle .6s ease-in-out}
+@keyframes farm-button-wiggle{20%,60%{transform:rotate(-10deg) scale(1.25)}40%,80%{transform:rotate(10deg) scale(1.25)}}
 @keyframes farm-button-breathe{50%{transform:translateY(-3px) scale(1.03)}}
 @keyframes farm-button-call{50%{transform:scale(1.18)}}
 .pet-farm{position:fixed;inset:0;z-index:125;background:linear-gradient(#6ec3f7,#ffd9e6)}

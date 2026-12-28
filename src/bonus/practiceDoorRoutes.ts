@@ -38,7 +38,7 @@ const PASS = 0.8;
 const HELLO_CHECK = "Show me what you know! Some are easy, and some are really tricky. Just try your best.", THANKS = "All done. Thank you for showing me!";
 const log = (action: string, childId: string, more: string) => console.log(` 🎮 [practice-door] [${action}] child=${childId} ${more}`);
 
-export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps): { looked: (childId: string) => void } {
+export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps): { looked: (childId: string) => void; lit: (childId: string) => DoorSubject[] } {
   const { root } = deps;
   const file = (childId: string, subject: string) => path.join(bonusDir(childId, root), `door-${subject}.json`);
   const readDoor = (childId: string, subject: string): DoorFile => { const at = file(childId, subject); return fs.existsSync(at) ? JSON.parse(fs.readFileSync(at, "utf8")) as DoorFile : {}; };
@@ -67,10 +67,10 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
   const isAgain = (subject: string, id: unknown) => String(id ?? "").startsWith(`${subject}-again-`);
 
   /** The prize this door plays for, held from the first time she can see it; a new one only when she owns that one. */
-  function prizeOf(childId: string, subject: string): { id: PrizeId; owned: boolean } | null {
+  function prizeOf(childId: string, subject: string, hold = true): { id: PrizeId; owned: boolean } | null {
     const state = readBonusState(childId, root), { [subject]: held, ...others } = state.doorPrizes ?? {};
     const id = held && !state.prizes?.[held] ? held : doorPrize({ prizes: state.prizes, doorPrizes: others }, subject) ?? held ?? null;
-    if (id && id !== held) { writeBonusState({ ...state, doorPrizes: { ...others, [subject]: id } }, root); log("prize-held", childId, `subject=${subject} prize=${id}`); }
+    if (hold && id && id !== held) { writeBonusState({ ...state, doorPrizes: { ...others, [subject]: id } }, root); log("prize-held", childId, `subject=${subject} prize=${id}`); }
     return id ? { id, owned: Boolean(state.prizes?.[id]) } : null;
   }
   const meterView = (childId: string, subject: DoorSubject, meter: ReturnType<typeof doorMeter>, owned: boolean) => ({ filled: meter.filled, total: meter.total, unlocked: owned, wrapped: meter.wrapped, ...(meter.part ? { part: meter.part } : {}) });
@@ -186,8 +186,10 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
     appendBonusEvent(childId, { at: deps.now().toISOString(), type: "classroom_lesson_broken", bonusId, door: subject, reason }, root); return res.json({ ok: true });
   });
 
+  /** The doors whose light is on; a lit one always has a visit to open. Reads only: a door with no prize to play for is not shown (`prizeOf`), so it is not lit. */
+  const lit = (childId: string) => DOOR_SUBJECTS.filter((subject) => { const { any, visit } = look(childId, subject); return any && Boolean(visit) && Boolean(prizeOf(childId, subject, false)); });
   // The observer has looked at her session, so what it saw reaches the next lesson.
-  return { looked: (childId) => {
+  return { lit, looked: (childId) => {
     for (const subject of DOOR_SUBJECTS) if (readBonusState(childId, root).doorPrizes?.[subject]) void deps.nextLesson?.(childId, subject).catch((error: unknown) => console.error(` 🎮 [practice-door] [next-lesson] [failed] child=${childId} subject=${subject}`, error));
   } };
 }

@@ -172,7 +172,7 @@ const later=[];const after=(t,f)=>later.push({t,f});
 /* ---------- her saved farm: the server answers, this page draws ---------- */
 const CHILD=encodeURIComponent(new URLSearchParams(location.search).get('childId')||'');
 let view=null;
-async function ask(route,body={}){const q=await fetch(`/api/pet-farm/${CHILD}${route}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!q.ok)throw Error(`pet farm ${route} ${q.status}`);return q.json()}
+async function ask(route,body={}){const q=await fetch(`/api/pet-farm/${CHILD}${route}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(q.status===423&&route==='/open')parent.postMessage({type:'pet_farm_closed'},location.origin);if(!q.ok)throw Error(`pet farm ${route} ${q.status}`);return q.json()}
 /** One change on the server. The new numbers are shown when `later` runs, or at once. A failure changes nothing here. */
 async function act(action,body={},hold=false){try{const a=await ask('/act',{action,...body});if(!hold||!a.ok)apply(a.view);return a}catch(e){console.error(' 🎮 [pet-farm] [act] [failed]',action,e);return{ok:false,reason:'failed'}}}
 

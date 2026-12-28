@@ -28,6 +28,7 @@ import { exportEvents } from "../chart/exportEvents";
 import { withLedgerChart } from "../chart/ledgerWrite";
 import { getChildChart } from "../profiles/childChart";
 import { makeFixIt } from "../engine/fixIt";
+import { tutorDoorsLitBy } from "../server/farmGate";
 import { recordTutorWorkForFarm } from "../server/petFarm";
 import { registerPracticeDoorRoutes } from "./practiceDoorRoutes";
 import { getLearningCycle } from "../engine/learningCycleRepository";
@@ -430,9 +431,10 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
       .catch((error: unknown) => console.error(` 🎮 [bonus] [parent-alert] [failed] child=${childId}`, error));
   }
 
-  function view(childId: string) {
-    const state = grantWaitingPrize(childId, readBonusState(childId, root));
-    noNextPrize(childId, state);
+  /** peek: only to know the door's light (her pet farm waits for it); nothing is granted, said or built. */
+  function view(childId: string, peek = false) {
+    const saved = readBonusState(childId, root), state = peek ? saved : grantWaitingPrize(childId, saved);
+    if (!peek) noNextPrize(childId, state);
     const owed = Object.entries(state.prizes ?? {}).find(([, row]) => !row.ceremonyAt)?.[0];
     // TUTOR-02: always 5 bars (finished sets + finished lessons). An urgent focus keeps its own bars; no lesson wins the prize.
     const meter = state.focus
@@ -460,7 +462,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (phase.phase === "needs-tutor") {
       // Practice goes on meanwhile. The look's end starts the build; so does her next visit once the wait is over.
       if (isNotReady(childId, state) || waitsForLook(childId, state)) return withDoor({ ...base, phase: "not-ready" as const });
-      kick(childId, state);
+      if (!peek) kick(childId, state);
       return withDoor({ ...base, phase: "building" as const });
     }
     if (phase.phase === "check") {
@@ -948,6 +950,10 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
   });
 
   const doors = registerPracticeDoorRoutes(app, { root, now: deps.now, enabled, prizeShow, settlePrize, nextLesson: deps.nextLesson, workFinished: deps.workFinished });
+  /** Lit, and a tap opens work now: while a lesson is still being made the door glows too, but there is nothing to do behind it yet. */
+  const mathLit = (childId: string) => { const now = view(childId, true); return now.door.state === "glowing" && (now.phase !== "building" || now.practice || Boolean(now.readyLesson)); };
+  // Contract 55: her pet farm is closed while any of these is lit.
+  tutorDoorsLitBy((childId) => enabled(childId) ? [...(mathLit(childId) ? ["math"] : []), ...doors.lit(childId)] : []);
 
   // Contract 84: the observer asks what happened in here, and may ask for a different lesson.
   registerLookHelper({ name: "tutor-door", evidence: (childId, window) => enabled(childId) ? lessonEvidence(childId, window, root) : { rows: [], given: [] }, act: async (childId, look) => {

@@ -5,6 +5,7 @@ import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
 import type { TutorScreen } from "../utils/kioskScreenReport";
 import { loadCurtain, playCurtain as playSharedCurtain } from "../utils/prizeCurtain";
 import { WayBack } from "../components/WayBack";
+import { TutorDoorPicture } from "../components/TutorDoorPicture";
 import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForToday, doorAction, LESSON_WATCH, lessonBeat, lessonBroken, lessonOf, masteryCurtain, practiceAnswer, prizeGame, shouldPlayPrizeCeremony, tutorDoorLook, type BonusView, type LessonPulse, type SessionDone } from "./bonusFlow";
 
 /**
@@ -19,6 +20,8 @@ import { afterLessonStage, canSubmitAnswer, cleanAnswer, curtainData, doneForTod
  */
 type Stage = "door" | "curtain" | "check" | "waiting" | "lesson" | "practice";
 export type CompanionMoment = { moment: "door" | "reveal" | "progress" | "bar" | "wrapped" | "unlock" | "passed" | "not-yet"; prize: string; /** She has seen this prize's curtain show; until then its name is a surprise. */ seen?: boolean; filled: number; total: number; /** She already owns the prize: nothing new is promised. */ owned?: boolean; /** How full her next star is. */ part?: number } | { moment: "check-open" | "check-closed" | "tutor-open" | "tutor-closed" } | { moment: "prize-play"; prize: string };
+/** work: lit, and a tap opens something. making: lit while her lesson is made. dark: asleep for this session though the server still has work (one check or lesson a session). */
+export type DoorLightNow = "work" | "making" | "dark" | "off";
 type DoorMoment = CompanionMoment & { door?: "spelling" };
 
 const log = (action: string, result = "") => console.log(` 🎮 [bonus-layer] [${action}] ${result}`);
@@ -64,13 +67,17 @@ type Props = {
   onDoorChange?: (on: boolean) => void;
   /** What this layer shows right now, for the kiosk's one screen report (12/19); null when it shows nothing. */
   onScreen?: (screen: TutorScreen | null) => void;
+  /** Contract 55: told each time this door's light changes, because her pet farm waits for it. */
+  onLight?: (light: DoorLightNow) => void;
+  /** Goes up each time she taps her closed pet farm: this door, when it is lit, wiggles to say "here first". */
+  farmCalls?: number;
 };
 
 /** What the server says when a check ends; prize = the one a passed test won. */
 type CheckResult = { outcome?: unknown; unlocked?: unknown; owned?: unknown; prize?: BonusView["prize"] };
 type CheckProgress = { answered: number; total: number } | "sheet";
 
-export function BonusLayer({ childId, subject, childName = "friend", companionName = "Sunny", sessionId = null, inHallway, doorAway = false, doorClaim, homeworkLocked = false, onCompanion: onCompanionEvent, onDoorChange, onScreen }: Props) {
+export function BonusLayer({ childId, subject, childName = "friend", companionName = "Sunny", sessionId = null, inHallway, doorAway = false, doorClaim, homeworkLocked = false, onCompanion: onCompanionEvent, onDoorChange, onScreen, onLight, farmCalls = 0 }: Props) {
   const [view, setView] = useState<BonusView | null>(null);
   const [stage, setStage] = useState<Stage>("door");
   const base = `/api/bonus/${encodeURIComponent(childId)}${subject ? `/door/${subject}` : ""}`;
@@ -408,6 +415,18 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
     screenNow.current?.(JSON.parse(shownKey) as TutorScreen | null);
   }, [shownKey]);
   useEffect(() => () => screenNow.current?.(null), []);
+  const lightOf = (row: BonusView | null): DoorLightNow => tutorDoorLook(row, done) === "glowing" ? (doorAction(row, done) === "wait" ? "making" : "work") : row?.enabled && row.door?.state === "glowing" ? "dark" : "off";
+  const light = lightOf(view), lightNow = useRef(onLight), lightIs = useRef(lightOf);
+  lightNow.current = onLight;
+  lightIs.current = lightOf;
+  useEffect(() => { lightNow.current?.(light); }, [light]);
+  // Read first, so a door that lit or slept meanwhile is drawn as it is before it is pointed at.
+  const farmCallsSeen = useRef(farmCalls);
+  useEffect(() => {
+    if (farmCalls === farmCallsSeen.current) return;
+    farmCallsSeen.current = farmCalls;
+    void refresh().then((next) => { if (lightIs.current(next) === "work") { log("door", "[wiggle] her farm waits for this door"); setTapped((now) => now ?? "shake"); } });
+  }, [farmCalls, refresh]);
 
   if (!view?.enabled) return null;
   return (
@@ -432,35 +451,12 @@ export function BonusLayer({ childId, subject, childName = "friend", companionNa
 /** The tutor door: a picture door, no words. Glowing: gold light and a bob, with a star (practice) or her challenge. Sleeping: dim, with a moon. */
 function TutorDoorButton({ subject, state, challenge, words, opens, away, tapped, onStill, onTap }: { subject?: "spelling"; state: "glowing" | "sleeping"; challenge: boolean; words: boolean; opens: boolean; away: boolean; tapped: "opening" | "shake" | null; onStill: () => void; onTap: () => void }) {
   const glowing = state === "glowing";
-  // Each door has its subject's own color and picture: letters on one, a sum on the other.
-  const paint = subject ? { frame: "#b83f2a", door: "#ff7a59", at: { left: "1.5vw", bottom: "5vh" } } : { frame: "#5a3399", door: "#7b4fd6", at: { right: "5vw", bottom: "12vh" } };
+  const at = subject ? { left: "1.5vw", bottom: "5vh" } : { right: "5vw", bottom: "12vh" };
   return (
     <button type="button" aria-label={subject ? `${subject} tutor door` : "tutor door"} data-state={state} data-challenge={String(glowing && challenge)} data-opening={String(tapped === "opening")} data-shake={String(tapped === "shake")} onClick={onTap} onAnimationEnd={onStill} className="tutor-door"
-      style={{ position: "fixed", ...paint.at, zIndex: 35, width: "17vmin", height: "27vmin", border: 0, padding: 0, background: "transparent", cursor: glowing || opens ? "pointer" : "default", opacity: away ? 0 : 1, pointerEvents: away ? "none" : "auto", transition: "opacity .25s ease-out" }}>
+      style={{ position: "fixed", ...at, zIndex: 35, width: "17vmin", height: "27vmin", border: 0, padding: 0, background: "transparent", cursor: glowing || opens ? "pointer" : "default", opacity: away ? 0 : 1, pointerEvents: away ? "none" : "auto", transition: "opacity .25s ease-out" }}>
       <style>{"@media (prefers-reduced-motion:no-preference){.tutor-door[data-state=glowing]{animation:tutorDoorBob 2.4s ease-in-out infinite}.tutor-door[data-state=glowing] .tutor-door-star{animation:tutorDoorStar 1.4s ease-in-out infinite;transform-origin:50px 36px}}.tutor-door[data-opening=true]{scale:.93;filter:brightness(1.2)}.tutor-door[data-shake=true][data-state]{animation:tutorDoorShake .45s ease-in-out}@keyframes tutorDoorShake{20%,60%{transform:rotate(-4deg)}40%,80%{transform:rotate(4deg)}}@keyframes tutorDoorBob{50%{transform:translateY(-.8vmin)}}@keyframes tutorDoorStar{50%{transform:scale(1.12) rotate(8deg)}}"}</style>
-      <svg viewBox="0 0 100 160" width="100%" height="100%" aria-hidden="true"
-        style={{ filter: glowing ? "drop-shadow(0 0 2.4vmin rgba(255,214,90,.95))" : "saturate(.35) brightness(.7)" }}>
-        <path d="M6 158 V52 Q6 6 50 6 Q94 6 94 52 V158Z" fill={paint.frame} />
-        <path d="M14 158 V54 Q14 14 50 14 Q86 14 86 54 V158Z" fill={glowing ? "#ffd77a" : "#6b5a8a"} />
-        <path d="M20 158 V56 Q20 20 50 20 Q80 20 80 56 V158Z" fill={paint.door} />
-        <circle cx="71" cy="98" r="4.5" fill="#ffd34d" />
-        <g data-emblem={subject ?? "math"} transform="translate(50 126)" fontFamily="system-ui" fontWeight="900" textAnchor="middle">
-          <rect x="-24" y="-17" width="48" height="32" rx="6" fill={glowing ? "#fff" : "#c9c2d6"} stroke={paint.frame} strokeWidth="3" />
-          <text y="7" fontSize="22" fill={paint.frame}>{subject ? "abc" : "1+2"}</text>
-        </g>
-        {glowing && challenge ? (
-          <g className="tutor-door-star" transform="translate(0 22)">
-            <circle cx="50" cy="38" r="24" fill="#5b1f52" stroke="#ff5fb8" strokeWidth="4" />
-            <rect x="38" y="24" width="24" height="29" rx="3" fill="#fff" />
-            {[0, 1, 2].map((i) => <path key={i} d={`M42 ${31 + i * 8} l3 3 l6 -6`} stroke="#ff5fb8" strokeWidth="2.6" fill="none" />)}
-          </g>
-        ) : glowing && words ? (
-          <g data-testid="tutor-door-pencil" className="tutor-door-star" transform="translate(50 50) rotate(40)" stroke="#fff" strokeWidth="2.5" strokeLinejoin="round">
-            <rect x="-8" y="-20" width="16" height="32" fill="#ffd23f" /><path d="M-8 12 L0 28 L8 12Z" fill="#ffe9c7" /><rect x="-8" y="-30" width="16" height="10" rx="3" fill="#ff6f91" /><path d="M-3 22 L0 28 L3 22Z" fill="#241332" stroke="none" />
-          </g>
-        ) : <polygon className="tutor-door-star" points="50,14 57,32 76,32 61,44 66,62 50,51 34,62 39,44 24,32 43,32" fill={glowing ? "#b6ff3b" : "#9a93ad"} stroke="#ff4fd8" strokeWidth={glowing ? 3 : 0} strokeLinejoin="round" transform="translate(0 12)" />}
-        {glowing ? null : <path data-testid="tutor-door-moon" d="M50 72 A14 14 0 1 0 62 95 A15 15 0 0 1 50 72Z" fill="#f4e7a1" />}
-      </svg>
+      <TutorDoorPicture subject={subject} glowing={glowing} challenge={challenge} words={words} />
     </button>
   );
 }

@@ -11,6 +11,8 @@ export type CreatureSnapshot = {
   pending: PendingCreatureEncounter[];
   scene: CreatureScene;
   farm?: PetFarmView;
+  /** The lit tutor doors that keep her farm closed now (src/server/farmGate.ts); none = open. */
+  farmClosedBy?: string[];
 };
 
 export type DenAction =
@@ -24,9 +26,9 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** Her creatures, or null when the server has none to give (not ready, or a non-JSON reply). */
-export async function fetchCreatures(childId: string): Promise<CreatureSnapshot | null> {
-  const response = await fetch(`/api/creatures/${encodeURIComponent(childId)}`);
+/** Her creatures, or null when the server has none to give (not ready, or a non-JSON reply). dark: tutor doors she cannot open now, so her farm does not wait for them. */
+export async function fetchCreatures(childId: string, dark: readonly string[] = []): Promise<CreatureSnapshot | null> {
+  const response = await fetch(`/api/creatures/${encodeURIComponent(childId)}${dark.length ? `?dark=${dark.join(",")}` : ""}`);
   const type = response.headers?.get?.("content-type") ?? "";
   if (!response.ok || !type.includes("json")) {
     console.warn(` 🎮 [creatures] [snapshot] [unavailable] child=${childId} status=${response.status}`);

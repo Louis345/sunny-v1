@@ -89,14 +89,21 @@ export function sawPetLeave(plan: CompanionCarePlan, petId: string): CompanionCa
 /** Longer than any pet's hunger can change, so a clock set wrong cannot loop for years. */
 const DAYS_COUNTED = 30;
 
-/** The nights since she was last in Sunny. Only the first one follows a day she was here. Counted once per day. */
+/** Her farm began this day closed to her, or has opened after all. */
+export function farmClosedOn(plan: CompanionCarePlan, today: string, closed: boolean): CompanionCarePlan {
+  const { closedOn, ...farm } = farmOf(plan);
+  if ((closedOn === today) === closed) return plan;
+  return withFarm(plan, closed ? { ...farm, closedOn: today } : farm);
+}
+
+/** The nights since she was last in Sunny. Only the first one follows a day she was here, and only a day her farm was open counts as forgetting. Counted once per day. */
 export function farmDay(plan: CompanionCarePlan, today: string): CompanionCarePlan {
   const farm = farmOf(plan);
   if (!farm.day) return withFarm(plan, { ...farm, day: today });
   const nights = Math.min(DAYS_COUNTED, Math.round((Date.parse(today) - Date.parse(farm.day)) / 86_400_000));
   if (!(nights > 0)) return plan;
   const bodies = Object.fromEntries(Object.entries(farm.bodies).map(([id, body]) => {
-    for (let night = 0; night < nights; night++) body = nextDay(body, night === 0);
+    for (let night = 0; night < nights; night++) body = nextDay(body, night === 0 && farm.closedOn !== farm.day);
     return [id, body];
   }));
   const next = withFarm(plan, { ...farm, day: today, bodies }), state = creatureStateOf(next);
