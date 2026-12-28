@@ -3,6 +3,9 @@
  * canned pickup greeting or goodbye). Code only says which moment it is and passes the call's own lines; what she
  * says is hers.
  */
+/** The note her board companion gets when the child sits down, before anyone has spoken. */
+export const CHILD_ARRIVED = "[System event: the child arrived, not child speech]";
+
 export type CallMoment = "opening" | "goodbye" | "showroom_intro" | "showroom_plead";
 const CALL_MOMENTS = new Set<CallMoment>(["opening", "goodbye", "showroom_intro", "showroom_plead"]);
 
@@ -46,7 +49,7 @@ export function buildCallMomentTurn(input: { moment: CallMoment; recentLines?: s
   if (input.moment === "opening") {
     return [
       "(Note from the call, not words from her: the call just connected and nobody has spoken yet.)",
-      "What you remember about her and your own life are above. Call time, coins, rewards and homework are not part of this moment.",
+      "What you remember about her is above. Call time, coins, rewards and homework are not part of this moment.",
     ].join("\n");
   }
   return [

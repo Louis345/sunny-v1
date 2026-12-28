@@ -1,7 +1,7 @@
 import { anthropic } from "@ai-sdk/anthropic";
 import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
 import { generateText } from "ai";
-import { companionPersonaMarkdown } from "../companions/loader";
+import { companionLifeMarkdown, companionPersonaMarkdown } from "../companions/loader";
 import { getChildChart } from "../profiles/childChart";
 import { CompanionRegistry } from "../prompts/companions/registry";
 import { formatCompanionChildFacts, readCompanionChildFacts } from "./companionChildFacts";
@@ -120,7 +120,7 @@ export async function faceOffLine(input: { childId: string; companionId: string;
   const facts = faceOffFacts(input.moment, input.context);
   if (!facts) throw new Error(`no facts for moment ${input.moment}`);
   const started = Date.now();
-  const system = [companionPersonaMarkdown(input.companionId), deps.about(input.childId, input.companionId), SURFACE].filter(Boolean).join("\n\n");
+  const system = [companionPersonaMarkdown(input.companionId), companionLifeMarkdown(input.companionId), deps.about(input.childId, input.companionId), SURFACE].filter(Boolean).join("\n\n");
   const text = (await deps.write(system, `Facts:\n${facts}`)).trim();
   if (!text) throw new Error("the companion said nothing");
   const wrote = Date.now();

@@ -1,5 +1,6 @@
 /** Session cold-start — extracted from SessionManager.start(). */
 // @ts-nocheck
+import { CHILD_ARRIVED } from "./companionCallMoment";
 import { companionPaceFor } from "./currencyAward";
 import fs from "fs";
 import path from "path";
@@ -138,7 +139,7 @@ export function isIndependentEvaluationPlan(planId: string | null | undefined): 
 
 /** Arrival is an event, not a screen description: what the child sees comes only from the kiosk's screen report. */
 export function buildContextStartGreeting(_context: any): string {
-  return "[System event: the child arrived, not child speech]";
+  return CHILD_ARRIVED;
 }
 
 export async function deliverInteractiveCompanionOpening(

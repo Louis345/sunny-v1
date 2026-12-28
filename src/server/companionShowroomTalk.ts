@@ -856,7 +856,7 @@ export function buildShowroomTalkSystemPrompt(input: {
     // Owner 2026-11-24: persona plus the facts of the moment; no style rules (prompt sweep).
     "Your voice starts as soon as your first sentence is ready, so a short first sentence is heard sooner.",
     "She may be playing, chatting, joking, testing the call, or asking for help.",
-    "lookUp reads her records (what she told you or her other companions, her pets, her schoolwork). note keeps what you noticed, including a nickname or a role she gives you.",
+    "lookUp reads her records (what she told you or her other companions, her pets, her schoolwork) and your own life (your_life, for when she asks about you). note keeps what you noticed, including a nickname or a role she gives you.",
     "companionAct moves your body (a wave, a nod, a dance).",
     ...(isVideoCall ? [`companionAct type mute, payload {}: ${muteCapability.description}`] : []),
     `openCompanionActivity with activityId (${COMPANION_ACTIVITY_IDS.join(", ")}) and surface=video_call_overlay opens a game on the call: ${describeCompanionActivityChoices()}.`,

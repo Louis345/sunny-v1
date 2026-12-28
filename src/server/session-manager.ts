@@ -970,8 +970,8 @@ export class SessionManager {
     console.log(screenReportLogLine(report));
   }
 
-  public buildCurrentBoardContextForTurn(childSpeech?: string): string {
-    return buildActivityCompanionContext({
+  public buildCurrentBoardContextForTurn(childSpeech?: string, arriving = false): string {
+    return buildActivityCompanionContext({ arriving,
       ...companionScreenReport(this.options, this.screenReport),
       snapshot: this.currentBoardSnapshot,
       childSpeech, speechRate: this.ttsBridge?.getSpeechRate?.(speechScopeFor(this.currentBoardSnapshot)),

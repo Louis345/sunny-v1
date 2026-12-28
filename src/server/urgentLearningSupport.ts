@@ -307,6 +307,8 @@ export function buildActivityCompanionContext(input: {
   presence: CompanionPresence;
   /** The kiosk's screen report: the only description of the screen, checked against the current board. */
   screenReport?: ScreenReport | null;
+  /** Her hello: nobody has spoken. She gets where the child is; doors, stars and stops come with the child's first words (2026-12-28). */
+  arriving?: boolean;
 }): string {
   const { reported, chart, cycle, check, activityOnScreen, nodeContract, lastOpened, openItemId, openWord, openProblem } = resolveCompanionScreenTruth(input);
   const snapshot = input.snapshot ? { ...input.snapshot,
@@ -315,8 +317,8 @@ export function buildActivityCompanionContext(input: {
   // Each turn is small and true (Part 6): who she is, where she is, safety and hearing. Everything about an open
   // activity (its state, problem, measurement rules, tries) is sent only when that activity is on screen. Work detail
   // (tutor plan, test goal, school results, today's play, pace) is one lookUp away, never pushed.
-  const board = reported ? describeScreenForCompanion({ ...check, activityContext: activityState }) : activityState;
-  const liveBoard = cycle ? describeLiveBoardForCompanion(cycle, input.screenReport) : "";
+  const board = reported ? describeScreenForCompanion({ ...check, ...(input.arriving && check.report && { report: { ...check.report, tutor: undefined } }), activityContext: activityState }) : activityState;
+  const liveBoard = cycle && !input.arriving ? describeLiveBoardForCompanion(cycle, input.screenReport) : "";
   const problemText = openProblem ? `[The problem she has open, as Sunny saved it]\n"${openProblem}"` : "";
   // A game with problems that has not said which one is open: the companion is told it cannot see it (2026-11-10:
   // the companion guessed from counting aloud and gave a wrong answer three times). Code-owned fact, no script.
@@ -359,7 +361,7 @@ export function buildActivityCompanionContext(input: {
     "Sunny's microphone hears everyone near the kiosk (her, her sister, the adults at the table) and cannot tell who spoke."].join("\n");
   // Her subjects as facts (2026-12-01): which she has, each board ready or building, which is open (dates: lookUp test_goal).
   let subjects = "";
-  if (reported && chart) {
+  if (reported && chart && !input.arriving) {
     try { subjects = describeSubjectDoorsForCompanion(subjectDoorsFromChart(chart)); }
     catch (error) { console.warn(` 🎮 [companion-context] [subjects] [unavailable] child=${input.childId}`, error); }
     // On the hallway only: which of her test dates are guesses nobody gave, so she can check them with the child.

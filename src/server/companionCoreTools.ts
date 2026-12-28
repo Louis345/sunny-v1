@@ -21,6 +21,7 @@ import { getShowroomCompanionActTools, getShowroomCompanionActivityTools, getSho
   type ShowroomTalkMode, type ShowroomVisualSnapshot } from "./companionShowroomTalk";
 import { SIDE_TALK_TOOL, keepTimeOnSideTalk, sideTalkAiTool } from "./companionSideTalk";
 import { petFacts } from "./creatureCare";
+import { companionLifeMarkdown } from "../companions/loader";
 import { childPaceFacts, itemAttemptFacts } from "./itemAttemptFacts";
 import { gamePaceFacts } from "./gamePace";
 import { companionSchoolResultLines } from "./companionWorldFacts";
@@ -70,6 +71,7 @@ export type LookUpReaders = {
   schoolwork: (place: CompanionPlace) => string;
   tutorPlan: (place: CompanionPlace) => string;
   testGoal: (place: CompanionPlace) => string;
+  yourLife: (place: CompanionPlace) => string;
 };
 
 /** What she told any companion on any surface: chart facts (current or replaced) and her own words from every companion. */
@@ -111,6 +113,7 @@ export const DEFAULT_LOOK_UP_READERS: LookUpReaders = {
     return [cycle ? describeLiveBoardForCompanion(cycle, place.screenReport) : "", cycle ? describeTutorPlanForCompanion(cycle, place.activityOnScreen ? place.nodeId : undefined) : "",
       todaysPlanSectionForChild(place.childId, { rootDir: place.rootDir })].filter(Boolean).join("\n\n");
   },
+  yourLife: place => companionLifeMarkdown(place.companionId),
   testGoal: place => {
     const { chart, cycle } = readCycle(place);
     const goal = cycle?.domain === "spelling" ? companionSpellingTestObjective({ cycle, homework: chart.homework, history: chart.learningHistory })
@@ -130,6 +133,7 @@ export function lookUpForCompanion(place: CompanionPlace, input: unknown, reader
       : what === "schoolwork" ? read.schoolwork(place)
       : what === "tutor_plan" ? read.tutorPlan(place)
       : what === "test_goal" ? read.testGoal(place)
+      : what === "your_life" ? read.yourLife(place)
       : (() => { throw new Error(`unknown_what:${what}`); })();
     const found = (text ?? "").trim();
     console.log(` 🎮 [companion] [lookUp] [${found ? "ok" : "empty"}] child=${place.childId} what=${what} surface=${place.surface}`);

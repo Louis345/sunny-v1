@@ -29,7 +29,7 @@ import express, { type Express, type Request, type Response } from "express";
 import fs from "fs";
 import path from "path";
 import { spawn } from "child_process";
-import { companionForSession, type ChildName as SessionChildName } from "../companions/loader";
+import { companionForSession, companionLifeMarkdown, type ChildName as SessionChildName } from "../companions/loader";
 import { companionCardForChild, recordCallForChild } from "./companionCard";
 import { readChildrenConfig } from "../profiles/childrenConfig";
 import { faceOffOffer, recordFaceOff } from "./faceOff";
@@ -2293,7 +2293,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         mode: talkMode,
         callSource: callSource as CompanionCallSource | undefined,
         relationshipState: req.body?.relationshipState as CompanionRelationshipState | undefined,
-        companionMemory: buildCompanionCallContext({ childId, companionId: companion.id, mode: talkMode, callSource }),
+        // "Say hi" and "why pick me" ask who she is, so there her own life comes along; at the start of a call it does not.
+        companionMemory: [buildCompanionCallContext({ childId, companionId: companion.id, mode: talkMode, callSource }), isShowroomMoment(moment) && companionLifeMarkdown(companion.id)].filter(Boolean).join("\n\n"),
       });
       const message = await new Anthropic().messages.create({
         model: COMPANION_TALK_SONNET_MODEL,

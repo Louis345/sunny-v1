@@ -1,5 +1,6 @@
 /** Companion LLM turn — extracted from SessionManager.runCompanionResponse. */
 // @ts-nocheck
+import { CHILD_ARRIVED } from "./companionCallMoment";
 import { sideTalkLine } from "./companionSideTalk";
 import { companionTurnTools } from "./companionCoreTools";
 import { sideTalkKey as companionSideTalkKey } from "./companionChildFacts";
@@ -204,7 +205,7 @@ export function buildCompanionRequest(session: any, userMessage: string, source:
         : "";
   const boardCtx =
     typeof session.buildCurrentBoardContextForTurn === "function"
-      ? session.buildCurrentBoardContextForTurn(source === "user" ? userMessage : undefined)
+      ? session.buildCurrentBoardContextForTurn(source === "user" ? userMessage : undefined, userMessage === CHILD_ARRIVED)
       : "";
   // Her own side-conversation clock, shared with her FaceTime calls (owner 2026-11-15).
   const sideTalkKey = companionSideTalkKey(session.chartChildId ?? "", session.companion?.name ?? "");
