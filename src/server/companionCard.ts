@@ -12,16 +12,15 @@ type Opts = { rootDir?: string; nowIso?: string };
 /** A call that never said goodbye (the kiosk lost power) stops counting after this long. */
 const CALL_FORGOTTEN_MS = 3 * 60 * 60 * 1000;
 const chartOf = (childId: string, opts: Opts) => getChildChart(childId, opts.rootDir ? { rootDir: opts.rootDir } : {});
-const registered = (companionId: string) => CompanionRegistry.getAll().find((row) => row.id === companionId);
 
 export function companionCardForChild(childId: string, opts: Opts = {}): CompanionCard {
   const chart = chartOf(childId, opts);
   const { calling, inventory } = chart.companionCare.plan;
   const saved = chart.companion.config.companionId;
   const age = calling ? Date.parse(opts.nowIso ?? new Date().toISOString()) - Date.parse(calling.at) : NaN;
-  const visiting = calling && calling.companionId !== saved && age < CALL_FORGOTTEN_MS ? registered(calling.companionId) : undefined;
+  const visiting = calling && calling.companionId !== saved && age < CALL_FORGOTTEN_MS ? CompanionRegistry.findCallable(calling.companionId) : undefined;
   const companionId = visiting?.id ?? saved;
-  const definition = visiting ?? registered(saved);
+  const definition = visiting ?? CompanionRegistry.findCallable(saved);
   if (!definition) console.warn(` 🎮 [companion] [current] [no-registry-voice] child=${childId} companion=${saved}`);
   // The card carries what she wears (owner, 2026-11-25), so every 3D room dresses her the same way.
   const wearing = inventory.wearing?.[companionId] ?? null;
@@ -32,8 +31,8 @@ export function companionCardForChild(childId: string, opts: Opts = {}): Compani
 
 /** Writes on her chart that a call opened, or that it ended. False when nobody knows that companion. */
 export function recordCallForChild(childId: string, companionId: string, open: boolean, opts: Opts = {}): boolean {
-  if (!registered(companionId)) {
-    console.warn(` 🎮 [companion] [call] [refused] child=${childId} companion=${companionId} reason=unknown_companion`);
+  if (!CompanionRegistry.findCallable(companionId)) {
+    console.error(` 🔴 [companion] [call] [refused] child=${childId} companion=${companionId} reason=unknown_companion`);
     return false;
   }
   const chart = chartOf(childId, opts);

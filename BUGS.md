@@ -1,3 +1,14 @@
+## 2026-12-28 — Found while giving calls and games one list of companions (open; none fixed in that branch)
+
+Logged per Law 3; each is its own change.
+- **Chess coaches in the wrong voice.** Recorded coach lines exist for two companions; with anyone else at the table the
+  lesson speaks in the first one's voice (`COMPANION_SETS`, `web/public/games/chess/lines.js`).
+- **The films on the prize curtain show one fixed companion** or none, whoever the child has.
+- **The mystery game list follows the config file, not the chart.** `getDopamineGameSlugsForChild`
+  (`src/profiles/childrenConfig.ts`) still uses the companion a child had before a swap. It picks games, not a face.
+- **The start-up body check and the companions' talk about each other skip the call-only companion.** Both read the
+  choosable list (`companionBodyCheck.ts`, `companionWorldFacts.ts`), so a missing body file for her is not reported.
+
 ## 2026-12-21 — A ready board hid behind the "building" screen after a subject switch (fixed: `fix/ready-board-opens`)
 
 A child finished a board in one subject and opened the other subject's door. That board had been ready for hours, but the

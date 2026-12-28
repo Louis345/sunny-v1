@@ -301,7 +301,6 @@ import {
 } from "../engine/activityEngineConfig";
 import { validateVisualLearnerArtifactConfig } from "../shared/visualLearnerArtifactConfig";
 import { CompanionRegistry } from "../prompts/companions/registry";
-import { tryLoadIntroOnlyShowroomCompanion } from "./introOnlyShowroomCompanion";
 import {
   resolveAllowedShowroomVoiceId,
   type ShowroomVoiceOption,
@@ -2149,21 +2148,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       return res.status(400).json({ ok: false, error: "text_required" });
     }
 
-    let companion: {
-      id: string;
-      name: string;
-      voiceId: string;
-      voiceModelId?: string;
-    };
-    try {
-      companion = CompanionRegistry.getById(companionId);
-    } catch {
-      const introOnly = tryLoadIntroOnlyShowroomCompanion(companionId);
-      if (!introOnly) {
-        return res.status(404).json({ ok: false, error: "unknown_companion" });
-      }
-      companion = introOnly;
-    }
+    const companion = CompanionRegistry.findCallable(companionId);
+    if (!companion) return res.status(404).json({ ok: false, error: "unknown_companion" });
 
     const voiceOptions = readShowroomVoiceOptions(
       companion.id,
@@ -2272,14 +2258,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
   app.post("/api/companions/:companionId/call-moment", async (req: Request, res: Response) => {
     const moment = resolveCallMoment(req.body?.moment);
     if (!moment) return res.status(400).json({ ok: false, error: "unknown_moment" });
-    let companion: { id: string; name: string; personalityMarkdown?: string };
-    try {
-      companion = CompanionRegistry.getById(String(req.params.companionId ?? "").trim());
-    } catch {
-      const introOnly = tryLoadIntroOnlyShowroomCompanion(String(req.params.companionId ?? "").trim());
-      if (!introOnly) return res.status(404).json({ ok: false, error: "unknown_companion" });
-      companion = introOnly;
-    }
+    const companion = CompanionRegistry.findCallable(String(req.params.companionId ?? "").trim());
+    if (!companion) return res.status(404).json({ ok: false, error: "unknown_companion" });
     const childId = typeof req.body?.childId === "string" && req.body.childId.trim() ? req.body.childId.trim().toLowerCase() : "showroom";
     const callSource = typeof req.body?.callSource === "string" ? req.body.callSource : undefined;
     const startedAt = Date.now();
@@ -2322,22 +2302,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       return res.status(400).json({ ok: false, error: "companionId_required" });
     }
 
-    let companion: {
-      id: string;
-      name: string;
-      voiceId: string;
-      voiceModelId?: string;
-      personalityMarkdown?: string;
-    };
-    try {
-      companion = CompanionRegistry.getById(companionId);
-    } catch {
-      const introOnly = tryLoadIntroOnlyShowroomCompanion(companionId);
-      if (!introOnly) {
-        return res.status(404).json({ ok: false, error: "unknown_companion" });
-      }
-      companion = introOnly;
-    }
+    const companion = CompanionRegistry.findCallable(companionId);
+    if (!companion) return res.status(404).json({ ok: false, error: "unknown_companion" });
 
     const voiceOptions = readShowroomVoiceOptions(
       companion.id,
@@ -2874,22 +2840,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       if (!companionId) {
         return res.status(400).json({ ok: false, error: "companionId_required" });
       }
-      let companion: {
-        id: string;
-        name: string;
-        voiceId: string;
-        voiceModelId?: string;
-        personalityMarkdown?: string;
-      };
-      try {
-        companion = CompanionRegistry.getById(companionId);
-      } catch {
-        const introOnly = tryLoadIntroOnlyShowroomCompanion(companionId);
-        if (!introOnly) {
-          return res.status(404).json({ ok: false, error: "unknown_companion" });
-        }
-        companion = introOnly;
-      }
+      const companion = CompanionRegistry.findCallable(companionId);
+      if (!companion) return res.status(404).json({ ok: false, error: "unknown_companion" });
       const voiceOptions = readShowroomVoiceOptions(
         companion.id,
         companion.name,
