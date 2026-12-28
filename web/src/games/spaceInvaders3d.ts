@@ -77,7 +77,7 @@ const played = { at: Date.now(), lastMove: Date.now(), idle: false, idleEvents: 
 function report() {
   const spent = Date.now() - played.at, send = (window as never as { spaceInvaders3dComplete?: (r: unknown) => void }).spaceInvaders3dComplete;
   if (!send) { console.warn(" 🎮 [space-invaders-3d] [round] [not-reported] reason=no_contract"); return; }
-  send({ xpEarned: 20, timeSpent_ms: spent, result: "win", moves: played.freed, vitalSigns: { activeDuration_ms: spent, idleEvents: played.idleEvents, abandonments: 0, reengagements: played.idleEvents, frustrationSignals: [], flowSignals: ["won_the_round"] } });
+  send({ accuracy: WAVES.length / (WAVES.length + played.retries), xpEarned: 20, timeSpent_ms: spent, result: "win", moves: played.freed, vitalSigns: { activeDuration_ms: spent, idleEvents: played.idleEvents, abandonments: 0, reengagements: played.idleEvents, frustrationSignals: [], flowSignals: ["won_the_round"] } });
 }
 /** On a call her companion is told what both can see, each time something worth talking about happens. The page also hears the moment by its name. */
 let last: Moment | undefined;
