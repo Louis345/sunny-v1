@@ -31,6 +31,19 @@ describe.each(ids)("%s", (id) => {
     expect(persona).not.toMatch(/fast and loose|laughs at her own jokes/i);
   });
 
+  // 2026-12-28: a child reported a fault and was told it was not one. Whoever she talks to takes it down; none of them can see enough to rule on it.
+  it("takes a report down and knows she cannot tell whether it is a bug", () => {
+    expect(persona).toMatch(/sunny_problem/);
+    expect(persona).toMatch(/neither confirm it nor rule it out/i);
+    expect(persona).toMatch(/her work goes on/i);
+  });
+
+  // 2026-12-28: only the calls said this, and on her boards she answered other people's talk.
+  it("knows much of what she hears is not for her, and that a reply can be nothing", () => {
+    expect(persona).toMatch(/people in the room talking to each other/i);
+    expect(persona).toMatch(/both, or nothing/i);
+  });
+
   // 2026-12-28 cleanup: these were true of every companion and written for one to three of them.
   it.each([
     ["she stays with a feeling", /for as long as she needs/i, /as long as she needs|back to work/i],

@@ -4,6 +4,7 @@ import type { Payloads } from "../chart/spelling/schemas";
 import { exportEvents } from "../chart/exportEvents";
 import { patternReport } from "../engine/patternLook";
 import { lookProgress, notices } from "../engine/sessionLook";
+import { companionReportsSince } from "../engine/productIssues";
 import { listChildProfileIds } from "../shared/childRegistry";
 import { familyClock, familyDay } from "../utils/familyCalendar";
 
@@ -24,6 +25,7 @@ for (const childId of listChildProfileIds()) {
     const look = event.payload as Payloads["session_look.recorded"];
     console.log(`NOTICED ${childId} - ${familyClock(event.occurred_at)} ${look.feeling}: ${look.forParent}`);
   }
+  for (const row of companionReportsSince(childId, since)) console.log(`NOTICED ${childId} ! REPORTED ${familyClock(row.createdAt)} on ${row.activityId}: ${row.evidenceText} Her words: ${JSON.stringify(row.childUtterance)}. Not checked: real, a repeat, or nothing?`);
   if (events.some(event => event.type === "pattern_look.recorded" && familyDay(event.occurred_at) >= since)) console.log(patternReport(events).split("\n").map(line => `NOTICED ${childId} * ${line}`).join("\n"));
   for (const row of notices(events)) console.log(`NOTICED ${childId} . [${row.who}${row.helped ? ", helped" : ""}] seen ${row.seen}, last ${row.lastOn}: ${row.what} Change: ${row.change || "none yet"}${row.failed.length ? ` Did not help: ${row.failed.join("; ")}` : ""}`);
 }

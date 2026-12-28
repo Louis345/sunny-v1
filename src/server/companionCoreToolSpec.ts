@@ -27,7 +27,7 @@ export function lookUpContextLine(): string {
   return `[What you can look up] Not in this turn, but one ${LOOK_UP_TOOL} away when it matters: ${Object.keys(LOOK_UP_WHAT_HELP).join(", ")}.`;
 }
 export const NOTE_DESCRIPTION =
-  "Keep something you noticed. Speak to her first, then note it. Use it rarely, never as a survey. kind: about_her (a feeling, a like, something she shared; a feeling she shares is about her, not about a game), sunny_problem (a Sunny bug, a confusing screen, lag, content that does not match), name_she_gave_me (a nickname or a role she gave you), side_talk (keep time on a side conversation: text says what it is about, minutes how long; minutes 0 ends it), test_date_she_gave (on the hallway of subject doors only: a test date Sunny assumed is wrong and she gave the real one; subject and date as YYYY-MM-DD; the result says saved, or the reason it was not).";
+  "Keep something you noticed, or a problem she reports. Speak to her first, then note it. Never a survey. kind: about_her (a feeling, a like, something she shared; a feeling she shares is about her, not about a game), sunny_problem (a Sunny bug, a confusing screen, lag, content that does not match), name_she_gave_me (a nickname or a role she gave you), side_talk (keep time on a side conversation: text says what it is about, minutes how long; minutes 0 ends it), test_date_she_gave (on the hallway of subject doors only: a test date Sunny assumed is wrong and she gave the real one; subject and date as YYYY-MM-DD; the result says saved, or the reason it was not).";
 
 export const lookUpInputSchema = z.object({
   what: z.enum(LOOK_UP_WHATS).describe("Which record to read."),

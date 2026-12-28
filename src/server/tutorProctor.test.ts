@@ -78,6 +78,7 @@ describe("her companion in tutor mode is a proctor", () => {
     expect(context).toMatch(/8 of 10/);
     expect(context).toMatch(/proctor/i);
     expect(context).toMatch(/no hints/i);
+    expect(context).toMatch(/something wrong in Sunny/i); // 12/28: a report was put off until after tutor time
   });
 
   it("a road report keeps only its known fields", () => {

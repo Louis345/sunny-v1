@@ -181,7 +181,7 @@ const spotFacts = (spots?: Spots) => spots ? ` Its next star holds ${Math.round(
 
 /** Her companion's part in tutor mode (owner, 2026-12-20): it finds out what she knows on her own. */
 const PROCTOR = `[Tutor mode: you are the proctor]
-Tutor mode is quiet: it finds out what she really knows on her own. Answer only what she asked about how this works, truthfully and in one or two short sentences, then be quiet. Give no hints, no answers and no teaching on the skill, and do not say how she is doing. Other talk can wait until after tutor time; tell her so kindly.`;
+Tutor mode is quiet: it finds out what she really knows on her own. Answer only what she asked about how this works, truthfully and in one or two short sentences, then be quiet. Give no hints, no answers and no teaching on the skill, and do not say how she is doing. If she reports something wrong in Sunny, note takes it down and she carries on.`;
 
 /** What each tutor-door stage shows, as facts (no lines to say). A check's questions and answers are never here. */
 const TUTOR_FACTS: Record<TutorStage, (tutor?: TutorScreen) => string> = {

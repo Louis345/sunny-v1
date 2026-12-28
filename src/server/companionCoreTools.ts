@@ -178,13 +178,14 @@ function noteAboutHer(place: CompanionPlace, note: z.infer<typeof noteInputSchem
 function noteSunnyProblem(place: CompanionPlace, note: z.infer<typeof noteInputSchema>): NoteResult {
   const herWords = clip(note.herWords, 600);
   const evidenceText = clip(note.text, 600);
+  const tutor = place.screenReport?.tutor, behindTheDoor = tutor && tutor.stage !== "door" ? tutor : null;
   const result = recordProductIssue({
-    childId: place.childId, activityId: place.activityOnScreen && place.activityId ? place.activityId : "unknown_activity",
+    childId: place.childId, activityId: place.activityOnScreen && place.activityId ? place.activityId : behindTheDoor ? `tutor_${behindTheDoor.stage}` : "unknown_activity",
     issueType: "bug_report", severity: note.severity ?? "medium", childUtterance: herWords || evidenceText, evidenceText,
     // The companion's own report: not graded, so it carries no claimed certainty.
     confidence: 0.5, source: herWords ? "child_utterance" : "observed_behavior",
     ...(place.sessionId && { sessionId: place.sessionId }), ...(place.activityOnScreen && place.nodeId && { nodeId: place.nodeId }),
-    ...(place.turnState && { turnState: place.turnState }), activityState: place.activityState ?? null, heardBy: place.heardBy,
+    ...(place.turnState && { turnState: place.turnState }), activityState: behindTheDoor ? { tutor: behindTheDoor } : place.activityState ?? null, heardBy: place.heardBy,
   }, { skipPersistence: !place.persist, rootDir: place.rootDir });
   return { saved: result.persisted, ...(result.persisted ? {} : { reason: "preview_run" }) };
 }
