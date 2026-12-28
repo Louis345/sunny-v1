@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   BUBBLE, beatFor, FIELD, invaderFacts, newGame, PET_POWERS, readyToPlay, startWave, STEP, step, TEAM_HELP, WAVES,
@@ -193,5 +195,20 @@ describe("what her companion is told", () => {
   it("names each big moment in plain words, says nothing about learning, and only what both can see", () => {
     const g = quiet(1); const facts = invaderFacts({ scene: "play", game: g, last: "mateFreed" }).join(" "); expect(facts).toContain("wave 2 of 4"); expect(facts).toMatch(/freed you/); expect(facts).not.toMatch(/score|accuracy|lesson|word/i);
     expect(invaderFacts({ scene: "door", game: g }).join(" ")).toContain("not started");
+  });
+});
+
+// Owner, 2026-12-28: "This should be her spelling." It is a prize behind a tutor door, like air hockey.
+describe("the big Space Invaders, in the kiosk", () => {
+  const read = (file: string) => readFileSync(resolve(__dirname, "../..", file), "utf8"), game = read("src/games/spaceInvaders3d.ts"), page = read("public/games/space-invaders-3d.html");
+  it("asks only who her companion is, and never speaks", () => {
+    expect(game.match(/\/api\/[\w/-]*/g)).toEqual(["/api/companion/current/"]); expect(game).not.toMatch(/speechSynthesis|SpeechSynthesis/);
+  });
+  it("reports one finished game through the shared contract, as play with nothing graded", () => {
+    expect(game).toContain("spaceInvaders3dComplete"); expect(page).toContain("window.spaceInvaders3dComplete"); expect(page).toContain("sendNodeComplete({"); expect(page).toContain("flaggedWords: []"); expect(page).toContain("/games/_contract.js");
+  });
+  it("is built with the site, where its page looks for it, and has its clip and picture for the curtain", () => {
+    expect(read("package.json")).toContain("vite.space-invaders-3d.config.ts"); expect(read("vite.space-invaders-3d.config.ts")).toContain("dist/games/space-invaders-3d"); expect(page).toContain('src="/games/space-invaders-3d/game.js"');
+    for (const file of ["demo.webm", "demo.mp4", "poster.jpg"]) expect(existsSync(resolve(__dirname, "../../public/bonus/curtain/prize", `space-invaders-3d-${file}`)), file).toBe(true);
   });
 });

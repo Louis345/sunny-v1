@@ -10,7 +10,7 @@ export type Tried = { word: string; at: string; correct: boolean; /** Nobody hel
 const SOUNDS_ALIKE = new Set(("know no knew new night knight right write rode road rowed read red reed son sun sea see their there theyre to too two for four fore wait weight way weigh week weak whole hole "
   + "would wood wear where ware our hour one won ate eight blue blew by buy bye hear here meet meat piece peace plain plane tail tale made maid mail male pail pale pair pear pare rain reign rein sail sale "
   + "some sum steal steel threw through toe tow waist waste which witch wring ring wrap rap not knot nose knows flour flower cent sent scent dear deer be bee fair fare hair hare break brake great grate groan grown "
-  + "heal heel hole in inn its led lead loan lone main mane miner minor pause paws principal principle role roll root route seam seem sew so sow stair stare gnu lamb lam climb clime").split(" "));
+  + "heal heel hole in inn its led lead loan lone main mane miner minor pause paws principal principle role roll root route seam seem sew so sow stair stare gnu lamb lam climb clime weather whether mind mined past passed board bored sight site its allowed aloud").split(" "));
 
 export const key = (word: string) => word.normalize("NFC").trim().toLowerCase();
 

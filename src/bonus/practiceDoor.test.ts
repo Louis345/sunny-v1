@@ -76,7 +76,9 @@ describe("the door's stars", () => {
 });
 
 describe("what a tap on the door opens", () => {
-  const visit = (chart: ChartEvent[], events: Record<string, unknown>[], tries: Tried[], today: string, open?: Parameters<typeof nextVisit>[0]["open"]) => nextVisit({ chart, events, tries, subject: "spelling", today, open });
+  const visit = (chart: ChartEvent[], events: Record<string, unknown>[], tries: Tried[], today: string, open?: Parameters<typeof nextVisit>[0]["open"]) => nextVisit({ chart, events: [checked, ...events], tries, subject: "spelling", today, open });
+  /** She has taken her opening check (contract 90); openingCheck.test.ts and the routes test it. */
+  const checked = { type: "door_check_done", skill: "spelling", at: at("2026-11-01") };
   const missed = ["aa", "bb", "cc", "dd", "ee", "ff", "gg", "hh", "ii"].map((name) => tried(name, "2026-12-01", false));
   it("is the waiting lesson first, then the words that are due, a star's worth at a time", () => {
     expect(visit([made], [], missed, "2026-12-02")).toMatchObject({ kind: "lesson", lessonId: "l1", set: "right_after" });
@@ -117,10 +119,11 @@ describe("each door has its own prize", () => {
   it("never plays for the prize the other door plays for", () => {
     expect(doorPrize(state({}), "spelling")).toBe("game:sea-battle");
     expect(doorPrize(state({ prizes: { "game:chess": won } }), "spelling")).toBe("game:air-hockey");
-    expect(doorPrize(state({ prizes: { "game:chess": won, "game:sea-battle": won } }), "spelling")).toBeNull();
-    const held = state({ prizes: { "game:chess": won, "game:air-hockey": won }, doorPrizes: { spelling: "game:sea-battle" } });
+    expect(doorPrize(state({ prizes: { "game:chess": won, "game:sea-battle": won } }), "spelling")).toBe("game:space-invaders-3d");
+    expect(doorPrize(state({ prizes: { "game:chess": won, "game:sea-battle": won, "game:space-invaders-3d": won } }), "spelling")).toBeNull();
+    const held = state({ prizes: { "game:chess": won, "game:air-hockey": won, "game:space-invaders-3d": won }, doorPrizes: { spelling: "game:sea-battle" } });
     expect(doorPrize(held, "spelling")).toBe("game:sea-battle");
-    expect(prizeLocked(held)).toBe(true); expect(nextPrize(held)).toBe("game:air-hockey");
+    expect(prizeLocked(held)).toBe(true); expect(nextPrize(held)).toBe("game:space-invaders-3d");
     const free = state({ prizes: { "game:chess": won }, doorPrizes: { spelling: "game:sea-battle" } });
     expect(prizeLocked(free)).toBe(false); expect(nextPrize(free)).toBe("game:air-hockey");
   });

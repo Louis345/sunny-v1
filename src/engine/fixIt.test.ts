@@ -128,6 +128,19 @@ describe("the fix-it stop", () => {
     expect(problemsForPlanner(problemList(events()), "spelling")).toContain("mixes two up");
   });
 
+  // Contract 90. Four AIs read the record (2026-12-28): a lesson that failed was never asked about again, so a week later only the
+  // lessons that had worked were counted. The log said which checks were due and never which would not come.
+  it("asks about every lesson a week later, one that failed too, once, and its verdict stays", async () => {
+    found("spelling", ["mixes two up"]); await make("spelling", day(3));
+    answer("spelling", "right_after", 5, day(3)); answer("spelling", "next_day", 3, day(6));
+    expect(treatments(events(), "spelling")[0]!.state).toBe("did not last a day");
+    expect(fixItStop(CHILD, "spelling", day(9))).toBeUndefined();
+    expect(fixItStop(CHILD, "spelling", day(10))).toMatchObject({ set: "week_later" });
+    answer("spelling", "week_later", 9, day(10));
+    expect(treatments(events(), "spelling")[0]!).toMatchObject({ state: "did not last a day", sets: { week_later: { right: 9, of: 10 } } });
+    expect(fixItStop(CHILD, "spelling", day(20))).toBeUndefined();
+  });
+
   it("starts the next problem while one waits for its later check, and a later check that fails reopens the first", async () => {
     found("spelling", ["mixes two up", "another"]); await make("spelling", day(3));
     answer("spelling", "right_after", 5, day(3));

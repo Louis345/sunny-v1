@@ -25,7 +25,7 @@ export function everyAnswer(cycles: readonly LearningCycleRecordV2[], events: re
   const other = events.flatMap((event): RecordAnswer[] => {
     const row = event.payload as Record<string, unknown>, base = { id: event.event_id, at: event.occurred_at, mark: row.correct === true ? "right" as const : "wrong" as const, help: "alone" as const };
     if (Date.parse(event.occurred_at) > now.getTime()) return [];
-    if (event.type === "tutor.practice_answer") return [{ ...base, asked: text(row.prompt), wrote: text(row.response), subject: row.skill === "spelling" ? "spelling" : "math", homework: "tutor door" }];
+    if (event.type === "tutor.practice_answer") return [{ ...base, asked: text(row.prompt), wrote: text(row.response), subject: row.skill === "spelling" || row.skill === "reading" ? row.skill : "math", homework: String(row.setId).endsWith("-opening-check") ? "opening check" : "tutor door" }];
     if (event.type === "fix_it.answered") return [{ ...base, asked: text(row.asked), wrote: text(row.wrote), subject: lesson(row.lessonId), homework: "lesson" }];
     return [];
   });

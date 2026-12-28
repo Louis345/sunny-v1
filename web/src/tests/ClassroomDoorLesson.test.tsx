@@ -46,6 +46,17 @@ describe("a Classroom lesson in the tutor door", () => {
     expect(lessonOf({ enabled: true, readyLesson: classroom })).toEqual(classroom);
   });
 
+  // Lab-caught 2026-12-28: she typed on the real keyboard and nothing came, until she clicked inside the lesson. A key
+  // that lands on the page around the frame logs nothing, and every earlier check tapped the keys on the screen.
+  it("her keyboard types into the lesson as soon as it opens, and again after she tapped something else", async () => {
+    stubBonus(classroom);
+    const { frame, say } = await openLesson();
+    expect(document.activeElement).not.toBe(frame);
+    fireEvent.load(frame); expect(document.activeElement).toBe(frame);
+    frame.blur(); await say({ type: "bonus_progress", calls: 6, tool: "say", waiting: false, line: "" }); expect(document.activeElement).not.toBe(frame);
+    await say({ type: "bonus_progress", calls: 7, tool: "askWord", waiting: true, line: "" }); expect(document.activeElement).toBe(frame);
+  });
+
   it("her companion's screen record carries the line on her screen, never an answer", async () => {
     const fetchMock = stubBonus(classroom);
     const { say, seen } = await openLesson();

@@ -38,11 +38,11 @@ export function treatments(events: readonly ChartEvent[], subject?: string): Tre
   });
 }
 
-/** The one stop her next board gets: a later check that is due, else the lesson that is waiting. */
+/** The one stop her next board gets: a later check that is due, else the lesson that is waiting. A lesson that did not work is still asked about a week later (contract 90): without it, only the lessons that worked would be counted. That check never changes its verdict. */
 export function nextStop(rows: readonly Treatment[], today: string): { lesson: Treatment; set: CheckSet } | undefined {
   for (const lesson of rows) {
     if (lesson.state === "taught it" && today > lesson.sets.right_after.doneOn!) return { lesson, set: "next_day" };
-    if (lesson.state === "lasted a day" && daysBetween(lesson.sets.right_after.doneOn!, today) >= WEEK) return { lesson, set: "week_later" };
+    if ((lesson.state === "lasted a day" || (failed(lesson) && !lesson.sets.week_later.doneOn)) && daysBetween(lesson.sets.right_after.doneOn!, today) >= WEEK) return { lesson, set: "week_later" };
   }
   const waiting = rows.find(row => row.state === "ready");
   return waiting && { lesson: waiting, set: "right_after" };

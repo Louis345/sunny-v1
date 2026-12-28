@@ -33,5 +33,5 @@ it("tells the companion which games are still to be won and where they come from
   // Same day: a prize game is a surprise until its curtain opens, so its name is never here.
   for (const prize of ["Chess", "Sea Battle", "Air Hockey"]) expect(said(["game:asteroid"])).not.toContain(prize);
   expect(said(["game:asteroid"])).toContain("surprise prize games behind her tutor doors");
-  expect(said(["game:asteroid", "game:space-frogger", "game:space-invaders", "game:chess", "game:sea-battle", "game:air-hockey"])).not.toContain("Not won yet");
+  expect(said(["game:asteroid", "game:space-frogger", "game:space-invaders", "game:chess", "game:sea-battle", "game:air-hockey", "game:space-invaders-3d"])).not.toContain("Not won yet");
 });

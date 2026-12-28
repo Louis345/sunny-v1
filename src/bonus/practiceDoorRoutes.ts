@@ -15,7 +15,8 @@ import { CLASSROOM_BROKEN_PAGE, classroomPage } from "./classroomLesson";
 import { leftRow, MAX_PLACE, pageWithPlace, readPlace, writePlace } from "./lessonWatch";
 import { tomorrow } from "./doorStars";
 import { wordsDue, type Tried } from "../engine/wordsDue";
-import { DOOR_SUBJECTS, doorMeter, nextVisit, type DoorSubject, type OpenVisit, type Visit } from "./practiceDoor";
+import { checkLeft, openingFrom, openingResult } from "./openingCheck";
+import { DOOR_SUBJECTS, doorMeter, nextVisit, openingAnswers, type DoorSubject, type OpenVisit, type Visit } from "./practiceDoor";
 
 /**
  * A subject's own tutor door at the kiosk (contract 85). Every visit is one Classroom page, so the lesson, the words that
@@ -33,6 +34,8 @@ export type PracticeDoorDeps = {
   workFinished?: (childId: string, door: DoorSubject, now: Date) => void;
 };
 const PASS = 0.8;
+/** Her opening check, said aloud: some of it is meant to be too hard. */
+const HELLO_CHECK = "Show me what you know! Some are easy, and some are really tricky. Just try your best.", THANKS = "All done. Thank you for showing me!";
 const log = (action: string, childId: string, more: string) => console.log(` 🎮 [practice-door] [${action}] child=${childId} ${more}`);
 
 export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps): { looked: (childId: string) => void } {
@@ -74,6 +77,8 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
 
   const stepsOf = (visit: Visit, chart: readonly ChartEvent[], door: DoorFile): unknown[] => {
     if (visit.kind === "lesson") return fixItSteps(treatments(chart).find((row) => row.lessonId === visit.lessonId)!, visit.set, new Set(chart.filter((row) => row.type === "fix_it.answered" && row.payload.lessonId === visit.lessonId).map((row) => String(row.payload.questionId))));
+    // The page waits for the answer to each question, because a part that has become too hard ends there. It is told what not to ask, never why.
+    if (visit.kind === "check") return [["sheet", "test", visit.items.length - visit.left.length], ...(visit.items.length === visit.left.length ? [["say", HELLO_CHECK, "warm"]] : []), ...visit.left.map(({ id, kind, word, sentence, choices }) => ["check", { id, kind, word, ...(sentence ? { sentence } : {}), ...(choices ? { choices } : {}), wait: true }]), ["say", THANKS, "proud"]];
     const words = visit.words.map((word) => ({ id: word, word })), done = door.open?.id === visit.id ? door.open.words.length - words.length : 0;
     return visit.kind === "words" ? [["sheet", "practice", done], ...words.map((row) => ["practice", row])] : [["sheet", "test", done], ...words.map((row) => ["check", { ...row, kind: "word" }])];
   };
@@ -105,7 +110,7 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
     if (!visit || visit.id !== id) { console.warn(` 🎮 [practice-door] [lesson] [not-due] child=${childId} asked=${id} due=${visit?.id ?? "none"}`); return res.send(CLASSROOM_BROKEN_PAGE); }
     const { open: _left, lesson: _last, ...kept } = door;
     writeDoor(childId, subject, { ...kept, before: door.before?.id === id ? door.before : { id, filled: meter.filled },
-      ...(visit.kind === "lesson" ? { lesson: { id, lessonId: visit.lessonId } } : { open: door.open?.id === id ? door.open : { id, kind: visit.kind, words: visit.words, on: familyDay(deps.now()) } }) });
+      ...(visit.kind === "lesson" ? { lesson: { id, lessonId: visit.lessonId } } : { open: door.open?.id === id ? door.open : { id, kind: visit.kind, words: visit.kind === "check" ? visit.items.map((row) => row.id) : visit.words, on: familyDay(deps.now()) } }) });
     // A saved place counts the steps of the teaching. Once she is on its new questions, the answers themselves say where she is.
     const begun = visit.kind !== "lesson" || chart.some((row) => row.type === "fix_it.answered" && row.payload.lessonId === visit.lessonId);
     log("opened", childId, `subject=${subject} visit=${id} kind=${visit.kind}`);
@@ -118,11 +123,20 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
     if (isAgain(subject, visitId)) return res.json({ saved: false, reason: "again" });
     if (door.lesson?.id === visitId) return res.json(answerFixIt({ childId, lessonId: door.lesson.lessonId, questionId: id, wrote, now: deps.now() }));
     if (door.open?.id !== visitId || !door.open.words.includes(id) || !wrote) return res.status(404).json({ error: "door_question_unknown" });
-    if (readBonusEvents(childId, root).some((row) => row.type === "practice_set_answer" && row.setId === visitId && row.itemId === id)) return res.json({ saved: false, reason: "already_answered" });
-    const correct = wrote.toLowerCase() === id.normalize("NFC").toLowerCase();
-    appendBonusEvent(childId, { at: deps.now().toISOString(), type: "practice_set_answer", provenance: "practice", source: "practice-door", runId: subject, skill: subject, setId: visitId, itemId: id, prompt: id, response: wrote, correct, ...(door.open.kind === "challenge" ? { challenge: true } : {}) }, root);
+    const items = door.open.kind === "check" ? openingFrom(door.open.words) : [], item = items.find((row) => row.id === id), word = item?.word ?? id;
+    const skip = () => { const answers = openingAnswers(readBonusEvents(childId, root), subject), left = new Set(checkLeft(items, answers).map((row) => row.id)), said = new Set(answers.map((row) => row.id)); return items.filter((row) => !left.has(row.id) && !said.has(row.id)).map((row) => row.id); };
+    if (readBonusEvents(childId, root).some((row) => row.type === "practice_set_answer" && row.setId === visitId && row.itemId === id)) return res.json({ saved: false, reason: "already_answered", ...(item ? { skip: skip() } : {}) });
+    const correct = wrote.toLowerCase() === word.normalize("NFC").toLowerCase();
+    appendBonusEvent(childId, { at: deps.now().toISOString(), type: "practice_set_answer", provenance: "practice", source: "practice-door", runId: subject, skill: item?.kind === "read" ? "reading" : subject, setId: visitId, itemId: id, prompt: word, response: wrote, correct, ...(door.open.kind === "challenge" ? { challenge: true } : {}) }, root);
     log("answer", childId, `subject=${subject} visit=${visitId} correct=${correct}`);
-    return res.json({ saved: true });
+    if (!item) return res.json({ saved: true });
+    const answers = openingAnswers(readBonusEvents(childId, root), subject);
+    if (!checkLeft(items, answers).length) {
+      const found = openingResult(items, answers);
+      appendBonusEvent(childId, { at: deps.now().toISOString(), type: "door_check_done", skill: subject, setId: visitId, found }, root);
+      log("check-done", childId, `subject=${subject} asked=${answers.length}/${items.length} right=${answers.filter((row) => row.correct).length} found=${JSON.stringify(found)}`);
+    }
+    return res.json({ saved: true, skip: skip() });
   });
 
   at("post", "/finish", (childId, subject, req, res) => {

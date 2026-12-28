@@ -68,6 +68,7 @@ const PRIZE_SHOW: Record<PrizeId, { name: string; icon: string; clip: string }> 
   "game:chess": { name: "Chess", icon: "\u265E\uFE0E", clip: "chess" },
   "game:sea-battle": { name: "Sea Battle", icon: "\u2693\uFE0E", clip: "sea-battle" },
   "game:air-hockey": { name: "Air Hockey", icon: "\u25C9\uFE0E", clip: "air-hockey" },
+  "game:space-invaders-3d": { name: "Space Invaders 3D", icon: "\u2604\uFE0E", clip: "space-invaders-3d" },
 };
 const prizeShow = (id: PrizeId) => ({ id, name: PRIZE_SHOW[id].name, icon: PRIZE_SHOW[id].icon, previewVideo: `/bonus/curtain/prize/${PRIZE_SHOW[id].clip}-demo.webm`, poster: `/bonus/curtain/prize/${PRIZE_SHOW[id].clip}-poster.jpg` });
 const isPrize = (id: string | undefined): id is PrizeId => (PRIZES as readonly string[]).includes(id ?? "");

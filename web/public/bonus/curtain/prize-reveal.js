@@ -384,6 +384,8 @@ export function createPrizeReveal(host = document.body, options = {}) {
       anim($(".pr-glow"), [{ opacity: 0 }, { opacity: 1 }, { opacity: 0.55 }], { duration: 1800, delay: 400, easing: "ease-out" });
     });
     if (!data.quick) at(OPEN + 0.35, () => sfx("fanfare"));
+    // a clip that has its own sound is heard once the fanfare has rung; the others are silent files (owner, 2026-12-28)
+    if (v && !data.quick) at(OPEN + 1.8, () => { v.volume = 0.45; v.muted = false; });
 
     // 4. prize meter rises under the screen
     const METER = data.quick ? 0 : OPEN + 1.5;

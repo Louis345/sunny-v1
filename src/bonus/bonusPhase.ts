@@ -198,7 +198,7 @@ export const withLessonsSetAside = (bonuses: BonusRecord[], at: string): BonusRe
   bonuses.map((row) => (row.finishedAt || row.setAsideAt ? row : { ...row, setAsideAt: at }));
 
 /** The tutor door's prizes in the order they are won, one for each skill she passes; a new one here opens the door again (TUTOR-04). */
-export const PRIZES = ["game:chess", "game:sea-battle", "game:air-hockey"] as const;
+export const PRIZES = ["game:chess", "game:sea-battle", "game:air-hockey", "game:space-invaders-3d"] as const;
 export type PrizeId = (typeof PRIZES)[number];
 
 /** The prize she plays for now: the first she does not own, or the last one once she owns them all. */

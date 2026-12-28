@@ -142,7 +142,7 @@ const $ = id => document.getElementById(id);
 const LESSON = (() => { try { return JSON.parse(document.getElementById('classroom-lesson')?.textContent || 'null'); } catch (e) { console.error(' 🎮 [elli-classroom] [lesson] [unreadable]', e?.message); return null; } })();
 const DOOR = LESSON?.door === true;               // opened from the tutor door: voice, answers and the finish go to the door's frame
 const SAY_WAIT_MS = 30000, BEAT_MS = 4000;
-const door = { over: false, sayN: 0, saying: new Map(), right: 0, total: 0, beat: 0 };
+const door = { over: false, sayN: 0, saying: new Map(), right: 0, total: 0, beat: 0, skip: new Set(), checked: null };
 function toDoor(msg) { try { window.parent.postMessage(msg, '*'); } catch (e) { console.error(' 🎮 [elli-classroom] [door] [post-failed]', msg.type, e?.message); } }
 /** What step the lesson is on and the line on her screen (never an answer), so the door knows the page is alive. */
 function doorBeat() { if (!DOOR || door.over) return; const b = $('bubble');
@@ -159,6 +159,9 @@ function doorSay(text) {
   });
 }
 if (DOOR) {
+  // Contract 90: her answer is saved, and these questions are not asked any more. Their dots go, so nothing looks unfinished.
+  addEventListener('message', e => { if (e.source !== window.parent || e.data?.type !== 'bonus_checked') return;
+    for (const id of e.data.skip || []) if (!door.skip.has(id)) { door.skip.add(id); document.querySelector('#sheet .dots')?.lastElementChild?.remove(); } door.checked?.(); });
   addEventListener('message', e => { if (e.source === window.parent && e.data?.type === 'bonus_said') door.saying.get(e.data.id)?.(e.data.failed === true); });
   addEventListener('error', e => doorEnd({ type: 'bonus_broken', reason: 'script_error: ' + String(e.message || '').slice(0, 120) }));
   door.beat = setInterval(doorBeat, BEAT_MS);
@@ -795,8 +798,8 @@ const tools = {
   },
   /** Contract 82: one new question on her own. The page is never given the answer; Sunny marks what she sends. */
   async check(q) {
-    state.checking = q.id;
-    try { const given = q.kind === 'word' ? await tools.askWord(q.word, q.sentence, null) : q.kind === 'number' ? await tools.askNumber(q.ask, null) : await tools.ask(q.ask, q.choices, null); await sendCheck(q.id, String(given.choice)); dot('done'); }
+    if (door.skip.has(q.id)) return; state.checking = q.id;
+    try { const given = q.kind === 'word' ? await tools.askWord(q.word, q.sentence, null) : q.kind === 'number' ? await tools.askNumber(q.ask, null) : q.kind === 'read' ? await tools.ask('🔊', q.choices, null, `Find the word ${q.word}.`) : await tools.ask(q.ask, q.choices, null); await sendCheck(q.id, String(given.choice), q.wait === true); dot('done'); }
     finally { state.checking = null; }
   },
   /** Contract 85: a word she once missed. Her first try is the one Sunny marks; after a miss she sees it, it goes, and she writes it once more. */
@@ -891,8 +894,8 @@ const tools = {
     await tween(elli.st, 'talk', 0, .15); bubble.classList.remove('on'); await wait(beat());
   },
   /** Elli asks a question with big picture answers (houses). Resolves with { choice, correct }. */
-  async ask(text, choices, answer) {
-    const heard = askAloud(text); B.houses.forEach(h => tween(h, 'hint', 1, .4)); B.live++;
+  async ask(text, choices, answer, line = text) {
+    const heard = askAloud(text, line, line === text ? text : 'a word she hears'); bubble.onclick = line === text ? null : () => { speak(line); }; B.houses.forEach(h => tween(h, 'hint', 1, .4)); B.live++;
     askEl.innerHTML = ''; let done;
     const result = new Promise(res => { done = res; });
     const t0 = performance.now();
@@ -904,7 +907,7 @@ const tools = {
     if (words.length) log('[ask] [cards-read-aloud] n=' + words.length);
     state.waiting = true; const stopWait = waitTime();
     if (AUTO) { const wrongFirst = AUTO === 'wrong' && !state.autoWrongUsed; state.autoWrongUsed = true; setTimeout(() => askEl.querySelector(`[data-choice="${wrongFirst && answer != null ? choices.find(c => String(c) !== String(answer)) : answer ?? choices[0]}"]`)?.click(), 2600); }
-    const r = await result; stopWait(); state.waiting = false; log('[ask] [answered] choice=' + r.choice + ' correct=' + r.correct); record('cards', text, choices, answer, r.choice, answer == null ? null : r.correct, t0);
+    const r = await result; stopWait(); bubble.onclick = null; state.waiting = false; log('[ask] [answered] choice=' + r.choice + ' correct=' + r.correct); record('cards', text, choices, answer, r.choice, answer == null ? null : r.correct, t0);
     bubble.classList.remove('on');
     if (QUIET) { setMood('warm'); elli.st.nod = 1; await wait(.45); askEl.classList.remove('on'); }
     else if (r.correct) { setMood('surprised'); gesture('surprise_jump'); confetti(); setTimeout(() => setMood('happy'), 350 / SPEED); await wait(.45); askEl.classList.remove('on'); }
@@ -947,8 +950,9 @@ const onSheet = () => document.body.classList.contains('sheet');
 /** Fills the dot of the question she just answered, and lights the next. */
 function dot(how) { const now = document.querySelector('#sheet .now'); if (!now) return; now.className = how; if (now.nextElementSibling) now.nextElementSibling.className = 'now'; }
 /** Sends one check answer, trying again if the kiosk is busy. An answer that never lands is said plainly in the log. */
-async function sendCheck(questionId, wrote) {
-  if (DOOR) { toDoor({ type: 'bonus_check', id: questionId, wrote }); return; }   // the door's frame saves it, and tries again
+async function sendCheck(questionId, wrote, wait = false) {
+  if (DOOR) { const saved = wait && new Promise(res => { const late = setTimeout(() => { console.warn(' 🎮 [elli-classroom] [check] [no-answer] goes on'); res(); }, 12000); door.checked = () => { clearTimeout(late); res(); }; });
+    toDoor({ type: 'bonus_check', id: questionId, wrote }); if (saved) await saved; return; }   // the door's frame saves it, and tries again
   for (let attempt = 1; attempt <= 4; attempt++) {
     try { const r = await fetch('/api/fix-it/' + encodeURIComponent(window.SunnyLibrary.childId) + '/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lessonId: LESSON.lessonId, questionId, wrote }) });
       if (r.ok) return log('[check] [sent]', questionId); if (r.status < 500) throw new Error('refused ' + r.status); } catch (e) { console.warn(' 🎮 [elli-classroom] [check] [retry]', attempt, e?.message); }

@@ -163,6 +163,11 @@ export const REWARD_GAMES: Record<string, GameDefinition> = {
     },
     "voiceEnabled": true
   },
+  "space-invaders-3d": {
+    "url": "/games/space-invaders-3d.html",
+    "defaultConfig": {},
+    "voiceEnabled": true
+  },
   "space-invaders": {
     "url": "/games/space-invaders.html",
     "defaultConfig": {

@@ -1,9 +1,10 @@
 /**
  * The big Space Invaders (a demo, asked for 2026-12-27): she and her companion fly side by side and keep a small world in
- * colour, with a pet that comes when it is called. The 8-bit game stays as it is; this one is meant to be earned later.
+ * colour, with a pet that comes when it is called. The 8-bit game stays as it is; this one is a prize, won behind a tutor door.
  * Pictures, motion and sounds made here; no words, no speech, nothing about learning.
  * Rules: spaceInvaders3dRules.ts. World: spaceInvaders3dWorld.ts. Everybody in it: spaceInvaders3dCast.ts.
- * Sounds: spaceInvaders3dSound.ts. Opened by web/space-invaders-3d.html; not in the prizes, the ledger or any door.
+ * Sounds: spaceInvaders3dSound.ts. Built to /games/space-invaders-3d/game.js
+ * (web/vite.space-invaders-3d.config.ts) and opened by web/public/games/space-invaders-3d.html.
  */
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";

@@ -52,8 +52,8 @@ describe("the prizes, one after another", () => {
     return { view, pass, grantPrize, state: () => readBonusState("child-a", contextRoot) };
   }
 
-  it("chess first, then sea battle, then air hockey; her door rests only when she owns them all", () => {
-    expect(PRIZES).toEqual(["game:chess", "game:sea-battle", "game:air-hockey"]);
+  it("chess first, then sea battle, then air hockey, then the big space invaders; her door rests only when she owns them all", () => {
+    expect(PRIZES).toEqual(["game:chess", "game:sea-battle", "game:air-hockey", "game:space-invaders-3d"]);
     expect(nextPrize({})).toBe("game:chess");
     expect(nextPrize({ prizes: { "game:chess": won } })).toBe("game:sea-battle");
     expect(nextPrize({ prizes: { "game:chess": won, "game:sea-battle": won } })).toBe("game:air-hockey");

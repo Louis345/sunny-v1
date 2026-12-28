@@ -4,6 +4,7 @@ import { key, missedWords, wordsDue, type Tried } from "../engine/wordsDue";
 import { familyDay } from "../utils/familyCalendar";
 import { BAR_RIGHT } from "./bonusPhase";
 import { doorStars, type DoorStars, type Earned } from "./doorStars";
+import { checkLeft, openingFrom, openingItems, type OpeningItem } from "./openingCheck";
 
 /**
  * A subject's own tutor door (contract 85, owner 2026-12-24: "each domain gets its own independent tutor door"). Pure:
@@ -13,8 +14,8 @@ import { doorStars, type DoorStars, type Earned } from "./doorStars";
 export const DOOR_SUBJECTS = ["spelling"] as const;
 export type DoorSubject = (typeof DOOR_SUBJECTS)[number];
 type Row = Record<string, unknown>;
-export type OpenVisit = { id: string; kind: "words" | "challenge"; words: string[]; on: string };
-export type Visit = { id: string; kind: "lesson"; lessonId: string; set: CheckSet } | { id: string; kind: "words" | "challenge"; words: string[] };
+export type OpenVisit = { id: string; kind: "words" | "challenge" | "check"; /** check: the ids of its questions. */ words: string[]; on: string };
+export type Visit = { id: string; kind: "lesson"; lessonId: string; set: CheckSet } | { id: string; kind: "words" | "challenge"; words: string[] } | { id: string; kind: "check"; items: OpeningItem[]; left: OpeningItem[] };
 
 const WORDS_A_VISIT = BAR_RIGHT, CHALLENGE_WORDS = 10;
 /** Words for the challenge, none she met today: those she got right on a later day first, the longest ago first. */
@@ -44,10 +45,20 @@ export function doorMeter(facts: Facts): DoorStars {
   return doorStars(credits.filter((credit) => credit.at > since), facts.today, { oneADayFrom: ONE_A_DAY_FROM });
 }
 
-/** What a tap on the door opens now, or nothing once today's star is lit: a challenge she left, her challenge, the waiting lesson or its later check, words she left, the words that are due. */
+/** Her opening check (contract 90): once per door, before any teaching. The same questions when she left it. */
+export const openingId = (subject: string) => `${subject}-opening-check`;
+export const openingAnswers = (events: readonly Row[], subject: string) => events.filter((row) => row.type === "practice_set_answer" && row.setId === openingId(subject)).map((row) => ({ id: String(row.itemId), correct: row.correct === true }));
+function openingVisit({ chart, events, subject, tries, open }: Facts & { tries: readonly Tried[]; open?: OpenVisit }): Visit | undefined {
+  if (events.some((row) => row.type === "door_check_done" && row.skill === subject)) return undefined;
+  const id = openingId(subject), met = [...tries.map((row) => row.word), ...treatments(chart, subject).flatMap((row) => row.questions.map((question) => question.word ?? ""))];
+  const items = open?.id === id ? openingFrom(open.words) : openingItems(met), left = checkLeft(items, openingAnswers(events, subject));
+  return left.length ? { id, kind: "check", items, left } : undefined;
+}
+
+/** What a tap on the door opens now, or nothing once today's star is lit: a challenge she left, her challenge, her opening check, the waiting lesson or its later check, words she left, the words that are due. */
 export function nextVisit(facts: Facts & { tries: readonly Tried[]; open?: OpenVisit }): Visit | undefined {
   const { open, today, subject } = facts, meter = doorMeter(facts), stop = nextStop(treatments(facts.chart, subject), today);
-  if (open && (open.kind === "challenge" || open.on === today)) {
+  if (open && open.kind !== "check" && (open.kind === "challenge" || open.on === today)) {
     const answered = new Set(facts.events.filter((row) => row.setId === open.id).map((row) => row.itemId)), words = open.words.filter((word) => !answered.has(word));
     if (words.length && (open.kind === "challenge" || (!meter.earned && (meter.ready || !stop)))) return { id: open.id, kind: open.kind, words };
   }
@@ -56,6 +67,8 @@ export function nextVisit(facts: Facts & { tries: readonly Tried[]; open?: OpenV
     const words = challengeWords(facts.tries, today);
     if (words.length) return { id: `${subject}-challenge-${challenges(facts).length + 1}`, kind: "challenge", words };
   }
+  const opening = openingVisit(facts);
+  if (opening) return opening;
   if (stop) return { id: `${subject}-${stop.set.replace(/_/g, "-")}-${treatments(facts.chart, subject).findIndex((row) => row.lessonId === stop.lesson.lessonId) + 1}`, kind: "lesson", lessonId: stop.lesson.lessonId, set: stop.set };
   const words = wordsDue(facts.tries, today).due.slice(0, WORDS_A_VISIT).map((row) => row.word);
   const sets = new Set(facts.events.filter((row) => row.type === "practice_set_answer" && row.skill === subject).map((row) => row.setId));

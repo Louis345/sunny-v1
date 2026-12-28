@@ -12,6 +12,7 @@ import { speechFileName } from "../server/narratorSpeech";
 import { bonusDir, appendBonusEvent, readBonusEvents, readBonusState, writeBonusState } from "./bonusStore";
 import type { BonusState } from "./bonusPhase";
 import { lessonEvidence } from "./lessonWatch";
+import { everyAnswer } from "../engine/recordQuery";
 
 /** Contract 85 at the routes: a subject's own tutor door, from the waiting lesson to the prize. The child and the words are invented. */
 const WORDS = Array.from("abcdefghijklmnopqrstuvwxyz").slice(0, 12).map((letter) => `bl${letter}rn`);
@@ -19,11 +20,13 @@ let root = "", clock = new Date("2027-01-10T20:00:00.000Z"), stop: () => void = 
 const speak = vi.fn(async () => Buffer.from("new")), grantPrize = vi.fn(), nextLesson = vi.fn(async () => undefined);
 const lesson = { lessonId: "p:lesson-1", subject: "spelling", problemId: "p", attempt: 1, title: "The Lab Bed", story: "s", picture: "x", cause: "c", approach: "a", why: "w", sources: [], model: "m", costUsd: 1, steps: [["say", "Look here."], ["askWord", "dab", ""]],
   questions: ["dib", "bod"].map((word, i) => ({ id: `q${i}`, set: "right_after" as const, kind: "word" as const, ask: "", word, answer: word })) };
+/** Every test here starts after her opening check, except the ones about it. */
+const checked = () => appendBonusEvent("lab", { type: "door_check_done", skill: "spelling", at: "2026-12-30T20:00:00.000Z" }, root);
 beforeEach(() => {
   process.env.SUNNY_FAMILY_TIME_ZONE = "America/New_York"; clock = new Date("2027-01-10T20:00:00.000Z"); grantPrize.mockClear(); speak.mockClear(); nextLesson.mockClear();
   root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sunny-door-")), "src", "context"); fs.mkdirSync(root, { recursive: true }); vi.stubEnv("SUNNY_CHART_DIR", fs.mkdtempSync(path.join(os.tmpdir(), "sunny-door-chart-")));
   openChart("lab").close();
-  writeBonusState({ childId: "lab", cycle: null, plan: null, checks: [], bonuses: [] } as BonusState, root);
+  writeBonusState({ childId: "lab", cycle: null, plan: null, checks: [], bonuses: [] } as BonusState, root); checked();
   const app = express(); app.use(express.json());
   registerBonusRoutes(app, { contextRoot: root, env: { SUNNY_BONUS_NODE: "lab" }, now: () => clock, loadChart: () => ({}), deliver: vi.fn(), speak, grantPrize, prizeReady: () => true, nextLesson } as unknown as BonusRouteDeps);
   const server = app.listen(0); stop = () => server.close(); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/bonus/lab/door/spelling`;
@@ -172,6 +175,47 @@ describe("the spelling tutor door", () => {
     writeBonusState({ ...readBonusState("lab", root), prizes: { "game:chess": won } }, root);
     expect(await view()).toMatchObject({ prize: { id: "game:air-hockey" } });
     writeBonusState({ ...readBonusState("lab", root), prizes: { "game:chess": won, "game:sea-battle": won }, doorPrizes: undefined }, root);
+    expect(await view()).toMatchObject({ prize: { id: "game:space-invaders-3d" } });
+    writeBonusState({ ...readBonusState("lab", root), prizes: { "game:chess": won, "game:sea-battle": won, "game:space-invaders-3d": won }, doorPrizes: undefined }, root);
     expect(await view()).toEqual({ enabled: false });
+  });
+
+  // Contract 90 (owner, 2026-12-28): spelling starts with a check, as math does. The doors were judged for weeks with no score from before the teaching.
+  describe("the opening check", () => {
+    const answerAll = async (right: (word: string) => boolean) => {
+      const id = (await view()).readyLesson.bonusId as string, html = await page(id), steps = (JSON.parse(/id="classroom-lesson">(.*?)<\/script>/s.exec(html)![1]!).steps as [string, Json][]).filter((row) => row[0] === "check").map((row) => row[1]);
+      const skipped = new Set<string>(); let asked = 0;
+      for (const step of steps) { if (skipped.has(step.id)) continue; asked++; const out = await post("check", { visitId: id, id: step.id, wrote: right(step.word) ? step.word : "zz" }); expect(out.body.correct).toBeUndefined(); for (const gone of out.body.skip ?? []) skipped.add(gone); }
+      return { id, asked, steps };
+    };
+    beforeEach(() => { fs.rmSync(bonusDir("lab", root), { recursive: true, force: true }); writeBonusState({ childId: "lab", cycle: null, plan: null, checks: [], bonuses: [] } as BonusState, root); });
+
+    it("comes before the waiting lesson, once, and tells her nothing about right or wrong", async () => {
+      fact("fix_it.made", lesson, "2027-01-10T12:00:00.000Z");
+      const seen = await view(); expect(seen).toMatchObject({ visit: "check", door: { state: "glowing" } });
+      const { id, asked, steps } = await answerAll(() => false);
+      expect(asked).toBe(7); expect(steps.length).toBe(20);
+      const end = (await post("finish", { bonusId: id })).body; expect(end.sheet).toBeUndefined(); expect(end.outcome).toBeUndefined(); expect(end.meter.filled).toBe(0);
+      expect((await view()).visit).toBe("lesson");
+    });
+
+    it("goes on where she left, on a later day too, with the same words", async () => {
+      missed(WORDS.slice(0, 3), "2027-01-01T20:00:00.000Z");
+      const id = (await view()).readyLesson.bonusId as string, first = JSON.parse(/id="classroom-lesson">(.*?)<\/script>/s.exec(await page(id))![1]!).steps.filter((row: unknown[]) => row[0] === "check").map((row: Json[]) => row[1]!.id) as string[];
+      await post("check", { visitId: id, id: first[0], wrote: "zz" });
+      clock = new Date("2027-01-12T20:00:00.000Z");
+      expect((await view()).readyLesson.bonusId).toBe(id);
+      const again = JSON.parse(/id="classroom-lesson">(.*?)<\/script>/s.exec(await page(id))![1]!).steps as [string, Json, number?][];
+      expect(again).toContainEqual(["sheet", "test", 1]); expect(again.filter((row) => row[0] === "check").map((row) => row[1].id)).toEqual(first.slice(1));
+    });
+
+    it("keeps reading apart from spelling, and each answer in her record", async () => {
+      missed(WORDS.slice(0, 3), "2027-01-01T20:00:00.000Z");
+      await answerAll(() => true);
+      const rows = readBonusEvents("lab", root).filter((row) => row.type === "practice_set_answer" && row.setId === "spelling-opening-check");
+      expect(rows).toHaveLength(20); expect(new Set(rows.map((row) => row.skill))).toEqual(new Set(["spelling", "reading"]));
+      const db = openChart("lab"), kept = everyAnswer([], exportEvents(db), new Date("2027-02-01T00:00:00.000Z")).filter((row) => row.homework === "opening check"); db.close();
+      expect(kept).toHaveLength(20); expect(kept.filter((row) => row.subject === "reading").length).toBeGreaterThanOrEqual(3); expect(kept.some((row) => row.subject === "math")).toBe(false);
+    });
   });
 });

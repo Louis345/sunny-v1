@@ -763,6 +763,7 @@ function BonusLesson({ childId, base, bonusId, url, classroom, onComplete, onLin
       const data = event.data as { type?: string; id?: unknown; text?: unknown; right?: unknown; total?: unknown; calls?: unknown; waiting?: unknown; line?: unknown; reason?: unknown } | null;
       if (data?.type === "bonus_say" && typeof data.text === "string") { say(data.id, data.text); return; }
       if (classroom && data?.type === "bonus_progress") {
+        if (data.waiting === true) frame.current?.focus(); // her keyboard types into the question; the locked frame cannot take it itself
         pulse = lessonBeat(pulse, { calls: Number(data.calls) || 0, waiting: data.waiting === true }, Date.now());
         on.current.onLine(typeof data.line === "string" ? data.line.replace(/\s+/g, " ").trim().slice(0, 300) : "");
         return;
@@ -783,8 +784,10 @@ function BonusLesson({ childId, base, bonusId, url, classroom, onComplete, onLin
         const body = JSON.stringify({ visitId: bonusId, id: String(data.id ?? ""), wrote: String((data as { wrote?: unknown }).wrote ?? "") });
         saving.current = saving.current.then(async () => {
           for (let tries = 1; ; tries++) {
-            const status = await fetch(`${base}/check`, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(ANSWER_LIMIT_MS) }).then((res) => (res.ok ? 0 : res.status), () => 503);
-            if (!status) return;
+            const { status, skip } = await fetch(`${base}/check`, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(ANSWER_LIMIT_MS) })
+              .then(async (res) => ({ status: res.ok ? 0 : res.status, skip: res.ok ? ((await res.json()) as { skip?: string[] }).skip ?? [] : [] })).catch(() => ({ status: 503, skip: [] as string[] }));
+            // Saved. An opening check hears which questions not to ask any more (contract 90), never how she did.
+            if (!status) { frame.current?.contentWindow?.postMessage({ type: "bonus_checked", id: data.id, skip }, "*"); return; }
             if (status < 500 || tries >= 3) { console.error(` 🎮 [bonus-layer] [check] [not-saved] visit=${bonusId} status=${status} tries=${tries}`); return; }
             await new Promise((resolve) => setTimeout(resolve, tries * 700));
           }
@@ -813,7 +816,7 @@ function BonusLesson({ childId, base, bonusId, url, classroom, onComplete, onLin
     };
   }, [base, bonusId, childId, classroom]);
   return (
-    <><iframe ref={frame} title="Bonus" src={url} sandbox="allow-scripts" onLoad={() => setLoaded(true)}
+    <><iframe ref={frame} title="Bonus" src={url} sandbox="allow-scripts" onLoad={() => { setLoaded(true); frame.current?.focus(); }}
       style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0, zIndex: 300, background: "#12061f" }} />{loaded ? null : <MakingBonus />}</>
   );
 }
