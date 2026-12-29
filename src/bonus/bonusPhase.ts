@@ -6,6 +6,7 @@ import { nextRetentionAt, nextReviewAt, retentionDue, type SkillRetention } from
 import { currentLoop, masteryCheckpoint, tutorMenu } from "./tutorDoor";
 import { BAR_RIGHT } from "./doorStars";
 import { lessonCheckOpen, reworkDue, type Intervention } from "./classroomLesson";
+import { harderDue, skillShown, type HarderRound } from "./harderRounds";
 
 /**
  * What the bonus shows her right now (bonus-node ticket). Pure: state + clock in, one phase out.
@@ -138,6 +139,8 @@ export type BonusState = {
   noLesson?: { runId: string; loop: number; at: string } | null;
   /** TUTOR-02: her practice sets (their own field, never cycle.finished). Absent in older files = none yet. */
   practice?: PracticeState;
+  /** Contract 94: every harder round her tutor wrote, oldest first; the one without a set waits for her. */
+  harder?: HarderRound[];
   /** TUTOR-02: the big curtain show she has seen, by prize: it plays once per prize. */
   shows?: Record<string, string>;
   /** The owner opened one challenge on the day her meter filled (openChallengeEarly.ts). It fits only that meter: fullAt names it. */
@@ -279,6 +282,9 @@ export function bonusPhase(state: BonusState, now: Date): BonusPhase {
   };
   // No skill is being taught (her first visit, after a pass, after 3 not-yets): the tutor picks one, unless none is left.
   if (!skills) return tutorMenu(state).length ? { phase: "needs-tutor" } : rest();
+  // Contract 94: she has shown the skill, so her tutor writes harder rounds and no more lessons of the old plan; a lesson
+  // that is ready, made again or asked for by a hard round still comes first.
+  if (skillShown(state) && !openLesson(state) && !reworkDue(state) && !rescueDue(state, now)) return harderDue(state, now) ? { phase: "needs-tutor" } : { phase: "complete" };
   if (!state.cycle || !state.plan) return { phase: "needs-tutor" };
   const open = openLesson(state);
   if (open) return { phase: "ready", bonusId: open.bonusId };
@@ -307,21 +313,23 @@ export function bonusPhase(state: BonusState, now: Date): BonusPhase {
  */
 export { BAR_RIGHT };
 const BAR_OF = 10;
-export function setLightsBar(row: { right: number; total: number; overall?: { right: number; total: number } }): boolean {
+export function setLightsBar(row: { right: number; total: number; overall?: { right: number; total: number }; harder?: string }): boolean {
   // All of her answers in the set count, review questions included (#144 review): 7 of 10 means 7 of 10.
   const score = row.overall ?? row;
+  // A harder round has fewer questions; a star costs seven right answers there too.
+  if (row.harder) return score.right >= BAR_RIGHT;
   return score.total > 0 && score.right * BAR_OF >= BAR_RIGHT * score.total;
 }
 
-/** Two low sets in a row on the taught skill since her last finished lesson, and no lesson built today (Law 2 bound). */
+/** One harder round with under half right, or two low sets in a row, on the taught skill since her last finished lesson, and no lesson built today (Law 2 bound). */
 export function rescueDue(state: BonusState, now: Date): boolean {
   const skills = bonusSkills(state);
   if (!skills || !state.cycle) return false;
   const finished = state.cycle.finished;
   const since = Date.parse(finished.length ? finished[finished.length - 1]!.finishedAt : state.cycle.startedAt);
   const sets = (state.practice?.sets ?? []).filter((row) => row.skill === skills.taught && !row.reviewOnly && Date.parse(row.finishedAt) > since);
-  const lastTwo = sets.slice(-2);
-  if (lastTwo.length < 2 || lastTwo.some(setLightsBar)) return false;
+  const lastTwo = sets.slice(-2), last = lastTwo[lastTwo.length - 1];
+  if (last?.harder ? last.right * 2 >= last.total : lastTwo.length < 2 || lastTwo.some(setLightsBar)) return false;
   // Once a day, counting a rescue that was asked and failed (saved, so a restart does not ask again).
   const today = (at: string) => new Date(at).toDateString() === now.toDateString();
   return !(state.rescueAskedAt && today(state.rescueAskedAt)) && !state.bonuses.some((row) => today(row.builtAt));

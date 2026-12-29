@@ -98,11 +98,11 @@ describe("the Classroom lesson after a not-yet (TUTOR-02 part 3), at the routes"
       }
       return last;
     };
-    const take = async (right: boolean) => {
+    const take = async (right: boolean | number) => {
       const v = await view();
       expect(v).toMatchObject({ phase: "check" });
       let last: any = null;
-      for (const item of checkItems(state(), v.skill, v.checkpoint)) last = await post("/api/bonus/child-a/answer", { checkpoint: v.checkpoint, skill: v.skill, itemId: item.id, response: right ? String(item.answer) : "999999" });
+      for (const [i, item] of checkItems(state(), v.skill, v.checkpoint).entries()) last = await post("/api/bonus/child-a/answer", { checkpoint: v.checkpoint, skill: v.skill, itemId: item.id, response: (typeof right === "number" ? i < right : right) ? String(item.answer) : "999999" });
       return last.body;
     };
     /** A fresh child who fills her meter with practice and does not pass her first test. */
@@ -176,7 +176,7 @@ describe("the Classroom lesson after a not-yet (TUTOR-02 part 3), at the routes"
     expect(ctx.events().filter((e) => e.type === "classroom_lesson_outcome")).toHaveLength(1);
 
     // Her next skill's first lesson is a page again, and the tutor gets the record as facts before it.
-    await ctx.take(true); // the new skill's first check
+    await ctx.take(6); // the new skill's first check, not all right: a skill she already has gets no lesson (contract 94)
     const next = await ctx.view();
     expect(next).toMatchObject({ phase: "ready" });
     expect(next.readyLesson.kind).toBeUndefined();
