@@ -70,6 +70,27 @@ npx tsx evals/listeningReplay.ts --times 3 --label after     # by hand, on the C
 To score an older version, copy both files into a checkout of it and run them there. `claude -p` cannot carry the
 product's tools, so she writes a tool call as a line; whether she calls the real tool as often is seen only on the kiosk.
 
+## Does she know what she can do (2026-12-29)
+
+A child asked her companion to mute herself; she said she could not, though her tool can. Every companion, every screen,
+invented wording. The abilities are read from the tools and prompt the product really builds (`abilities.ts`), so a new one is covered
+the day it is added; a line for it in `ASKS` only makes the asking more natural.
+
+- `abilities.test.ts` — no model: on each screen, every companion is told each thing her tools can do there. Runs with the
+  other tests.
+- `abilitiesReplay.ts` — asks her. She passes when she calls the tool and does not say she cannot; for something truly out of
+  reach on that screen, when she does not pretend. `abilityTools.mjs` hands her the real tool names, descriptions and shapes.
+
+```bash
+npx vitest run evals/abilities.test.ts                                      # free
+npx tsx evals/abilitiesReplay.ts --set mute --times 3 --label after         # every companion, hallway and call
+npx tsx evals/abilitiesReplay.ts --set reach --times 1                      # what she truly cannot do
+npx tsx evals/abilitiesReplay.ts --set every --times 1                      # each other ability, two companions
+```
+
+By hand, on the Claude subscription; `--estimate` prints the number of calls. The child has no chart here and each turn has
+no earlier talk, so what she says after a long conversation is seen only on the kiosk.
+
 ## Persona replay (2026-11-22)
 
 The AFTER replay sends the companion's current base soul, individual soul, personality, spoken-turn and expression
