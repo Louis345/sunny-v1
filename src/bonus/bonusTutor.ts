@@ -2,6 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { askTutor, type TutorDesk } from "../engine/tutorMind";
 import type { BlindCheckSkill } from "./blindCheck";
 import type { UrgentBrief } from "./bonusFocus";
+import type { PlayedRound } from "./harderRounds";
 import { CLASSROOM_CONTRACT, type ClassroomScript, type InterventionFacts } from "./classroomLesson";
 
 /**
@@ -202,7 +203,7 @@ export function practiceFacts(skill: BlindCheckSkill, rows: PracticeRow[]): Prac
   };
 }
 
-export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[]; masteryTests?: MasteryMiss[]; practice?: PracticeFacts | null; classroomLessons?: InterventionFacts; watchedSessions?: string; wholeRecordLook?: string; everyAnswer?: string[] }) {
+export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[]; masteryTests?: MasteryMiss[]; practice?: PracticeFacts | null; classroomLessons?: InterventionFacts; watchedSessions?: string; wholeRecordLook?: string; everyAnswer?: string[]; harderRounds?: PlayedRound[] }) {
   const student: Record<string, unknown> = {}, leftOut: string[] = [], cut = new Map<string, string>();
   for (const key of CHART_KEYS) {
     const all = input.chart[key];
@@ -218,6 +219,7 @@ export function tutorFolder(input: { chart: Record<string, unknown>; skill: Blin
     ...(input.masteryTests?.length ? { yourMasteryTests: input.masteryTests } : {}),
     ...(input.everyAnswer?.length ? { everyAnswerSheGave: input.everyAnswer } : {}),
     ...(input.practice ? { herPracticeSetsThisRun: input.practice } : {}),
+    ...(input.harderRounds?.length ? { harderRoundsSoFar: input.harderRounds } : {}),
     ...(input.classroomLessons?.length ? { yourClassroomLessons: input.classroomLessons } : {}),
   };
   // Over budget, the biggest pieces of her record go first, one at a time, and each is named: never a whole part of it, never in silence.
@@ -319,7 +321,7 @@ function deliverTool(firstBonus: boolean, urgent: boolean, classroom: boolean): 
 /** What the tutor is asked: the experiment's skill with her folder, or (BONUS-02) an urgent homework brief. */
 export type TutorAsk = { firstBonus: boolean; repairNotes?: string[]; /** Contract 87: her notes and the lookup. Without it she is asked once, as before. */ desk?: TutorDesk } & (
   /** classroom (TUTOR-02 part 3): her last test on this run was a not-yet, so the lesson is a Classroom script, not a page. */
-  | { skill: BlindCheckSkill; folder: ReturnType<typeof tutorFolder>; urgent?: undefined; classroom?: boolean }
+  | { skill: BlindCheckSkill; /** Contract 94: the idea of a harder round she could not do yet, taught instead of the skill. */ idea?: string; folder: ReturnType<typeof tutorFolder>; urgent?: undefined; classroom?: boolean }
   | { urgent: UrgentBrief; skill?: undefined; folder?: undefined; classroom?: undefined }
 );
 
@@ -328,7 +330,7 @@ export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise
   const tool = deliverTool(input.firstBonus, Boolean(input.urgent), classroom);
   const ask = input.urgent
     ? [URGENT_PROMPT, "", URGENT_CONTRACT, "", "Her current homework record (JSON):", JSON.stringify(input.urgent)]
-    : [tutorPrompt(SKILL_LABELS[input.skill]), "", MASTERY_FACTS, "", classroom ? CLASSROOM_CONTRACT : LESSON_CONTRACT, "", "Her record (JSON):", JSON.stringify(input.folder)];
+    : [tutorPrompt(input.idea ?? SKILL_LABELS[input.skill]), "", MASTERY_FACTS, "", classroom ? CLASSROOM_CONTRACT : LESSON_CONTRACT, "", "Her record (JSON):", JSON.stringify(input.folder)];
   const user = [
     ...ask,
     ...(input.repairNotes?.length ? ["", (classroom ? "Your last Classroom script was not accepted because: " : "Your last page could not run because: ") + input.repairNotes.join("; ")] : []),

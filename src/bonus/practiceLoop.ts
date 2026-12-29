@@ -4,6 +4,7 @@ export { BAR_RIGHT };
 import { REVIEW_PLACES, REVIEW_TYPES, retentionDue, reviewDue, settleReview, type ReviewRow } from "./retention";
 import { ALMOST, doorStars, METER_BARS, starSpots, type DoorStars, type Earned, type StarSpots } from "./doorStars";
 import { lessonCheckOpen } from "./classroomLesson";
+import { skillShown, waitingRound, type HarderQuestion } from "./harderRounds";
 import { checkPrompts, currentLoop, missedPrompts, notYets } from "./tutorDoor";
 
 /**
@@ -40,8 +41,10 @@ export type OpenSet = {
   review?: { id: string; runId: string; skill: BlindCheckSkill; at: number[] };
   /** TUTOR-05: a review visit: only the 3 review questions, opened while ordinary practice is closed. It lights no bar. */
   reviewOnly?: boolean;
+  /** Contract 94: the harder round this set asks. */
+  harder?: { idea: string; questions: HarderQuestion[] };
 };
-export type FinishedSet = { setId: string; skill: BlindCheckSkill; finishedAt: string; right: number; total: number; overall?: { right: number; total: number }; lit: boolean; last: { itemId: string; correct: boolean }; review?: { id: string; skill: BlindCheckSkill; right: number; total: number }; reviewOnly?: boolean };
+export type FinishedSet = { setId: string; skill: BlindCheckSkill; finishedAt: string; right: number; total: number; overall?: { right: number; total: number }; lit: boolean; last: { itemId: string; correct: boolean }; review?: { id: string; skill: BlindCheckSkill; right: number; total: number }; reviewOnly?: boolean; /** The idea of a harder round. */ harder?: string };
 export type PracticeState = {
   /** Sets ever started (names the next one). */
   started: number;
@@ -180,7 +183,8 @@ function withNextItem(state: BonusState, practice: PracticeState, open: OpenSet)
   const slot = open.slots[index]!;
   const review = isReview(open, index);
   const skill = review ? open.review!.skill : open.skill;
-  const draft = practiceDraft({ childId: state.childId, skill, tag: `${open.setId}|${index}`, slot, seen: metPrompts({ ...state, practice }, skill), never: missedPrompts(state, skill) });
+  const asked = review ? undefined : open.harder?.questions[open.items.filter((row) => !row.review).length];
+  const draft = asked ? { ...asked, transfer: "far" as const, reused: false, repeated: false } : practiceDraft({ childId: state.childId, skill, tag: `${open.setId}|${index}`, slot, seen: metPrompts({ ...state, practice }, skill), never: missedPrompts(state, skill) });
   if (draft.reused) console.warn(` 🎮 [practice] [item] [reused-fact] child=${state.childId} skill=${skill} set=${open.setId} question=${index + 1} reused_total=${practice.reused + 1}`);
   if (draft.repeated) console.error(` 🎮 [practice] [item] [repeated-missed-question] child=${state.childId} skill=${skill} set=${open.setId} question=${index + 1}`);
   const item: PracticeItem = { id: `${open.setId}:${index + 1}`, slot, prompt: draft.prompt, transfer: draft.transfer, answer: draft.answer, ...(review ? { review: true } : {}) };
@@ -212,12 +216,19 @@ export function openSet(state: BonusState, now: Date): { state: BonusState; star
     return { state: { ...state, practice: withNextItem(state, { ...practice, started: practice.started + 1 }, open) }, started: true };
   }
   const skill = bonusSkills(state)!.taught;
-  const carry = [...new Set(practice.carry)].filter((slot) => SLOT_ORDER.includes(slot));
-  const types = [...carry, ...SLOT_ORDER.filter((slot) => !carry.includes(slot))];
   const due = reviewDue(state, now);
   const review = due ? { id: `review-${due.reviews.length + 1}@${due.runId}`, runId: due.runId, skill: due.skill, at: [...REVIEW_PLACES] as number[] } : undefined;
+  const round = skillShown(state) ? waitingRound(state) : undefined, setId = `s${practice.started + 1}`;
+  if (round) {
+    const slots = Array.from({ length: round.questions.length + (review ? REVIEW_PLACES.length : 0) }, (_, i) => (review?.at.includes(i) ? REVIEW_TYPES[review.at.indexOf(i)]! : SLOT_ORDER[2]!));
+    const open: OpenSet = { setId, skill, startedAt: now.toISOString(), slots, items: [], answers: [], ...(review ? { review } : {}), harder: { idea: round.idea, questions: round.questions } };
+    const used = { ...state, harder: state.harder!.map((row) => (row === round ? { ...row, setId } : row)) };
+    return { state: { ...used, practice: withNextItem(used, { ...practice, started: practice.started + 1 }, open) }, started: true };
+  }
+  const carry = [...new Set(practice.carry)].filter((slot) => SLOT_ORDER.includes(slot));
+  const types = [...carry, ...SLOT_ORDER.filter((slot) => !carry.includes(slot))];
   const slots = review ? Array.from({ length: SET_SIZE }, (_, i) => (review.at.includes(i) ? REVIEW_TYPES[review.at.indexOf(i)]! : types.shift()!)) : types;
-  const open: OpenSet = { setId: `s${practice.started + 1}`, skill, startedAt: now.toISOString(), slots, items: [], answers: [], ...(review ? { review } : {}) };
+  const open: OpenSet = { setId, skill, startedAt: now.toISOString(), slots, items: [], answers: [], ...(review ? { review } : {}) };
   return { state: { ...state, practice: withNextItem(state, { ...practice, started: practice.started + 1, carry: [] }, open) }, started: true };
 }
 
@@ -250,7 +261,7 @@ export function answerSet(state: BonusState, input: { setId: string; itemId: str
   const slots = [...open.slots];
   let carry = practice.carry;
   // A miss on the skill being taught comes back (never in a review's place). A review miss is not one of those.
-  if (!correct && !isReview(open, index)) {
+  if (!correct && !open.harder && !isReview(open, index)) {
     const back = slots.findIndex((_, i) => i >= index + RETURN_AFTER && !isReview(open, i));
     if (back >= 0) slots[back] = item.slot;
     carry = [...carry.filter((slot) => slot !== item.slot), item.slot].slice(-MAX_CARRY);
@@ -271,6 +282,7 @@ export function answerSet(state: BonusState, input: { setId: string; itemId: str
     lit: true, last: { itemId: item.id, correct },
     ...(reviewed?.row ? { review: { id: reviewed.row.id, skill: open.review!.skill, right: reviewed.row.right, total: reviewed.row.total } } : {}),
     ...(open.reviewOnly ? { reviewOnly: true } : {}),
+    ...(open.harder ? { harder: open.harder.idea } : {}),
   };
   const next = (lit: boolean): BonusState => ({ ...(reviewed?.state ?? state), practice: { ...practice, carry, open: null, sets: [...practice.sets, { ...row, lit }] } });
   // One rule for the star (doorStars.ts): the set lit one if the meter grew with it.
