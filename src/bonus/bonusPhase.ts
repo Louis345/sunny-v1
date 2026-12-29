@@ -115,6 +115,8 @@ export type BonusState = {
   checks: CheckRecord[];
   bonuses: BonusRecord[];
   partial?: PartialCheck | null;
+  /** Contract 95: the observer says the lesson she finished last did not teach her, so the next one teaches it another way. */
+  teachAgain?: { after: string; at: string; why: string };
   /** #144: when the tutor was last asked for a rescue lesson (two low sets in a row); one ask a day, kept across restarts. */
   rescueAskedAt?: string;
   blockedSessions?: number;
@@ -249,6 +251,9 @@ function nextCheckAt(state: BonusState): number | null {
   return left && start !== null ? start + CHECKPOINT_DAYS[left.base] * DAY_MS : null;
 }
 
+/** Contract 95. Over by itself: once the new lesson is there it is open, and once that is finished `after` is no longer her last one. */
+export const teachAgainDue = (state: BonusState): boolean => Boolean(!state.focus && state.teachAgain && !openLesson(state) && state.cycle?.finished.at(-1)?.bonusId === state.teachAgain.after);
+
 export function bonusPhase(state: BonusState, now: Date): BonusPhase {
   if (state.focus) return focusPhase(state.focus, now);
   const skills = bonusSkills(state);
@@ -284,12 +289,12 @@ export function bonusPhase(state: BonusState, now: Date): BonusPhase {
   if (!skills) return tutorMenu(state).length ? { phase: "needs-tutor" } : rest();
   // Contract 94: she has shown the skill, so her tutor writes harder rounds and no more lessons of the old plan; a lesson
   // that is ready, made again or asked for by a hard round still comes first.
-  if (skillShown(state) && !openLesson(state) && !reworkDue(state) && !rescueDue(state, now)) return harderDue(state, now) ? { phase: "needs-tutor" } : { phase: "complete" };
+  if (skillShown(state) && !openLesson(state) && !reworkDue(state) && !teachAgainDue(state) && !rescueDue(state, now)) return harderDue(state, now) ? { phase: "needs-tutor" } : { phase: "complete" };
   if (!state.cycle || !state.plan) return { phase: "needs-tutor" };
   const open = openLesson(state);
   if (open) return { phase: "ready", bonusId: open.bonusId };
   // The lesson did not teach it, so the lesson is made again (at most 3 on a skill in a run).
-  if (reworkDue(state)) return { phase: "needs-tutor" };
+  if (reworkDue(state) || teachAgainDue(state)) return { phase: "needs-tutor" };
   // Two low sets in a row since her last lesson: the tutor comes back with a lesson on what she missed (once a day).
   if (rescueDue(state, now)) return { phase: "needs-tutor" };
   // Every lesson of the tutor's plan is done: practice sets fill the rest of her meter.

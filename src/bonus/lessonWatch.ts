@@ -41,6 +41,17 @@ export function setLessonAside(state: BonusState, input: { now: Date; lastAnswer
   return { ...state, bonuses: state.bonuses.map(row => row === open ? { ...row, setAsideAt: input.now.toISOString(), setAsideWhy: input.why.slice(0, 1200) } : row) };
 }
 
+/** Contract 95: this many lessons made again in a row, then the plan goes on (Law 2). */
+export const TEACH_AGAIN_IN_A_ROW = 3;
+/** The lesson she finished last did not teach her, says the observer, so the tutor is called now and not on the planned day. Null when there is nothing to ask. */
+export function askToTeachAgain(state: BonusState, input: { now: Date; lookedUntil: string; why: string }): BonusState | null {
+  const last = state.cycle?.finished.at(-1);
+  if (!last || state.focus || openLesson(state) || state.teachAgain?.after === last.bonusId || Date.parse(last.finishedAt) > Date.parse(input.lookedUntil)) return null;
+  const row = state.cycle!.finished.slice(-TEACH_AGAIN_IN_A_ROW);
+  if (row.length === TEACH_AGAIN_IN_A_ROW && row.every(done => state.bonuses.find(made => made.bonusId === done.bonusId)?.rework)) return null;
+  return { ...state, teachAgain: { after: last.bonusId, at: input.now.toISOString(), why: input.why.slice(0, 1200) } };
+}
+
 /** The lesson page with her saved place inside, before any of its own code runs. */
 export function pageWithPlace(html: string, place: string | null): string {
   const script = `<script>window.sunnySaved=${(place ?? "null").replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")};</script>`;
@@ -84,7 +95,8 @@ export function lessonEvidence(childId: string, window: { from: string; to: stri
     : row.type === "tutor_door_opened" ? [{ at: at(row), text: "opened the tutor door" }] : []);
   const ids = [...new Set(mine.filter(row => ["practice_answer", "bonus_started", "bonus_opened"].includes(String(row.type))).map(row => String(row.bonusId)))];
   const given = ids.flatMap(id => [lessonPath(childId, id, root), classroomScriptPath(childId, id, root)].filter(file => fs.existsSync(file)).map(file => `Tutor lesson ${id}, the whole lesson as it was made:\n${fs.readFileSync(file, "utf8")}`));
-  const open = openLesson(state);
+  const open = openLesson(state), last = state.cycle?.finished.at(-1);
   return { rows, given, subject: "math", lessons: ids.map(id => ({ id, answered: lessonHistory(events, id)?.answered ?? 0, minutes: lessonHistory(events, id)?.minutes ?? 0, finished: state.bonuses.some(row => row.bonusId === id && Boolean(row.finishedAt)) })),
-    ...(open?.startedAt && ids.includes(open.bonusId) ? { openLesson: `tutor lesson ${open.bonusId}` } : {}) };
+    ...(open?.startedAt && ids.includes(open.bonusId) ? { openLesson: `tutor lesson ${open.bonusId}` } : {}),
+    ...(!open && !state.focus && last && ids.includes(last.bonusId) && Date.parse(last.finishedAt) >= Date.parse(window.from) ? { finishedLesson: `tutor lesson ${last.bonusId}` } : {}) };
 }

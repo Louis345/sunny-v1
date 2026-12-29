@@ -28,7 +28,7 @@ const MAX_TIMELINE = 120_000, MAX_GIVEN = 90_000, EARLIER_SHOWN = 12, TOLD = 8;
 type Look = Payloads["session_look.recorded"];
 export type LookRow = { at: string; text: string; heard?: boolean; answer?: { id: string; right: boolean } };
 /** What one part of Sunny knows about a session that is not in her chart or her homework (the tutor door keeps its own files). */
-export type LookEvidence = { rows: LookRow[]; given: string[]; subject?: string; openLesson?: string; lessons?: Look["lessons"] };
+export type LookEvidence = { rows: LookRow[]; given: string[]; subject?: string; openLesson?: string; /** One she finished in this session, with none open: it can still be taught another way. */ finishedLesson?: string; lessons?: Look["lessons"] };
 export type LookHelper = { name: string; evidence: (childId: string, window: { from: string; to: string }) => LookEvidence;
   act: (childId: string, look: { lesson: Look["lesson"]; why: string; lookedUntil: string }) => Promise<void>;
   /** The look at her session has ended, with or without an answer: whoever waited for it before making her next lesson may go on. */
@@ -73,7 +73,7 @@ export function noticesText(all: readonly Notice[] | undefined, subject: string)
 }
 export const noticedForTeachers = (events: readonly ChartEvent[], subject: string): string => noticesText(notices(events), subject);
 
-export function lookQuestion(input: { rows: readonly LookRow[]; given: readonly string[]; earlier: readonly Notice[]; subjects: readonly string[]; openLesson?: string }): string {
+export function lookQuestion(input: { rows: readonly LookRow[]; given: readonly string[]; earlier: readonly Notice[]; subjects: readonly string[]; openLesson?: string; finishedLesson?: string }): string {
   const clock = new Intl.DateTimeFormat("en-GB", { timeZone: familyTimeZone(), hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const lines = input.rows.map((row, index) => { const gap = index ? Math.max(0, Math.round((Date.parse(row.at) - Date.parse(input.rows[index - 1]!.at)) / 1000)) : 0;
     return { heard: row.heard, text: `${index + 1} | ${clock.format(new Date(row.at))} | +${gap} s | ${row.heard ? "heard in the room: " : ""}${row.text}` }; });
@@ -85,7 +85,7 @@ export function lookQuestion(input: { rows: readonly LookRow[]; given: readonly 
     "What do you notice, and what would you do differently?",
     "Look at it as a person sitting beside her would. For each thing you notice: point at the rows that show it, copy the words that show it if there are any (exact words, or leave it empty), say how sure you are, and ask for one change. Say who can make it: teaching (whoever makes her next lesson or homework board), app (something in Sunny is broken or missing) or person (only her family can). Say what you expect to see next time if your change helps. Few and important beats many. Say nothing rather than guess what is not there.",
     `The microphone hears the whole room, roughly: a parent, a sister or a television may be speaking.${input.subjects.length ? ` Subjects in this session: ${input.subjects.join(", ")}; leave a notice's subject empty when it is true in all of them.` : ""}`,
-    ...(input.openLesson ? [`She has a lesson she has not finished: ${input.openLesson}. In lesson, answer keep (she goes on from where she stopped) or change (it is put away, and a new one is made from what you say here).`] : ["In lesson, answer none."]),
+    ...(input.openLesson ? [`She has a lesson she has not finished: ${input.openLesson}. In lesson, answer keep (she goes on from where she stopped) or change (it is put away, and a new one is made from what you say here).`] : input.finishedLesson ? [`She finished ${input.finishedLesson}. In lesson, answer none (it did its job, so the next one comes on its planned day) or change (it did not teach her this yet, so the next one teaches it another way, from what you say here, without waiting).`] : ["In lesson, answer none."]),
     ...(input.earlier.length ? ["What you noticed before, and the change you asked for. For each, say in earlier whether this session shows it helped, did not help, or had no chance yet. When you see one again, put its number in same_as. If a change did not help, ask for a different one, never the same again.",
       ...input.earlier.map((row, index) => `N${index + 1} (${row.who}, first seen ${row.firstOn}, last ${row.lastOn}): ${row.what} Change asked for: ${row.change || "none yet"}. Expected: ${row.expect || "not said"}.${row.helped ? " It helped last time." : ""}${row.failed.length ? ` Tried and did not help: ${row.failed.join("; ")}.` : ""}`)] : []),
     "", "THE SESSION: row | time | seconds since the row before | what happened", ...kept.map(line => line.text),
@@ -148,10 +148,10 @@ export async function lookAtSession(input: { childId: string; sessionId: string;
     if (events.some(event => event.type === "session_look.recorded" && event.payload.sessionId === sessionId)) { console.log(` 🎮 [session-look] [reused] ${who}`); return undefined; }
     const from = start.occurred_at, to = now.toISOString();
     const saved = rowsFromRecords(events, input.cycles ?? readCanonicalCycles(childId, input.rootDir), from, to), given = [...saved.given], work = [...saved.rows], lessons: Look["lessons"] = [], subjects = new Set(saved.subjects);
-    let openLesson: string | undefined;
+    let openLesson: string | undefined, finishedLesson: string | undefined;
     for (const helper of helpers.values()) try {
       const more = helper.evidence(childId, { from, to });
-      work.push(...more.rows); given.push(...more.given); lessons.push(...(more.lessons ?? [])); openLesson ??= more.openLesson;
+      work.push(...more.rows); given.push(...more.given); lessons.push(...(more.lessons ?? [])); openLesson ??= more.openLesson; finishedLesson ??= more.finishedLesson;
       if (more.rows.length && more.subject) subjects.add(more.subject);
     } catch (error) { console.error(` 🎮 [session-look] [evidence] [failed] ${who} part=${helper.name} reason=${reasonOf(error)}`); }
     if (!work.some(row => row.answer || row.text.startsWith("finished playing")) && !lessons.length) { console.log(` 🎮 [session-look] [skipped] ${who} reason=no_work`); return undefined; }
@@ -159,7 +159,7 @@ export async function lookAtSession(input: { childId: string; sessionId: string;
     const known = notices(events), earlier = known.slice(-EARLIER_SHOWN);
     console.log(` 🎮 [session-look] [asked] ${who} rows=${rows.length} heard=${input.heard.length} earlier=${earlier.length}`);
     asked = true;
-    const { reply, model, costUsd } = await runWithUsageContext({ childId }, () => (input.ask ?? askTwice)(lookQuestion({ rows, given, earlier, subjects: [...subjects], ...(openLesson ? { openLesson } : {}) })));
+    const { reply, model, costUsd } = await runWithUsageContext({ childId }, () => (input.ask ?? askTwice)(lookQuestion({ rows, given, earlier, subjects: [...subjects], ...(openLesson ? { openLesson } : {}), ...(finishedLesson ? { finishedLesson } : {}) })));
 
     const said = plain(rows.map(row => row.text).join(" ")), before = (id: unknown) => earlier[Number(/^N(\d+)$/.exec(String(id ?? "").trim())?.[1]) - 1];
     const kept = new Map<string, Look["notices"][number]>();
@@ -173,7 +173,7 @@ export async function lookAtSession(input: { childId: string; sessionId: string;
     });
     const helped = new Set((reply.helped_rows ?? []).flatMap(n => rows[n - 1]?.answer ? [rows[n - 1]!.answer!.id] : [])), answers = rows.flatMap(row => row.answer ? [row.answer] : []), alone = answers.filter(row => !helped.has(row.id));
     const look: Look = { sessionId, from, to, model, costUsd: costUsd ?? null, answers: answers.length, right: answers.filter(row => row.right).length, alone: alone.length, aloneRight: alone.filter(row => row.right).length, helpedAnswers: [...helped],
-      feeling: reply.feeling, feelingWhy: clean(reply.feeling_why), notices: [...kept.values()], lessons, lesson: openLesson ? reply.lesson : "none", forParent: clean(reply.for_parent, 800), couldNotTell: clean(reply.could_not_tell),
+      feeling: reply.feeling, feelingWhy: clean(reply.feeling_why), notices: [...kept.values()], lessons, lesson: openLesson ? reply.lesson : finishedLesson && reply.lesson === "change" ? "change" : "none", forParent: clean(reply.for_parent, 800), couldNotTell: clean(reply.could_not_tell),
       earlier: (reply.earlier ?? []).flatMap(row => { const notice = before(row.id); return notice ? [{ noticeId: notice.noticeId, verdict: row.verdict, because: clean(row.because) }] : []; }) };
     if (!withLedgerChart(childId, "session-look", db => recordFact(db, "session_look.recorded", look, { occurred_at: to }))) throw new Error("chart_write_failed");
     console.log(` 🎮 [session-look] [recorded] ${who} feeling=${look.feeling} notices=${look.notices.length} earlier=${look.earlier.map(row => row.verdict).join(",") || "none"} lesson=${look.lesson} cost_usd=${costUsd ?? "unknown"} ms=${Date.now() - started}`);

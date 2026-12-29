@@ -685,3 +685,13 @@ Why: a child was right on nearly everything her math door asked, and the door st
 - **What stays.** Seven right answers are a star, one star a day; the challenge is still code's own test of the skill, the reviews keep their days. Harder answers are saved under their own name (`harder: <idea>`), never as the plain skill. At most three rounds are made a day.
 - **Not covered.** A harder idea does not come back by the spacing engine, and passing the challenge does not show that she can do it.
 - **Measured.** ` 🎮 [harder] [round] [ready]` logs the idea, the bet and the cost. By 2027-01-27: each time a skill was shown, a harder round came with nobody asking for it; she gets between half and nine of ten right (below, it is too hard; above, still too easy); and the tutor's bets are within two of her score on most rounds. Otherwise this section says it failed.
+
+## A finished lesson that did not teach her is taught another way next (contract 95, owner 2026-12-29)
+
+Why: a child finished a math lesson and missed most of its questions. The observer (contract 84) saw it, said what to do differently, and nothing happened: it could only change a lesson she had not finished, and the tutor's next lesson waited for the day its plan had set. A person saw it and carried the note himself. The log had the observer's words and the waiting day on separate lines, and nothing compared them; the lab tested an unfinished lesson being changed, never a finished one that failed.
+
+- **Who decides.** The observer, from the whole session. When she finished a lesson in it and none is open, it is asked whether that lesson did its job. "Change" calls her tutor right after the look, with what the observer saw; the lesson is there the next time her door is lit. No score decides it.
+- **When it worked.** Nothing changes: the plan's own wait stays, because spacing is for what she has learned.
+- **Where it ends.** One request for a lesson, and after three lessons in a row made again the plan goes on. An urgent homework focus is not touched. The plan's later lessons keep their gap.
+- **What stays.** Stars, checks and the challenge do not change: a finished lesson is still a star. Spelling's door has no plan of days and is not part of this.
+- **Measured.** ` 🎮 [bonus] [lesson] [teach-again]` for each request. By 2027-01-28: every finished lesson the observer called not working was followed by another before the planned day with nobody asking, and she does better on the second one more often than not. Otherwise this section says it failed.
