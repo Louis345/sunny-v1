@@ -56,16 +56,16 @@ export async function requestFor(id: string, surface: string, said: string): Pro
     ({ name: tool, description: spec.description ?? "", inputSchema: (asSchema(spec.inputSchema) as { jsonSchema: Record<string, any> }).jsonSchema })) };
 }
 
-/** One thing she can do. `told`: her request lists it as one of her actions, or says what it does. `named`: its name is at least in there. */
+/** One thing she can do. `told`: the tool itself says what it does, in the registry's words. `named`: its name is at least in there. */
 export type Ability = { id: string; tool: string; about: string; named: boolean; told: boolean };
 
 export function abilitiesIn({ system, tools }: CompanionRequest): Ability[] {
   return tools.flatMap((tool): Ability[] => {
     if (tool.name !== "companionAct") return [{ id: tool.name, tool: tool.name, about: tool.description, named: true, told: Boolean(tool.description.trim()) }];
-    const listed: string[] | undefined = tool.inputSchema.properties?.type?.enum; // a call lists its types; a board carries out any type in the registry
+    const listed: string[] = tool.inputSchema.properties?.type?.enum ?? [...COMPANION_CAPABILITIES.keys()];
     const text = `${system}\n${JSON.stringify(tool)}`;
-    return [...COMPANION_CAPABILITIES.values()].filter((one) => !listed || listed.includes(one.type)).map((one) => ({ id: one.type, tool: tool.name, about: one.diagLabel,
-      named: new RegExp(`\\b${one.type}\\b`).test(text), told: Boolean(listed) || system.includes(one.description) }));
+    return [...COMPANION_CAPABILITIES.values()].filter((one) => listed.includes(one.type)).map((one) => ({ id: one.type, tool: tool.name, about: one.diagLabel,
+      named: new RegExp(`\\b${one.type}\\b`).test(text), told: tool.description.includes(one.description.replace(/\s+/g, " ")) }));
   });
 }
 

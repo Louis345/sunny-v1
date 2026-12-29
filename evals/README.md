@@ -73,7 +73,7 @@ product's tools, so she writes a tool call as a line; whether she calls the real
 ## Does she know what she can do (2026-12-29)
 
 A child asked her companion to mute herself; she said she could not, though her tool can. Every companion, every screen,
-invented wording. The abilities are read from the tools and prompt the product really builds (`abilities.ts`), so a new one is covered
+invented wording. What she can do is said in one place, the tool's own description, written from the registry. The abilities are read from the tools the product really builds (`abilities.ts`), so a new one is covered
 the day it is added; a line for it in `ASKS` only makes the asking more natural.
 
 - `abilities.test.ts` — no model: on each screen, every companion is told each thing her tools can do there. Runs with the

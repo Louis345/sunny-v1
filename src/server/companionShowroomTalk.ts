@@ -7,8 +7,7 @@ import {
   type CompanionCommand,
   type AnimationName,
 } from "../shared/companions/companionContract";
-import { COMPANION_CAPABILITIES } from "../shared/companions/registry";
-import { muteCapability } from "../shared/companions/registry/mute.capability";
+import { COMPANION_CAPABILITIES, companionActDescription } from "../shared/companions/registry";
 import { validateCompanionCommand } from "../shared/companions/validateCompanionCommand";
 import {
   resolveAllowedShowroomVoiceId,
@@ -291,20 +290,18 @@ export type ShowroomClaudeMessage = {
 
 export function getShowroomCompanionActTools(mode?: string) {
   // Only a call has a mute to turn on; the showroom has no microphone open and no way back from one.
-  const offered = (type: string) => type !== "mute" || mode === "video_call";
+  const types = SHOWROOM_COMPANION_ACT_CAPABILITIES.filter((type) => type !== "mute" || mode === "video_call");
   return [
     {
       name: "companionAct",
-      description:
-        "Drive the visible VRM companion with validated motion, facial expression, movement, or camera commands. Use this for gestures instead of saying action lines aloud.",
+      description: companionActDescription(types),
       input_schema: {
         type: "object" as const,
         properties: {
           type: {
             type: "string",
-            enum: SHOWROOM_COMPANION_ACT_CAPABILITIES.filter(offered),
-            description:
-              "Capability id. Use animate for gestures, emote for facial feeling, camera for framing, and move for small symbolic shifts.",
+            enum: types,
+            description: "Which action; each is described above.",
           },
           payload: {
             description:
@@ -857,8 +854,6 @@ export function buildShowroomTalkSystemPrompt(input: {
     "Your voice starts as soon as your first sentence is ready, so a short first sentence is heard sooner.",
     "She may be playing, chatting, joking, testing the call, or asking for help.",
     "lookUp reads her records (what she told you or her other companions, her pets, her schoolwork) and your own life (your_life, for when she asks about you). note keeps what you noticed, including a nickname or a role she gives you.",
-    "companionAct moves your body (a wave, a nod, a dance).",
-    ...(isVideoCall ? [`companionAct type mute, payload {}: ${muteCapability.description}`] : []),
     `openCompanionActivity with activityId (${COMPANION_ACTIVITY_IDS.join(", ")}) and surface=video_call_overlay opens a game on the call: ${describeCompanionActivityChoices()}.`,
     "This chat cannot grant coins, XP, store purchases, or talent unlocks.",
     "The message text of this reply is what she hears; tool results come back after it is sent.",

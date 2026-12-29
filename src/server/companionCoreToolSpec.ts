@@ -45,6 +45,3 @@ export const noteInputSchema = z.object({
   subject: z.string().optional().describe("test_date_she_gave only: the subject, like spelling or math."),
   date: z.string().optional().describe("test_date_she_gave only: the test date she gave, as YYYY-MM-DD."),
 });
-
-/** The docs the kiosk prompt lists for these two tools (generateAdventureMapVoiceToolDocs). */
-export const CORE_TOOL_DOCS = `### ${LOOK_UP_TOOL}\n${LOOK_UP_DESCRIPTION}\n\n### ${NOTE_TOOL}\n${NOTE_DESCRIPTION}`;

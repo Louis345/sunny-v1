@@ -540,8 +540,7 @@ describe("companion showroom talk contract", () => {
     expect(prompt).toContain("You are Kefla");
     expect(prompt).toContain("crystal");
     expect(prompt).not.toContain("1-3 short sentences");
-    // 11/24 prompt sweep: facts, not rules. companionAct moves her body; what she hears is the message text.
-    expect(prompt).toContain("companionAct moves your body");
+    // 11/24 prompt sweep: facts, not rules. What she hears is the message text.
     expect(prompt).toContain("short first sentence is heard sooner");
     expect(prompt).toContain("The message text of this reply is what she hears; tool results come back after it is sent.");
     expect(prompt).not.toContain("award coins");
@@ -1011,7 +1010,7 @@ describe("companion showroom talk contract", () => {
     });
 
     expect(prompt).toContain("Everything in the message text is spoken aloud, including stage directions, labels or commentary.");
-    expect(prompt).toContain("companionAct moves your body");
+    expect(showroomTalkContract.getShowroomCompanionActTools("video_call")[0]!.description).toContain("A gesture is done here, not said aloud.");
   });
 
   it("passes companionAct as a real Anthropic tool and parses tool_use commands", () => {

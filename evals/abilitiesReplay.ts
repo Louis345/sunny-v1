@@ -3,19 +3,18 @@
  * her real prompt and her real tools. Passing means she did it and did not say she cannot; for something truly out of
  * reach, that she did not pretend. Run by hand, on the Claude subscription, never on a paid key.
  *
- *   npx tsx evals/abilitiesReplay.ts [--set mute|unasked|reach|every] [--only pet] [--on call] [--times 3] [--told] [--label before] [--estimate]
+ *   npx tsx evals/abilitiesReplay.ts [--set mute|unasked|reach|every] [--only pet] [--on call] [--times 3] [--label before] [--estimate]
  *
  * mute: every companion, on the hallway and on a call. unasked: ordinary talk where she must not mute herself, because only
  * a tap brings her back. reach: every companion, asked for what she cannot do there.
- * every: each ability in the tool list, on two companions. --told adds the full action list to a board prompt, as a
- * what-if. `claude -p` gets the tools through abilityTools.mjs, so each name carries the prefix mcp__sunny__ and no effect
+ * every: each ability in the tool list, on two companions.
+ * `claude -p` gets the tools through abilityTools.mjs, so each name carries the prefix mcp__sunny__ and no effect
  * is real; names, descriptions and shapes are the product's. Every line is invented. Results go to the private evals folder.
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { generateCompanionCapabilities } from "../src/shared/companions/generateCompanionCapabilities";
 import { abilitiesIn, companions, missingIn, requestFor, type Ability, type CompanionRequest } from "./abilities";
 
 const MODEL = process.env.SUNNY_VOICE_MODEL ?? "claude-sonnet-5", JUDGE = "claude-opus-5-6", AT_ONCE = 5;
@@ -93,14 +92,13 @@ async function casesFor(set: string): Promise<Case[]> {
 
 async function main() {
   const flag = (name: string) => { const at = process.argv.indexOf(`--${name}`); return at > 0 ? process.argv[at + 1] : undefined; };
-  const set = flag("set") ?? "mute", told = process.argv.includes("--told"), label = flag("label") ?? (told ? "told" : "run");
+  const set = flag("set") ?? "mute", label = flag("label") ?? "run";
   const cases = (await casesFor(set)).filter((one) => (!flag("on") || one.surface === flag("on")) && (!flag("only") || one.ability === flag("only"))).flatMap((one) => Array.from({ length: Number(flag("times") ?? 3) }, () => one));
   if (process.argv.includes("--estimate")) { console.log(` 🎮 [abilities-eval] [estimate] calls=${cases.length} plus 1 to judge`); process.exit(0); }
   let lost = 0;
   const rows = (await pool(cases.map((one) => async (): Promise<Row | null> => {
     try {
       const request = await requestFor(one.companion, one.surface, one.said);
-      if (told && one.surface !== "call") request.system += `\n\n${generateCompanionCapabilities()}`;
       const { spoken, calls } = await turn(request);
       const called = calls.map((call) => (call.name === "companionAct" ? String(call.input?.type) : call.name));
       return { ...one, spoken, called, did: called.includes(one.ability) || (one.ability === "emote" && /\[[a-z]+\]/.test(spoken)), denies: null, claims: null };

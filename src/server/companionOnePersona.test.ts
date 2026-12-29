@@ -7,6 +7,7 @@
  * something to record. Logs showed the record call but nothing flagged that the persona itself pulled toward work;
  * no lab compared the board persona with the call persona.
  */
+import { NOTE_DESCRIPTION } from "./companionCoreToolSpec";
 import fs from "fs";
 import path from "path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -113,12 +114,10 @@ describe("text another companion receives does not name Elli", () => {
 describe("a feeling is not a learning signal, and no tool call ends her turn", () => {
   it("the record guidance lists no frustration or feelings as things to record", async () => {
     const prompt = await boardPrompt("elli");
-    // 12/16 (Part 4): the kiosk's record guidance names note (and lookUp), never recordChildSignal.
-    const probe = prompt.slice(prompt.indexOf("## Looking things up and noting"), prompt.indexOf("## Your tools"));
-    expect(probe).toContain("note keeps what you noticed");
-    expect(probe).toContain("a feeling she shares is about her, not about a game");
+    // 2026-12-29: the note tool's own description is the only record guidance.
+    expect(NOTE_DESCRIPTION).toContain("a feeling she shares is about her, not about a game");
     expect(prompt).not.toContain("recordChildSignal");
-    expect(probe).not.toMatch(/frustration|strong reaction/i);
+    expect(NOTE_DESCRIPTION).not.toMatch(/frustration|strong reaction/i);
   });
 
   it("the spoken-turn facts do not say a tool call ends her turn", async () => {
