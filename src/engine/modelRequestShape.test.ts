@@ -6,7 +6,7 @@ import {requestForModel} from './plannerTransport';
 
 // Every model id Sunny's code names today that accepts a forced tool (seen in src on 2026-10-27).
 const TODAYS_MODELS=['claude-sonnet-5','claude-opus-5','claude-fable-5','claude-sonnet-4-5','claude-opus-4-5','claude-haiku-4-5-20251001'];
-const NO_FORCED_TOOL=['claude-opus-5-5','claude-sonnet-5-5','claude-fable-5-1'];
+const NO_FORCED_TOOL=['claude-opus-5-6','claude-opus-5-5','claude-sonnet-5-5','claude-fable-5-1'];
 const forced=(model:string,tool_choice:unknown):any=>({model,max_tokens:6000,messages:[{role:'user',content:'fixture'}],tools:[{name:'submit',input_schema:{type:'object'}}],tool_choice});
 
 it.each(TODAYS_MODELS)('sends %s exactly the request it is given, the same object',model=>{

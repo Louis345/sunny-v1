@@ -14,10 +14,14 @@ import {
   rollPlacedCreatureEncounter,
   startCreatureSession,
 } from "../engine/creatureCareEngine";
+import { farmClosedOn, farmDay, farmOf, farmView, recordFarmWork } from "../engine/petFarmEngine";
 import type { LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 import { getChildChart } from "../profiles/childChart";
 import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
 import type { CompanionCarePlan, GiftQuestion, PendingCreatureEncounter } from "../shared/companionCareTypes";
+import { CREATURE_CATALOG } from "../shared/capturedMonsterCatalog";
+import type { PetBody } from "../shared/petFarmRules";
+import { farmClosedBy, farmGateFact, farmGateNewSession } from "./farmGate";
 import { canRecall, denRoster, MAX_BOND, type DenFoodId } from "../shared/creatureDenRules";
 import type { CreatureScene } from "../shared/creatureEncounters";
 import { kioskSkyClockInput, seasonOf, skyMoodForTime } from "../shared/skyClock";
@@ -50,7 +54,8 @@ function boardIdFor(cycle: LearningCycleRecordV2, nodeId: string): string {
   return cycle.boards?.find((board) => board.nodeIds.includes(nodeId))?.boardId ?? `cycle-board:${cycle.homeworkId}`;
 }
 
-function save(childId: string, update: (plan: CompanionCarePlan) => CompanionCarePlan | null): CompanionCarePlan {
+/** Loads her care plan, applies one change and saves it: the one way creatures and the farm are written. */
+export function savePlanFor(childId: string, update: (plan: CompanionCarePlan) => CompanionCarePlan | null): CompanionCarePlan {
   const chart = getChildChart(childId);
   const before = chart.companionCare.plan;
   const next = update(before);
@@ -72,7 +77,7 @@ export function awardCreatureEncounterOnCompletion(
   try {
     const now = opts.now ?? new Date();
     let encounter: PendingCreatureEncounter | null = null;
-    save(cycle.childId, (plan) => {
+    savePlanFor(cycle.childId, (plan) => {
       const rolled = rollPlacedCreatureEncounter(plan, {
         boardId: boardIdFor(cycle, nodeId),
         stopId: nodeId,
@@ -138,7 +143,7 @@ export function awardBirthdayGiftOnCompletion(
     const daysAfter = Math.round((Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, Number(today.slice(8, 10))) - birthdayThisYear) / 86_400_000);
     if (daysAfter < 0 || daysAfter > BELATED_BIRTHDAY_DAYS) return undefined;
     let encounter: PendingCreatureEncounter | null = null;
-    save(cycle.childId, (plan) => {
+    savePlanFor(cycle.childId, (plan) => {
       const given = giveBirthdayGift(plan, {
         year: Number(today.slice(0, 4)),
         boardId: boardIdFor(cycle, nodeId),
@@ -158,10 +163,10 @@ export function awardBirthdayGiftOnCompletion(
   }
 }
 
-/** A finished board counts once toward milestone creatures. Never blocks her completion. */
+/** A finished board counts once toward milestone creatures, and is one book on her farm. Never blocks her completion. */
 export function countBoardForCreatures(cycle: LearningCycleRecordV2, nodeId: string): void {
   try {
-    save(cycle.childId, (plan) => recordBoardFinishedForCreatures(plan, boardIdFor(cycle, nodeId)));
+    savePlanFor(cycle.childId, (plan) => recordFarmWork(recordBoardFinishedForCreatures(plan, boardIdFor(cycle, nodeId)), `board:${boardIdFor(cycle, nodeId)}`));
   } catch (error) {
     console.error(` 🎮 [learning-cycle-route] [creature-board] [deferred] ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -181,7 +186,7 @@ export function summonPetForChild(childId: string, input: { action: "bring" | "d
   if (input.action === "dismiss") {
     const current = denStateOf(plan).sidekickId;
     if (!current) return { ok: false, reason: "no_pet_out", pets };
-    save(childId, (before) => dismissPlanSidekick(before));
+    savePlanFor(childId, (before) => dismissPlanSidekick(before));
     console.log(` 🎮 [pet] [dismiss] [done] child=${childId} pet=${nameOf(current)}`);
     return { ok: true, pet: nameOf(current), pets };
   }
@@ -197,11 +202,15 @@ export function summonPetForChild(childId: string, input: { action: "bring" | "d
     return { ok: false, reason: asked ? "no_pet_by_that_name" : "which_pet", pets };
   }
   const pet = match.creature.nickname || match.species.defaultNickname;
+  if (farmOf(plan).bodies[match.species.id]?.gone) {
+    console.log(` 🎮 [pet] [bring] [refused] child=${childId} pet=${pet} reason=floated_away`);
+    return { ok: false, pet, reason: "it_floated_away_unfed_and_her_next_finished_schoolwork_brings_it_back", pets };
+  }
   if (!canRecall(match.creature)) {
     console.log(` 🎮 [pet] [bring] [refused] child=${childId} pet=${pet} reason=needs_more_bond bond=${match.creature.bond}`);
-    return { ok: false, pet, reason: "needs_more_bond_feed_it_in_her_den", pets };
+    return { ok: false, pet, reason: "needs_more_bond_feed_it_on_her_farm", pets };
   }
-  save(childId, (before) => recallPlanSidekick(before, match.species.id));
+  savePlanFor(childId, (before) => recallPlanSidekick(before, match.species.id));
   console.log(` 🎮 [pet] [bring] [done] child=${childId} pet=${pet}`);
   return { ok: true, pet, pets };
 }
@@ -222,10 +231,27 @@ function namePet(childId: string, roster: DenRosterRow[], input: { newName?: str
   }
   const before = target.creature.nickname || target.species.defaultNickname;
   if (!newName) return { ok: false, pet: before, reason: "no_new_name", pets };
-  const plan = save(childId, (current) => renamePlanCreature(current, target.species.id, newName));
+  const plan = savePlanFor(childId, (current) => renamePlanCreature(current, target.species.id, newName));
   const pet = denStateOf(plan).creatures.find((row) => row.creatureId === target.species.id)?.nickname ?? newName;
   console.log(` 🎮 [pet] [name] [saved] child=${childId} creature=${target.species.id} from=${JSON.stringify(before)} to=${JSON.stringify(pet)}`);
   return { ok: true, pet, renamedFrom: before, pets: denRoster(denStateOf(plan)).map((row) => row.creature.nickname || row.species.defaultNickname) };
+}
+
+const speciesName = (id: string) => CREATURE_CATALOG.find((row) => row.id === id)?.speciesName ?? id;
+/** How a pet is now, in words for her companion; nothing to say when it is well. */
+function bodyFact(body: PetBody | undefined): string {
+  if (!body) return "";
+  if (body.gone) return " It floated away because it was not fed; her next finished schoolwork brings it back.";
+  return `${body.food <= 0 ? " Its tummy is empty." : body.food < 0.3 ? " It is hungry." : ""}${body.thin > 0.2 ? " It is thin and pale from missed meals; food makes it well." : ""}${body.round > 0.5 ? " It is round and slow from a lot of candy; food without sugar brings it back." : ""}`;
+}
+/** How the farm works and where she stands, so her companion can answer when she asks. */
+function farmFacts(plan: CompanionCarePlan): string[] {
+  const view = farmView(plan), dream = view.shop.find((row) => row.id === view.dreamId);
+  return [
+    "Her farm opens from the round pet picture on her map and at her doors, whenever no tutor door is lit. Pet food there costs coins. A pet in its shop is won with schoolwork: each finished board, and once a day each tutor door, is one book; every book makes winning likelier and the last one wins it for sure.",
+    dream ? `The pet she is working toward: ${speciesName(dream.id)}, ${dream.books} of ${dream.needs} books.` : "She has not picked a pet to work toward in the shop.",
+    ...(view.waitingBooks ? [`${view.waitingBooks} new book${view.waitingBooks === 1 ? " waits" : "s wait"} for her at the farm.`] : []),
+  ];
 }
 
 /**
@@ -233,17 +259,21 @@ function namePet(childId: string, roster: DenRosterRow[], input: { newName?: str
  * and her companion said they were not real). Read from the care record's den roster, her own den only. The pet-tool
  * line goes only where the pet tool exists (the board). Empty when she has no pets or the record cannot be read.
  */
-export function petFacts(childId: string, opts: { chart?: Pick<ReturnType<typeof getChildChart>, "companionCare">; rootDir?: string; petTool?: boolean } = {}): string {
+export function petFacts(childId: string, opts: { chart?: Pick<ReturnType<typeof getChildChart>, "companionCare">; rootDir?: string; petTool?: boolean; farm?: boolean } = {}): string {
   try {
     // The turn's own chart when the caller has one, so one companion turn reads one snapshot.
-    const roster = denRoster(denStateOf((opts.chart ?? getChildChart(childId, { rootDir: opts.rootDir })).companionCare.plan));
-    if (!roster.length) return "";
+    const plan = (opts.chart ?? getChildChart(childId, { rootDir: opts.rootDir })).companionCare.plan;
+    const roster = denRoster(denStateOf(plan)), farm = farmOf(plan), gate = farmGateFact(childId);
+    // How the farm works is long, so a turn does not carry it: her companion looks it up (lookUp pets).
+    if (!roster.length) return opts.farm ? ["[Her Sunny pet farm: she has no pets yet]", gate.line, ...farmFacts(plan)].join("\n") : gate.closed ? gate.line : "";
     const unnamed = new Set(unnamedOf(roster));
     const caught = (row: DenRosterRow) => (row.creature.caughtAt ? `caught on ${familyDay(new Date(row.creature.caughtAt))}` : "caught");
-    return ["[Her pets in her Sunny den: she caught them and cares for them]",
+    return ["[Her pets on her Sunny pet farm: they are hers and she cares for them]",
       ...roster.map((row) => `- ${unnamed.has(row)
         ? `A ${row.species.speciesName} she has not named yet, ${caught(row)}; it is called "${row.species.defaultNickname}" only because that is its kind's starting name.`
-        : `"${row.creature.nickname || row.species.defaultNickname}", her name for her ${row.species.speciesName}, ${caught(row)}.`} Bond ${row.creature.bond} of ${MAX_BOND}.${row.isSidekick ? " Out with her now." : ""}`),
+        : `"${row.creature.nickname || row.species.defaultNickname}", her name for her ${row.species.speciesName}, ${caught(row)}.`} Bond ${row.creature.bond} of ${MAX_BOND}.${row.isSidekick ? " Out with her now." : ""}${bodyFact(farm.bodies[row.species.id])}`),
+      ...(opts.farm || gate.closed ? [gate.line] : []), // open is the ordinary case, so a turn does not carry it
+      ...(opts.farm ? farmFacts(plan) : []),
       ...(opts.petTool && unnamed.size ? ["When she says a name for an unnamed pet, save it with your pet tool: action name, newName = her name for it."] : []),
     ].join("\n");
   } catch (error) {
@@ -255,7 +285,7 @@ export function petFacts(childId: string, opts: { chart?: Pick<ReturnType<typeof
 export function creatureSnapshotForChild(childId: string) {
   const plan = getChildChart(childId).companionCare.plan;
   const state = creatureStateOf(plan);
-  return { den: denStateOf(plan), history: creatureHistoryOf(plan), pending: state.pending, scene: creatureSceneNow() };
+  return { den: denStateOf(plan), history: creatureHistoryOf(plan), pending: state.pending, scene: creatureSceneNow(), farm: farmView(plan) };
 }
 
 const FOODS = new Set<DenFoodId>(["apple_bite", "star_candy", "mystery_snack"]);
@@ -265,7 +295,9 @@ export function registerCreatureRoutes(app: Express): void {
   app.get("/api/creatures/:childId", (req: Request, res: Response) => {
     const childId = childIdOf(req.params.childId);
     if (!childId) return res.status(400).json({ error: "childId required" });
-    return res.json(creatureSnapshotForChild(childId));
+    const closedBy = farmClosedBy(childId, String(req.query.dark ?? "").split(",").filter(Boolean));
+    if (!closedBy.length) savePlanFor(childId, (plan) => farmClosedOn(plan, familyDay(new Date()), false));
+    return res.json({ ...creatureSnapshotForChild(childId), farmClosedBy: closedBy });
   });
 
   app.post("/api/creatures/encounter", (req: Request, res: Response) => {
@@ -276,7 +308,7 @@ export function registerCreatureRoutes(app: Express): void {
       return res.status(400).json({ ok: false, error: "creature_encounter_request_invalid" });
     }
     let result: { duplicate: boolean; missing?: true } = { duplicate: false };
-    save(childId, (plan) => {
+    savePlanFor(childId, (plan) => {
       const resolved = resolveCreatureEncounter(plan, { encounterId, outcome, nowIso: new Date().toISOString() });
       result = resolved;
       return resolved.duplicate || resolved.missing ? null : resolved.plan;
@@ -307,7 +339,7 @@ export function registerCreatureRoutes(app: Express): void {
     const nowIso = new Date().toISOString();
     let bondGained: number | undefined;
     let refused: string | undefined;
-    const plan = save(childId, (current) => {
+    const plan = savePlanFor(childId, (current) => {
       switch (action) {
         case "recall":
           return recallPlanSidekick(current, creatureId);
@@ -342,10 +374,13 @@ export function registerCreatureRoutes(app: Express): void {
     const childId = childIdOf(req.body?.childId);
     if (!childId) return res.status(400).json({ ok: false, error: "childId required" });
     let ranAwayId: string | null = null;
-    save(childId, (plan) => {
+    farmGateNewSession(childId);
+    const closed = farmClosedBy(childId).length > 0, today = familyDay(new Date());
+    savePlanFor(childId, (plan) => {
       const started = startCreatureSession(plan, new Date().toISOString());
       ranAwayId = started.ranAwayId;
-      return started.plan;
+      const day = farmDay(started.plan, today);
+      return closed ? farmClosedOn(day, today, true) : day;
     });
     console.log(` 🎮 [creatures] [session-start] [done] child=${childId} ranAway=${ranAwayId ?? "none"}`);
     return res.json({ ok: true, ranAwayId });

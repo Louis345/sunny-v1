@@ -8,7 +8,7 @@ import type { HomeworkDomain } from "../context/schemas/learningProfile";
 import { HOMEWORK_DOMAINS, normalizeHomeworkDomain, selectHomeworkDomain } from "../engine/homeworkLanes";
 import { getLearningCycle, type LearningCycleRecordV2 } from "../engine/learningCycleRepository";
 import { listBoardInstances, nothingLeftToBuild } from "../engine/learningBoardInstances";
-import { raiseParentAlert } from "../engine/sunnyHealth";
+import { raiseParentAlert, watchRewardStock } from "../engine/sunnyHealth";
 import { getMathGenerationStatus } from "../engine/adaptiveMathDiscovery";
 import { getChildChart, type ChildChart } from "../profiles/childChart";
 import { boardBeingBuilt } from "./session-triggers";
@@ -20,7 +20,7 @@ import { grantNodeChest } from "../engine/companionCareEngine";
 import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../profiles/companionCarePlan";
 import type { NodeChest } from "../shared/companionCareTypes";
 import { GOAL_ITEM_IDS } from "../shared/rewardCatalog";
-import { REWARD_CATALOG } from "../shared/itemLedger";
+import { PRICE_LIST, REWARD_CATALOG } from "../shared/itemLedger";
 
 export type { SubjectDoor, SurpriseRoom };
 export type SubjectDoorVia = "tap" | "voice";
@@ -118,6 +118,7 @@ export function openSurpriseRoom(childId: string, opts: { rootDir?: string; roll
   if (opened.granted) {
     saveCompanionCarePlan(chart, plan);
     mirrorCompanionCareToLearningProfile(chart, plan);
+    void watchRewardStock(plan, { rootDir: opts.rootDir });
   }
   const unlocked = nextGoal ? { itemId: nextGoal, name: REWARD_CATALOG.find((item) => item.id === nextGoal)?.name ?? nextGoal } : undefined;
   if (unlocked) console.log(` 🎮 [subject-door] [surprise] [unlocked] child=${chart.childId} item=${unlocked.itemId} day=${room.day}`);
@@ -165,10 +166,11 @@ export function describeSubjectDoorsForCompanion(doors: SubjectDoor[], opts: { d
     opts.detail && door.goal ? `, today ${door.repsToday ?? 0} of her own right answers toward the Planner's goal of ${door.goal.reps}` : "",
     door.current ? " (open now)" : "",
   ].join(""));
-  return ["[Her subjects: each has its own door and its own board]", ...rows].join("\n");
+  return ["[Her subjects: each has its own door and its own board]", ...rows,
+    `- FaceTime: blue phone door, always there, homework or not. ${PRICE_LIST.callMinutes5} coins = 5 minutes of call with you, her games and closet. She taps it.`].join("\n");
 }
 
-const DOOR_EVENT_ACTIONS = new Set(["shown", "chosen", "home", "refused", "renderer", "turned_back", "links", "prize_look"]);
+const DOOR_EVENT_ACTIONS = new Set(["shown", "chosen", "home", "refused", "renderer", "turned_back", "links", "prize_look", "battle_ready", "facetime_look", "facetime_short", "facetime_paid", "switch_child"]);
 /** "math:7,spelling:30" as subject and count pairs; anything else is dropped. At most one pair per subject. */
 function linkCounts(value: unknown): Array<{ domain: HomeworkDomain; count: number }> {
   if (typeof value !== "string") return [];
@@ -195,6 +197,13 @@ export function doorChainFact(action: string, fields: Record<string, unknown>): 
   if (action === "prize_look" && left.length) {
     return `[board_event] She tapped her locked big door and is watching what is behind it: the face-off, where two companions try out in front of her and she is the judge. ${still}`.trim();
   }
+  if (action === "battle_ready") {
+    return "[board_event] Her big door is ready for her right now: behind it is the face-off, where she picks a companion, two companions try out in front of her and she is the judge. A tap on the big door opens it; she decides when.";
+  }
+  const coins = count(fields.coins), price = count(fields.price);
+  if (action === "facetime_short" && coins !== undefined && price !== undefined) {
+    return `[board_event] She tapped the FaceTime door. It costs ${price} coins and she has ${coins}, so it did not open and nothing was taken. Right answers and chests on her boards earn coins.`;
+  }
   return null;
 }
 const short = (value: unknown, max = 200) => (typeof value === "string" && value.trim() ? value.replace(/\s+/g, " ").trim().slice(0, max) : undefined);
@@ -217,6 +226,7 @@ export function subjectDoorEventRecord(event: Record<string, unknown>): { action
     words: event.via === "voice" ? short(event.words) : undefined, stopsDone: count(event.stopsDone), reason: short(event.reason, 60),
     renderer: event.renderer === "3d" || event.renderer === "flat" ? event.renderer : undefined, fps: count(event.fps),
     level: typeof event.level === "number" && Number.isInteger(event.level) && event.level >= 0 && event.level <= 3 ? event.level : undefined,
+    coins: action.startsWith("facetime_") ? count(event.coins) : undefined, price: action.startsWith("facetime_") ? count(event.price) : undefined,
     bar: action === "shown" ? short(event.bar, 160) : undefined,
     fell: action === "links" ? linkText(linkCounts(event.fell)) : undefined,
     left: action === "links" || action === "prize_look" ? linkText(linkCounts(event.left)) : undefined,
@@ -232,6 +242,7 @@ export function subjectDoorEventRecord(event: Record<string, unknown>): { action
     fields.order !== undefined ? `order=${fields.order}` : "", fields.msToChoose !== undefined ? `ms=${fields.msToChoose}` : "",
     fields.stopsDone !== undefined ? `stopsDone=${fields.stopsDone}` : "", fields.reason ? `reason=${fields.reason}` : "",
     fields.renderer ? `renderer=${fields.renderer}` : "", fields.fps !== undefined ? `fps=${fields.fps}` : "",
+    fields.coins !== undefined ? `coins=${fields.coins}` : "", fields.price !== undefined ? `price=${fields.price}` : "",
     fields.bar ? `bar=${fields.bar}` : "", fields.fell ? `fell=${fields.fell}` : "", fields.left ? `left=${fields.left}` : "",
   ].filter(Boolean).join(" ");
   return { action, fields, logLine: detail };

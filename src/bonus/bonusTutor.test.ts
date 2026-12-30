@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { STREAM_CEILING_MS } from "../engine/plannerTransport";
 import { BLIND_CHECK_SKILLS } from "./blindCheck";
 import { LESSON_CONTRACT, MASTERY_FACTS, PICK_PROMPT, practiceFacts, SKILL_LABELS, runSkillPick, TUTOR_PROMPT, TUTOR_STALL_MS, URGENT_CONTRACT, URGENT_PROMPT, lessonContractProblems, runTutor, tutorFolder, tutorPrompt, withoutPlannerThinking } from "./bonusTutor";
@@ -8,7 +9,7 @@ describe("tutor prompt", () => {
     expect(TUTOR_PROMPT).toBe([
       "You are a tutor. This is your student.",
       "Goal: she can do {skill} on her own, and still can 30 days from now.",
-      "You have her full record. You decide everything: what to teach, how, how much, and how often the bonus comes back.",
+      "You have her record, and leftOut names every part of it you were not given. You decide everything: what to teach, how, how much, and how often the bonus comes back.",
       "Before you teach, write down your plan, why you chose it, and what score you expect.",
     ].join("\n"));
   });
@@ -52,6 +53,40 @@ describe("tutor folder wall", () => {
     expect(text).not.toContain("planner secret");
     expect(text).not.toMatch(/Round \d+ to the nearest/);
     expect(folder.day0).toEqual({ right: 3, total: 10, nearRight: 2, nearTotal: 6, farRight: 1, farTotal: 4 });
+  });
+
+  it("gives up the biggest pieces one at a time, never a whole part of her record, and names each one it gave up", () => {
+    const chart = {
+      learningProfile: { readingProfile: { readAloud: true }, activeHomeworkByDomain: { math: { title: "sharing equally" } }, aiContentCatalog: "x".repeat(1900).split("").map(() => "a long catalog row that fills the folder up") },
+      learningCycle: { assignment: { title: "chapter review" }, nodes: Array.from({ length: 40 }, () => "y".repeat(1990)) },
+      learningHistory: { pendingInterpretation: ["one open question"], constructs: Array.from({ length: 30 }, () => "z".repeat(1990)) },
+    };
+    const folder = tutorFolder({ chart, skill: "rounding", day0: null, ownHistory: [] }), text = JSON.stringify(folder);
+    for (const kept of ["readAloud", "sharing equally", "chapter review", "one open question"]) expect(text).toContain(kept);
+    expect(text.length).toBeLessThanOrEqual(70000);
+    expect(folder.leftOut).toEqual(expect.arrayContaining([expect.stringMatching(/^learningCycle\.nodes/)]));
+    expect(folder.leftOut.join(" ")).not.toContain("learningHistory.pendingInterpretation");
+  });
+
+  it("says when a list was cut to its newest rows, and that the Planner's own ideas are held back", () => {
+    const folder = tutorFolder({ chart: { teachingNotes: Array.from({ length: 55 }, (_, i) => `note ${i}`), learningCycle: { academicTheory: "secret" } }, skill: "rounding", day0: null, ownHistory: [] });
+    expect(folder.leftOut).toEqual(expect.arrayContaining(["teachingNotes: the oldest 15 of 55", expect.stringMatching(/homework Planner's own theories and predictions/)]));
+    expect(JSON.stringify(folder)).not.toContain("secret");
+  });
+
+  it("keeps her own words whole, and names a list cut short deep inside her record", () => {
+    const said = `${"She likes to try first. ".repeat(250)}THE END`;
+    const folder = tutorFolder({ chart: { childVoice: { about: said }, learningProfile: { homework: { questions: Array.from({ length: 60 }, (_, i) => i) } } }, skill: "rounding", day0: null, ownHistory: [] });
+    expect(JSON.stringify(folder.student.childVoice)).toContain("THE END");
+    expect(folder.leftOut).toEqual(["learningProfile.homework.questions: the oldest 20 of 60"]);
+  });
+
+  it("leaves nothing out of a small record and says so with an empty list", () => {
+    expect(tutorFolder({ chart: { childVoice: { said: ["likes owls"] } }, skill: "rounding", day0: null, ownHistory: [] }).leftOut).toEqual([]);
+  });
+
+  it("does not hide what she did because its name sounds like an idea", () => {
+    expect(withoutPlannerThinking({ evidence: { engagement: [{ stayedMinutes: 9 }] }, engagementTheory: "secret" })).toEqual({ evidence: { engagement: [{ stayedMinutes: 9 }] } });
   });
 
   it("stays within the size budget", () => {
@@ -154,7 +189,7 @@ describe("the tutor picks the skill (BONUS-03)", () => {
   it("pins the pick prompt: the whole child, a gap first if she is behind, ahead if she is solid, and why; no comparison (TUTOR-05)", () => {
     expect(PICK_PROMPT).toBe([
       "You are a tutor. This is your student.",
-      "Look at her whole record: her school work done alone, her tutor checks and lessons, and her answers on her boards.",
+      "Look at the whole child: her school work done alone, her tutor checks and lessons, and her answers on her boards. leftOut names every part of her record you were not given.",
       "If she is behind on a skill her class has already taught, choose the one gap that most holds her back, before anything new.",
       "If her foundations are solid, choose a skill that moves her ahead of her class.",
       "Choose the one skill from the menu that she most needs next. You will teach it in bonus lessons, she practices it in sets written by code, and code checks on later days whether it lasted.",
@@ -179,6 +214,7 @@ describe("the tutor picks the skill (BONUS-03)", () => {
       expect(text).toContain(PICK_PROMPT);
       expect(text).toContain("likes owls");
       expect(text).not.toContain("secret");
+      expect(text).toContain('"leftOut":[]');
       for (const skill of BLIND_CHECK_SKILLS) expect(text).toContain(`${skill}: ${SKILL_LABELS[skill]}`);
       expect(sent[0]!.tools[0]!.input_schema.properties.taughtSkill!.enum).toEqual([...BLIND_CHECK_SKILLS]);
     } finally { log.mockRestore(); }
@@ -238,7 +274,7 @@ describe("what the tutor is told about what follows a test (TUTOR-02 parts 2 and
     expect(MASTERY_FACTS).toMatch(/each question she missed with the answer she gave/);
     expect(MASTERY_FACTS).toMatch(/does not show her those questions again/);
     expect(MASTERY_FACTS).toMatch(/practice sets light 4 of the 5 bars/);
-    expect(MASTERY_FACTS).toMatch(/3 review questions inside her practice sets after about 3, 7 and 14 days/);
+    expect(MASTERY_FACTS).toMatch(/3 review questions inside her practice sets when the spacing engine says/);
     expect(MASTERY_FACTS).toMatch(/30 and 60 days after the pass/);
     expect(MASTERY_FACTS).toMatch(/herPracticeSetsThisRun/);
     expect(MASTERY_FACTS).not.toMatch(/\b(must|always|should)\b/i);
@@ -274,5 +310,25 @@ describe("what the tutor is told about what follows a test (TUTOR-02 parts 2 and
       expect(sent[0]!.messages[0]!.content).toContain('"notAnswered":1');
       expect(sent[0]!.messages[0]!.content).not.toMatch(/comparison/i);
     } finally { log.mockRestore(); }
+  });
+});
+
+// Contract 87: how she looks things up is tested with the shared mind (tutorMind.test.ts); here, that this door's two calls go through it.
+describe("the tutor's desk", () => {
+  it("is there for the skill pick and for the lesson page", async () => {
+    vi.stubEnv("SUNNY_LESSONS_ON_PLAN", "");
+    const sent: { messages: unknown }[] = [];
+    const client = (last: unknown) => ({ messages: { stream: (request: { messages: unknown }) => {
+      sent.push(request);
+      const content = sent.length % 2 ? [{ type: "tool_use", id: "t", name: "query_record", input: { sql: "x" } }] : [last];
+      return { on: () => {}, finalMessage: async () => ({ id: "m", stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, content }) };
+    } } }) as never;
+    const tool = (name: string) => ({ name, description: "d", schema: z.object({ sql: z.string() }), run: () => ({ ok: true, result: { rows: ["LOOKED UP"] } }) });
+    const desk = { childId: "lab", text: () => "HER NOTES", look: tool("query_record"), note: tool("note_problems"), audit: tool("audit_teaching") } as never;
+    const pick = await runSkillPick({ client: client({ type: "tool_use", id: "d", name: "pick_skills", input: { taughtSkill: "elapsed-time", why: "w" } }), chart: {}, menu: ["elapsed-time"], desk });
+    const page = await runTutor({ client: client({ type: "tool_use", id: "d", name: "deliver_bonus", input: { bet: { plan: "p", why: "w", expectedScore: 7 }, lessonHtml: "<html></html>" } }), skill: "division-facts", folder: tutorFolder({ chart: {}, skill: "division-facts", day0: null, ownHistory: [] }), firstBonus: false, desk });
+    expect(pick.taught).toBe("elapsed-time"); expect(page.lessonHtml).toBe("<html></html>"); expect(sent).toHaveLength(4);
+    for (const [first, second] of [[0, 1], [2, 3]] as const) { expect(JSON.stringify(sent[first]!.messages)).toContain("HER NOTES"); expect(JSON.stringify(sent[second]!.messages)).toContain("LOOKED UP"); }
+    vi.unstubAllEnvs();
   });
 });

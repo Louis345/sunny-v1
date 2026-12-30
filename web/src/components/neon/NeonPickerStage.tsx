@@ -14,11 +14,18 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
 import { VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRetarget";
+import { loadDressedCompanion } from "../../lib/dressCompanion";
+import type { ChartWearing } from "../../lib/wardrobeWallet";
 import { getGameSfxSensory, getSharedAudioContext, sfxOutput } from "../../utils/gameSfx";
-import { createNeonQuality, neonTurntableLayout, stepNeonQuality } from "./neonPicker";
+import { POWER_UP_SECONDS, playPowerUpSound, PowerUpEffect } from "../../companion/powerUpEffect";
+import { canPowerUp, powerUpMove } from "../../companion/companionVfxState";
+import { PowerUpButton } from "../PowerUpButton";
+import { createNeonQuality, createNeonTurns, neonTurntableLayout, stepNeonQuality } from "./neonPicker";
 
-export type NeonPickerEntry = { id: string; name: string; vrmUrl: string };
+export type NeonPickerEntry = { id: string; name: string; vrmUrl: string; /** What she wears, from the chart; absent = her own clothes. */ wearing?: ChartWearing | null };
 export type NeonPickerStageProps = {
+  /** What the big button does, as its picture: call her (default), or take her into the face-off. */
+  action?: "call" | "battle";
   entries: ReadonlyArray<NeonPickerEntry>;
   selectedIndex: number;
   /** Fires when a turn settles on a companion. */
@@ -47,7 +54,6 @@ const CALL_OPEN_WATCHDOG_MS = 1500;
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
-const easeOutBack = (x: number) => 1 + 1.6 * Math.pow(x - 1, 3) + 0.6 * Math.pow(x - 1, 2);
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const isV0 = (vrm: VRM) => String(vrm.meta?.metaVersion ?? "").startsWith("0");
 
@@ -151,12 +157,14 @@ type Comp = {
 type EngineEvents = {
   onProgress(fraction: number): void;
   onReady(): void;
-  onSelecting(index: number): void;
+  /** She pressed on: who is in front now, and whether she is still racing past them. */
+  onSelecting(index: number, racing: boolean): void;
   onSettle(index: number): void;
   onMode(mode: "browse" | "call"): void;
   onCallPeak(): void;
+  onPower(on: boolean): void;
 };
-type Engine = { goTo(index: number): void; swipe(dir: 1 | -1): void; startCall(): void; setPaused(paused: boolean): void; unlockAudio(): void; dispose(): void };
+type Engine = { goTo(index: number): void; swipe(dir: 1 | -1): void; startCall(): void; togglePower(): void; setPaused(paused: boolean): void; unlockAudio(): void; dispose(): void };
 
 function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries: ReadonlyArray<NeonPickerEntry>, initialIndex: number, events: EngineEvents): Engine {
   const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -282,15 +290,15 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
       if (b.age > b.life) { scene.remove(b.p); b.g.dispose(); b.m.dispose(); bursts.splice(k, 1); }
     }
   };
-  type Wave = { r: THREE.Mesh; m: THREE.MeshBasicMaterial; age: number };
+  type Wave = { r: THREE.Mesh; m: THREE.MeshBasicMaterial; age: number; grow: number };
   const waves: Wave[] = [];
-  const shockwave = (origin: THREE.Vector3, color: number) => {
+  const shockwave = (origin: THREE.Vector3, color: number, grow = 3.2) => {
     const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     const r = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.03, 8, 96), m); r.rotation.x = Math.PI / 2; r.position.copy(origin); r.position.y = 0.13; scene.add(r);
-    waves.push({ r, m, age: 0 });
+    waves.push({ r, m, age: 0, grow });
   };
   const updateWaves = (dt: number) => {
-    for (let k = waves.length - 1; k >= 0; k--) { const w = waves[k]; w.age += dt; const s = 1 + w.age * 3.2; w.r.scale.set(s, s, s); w.m.opacity = 0.8 * Math.min(1, M.call) * Math.max(0, 1 - w.age / 0.9);
+    for (let k = waves.length - 1; k >= 0; k--) { const w = waves[k]; w.age += dt; const s = 1 + w.age * w.grow; w.r.scale.set(s, s, s); w.m.opacity = 0.8 * Math.min(1, M.call) * Math.max(0, 1 - w.age / 0.9);
       if (w.age > 0.9) { scene.remove(w.r); w.r.geometry.dispose(); w.m.dispose(); waves.splice(k, 1); } }
   };
 
@@ -314,10 +322,9 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   if (resizeObserver) resizeObserver.observe(host); else window.addEventListener("resize", onResize);
 
   // ---- companions on the turntable ----
-  const N = entries.length, STEP_A = (Math.PI * 2) / Math.max(1, N);
-  let sel = Math.max(0, Math.min(N - 1, initialIndex));
-  const state = { mode: "browse" as "browse" | "call" | "hangup", angle: sel * STEP_A, from: sel * STEP_A, to: sel * STEP_A, tStart: -10, tDur: 1.05,
-    lastInput: 0, callT: 0, flash: 0, glowT: -1, callId: 0, hangT: 0, hangFrom: 0, dolly: 0 };
+  const N = entries.length;
+  const turns = createNeonTurns(N, Math.max(0, Math.min(N - 1, initialIndex)));
+  const state = { mode: "browse" as "browse" | "call" | "hangup", lastInput: 0, callT: 0, flash: 0, glowT: -1, callId: 0, hangT: 0, hangFrom: 0, dolly: 0 };
   const comps: Comp[] = entries.map((entry, i) => {
     const ped = new THREE.Group();
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.56, 0.12, 64), new THREE.MeshStandardMaterial({ color: 0x1a0b2e, roughness: 0.5, metalness: 0.2 }));
@@ -327,7 +334,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
     const beamM = new THREE.MeshBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.52, 3.2, 48, 1, true), beamM); beam.position.y = 1.7; ped.add(beam);
     scene.add(ped);
-    return { i, entry, vrm: null, v0: false, mixer: null, actions: {}, ped, ringM, beamM, current: "idle_stand", sel: i === sel ? 1 : 0,
+    return { i, entry, vrm: null, v0: false, mixer: null, actions: {}, ped, ringM, beamM, current: "idle_stand", sel: i === turns.sel ? 1 : 0,
       blinkAt: rand(1, 4), happy: 0, lookYaw: 0, lookPitch: 0, acc: 0, shadowOn: null, back: false };
   });
   const play = (c: Comp, name: string, fade = 0.25) => {
@@ -336,9 +343,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
     next.play(); if (prev && prev !== next) prev.crossFadeTo(next, fade, false); c.current = name;
   };
   const placeComps = (now: number) => {
-    const k = clamp01((now - state.tStart) / state.tDur);
-    state.angle = state.from + (state.to - state.from) * easeOutBack(k);
-    const spots = neonTurntableLayout(N, sel, state.angle);
+    const spots = neonTurntableLayout(N, turns.sel, turns.angle(now));
     comps.forEach((c) => {
       const { x, z, a } = spots[c.i];
       c.ped.position.set(x, 0, z);
@@ -351,17 +356,57 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   };
 
   // ---- loading: VRMs + Mixamo clips; a failed VRM is an empty pedestal, never a blank stage ----
-  const total = ANIMS.length + N;
+  const powerClips = [...new Set(entries.map((entry) => powerUpMove(entry.id)?.animation).filter((name): name is string => Boolean(name)))];
+  const clips = [...ANIMS, ...powerClips], total = clips.length + N;
   let loaded = 0;
-  const tick = () => { loaded++; events.onProgress(loaded / total); };
+  const tick = () => { loaded++; events.onProgress((loaded / total) * 0.6); }; // the rest of the bar is the first drawing
   const vrmLoader = new GLTFLoader(); vrmLoader.register((parser) => new VRMLoaderPlugin(parser));
-  const animPromise = Promise.all(ANIMS.map((name) => loadMixamoFbxRoot(`/animations/${name}.fbx`)
+  const animPromise = Promise.all(clips.map((name) => loadMixamoFbxRoot(`/animations/${name}.fbx`)
     .then((root) => { tick(); return { name, root } as const; })
     .catch((err: unknown) => { tick(); console.warn(` 🎮 [neon-picker] [animation] [failed] name=${name}`, err); return null; })));
-  const vrmPromise = Promise.all(entries.map((entry) => vrmLoader.loadAsync(entry.vrmUrl)
-    .then((gltf) => { tick(); return (gltf.userData.vrm as VRM | undefined) ?? null; })
+  const vrmPromise = Promise.all(entries.map((entry) => loadDressedCompanion({ companionId: entry.id, vrmUrl: entry.vrmUrl, wearing: entry.wearing },
+    async (url) => ((await vrmLoader.loadAsync(url)).userData.vrm as VRM | undefined) ?? null, (vrm) => vrm, "neon-picker", () => disposed)
+    .then((vrm) => { tick(); return vrm; })
     .catch((err: unknown) => { tick(); console.warn(` 🎮 [neon-picker] [vrm] [failed] id=${entry.id} → empty pedestal`, err); return null; })));
-  Promise.all([animPromise, vrmPromise]).then(([animRoots, vrms]) => {
+  const powerUp = entries.some((entry) => canPowerUp(entry.id)) ? new PowerUpEffect() : null;
+  if (powerUp) scene.add(powerUp.group);
+  /** The screen between two steps, so the bar moves; a hidden tab gets no frames, so it never waits for one alone. */
+  const nextFrame = () => new Promise<void>((resolve) => { const id = window.setTimeout(resolve, 120); window.requestAnimationFrame(() => { window.clearTimeout(id); resolve(); }); });
+  /**
+   * Draws every companion once behind the loading screen (owner, 2026-12-28). Her pictures and shaders reach the graphics
+   * card the first time she is drawn; that used to happen in the middle of a turn and froze it for up to a second.
+   */
+  const warm = async () => {
+    const began = performance.now(), steps: Array<() => void> = [];
+    for (const c of comps) {
+      const vrm = c.vrm; if (!vrm) continue;
+      const textures = new Set<THREE.Texture>();
+      vrm.scene.traverse((o) => {
+        const mesh = o as THREE.Mesh; if (!mesh.isMesh) return;
+        for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+          const held = [...Object.values(m), ...Object.values((m as THREE.ShaderMaterial).uniforms ?? {}).map((u) => u?.value as unknown)];
+          for (const value of held) if (value instanceof THREE.Texture && value.image) textures.add(value);
+        }
+      });
+      textures.forEach((texture) => steps.push(() => renderer.initTexture(texture)));
+      steps.push(() => {
+        comps.forEach((other) => { if (other.vrm) { other.vrm.scene.visible = other === c; castShadow(other, other === c); } });
+        if (powerUp && canPowerUp(c.entry.id)) { powerUp.setBody(vrm); powerUp.setPower(1); powerUp.tick(0.05, camera); }
+        composer.render(); powerUp?.clear();
+      });
+    }
+    let shown = performance.now();
+    for (const [i, step] of steps.entries()) {
+      step(); renderer.getContext().finish(); // really done now, not in the first frame she sees
+      if (performance.now() - shown < 30 && i < steps.length - 1) continue; // small ones share a frame
+      events.onProgress(0.6 + (0.4 * (i + 1)) / steps.length);
+      await nextFrame(); if (disposed) return;
+      shown = performance.now();
+    }
+    log("warm-up", `done steps=${steps.length} ms=${Math.round(performance.now() - began)}`);
+  };
+  const castShadow = (c: Comp, on: boolean) => { c.vrm?.scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) mesh.castShadow = on; }); c.shadowOn = on; };
+  Promise.all([animPromise, vrmPromise]).then(async ([animRoots, vrms]) => {
     if (disposed) { vrms.forEach((vrm) => { if (vrm) VRMUtils.deepDispose(vrm.scene); }); return; }
     let vrmCount = 0;
     comps.forEach((c, i) => {
@@ -373,6 +418,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
       const mixer = new THREE.AnimationMixer(vrm.scene); c.mixer = mixer;
       animRoots.forEach((entry) => {
         if (!entry || entry.root.animations.length === 0) return;
+        if (powerClips.includes(entry.name) && powerUpMove(c.entry.id)?.animation !== entry.name) return;
         // animations[0] can be an empty placeholder: take the clip with the most tracks (sandbox finding).
         const src = entry.root.animations.reduce((m, x) => (x.tracks.length > m.tracks.length ? x : m));
         const clip = src.tracks.length ? retargetMixamoClipToVrm(src, entry.root, vrm) : null;
@@ -388,9 +434,9 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
     comps.forEach((c) => c.vrm?.springBoneManager?.reset());
     // Pre-build the call effects off-camera so their shaders compile at load, not mid-call.
     burst(new THREE.Vector3(500, 0, 0), 0xffffff, 2, 0.1, 0.05); shockwave(new THREE.Vector3(500, 0, 0), 0xffffff);
-    renderer.compile(scene, camera);
+    await warm(); if (disposed) return;
     ready = true;
-    log("load", `done vrms=${vrmCount}/${N} anims=${animRoots.filter(Boolean).length}/${ANIMS.length}`);
+    log("load", `done vrms=${vrmCount}/${N} anims=${animRoots.filter(Boolean).length}/${clips.length}`);
     events.onReady();
     state.lastInput = clock.elapsedTime;
     startLoop();
@@ -402,32 +448,47 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
 
   // ---- interactions ----
   const settle = () => {
-    const c = comps[sel]; play(c, "wave", 0.3); c.happy = 1; SFX.chime();
+    const c = comps[turns.sel]; play(c, "wave", 0.3); c.happy = 1; SFX.chime();
     burst(c.ped.position.clone().setY(0.2), 0xffe14d, 40, 1.6, 1.0);
-    log("select", `settled index=${sel} companion=${c.entry.id}`);
-    events.onSettle(sel);
+    log("select", `settled index=${turns.sel} companion=${c.entry.id}`);
+    events.onSettle(turns.sel);
   };
-  const turnBy = (delta: number) => {
-    const now = clock.elapsedTime; placeComps(now);
-    const prev = comps[sel]; sel = (((sel + delta) % N) + N) % N;
-    state.from = state.angle; state.to += delta * STEP_A; state.tStart = now; state.lastInput = now;
-    if (prev.current !== "idle_stand") play(prev, "idle_stand", 0.4);
-    events.onSelecting(sel);
+  /** Leaves whoever was in front: her fire goes out and she goes back to standing. */
+  const leave = (index: number) => {
+    endPower("switched away"); state.lastInput = clock.elapsedTime;
+    if (comps[index].current !== "idle_stand") play(comps[index], "idle_stand", 0.4);
+    events.onSelecting(turns.sel, turns.quick);
   };
-  let turnSeq = 0;
   const swipe = (dir: 1 | -1) => {
     if (!ready || paused || state.mode !== "browse" || N < 2) return;
-    turnBy(dir);
+    const before = turns.sel; turns.press(dir, clock.elapsedTime); leave(before);
     SFX.whoosh(dir);
-    later(() => SFX.land(), 560);
-    const turnId = ++turnSeq;
-    later(() => { if (turnId === turnSeq && state.mode === "browse") settle(); }, 600);
+    const press = turns.count; // only the turn she stops on lands
+    later(() => { if (press === turns.count && state.mode === "browse") SFX.land(); }, turns.quick ? 300 : 560);
   };
   const goTo = (index: number) => {
-    if (!ready || N < 2 || index === sel || index < 0 || index >= N || state.mode !== "browse") return;
-    let delta = index - sel; if (delta > N / 2) delta -= N; if (delta < -N / 2) delta += N;
-    turnBy(delta); turnSeq++;
-    log("select", `external index=${index}`);
+    if (!ready || N < 2 || state.mode !== "browse") return;
+    const before = turns.sel; if (!turns.goTo(index, clock.elapsedTime)) return;
+    leave(before); log("select", `external index=${index}`);
+  };
+  /** Her power-up: fire, sound and move start on the tap; the next tap, a turn, the call or its own end puts it out. */
+  let power: { by: Comp; stopSound(): void; until: number } | null = null;
+  const endPower = (why: string) => {
+    if (!power) return;
+    const { by, stopSound } = power; power = null; stopSound(); powerUp?.setPower(0);
+    if (by.current === powerUpMove(by.entry.id)?.animation) play(by, "idle_stand", 0.5);
+    events.onPower(false); log("power-up", `off companion=${by.entry.id} (${why})`);
+  };
+  const togglePower = () => {
+    if (!ready || paused || state.mode !== "browse") return;
+    if (power) { endPower("tapped again"); return; }
+    const c = comps[turns.sel], move = powerUpMove(c.entry.id); if (!move || !powerUp || !c.vrm) return;
+    unlockAudio(); powerUp.setBody(c.vrm); powerUp.setPower(1); if (move.animation) play(c, move.animation, 0.3);
+    const mine = { by: c, stopSound: playPowerUpSound(c.entry.id), until: clock.elapsedTime + POWER_UP_SECONDS }; power = mine;
+    const foot = () => c.ped.position.clone().setY(0.25);
+    ([[0.5, () => shockwave(c.ped.position, 0xff9a1c, 1.3)], [0.75, () => burst(foot(), 0xffb02e, 90, 2.4, 1.6)], [2.4, () => burst(foot(), 0xffe14d, 60, 2, 1.6)]] as Array<[number, () => void]>)
+      .forEach(([s, fn]) => later(() => { if (power === mine) fn(); }, s * 1000));
+    events.onPower(true); log("power-up", `on companion=${c.entry.id}`);
   };
   const timeline = (steps: Array<[number, () => void]>) => {
     const id = state.callId;
@@ -435,7 +496,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   };
   const hangUp = (why: string) => {
     if (state.mode !== "call") return;
-    const c = comps[sel]; state.callId++;
+    const c = comps[turns.sel]; state.callId++;
     state.mode = "hangup"; state.hangT = clock.elapsedTime; state.hangFrom = state.dolly; state.glowT = -1; state.flash = 0;
     play(c, "idle_stand", 0.4); SFX.whoosh(-1);
     events.onMode("browse");
@@ -443,8 +504,9 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   };
   const startCall = () => {
     if (!ready || paused || state.mode !== "browse") return;
-    unlockAudio();
-    state.mode = "call"; state.callT = clock.elapsedTime; const c = comps[sel]; state.callId++;
+    unlockAudio(); endPower("call");
+    if (!turns.settled) { turns.stop(); events.onSettle(turns.sel); } // she called the one in front before the turn settled
+    state.mode = "call"; state.callT = clock.elapsedTime; const c = comps[turns.sel]; state.callId++;
     events.onMode("call");
     log("call", `ring companion=${c.entry.id}`);
     SFX.ring(); c.happy = 1;
@@ -471,12 +533,15 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmp = new THREE.Vector3();
   const headQ = new THREE.Quaternion(), eul = new THREE.Euler();
   const RING_BLUE = new THREE.Color(0x34e7ff), RING_GOLD = new THREE.Color(0xffe14d);
-  let fidgetIdx = 0, frameNo = 0;
+  let fidgetIdx = 0, frameNo = 0, nextPr: number | null = null;
   const frame = () => {
     raf = 0;
     if (disposed || paused) return;
     const rawDt = clock.getDelta(), dt = Math.min(rawDt, 0.05), t = clock.elapsedTime;
     animators.forEach((a) => a(t, dt));
+    if (turns.settle(t) && state.mode === "browse") settle();
+    if (power && t >= power.until) endPower("burned out");
+    if (power) state.lastInput = t;
     placeComps(t);
 
     // call choreography: camera push-in, warp, arches, ring beam
@@ -484,7 +549,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
     const hangK = state.mode === "hangup" ? clamp01((t - state.hangT) / 1.1) : 0;
     const dolly = state.mode === "hangup" ? state.hangFrom * (1 - ease(hangK)) : ct < 0 ? 0 : ease(clamp01((ct - 0.7) / 1.9));
     state.dolly = dolly; if (state.mode === "hangup" && hangK >= 1) { state.mode = "browse"; state.lastInput = t; }
-    const sc = comps[sel];
+    const sc = comps[turns.sel], racing = turns.quick && !turns.settled;
     const target = sc.vrm ? sc.vrm.scene.position : sc.ped.position;
     camPos.copy(CAM_HOME.pos).lerp(tmp.set(target.x, 1.4, target.z + 2.3), dolly);
     camLook.copy(CAM_HOME.look).lerp(tmp.set(target.x, 1.3, target.z), dolly);
@@ -500,7 +565,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
       a.m.emissiveIntensity = 1.0 + 0.8 * M.idle * Math.max(0, Math.sin(t * 1.6 - a.i * 0.8)) + cascade * 2.5 * M.call;
     });
     faceLight.intensity = 1.1 * dolly; faceLight.target.position.set(target.x, 1.35, target.z); faceLight.position.set(target.x, 2.4, target.z + 3);
-    bloom.strength = 0.6 * (1 - 0.45 * dolly) + (ct < 0 ? 0 : 0.25 * Math.min(1, M.call) * Math.max(0, 1 - Math.abs(ct - 1.3)));
+    bloom.strength = 0.6 * (1 - 0.45 * dolly) * (1 - 0.4 * (powerUp?.power ?? 0)) /* her face stays readable in the fire */ + (ct < 0 ? 0 : 0.25 * Math.min(1, M.call) * Math.max(0, 1 - Math.abs(ct - 1.3)));
     // connect glow: warm, low-contrast, 0.35 s rise / 0.9 s fall = one slow swell, never a strobe
     { const gt = state.glowT < 0 ? -1 : t - state.glowT; state.flash = gt < 0 ? 0 : M.glow * (gt < 0.35 ? ease(gt / 0.35) : Math.max(0, 1 - (gt - 0.35) / 0.9)); }
     glowEl.style.opacity = state.flash > 0.002 ? state.flash.toFixed(3) : "0";
@@ -510,15 +575,15 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
     if (dolly > 0.5) lookTarget.copy(camera.position);
     frameNo++;
     comps.forEach((c) => {
-      const isSel = c.i === sel;
-      c.sel += ((isSel ? 1 : 0) - c.sel) * Math.min(1, dt * 6);
+      const isSel = c.i === turns.sel, lit = isSel && !racing;
+      c.sel += ((lit ? 1 : 0) - c.sel) * Math.min(1, dt * 6);
       const callDim = state.mode === "call" && !isSel ? clamp01(ct * 2) : 0;
       const shown = isSel || (dolly < 0.8 && !c.back); c.ped.visible = shown;
       c.ringM.color.copy(RING_BLUE).lerp(RING_GOLD, c.sel); c.ringM.emissive.copy(c.ringM.color);
       c.ringM.emissiveIntensity = (2.2 + 1.2 * c.sel + 0.6 * M.idle * Math.sin(t * 2 + c.i) * c.sel) * (1 - callDim * 0.85) + (isSel && ct > 0 ? 3 * M.call * Math.max(0, 1 - Math.abs(ct - 0.6) * 1.5) : 0);
-      c.beamM.opacity = isSel ? ((0.05 + 0.03 * Math.sin(t * 2)) * c.sel + (ct > 0 ? 0.12 * Math.max(0, 1 - Math.abs(ct - 0.8) * 1.2) : 0)) * (1 - dolly) : 0;
+      c.beamM.opacity = isSel ? ((0.05 + 0.03 * Math.sin(t * 2)) * c.sel + (ct > 0 ? 0.12 * Math.max(0, 1 - Math.abs(ct - 0.8) * 1.2) : 0)) * (1 - dolly) * (1 - (powerUp?.power ?? 0)) : 0; // the fire takes the beam's place
       const vrm = c.vrm; if (!vrm || !c.mixer) return;
-      if (c.shadowOn !== isSel) { vrm.scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) mesh.castShadow = isSel; }); c.shadowOn = isSel; } // only the selected one casts
+      if (c.shadowOn !== lit) castShadow(c, lit); // only the selected one casts
       vrm.scene.visible = shown; // one-on-one at the push-in (and less GPU work)
       // Back-row companions animate every other frame (elapsed time carried over); the selected one always runs. The
       // whole block is skipped together because the look-at below multiplies onto the mixer's pose.
@@ -548,14 +613,16 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
     });
 
     // idle fidget on the selected companion
-    if (state.mode === "browse" && t - state.lastInput > M.fidget && sc.current === "idle_stand" && t - state.tStart > M.fidget && sc.actions.idle_stand) {
+    if (state.mode === "browse" && t - state.lastInput > M.fidget && sc.current === "idle_stand" && sc.actions.idle_stand) {
       play(sc, FIDGETS[fidgetIdx++ % FIDGETS.length], 0.35); sc.happy = 0.8; SFX.pop(); state.lastInput = t;
     }
-    updateBursts(dt); updateWaves(dt);
+    updateBursts(dt); updateWaves(dt); powerUp?.tick(dt, camera);
     composer.render();
-    const prevPr = quality.pr;
-    const next = stepNeonQuality(quality, rawDt, t, state.mode === "call" && t - state.callT < 4);
-    if (next !== null) { log("quality", `${prevPr.toFixed(2)} -> ${next.toFixed(2)} (${(1 / Math.max(quality.lastAvg, 1e-3)).toFixed(0)} fps)`); applyRenderPR(next); }
+    // Changing the resolution costs one long frame, so it waits until she has stopped choosing and nothing is burning.
+    if (nextPr === null) { nextPr = stepNeonQuality(quality, rawDt, t, state.mode === "call" && t - state.callT < 4); }
+    if (nextPr !== null && turns.settled && !power && state.mode === "browse" && t - state.lastInput > 3) {
+      log("quality", `${renderer.getPixelRatio().toFixed(2)} -> ${nextPr.toFixed(2)} (${(1 / Math.max(quality.lastAvg, 1e-3)).toFixed(0)} fps)`); applyRenderPR(nextPr); nextPr = null;
+    }
     raf = window.requestAnimationFrame(frame);
   };
   const startLoop = () => {
@@ -569,7 +636,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
     paused = next;
     if (paused) {
       if (raf) { window.cancelAnimationFrame(raf); raf = 0; }
-      audio.setMuted(true);
+      endPower("paused"); powerUp?.clear(); audio.setMuted(true);
       log("paused", "loop stopped, stage sound muted");
       return;
     }
@@ -615,6 +682,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    endPower("closed"); powerUp?.dispose();
     if (raf) window.cancelAnimationFrame(raf); raf = 0;
     timers.forEach((id) => window.clearTimeout(id)); timers.clear();
     host.removeEventListener("pointermove", onPointerMove);
@@ -636,7 +704,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
     log("dispose", "done");
   };
 
-  return { goTo, swipe, startCall, setPaused, unlockAudio, dispose };
+  return { goTo, swipe, startCall, togglePower, setPaused, unlockAudio, dispose };
 }
 
 // =====================================================================
@@ -656,7 +724,7 @@ const arrowStyle = (side: "left" | "right"): CSSProperties => ({
   animation: `neon-picker-pulse 2.4s ease-in-out ${side === "left" ? "0s" : "0.6s"} infinite`,
 });
 
-export function NeonPickerStage({ entries, selectedIndex, onSelect, onCall, paused }: NeonPickerStageProps) {
+export function NeonPickerStage({ entries, selectedIndex, onSelect, onCall, paused, action = "call" }: NeonPickerStageProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const glowRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<Engine | null>(null);
@@ -670,8 +738,9 @@ export function NeonPickerStage({ entries, selectedIndex, onSelect, onCall, paus
   const [progress, setProgress] = useState(0);
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<"browse" | "call">("browse");
+  const [racing, setRacing] = useState(false), [powered, setPowered] = useState(false);
   // The engine is rebuilt only when the roster itself changes, not on every parent render.
-  const rosterKey = useMemo(() => entries.map((e) => `${e.id}|${e.vrmUrl}`).join(","), [entries]);
+  const rosterKey = useMemo(() => entries.map((e) => `${e.id}|${e.vrmUrl}|${e.wearing?.outfitItemId ?? ""}|${e.wearing?.accessoryItemId ?? ""}`).join(","), [entries]);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
 
@@ -680,14 +749,15 @@ export function NeonPickerStage({ entries, selectedIndex, onSelect, onCall, paus
     if (!host || !glow) return;
     const roster = entriesRef.current;
     log("mount", `companions=${roster.length}`);
-    setReady(false); setProgress(0); setMode("browse"); setHudIndex(selectedRef.current);
+    setReady(false); setProgress(0); setMode("browse"); setHudIndex(selectedRef.current); setRacing(false); setPowered(false);
     let engine: Engine;
     try {
       engine = createNeonEngine(host, glow, roster, selectedRef.current, {
         onProgress: (f) => setProgress(f),
         onReady: () => setReady(true),
-        onSelecting: (i) => setHudIndex(i),
-        onSettle: (i) => callbacksRef.current.onSelect(i),
+        onSelecting: (i, past) => { setHudIndex(i); setRacing(past); },
+        onSettle: (i) => { setRacing(false); callbacksRef.current.onSelect(i); },
+        onPower: setPowered,
         onMode: (m) => setMode(m),
         onCallPeak: () => callbacksRef.current.onCall(),
       });
@@ -736,7 +806,7 @@ export function NeonPickerStage({ entries, selectedIndex, onSelect, onCall, paus
         {current && (
           <button
             type="button"
-            aria-label={`Call ${current.name}`}
+            aria-label={`${action === "battle" ? "Battle with" : "Call"} ${current.name}`}
             className="neon-picker-anim"
             onPointerDown={stop}
             onPointerUp={stop}
@@ -749,12 +819,18 @@ export function NeonPickerStage({ entries, selectedIndex, onSelect, onCall, paus
               transform: "translateX(-50%)", animation: "neon-picker-breathe 2.4s ease-in-out infinite",
             }}
           >
-            <svg width="38" height="22" viewBox="0 0 38 22" aria-hidden>
-              <rect x="0" y="1" width="26" height="20" rx="5" fill="#ffe14d" />
-              <path d="M28 11 L38 4 L38 18 Z" fill="#ffe14d" />
-            </svg>
-            {current.name}
+            {action === "battle" ? <span aria-hidden style={{ fontSize: 32, lineHeight: 1 }}>⚔️</span> : (
+              <svg width="38" height="22" viewBox="0 0 38 22" aria-hidden>
+                <rect x="0" y="1" width="26" height="20" rx="5" fill="#ffe14d" />
+                <path d="M28 11 L38 4 L38 18 Z" fill="#ffe14d" />
+              </svg>
+            )}
+            <span style={{ opacity: racing ? 0 : 1, transition: "opacity .15s" }}>{current.name}</span>
           </button>
+        )}
+        {current && action === "call" && canPowerUp(current.id) && !racing && (
+          <PowerUpButton name={current.name} on={powered} onClick={() => engineRef.current?.togglePower()}
+            style={{ position: "absolute", left: "calc(50% + 133px)", bottom: 190, pointerEvents: browsing ? "auto" : "none" }} />
         )}
         {entries.length > 1 && (
           <div aria-hidden style={{ position: "absolute", left: "50%", bottom: 280, transform: "translateX(-50%)", display: "flex", gap: 10, alignItems: "center" }}>

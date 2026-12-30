@@ -1,6 +1,5 @@
 import fs from "fs";
 import path from "path";
-import type { ErrorSignal } from "../algorithms/types";
 import type {
   HomeworkCycle,
   InterventionMeasurement,
@@ -10,7 +9,6 @@ import { resolveChildContextDir } from "../utils/contextRoot";
 
 type BuildTheoryInput = {
   cycle: HomeworkCycle;
-  patterns: ErrorSignal[];
   nowIso?: string;
 };
 
@@ -41,55 +39,8 @@ function round(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
-/**
- * Only patterns from this assignment's own domain may diagnose it. The only
- * registered classifier is spelling's, so an unfiltered sort handed a
- * multiplication worksheet a `spelling:ending_confusion` diagnosis and wrote it
- * into the assumptions ledger as fact. With no in-domain pattern we return null,
- * which produces the honest "no confirmed diagnostic pattern yet" theory instead
- * of a confident wrong one.
- */
-function strongestPattern(patterns: ErrorSignal[], subject: string): ErrorSignal | null {
-  const assignmentDomain = subject.trim().toLowerCase();
-  return [...patterns]
-    .filter((pattern) => {
-      const domain = pattern.domain?.trim().toLowerCase();
-      return Boolean(domain) && (assignmentDomain === domain || assignmentDomain.startsWith(`${domain}_`));
-    })
-    .sort((a, b) => b.confidence - a.confidence || b.frequency - a.frequency)[0] ?? null;
-}
-
-function riskWordsForPattern(
-  cycle: HomeworkCycle,
-  pattern: ErrorSignal | null,
-): string[] {
-  const wordSet = new Set(cycle.wordList.map((w) => w.toLowerCase()));
-  const fromExamples =
-    pattern?.exampleTargets
-      .map((w) => w.trim())
-      .filter((w) => wordSet.has(w.toLowerCase())) ?? [];
-  const risk = fromExamples.length > 0 ? fromExamples : cycle.wordList.slice(0, 5);
-  return [...new Set(risk.map((w) => w.trim()).filter(Boolean))];
-}
-
-function interventionForPattern(patternType: string, subject: string): string {
-  if (subject === "spelling_test") {
-    if (patternType === "ending_confusion") {
-      return "suffix contrast with forced final-letter commitment";
-    }
-    if (patternType === "vowel_omission") {
-      return "letter-by-letter commitment with vowel checkpoints";
-    }
-    if (patternType === "consonant_doubling") {
-      return "double-letter checkpoint before submit";
-    }
-    if (patternType === "transposition") {
-      return "ordered tile placement with immediate sequence feedback";
-    }
-    return "active word production from memory";
-  }
-  return "content-fit challenge that requires producing the answer, not recognition";
-}
+const intervention = (subject: string) => subject === "spelling_test" ? "active word production from memory"
+  : "content-fit challenge that requires producing the answer, not recognition";
 
 function theoryId(stage: LearningTheory["stage"], cycle: HomeworkCycle, nowIso: string): string {
   return `${cycle.homeworkId}:${stage}:${nowIso}`;
@@ -116,31 +67,19 @@ ${theory.evidence.map((line) => `- ${line}`).join("\n") || "- No prior evidence.
 
 export function buildPreQuestTheory(input: BuildTheoryInput): LearningTheory {
   const nowIso = input.nowIso ?? new Date().toISOString();
-  const pattern = strongestPattern(input.patterns, input.cycle.subject);
-  const predictedPattern = pattern?.errorType ?? "content_fit_gap";
-  const predictedRiskWords = riskWordsForPattern(input.cycle, pattern);
-  const intervention = interventionForPattern(predictedPattern, input.cycle.subject);
-  const hypothesis = pattern
-    ? `The child is most likely struggling with ${predictedPattern}; a targeted quest should improve transfer on ${predictedRiskWords.join(", ")}.`
-    : `No confirmed diagnostic pattern yet; the quest should probe whether the homework format itself creates the gap.`;
   const base: Omit<LearningTheory, "markdown"> = {
     theoryId: theoryId("pre_quest", input.cycle, nowIso),
     stage: "pre_quest",
     createdAt: nowIso,
-    hypothesis,
-    predictedPattern,
-    predictedRiskWords,
-    intervention,
+    hypothesis: "No confirmed diagnostic pattern yet; the quest should probe whether the homework format itself creates the gap.",
+    predictedPattern: "content_fit_gap",
+    predictedRiskWords: [...new Set(input.cycle.wordList.slice(0, 5).map((w) => w.trim()).filter(Boolean))],
+    intervention: intervention(input.cycle.subject),
     successCriteria: {
       minAccuracy: 0.8,
       minImprovement: 0.15,
     },
-    evidence: pattern
-      ? [
-          `${pattern.errorType} confidence=${pattern.confidence}`,
-          `${pattern.frequency} occurrences across ${pattern.sessionCount} sessions`,
-        ]
-      : ["No confirmed diagnostic pattern yet."],
+    evidence: ["No confirmed diagnostic pattern yet."],
     status: "pending",
   };
   return { ...base, markdown: theoryMarkdown(base) };
@@ -180,13 +119,11 @@ function averageAccuracy(measurements: InterventionMeasurement[]): number {
 export function buildBossTheory(input: {
   previousTheory: LearningTheory;
   measurement: InterventionMeasurement;
-  patterns: ErrorSignal[];
   subject: string;
   nowIso?: string;
 }): LearningTheory {
   const nowIso = input.nowIso ?? new Date().toISOString();
-  const pattern = strongestPattern(input.patterns, input.subject);
-  const predictedPattern = pattern?.errorType ?? input.previousTheory.predictedPattern;
+  const { predictedPattern } = input.previousTheory;
   const base: Omit<LearningTheory, "markdown"> = {
     theoryId: `${input.previousTheory.theoryId}:boss:${nowIso}`,
     stage: "boss",
@@ -195,7 +132,7 @@ export function buildBossTheory(input: {
       `Second-chance theory: the first quest did not produce enough transfer, so the boss should test ${predictedPattern} with slower, higher-commitment production.`,
     predictedPattern,
     predictedRiskWords: input.previousTheory.predictedRiskWords,
-    intervention: `boss retry: ${interventionForPattern(predictedPattern, input.subject)} plus mixed review`,
+    intervention: `boss retry: ${intervention(input.subject)} plus mixed review`,
     successCriteria: {
       minAccuracy: 0.85,
       minImprovement: 0.1,
@@ -242,7 +179,6 @@ export function recordNodeMeasurement(input: RecordMeasurementInput): HomeworkCy
       next.bossTheory = buildBossTheory({
         previousTheory: input.cycle.theory,
         measurement,
-        patterns: [],
         subject: input.cycle.subject,
         nowIso: input.completedAt,
       });

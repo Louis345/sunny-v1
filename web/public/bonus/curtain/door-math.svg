@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- "Come in and measure" (contract 91): the sign on her lit math tutor door, in the hallway and on the stage. Leans the other way from the pencil. No words. -->
+  <g transform="translate(50 50) rotate(-40) scale(1.65)" stroke="#fff" stroke-width="2.500" stroke-linejoin="round">
+    <rect x="-10" y="-29" width="20" height="58" rx="2.500" fill="#2fc6b4"/>
+    <path d="M-9-20H1M-9-12H-3M-9-4H1M-9 4H-3M-9 12H1M-9 20H-3" stroke="#0d4f52" stroke-width="2.600" stroke-linecap="round"/>
+  </g>
+</svg>

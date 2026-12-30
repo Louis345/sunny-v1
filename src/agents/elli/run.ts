@@ -4,6 +4,7 @@ import { stepCountIs, streamText, type ModelMessage, type StopCondition } from "
 import { z } from "zod";
 import { anthropic, createAnthropic } from "@ai-sdk/anthropic";
 import type { Profile } from "../../profiles";
+import { supportsEffort } from "../../shared/voiceEffort";
 import { ALL_TOOLS } from "./tools/generateToolDocs";
 
 export interface RunAgentOptions {
@@ -51,11 +52,6 @@ function voiceEffort(): VoiceEffort {
   if ((VOICE_EFFORTS as readonly string[]).includes(raw)) return raw as VoiceEffort;
   console.warn(` 🎮 [voice-effort] [invalid] value=${raw} using=low`);
   return "low";
-}
-
-/** Claude models that accept `effort` (Opus 4.5+, Sonnet 4.6, and the 5.x family). */
-function supportsEffort(model: string): boolean {
-  return /^claude-(?:(?:fable|mythos|opus|sonnet|haiku)-[5-9]|opus-4-[5-9]|sonnet-4-6)/.test(model);
 }
 
 type VoiceThinkingOff = { type: "disabled" | "between_tools" };

@@ -28,7 +28,7 @@ describe("her pet floats on top of every kiosk screen", () => {
     expect(gate).not.toContain("companionPortraitMode");
     expect(gate).not.toContain("effectiveCompanion");
     expect(gate).toContain("!homeworkSessionFinished");
-    expect(gate).toContain("!creatureDenOpen");
+    expect(gate).toContain("!petFarmOpen");
   });
 
   it("sits on a layer above every other fixed layer in the kiosk", () => {

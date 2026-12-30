@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="/games/_contract.js"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Air Hockey</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2a1440; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  canvas { display: block; position: fixed; inset: 0; }
+  body.playing canvas { cursor: none; }
+  button { position: fixed; border: 0; border-radius: 50%; color: #fff; display: grid; place-items: center; cursor: pointer; box-shadow: 0 10px 34px #1a062a88, inset 0 -6px 0 #0002, inset 0 3px 0 #fff5; transition: transform .16s, opacity .25s; }
+  button:hover { transform: scale(1.07); } button:active { transform: scale(.93); }
+  button svg { width: 54%; height: 54%; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  button[hidden] { display: none; }
+  #leave { left: 28px; top: 28px; width: 76px; height: 76px; background: #ffffff2e; backdrop-filter: blur(8px); }
+  #play { left: 50%; bottom: 9%; width: 148px; height: 148px; margin-left: -74px; background: linear-gradient(#ff7fb8, #f43f8e); animation: beat 1.5s ease-in-out infinite; }
+  #play:hover { animation-play-state: paused; }
+  @keyframes beat { 50% { transform: scale(1.09); } }
+  #hand { position: fixed; left: 0; top: 0; width: 92px; height: 92px; pointer-events: none; opacity: 0; transition: opacity .3s; filter: drop-shadow(0 6px 10px #0007); }
+  #hand.on { opacity: 1; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; }
+  #loading i { width: 78px; height: 78px; border-radius: 50%; background: radial-gradient(#d9ff9c 34%, #9cf04a 36%); box-shadow: 0 0 60px #9cf04a88; animation: slide 1s ease-in-out infinite alternate; }
+  @keyframes slide { from { transform: translateX(-130px); } to { transform: translateX(130px); } }
+</style>
+</head>
+<body>
+<div id="loading" aria-label="loading"><i></i></div>
+<button id="leave" aria-label="leave" hidden><svg viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l-4 4 4 4M10 12h10"/></svg></button>
+<button id="play" aria-label="play" hidden><svg viewBox="0 0 24 24"><path id="playShape" d="M8 5l11 7-11 7z" fill="currentColor"/></svg></button>
+<svg id="hand" viewBox="0 0 24 24" fill="#fff" stroke="#5a2a6e" stroke-width="1.2" stroke-linejoin="round"><path d="M8.5 13.5V4.8a1.6 1.6 0 0 1 3.2 0v5.4l5.6 1.1c1.2.3 1.9 1.3 1.7 2.5l-.8 4.7A4 4 0 0 1 14.300 22h-2.500a4 4 0 0 1-3.300-1.800l-3.400-5a1.500 1.500 0 0 1 2.300-1.900z"/></svg>
+<script>
+// One finished game, through the shared contract. A reward game: play, no graded items, so no flagged words.
+window.airHockeyComplete = function (r) {
+  sendNodeComplete({
+    completed: true,
+    accuracy: r.accuracy,
+    flaggedWords: [],
+    xpEarned: r.xpEarned,
+    timeSpent_ms: r.timeSpent_ms,
+    result: r.result,
+    moves: r.moves,
+    vitalSigns: r.vitalSigns,
+  });
+};
+</script>
+<!-- built from web/src/games/airHockey.ts by web/vite.air-hockey.config.ts -->
+<script type="module" src="/games/air-hockey/game.js"></script>
+</body>
+</html>

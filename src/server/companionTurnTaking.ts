@@ -4,19 +4,19 @@
 import type { ModelMessage } from "ai";
 import type { DuplexMode } from "../shared/duplexMode";
 
-/** How live talk works, true to the duplex mode: only "live" lets her cut in, so only then does the prompt say so. */
+/** How live talk works, true to the duplex mode. Her microphone is off while the companion talks only when duplex is off. */
 export function companionSpokenTurnPrompt(mode: DuplexMode): string {
   return [
     "## Talking live",
     "Every word you write is spoken aloud, and your voice starts as soon as your first sentence is written.",
-    mode === "live"
-      ? "She can talk over you: your reply stops there, and her words come to you next."
-      : "Her microphone is paused while your voice plays, so she cannot cut in; she answers once you finish.",
+    mode === "off"
+      ? "Her microphone is paused while your voice plays, so she cannot cut in; she answers once you finish."
+      : "She can talk over you: your reply stops there, and her words come to you next.",
   ].join("\n");
 }
 
-/** The prompt for the walkie-talkie and shadow modes (tests and replays that have no session). */
-export const COMPANION_SPOKEN_TURN_PROMPT = companionSpokenTurnPrompt("off");
+/** The kiosk's own mode, for tests and replays that have no session. */
+export const COMPANION_SPOKEN_TURN_PROMPT = companionSpokenTurnPrompt("shadow");
 
 /**
  * What she can really do, from the tools this turn actually has (owner eval 11/22: "I promise… tomorrow", "I'll flag
@@ -24,7 +24,7 @@ export const COMPANION_SPOKEN_TURN_PROMPT = companionSpokenTurnPrompt("off");
  */
 export function companionAbilitiesLine(toolNames: string[]): string {
   const names = [...new Set(toolNames.filter(Boolean))];
-  return `## What you can do\nYour abilities right now are exactly what these tools do: ${names.length ? names.join(", ") : "no tools this turn (you can only talk)"}. Anything else, such as remembering a plan for another day, reminding, flagging or telling a grown-up, is not something you can do from here.`;
+  return `## What you can do\nYour abilities right now are exactly what these tools do: ${names.length ? names.join(", ") : "no tools this turn (you can only talk)"}. Anything else, such as reminding her or keeping a plan for another day, is not something you can do from here.`;
 }
 
 /** Her voice at speech rate 1 (ElevenLabs Flash, kiosk ear check): about 2.7 words a second. An estimate, not alignment. */

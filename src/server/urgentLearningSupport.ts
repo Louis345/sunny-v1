@@ -121,7 +121,8 @@ export type CompanionPresenceTranscriptRoute =
   | { action: "ignore_ambient" };
 
 export type CompanionPresence = "collapsed" | "summoned";
-export type CompanionPresenceReason = "client" | "voice" | "read_instruction";
+/** "client" is her screen changing by itself; "tap" is the child asking for her companion. */
+export type CompanionPresenceReason = "client" | "tap" | "voice" | "read_instruction";
 export type CompanionDisposition = "standby_after_speech" | "await_child_response";
 export type CompanionInteractionMode = "activity_help" | "conversation";
 
@@ -230,9 +231,14 @@ function resolveCompanionScreenTruth(input: ScreenTruthInput) {
   // The open item: the screen report's, else the one the game last reported to the attempt record (2026-11-29).
   // An id that names nothing in her record (a game-local id) gives way to the game's own opened item (2026-11-29).
   const nodeContract = cycle?.nodes.find(node => node.nodeId === input.snapshot?.nodeId)?.evidenceContract;
-  const inRecord = (id?: string) => Boolean(id && (nodeContract?.itemContracts?.[id] || nodeContract?.spellingItems?.[id]));
+  // A game may name a word by the word itself (its hint does, 2026-12-19): the one item with that word is the same item.
+  const inRecord = (id?: string) => {
+    if (!id || nodeContract?.itemContracts?.[id] || nodeContract?.spellingItems?.[id]) return id || undefined;
+    const named = Object.entries(nodeContract?.spellingItems ?? {}).filter(([, item]) => item.word?.normalize("NFC").toLowerCase() === id.normalize("NFC").toLowerCase());
+    return named.length === 1 ? named[0]![0] : undefined;
+  };
   const lastOpened = lastOpenedItem(input.childId, input.snapshot?.nodeId);
-  const helpItemId = helpCounts ? [input.snapshot?.itemId, lastOpened].find(inRecord) ?? input.snapshot?.itemId ?? lastOpened : undefined;
+  const helpItemId = helpCounts ? inRecord(input.snapshot?.itemId) ?? inRecord(lastOpened) ?? input.snapshot?.itemId ?? lastOpened : undefined;
   const openItemId = activityOnScreen ? helpItemId : undefined;
   // 2026-11-28: a built spelling game's open word counts as the open problem too (the companion was told Sunny
   // could not see the screen and refused help four times on one word).
@@ -302,6 +308,8 @@ export function buildActivityCompanionContext(input: {
   presence: CompanionPresence;
   /** The kiosk's screen report: the only description of the screen, checked against the current board. */
   screenReport?: ScreenReport | null;
+  /** Her hello: nobody has spoken. She gets where the child is; doors, stars and stops come with the child's first words (2026-12-28). */
+  arriving?: boolean;
 }): string {
   const { reported, chart, cycle, check, activityOnScreen, nodeContract, lastOpened, openItemId, openWord, openProblem } = resolveCompanionScreenTruth(input);
   const snapshot = input.snapshot ? { ...input.snapshot,
@@ -310,8 +318,8 @@ export function buildActivityCompanionContext(input: {
   // Each turn is small and true (Part 6): who she is, where she is, safety and hearing. Everything about an open
   // activity (its state, problem, measurement rules, tries) is sent only when that activity is on screen. Work detail
   // (tutor plan, test goal, school results, today's play, pace) is one lookUp away, never pushed.
-  const board = reported ? describeScreenForCompanion({ ...check, activityContext: activityState }) : activityState;
-  const liveBoard = cycle ? describeLiveBoardForCompanion(cycle, input.screenReport) : "";
+  const board = reported ? describeScreenForCompanion({ ...check, ...(input.arriving && check.report && { report: { ...check.report, tutor: undefined } }), activityContext: activityState }) : activityState;
+  const liveBoard = cycle && !input.arriving ? describeLiveBoardForCompanion(cycle, input.screenReport) : "";
   const problemText = openProblem ? `[The problem she has open, as Sunny saved it]\n"${openProblem}"` : "";
   // A game with problems that has not said which one is open: the companion is told it cannot see it (2026-11-10:
   // the companion guessed from counting aloud and gave a wrong answer three times). Code-owned fact, no script.
@@ -354,7 +362,7 @@ export function buildActivityCompanionContext(input: {
     "Sunny's microphone hears everyone near the kiosk (her, her sister, the adults at the table) and cannot tell who spoke."].join("\n");
   // Her subjects as facts (2026-12-01): which she has, each board ready or building, which is open (dates: lookUp test_goal).
   let subjects = "";
-  if (reported && chart) {
+  if (reported && chart && !input.arriving) {
     try { subjects = describeSubjectDoorsForCompanion(subjectDoorsFromChart(chart)); }
     catch (error) { console.warn(` 🎮 [companion-context] [subjects] [unavailable] child=${input.childId}`, error); }
     // On the hallway only: which of her test dates are guesses nobody gave, so she can check them with the child.
@@ -411,7 +419,11 @@ function recentRepliesFact(childId: string, now = Date.now()): string {
 /** The current board's stops, saved progress and next step, only while the kiosk reports that exact board on screen (12/19). */
 export function describeLiveBoardForCompanion(cycle: CompanionCycle, report: ScreenReport | null | undefined): string {
   try {
-    const board = currentBoardInstance(cycle);
+    const current = currentBoardInstance(cycle);
+    // Her finished board stays up for the visit after the next one is ready (2026-12-23): only what she completed on it is
+    // told, never a stop left on it, so her companion cannot send her to an old board's game (12/19).
+    const board = cycle.boards?.find(candidate => candidate.boardId === report?.boardId) ?? current;
+    const earlier = board.boardId !== current.boardId;
     if (board.publishedAt === null || !boardOnScreen(report, board.boardId)) return "";
     const nodes = new Map(cycle.nodes.map(node => [node.nodeId, node]));
     // What a finished stop saved, so she never claims more than her record holds (11/29: "all twelve words" when 6 were saved).
@@ -425,7 +437,11 @@ export function describeLiveBoardForCompanion(cycle: CompanionCycle, report: Scr
       const answers = latest.get(node.nodeId) ?? new Map();
       const right = [...answers.values()].filter(Boolean).length;
       const planned = Object.keys(node.evidenceContract?.spellingItems ?? {}).length;
-      return planned ? `${answers.size} of ${planned} words answered and saved, ${right} right` : `${answers.size} answers saved, ${right} right`;
+      // A lesson's words are done with help and never graded: never told as wrong (2026-12-23).
+      const ungraded = [...answers.values()].filter(correct => correct === undefined).length;
+      if (ungraded && ungraded === answers.size) return planned ? `${answers.size} of ${planned} words done and saved, not graded` : `${answers.size} saved, not graded`;
+      const rest = ungraded ? `, ${ungraded} not graded` : "";
+      return planned ? `${answers.size} of ${planned} words answered and saved, ${right} right${rest}` : `${answers.size} answers saved, ${right} right${rest}`;
     };
     const status = (nodeId: string) => {
       const node = nodes.get(nodeId);
@@ -435,6 +451,10 @@ export function describeLiveBoardForCompanion(cycle: CompanionCycle, report: Scr
     };
     const activity = (nodeId: string) => `${nodes.get(nodeId)?.title ?? nodeId} (${status(nodeId)})`;
     const definition = board.definition;
+    if (earlier) {
+      const done = board.nodeIds.filter(nodeId => nodes.get(nodeId)?.state === "completed").map(nodeId => `- ${activity(nodeId)}`);
+      return done.length ? ["[What she did on the board that is still on her screen; it is behind her now]", ...done].join("\n") : "";
+    }
     const lines = ["[Live board: where she is, what she did, and what is next]",
       ...(definition?.title ? [`Board: ${definition.title}`] : [])];
     if (definition) {
@@ -533,6 +553,7 @@ export function handleCompanionPresenceTranscript(input: {
   checkOpen?: boolean;
   /** Tutor mode, on the road screen: a question reaches her without her name; any other room talk does not (TUTOR-04). */
   proctor?: boolean;
+  resting?: boolean;
   nodeId?: string;
   sendFinal: (text: string) => void;
   setPresence: (state: CompanionPresence, reason: CompanionPresenceReason) => void;
@@ -588,6 +609,8 @@ export function routeCompanionPresenceTranscript(input: {
   checkOpen?: boolean;
   /** Tutor mode, on the road screen: a question reaches her without her name; any other room talk does not (TUTOR-04). */
   proctor?: boolean;
+  /** She told her companion to stop: only her companion's name wakes her, a question does not (contract 93). */
+  resting?: boolean;
 }): CompanionPresenceTranscriptRoute {
   const text = normalizeSpeechText(input.transcript);
   if (!text || input.checkOpen) return { action: "ignore_ambient" };
@@ -620,7 +643,7 @@ export function routeCompanionPresenceTranscript(input: {
   }
   const wake = new RegExp(`(?:^|\\s)(?:${aliasPattern})(?:\\b|$)`, "i");
   if (wake.test(text)) return { action: "summon_and_respond" };
-  if (input.proctor) return { action: ASKS.test(input.transcript) ? "summon_and_respond" : "ignore_ambient" };
+  if (input.proctor) return { action: !input.resting && ASKS.test(input.transcript) ? "summon_and_respond" : "ignore_ambient" };
   if (input.speechCaptureArmed) return { action: "route_to_game" };
   return input.presence === "summoned"
     ? { action: "respond" }

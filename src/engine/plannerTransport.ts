@@ -1,7 +1,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import { askOnPlan } from './planTransport';
 
 // These documented model capabilities replace transport checks at each caller.
-const adaptiveModels = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-1']);
+const adaptiveModels = new Set(['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-1']);
 export function plannerTransportPolicy(model: string, maxTokens: number, timeout = 300000) {
   const deadline = Number(process.env.SUNNY_PLANNER_TIMEOUT_MS ?? timeout);
   if (!Number.isSafeInteger(deadline) || deadline < 1000 || deadline > 600000) throw Error('planner_timeout_invalid');
@@ -31,8 +32,11 @@ export async function requestPlannerMessage(
    * at a fixed wall clock, under a hard ceiling of STREAM_CEILING_MS. A long answer still being written is kept. */
   /** thinkingDisplay (adaptive models only): "summarized" streams thinking text, so a long think shows up as stream events
    * instead of silence (the default display streams thinking blocks with empty text, and the SDK drops pings). */
-  options: { timeout?: number; stallTimeout?: number; thinkingDisplay?: 'summarized'; onRequest?: (request: unknown) => void } = {},
+  options: { timeout?: number; stallTimeout?: number; thinkingDisplay?: 'summarized'; onRequest?: (request: unknown) => void;
+    /** Work that can wait (a lesson): the owner's Claude plan is asked first, then the API (planTransport.ts). */ onPlan?: boolean } = {},
 ): Promise<Anthropic.Messages.Message> {
+  const planned = options.onPlan ? await askOnPlan(params) : null;
+  if (planned) return planned;
   const policy = plannerTransportPolicy(params.model, params.max_tokens, options.timeout);
   const stall = policy.streaming && options.stallTimeout ? options.stallTimeout : undefined;
   const deadline = stall ? STREAM_CEILING_MS : policy.timeout;
@@ -60,8 +64,11 @@ export async function requestPlannerMessage(
   armStall();
   try {
     const stream = policy.streaming ? client.messages.stream(request, requestOptions) : undefined;
-    stream?.on?.('streamEvent', () => { firstEventMs ??= Date.now() - started; events++; lastEventAt = Date.now(); armStall(); });
+    let counted: Record<string, unknown> = {};
+    stream?.on?.('streamEvent', event => { if (event?.type === 'message_delta') counted = { ...event.usage }; firstEventMs ??= Date.now() - started; events++; lastEventAt = Date.now(); armStall(); });
     const message = await (stream ? stream.finalMessage() : client.messages.create(request, requestOptions));
+    // The last event counts the whole call, web pages read included; the pinned SDK keeps only its output count.
+    for (const [key, value] of Object.entries(counted)) if (value != null) (message.usage as unknown as Record<string, unknown>)[key] = value;
     console.log(` 🎮 [planner-transport] [request] [received] id=${message.id} elapsed_ms=${Date.now()-started}${firstEventMs === undefined ? '' : ` first_event_ms=${firstEventMs}`} stop=${message.stop_reason} input_tokens=${message.usage?.input_tokens} output_tokens=${message.usage?.output_tokens}`);
     return message;
   } catch (error) {

@@ -7,13 +7,16 @@ import { BoardArrivalContext, ENTRANCE_MS, type BoardArrival } from "../boardArr
 import { barLog, barSections, barFull, doorState, type SubjectDoor, type SurpriseRoom } from "../../../../src/shared/subjectDoor";
 import { REWARD_CATALOG } from "../../../../src/shared/itemLedger";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../NodeTreasureChest";
-import { prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
-import { enteredKey, faceOffUrl, hallwayMayAskForFaceOff, shouldEnterFaceOff, type FaceOffOffer } from "../arena/faceOffEntry";
+import { FACETIME_DOOR, prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
+import { FaceTimeCard } from "./FaceTimeCard";
+import { facetimeDoorUrl } from "../../utils/callCompanion";
+import { faceOffUrl, hallwayMayAskForFaceOff, type FaceOffOffer } from "../arena/faceOffEntry";
 import { DoorPortal, placePortal, type PortalView } from "./DoorPortal";
 import { CALM_LAND_S, CROSSFADE_MS, LAND_S, TRIP_LIMIT_MS, type DoorClaim } from "./doorTrip";
 import { SubjectHallway, TestBar, hallwayDraws3D, type HallwayCompanion } from "./SubjectHallway";
-import { chainsGone, doorChains, rememberDoorChains } from "./doorChains";
-import { playCurtain } from "../../utils/prizeCurtain";
+import { BigDoorCard } from "./BigDoorCard";
+import { WayBack } from "../WayBack";
+import { doorChains, rememberDoorChains } from "./doorChains";
 
 import { SUBJECT_DOOR_OPENED_EVENT } from "../../utils/subjectDoorEvents";
 
@@ -25,21 +28,20 @@ export function hallwayDoors(subjects: SubjectDoor[]): SubjectDoor[] {
   return subjects.filter((door) => door.ready || door.building || Boolean(door.done));
 }
 
-/** She has a hallway: two or more doors, counting her tutor door (TUTOR-01) beside one subject. */
-export function hasHallwayDoors(subjects: SubjectDoor[], tutorDoor = false): boolean {
-  const doors = hallwayDoors(subjects).length;
-  return doors >= 2 || (tutorDoor && doors >= 1);
+/** She has a hallway: one subject is enough, because the FaceTime door always stands beside it (owner, 2026-12-22). */
+export function hasHallwayDoors(subjects: SubjectDoor[]): boolean {
+  return hallwayDoors(subjects).length >= 1;
 }
 
 /** Her board shows the home door when she has a hallway to go back to and no game is open over the board. */
-export function homeDoorVisible(subjects: SubjectDoor[], inGame: boolean, tutorDoor = false): boolean {
-  return hasHallwayDoors(subjects, tutorDoor) && !inGame;
+export function homeDoorVisible(subjects: SubjectDoor[], inGame: boolean): boolean {
+  return hasHallwayDoors(subjects) && !inGame;
 }
 
 /** The house button is drawn: on her map with a hallway, and on every waiting screen (REL-03). */
-export function houseButtonDrawn(subjects: SubjectDoor[], inGame: boolean, waiting: boolean, tutorDoor = false): boolean {
-  // A waiting screen's way out needs a door she can open, not only locked ones (DONE-01 review); her tutor door is one (TUTOR-01).
-  return homeDoorVisible(subjects, inGame, tutorDoor) || (waiting && (tutorDoor || hallwayDoors(subjects).some((door) => !door.done)));
+export function houseButtonDrawn(subjects: SubjectDoor[], inGame: boolean, waiting: boolean): boolean {
+  // Even with every homework door locked there is a door she can open: FaceTime.
+  return homeDoorVisible(subjects, inGame) || (waiting && hasHallwayDoors(subjects));
 }
 
 /** Every door she has for her homework is locked (DONE-01): the case the tutor door was made for (TUTOR-01). */
@@ -54,15 +56,15 @@ export function homeworkAllLocked(subjects: SubjectDoor[]): boolean {
  */
 export function subjectDoorFlags(facts: {
   subjects: SubjectDoor[]; launch: unknown | null; postActivity: unknown | null; finished: boolean;
-  directDiscovery: boolean; preparationScreen: boolean; boardHeld: boolean; tutorDoor?: boolean;
+  directDiscovery: boolean; preparationScreen: boolean; boardHeld: boolean;
 }): { inGame: boolean; waiting: boolean; houseButton: boolean } {
   const gameDrawn = facts.launch != null && !facts.finished;
   const inGame = facts.directDiscovery || gameDrawn;
   const waiting = !gameDrawn && (facts.preparationScreen || (!facts.directDiscovery && facts.boardHeld));
-  return { inGame, waiting, houseButton: houseButtonDrawn(facts.subjects, inGame, waiting, facts.tutorDoor) };
+  return { inGame, waiting, houseButton: houseButtonDrawn(facts.subjects, inGame, waiting) };
 }
 
-export type SubjectDoorEvent = Record<string, unknown> & { action: "shown" | "chosen" | "home" | "refused" | "renderer" | "turned_back" | "links" | "prize_look" };
+export type SubjectDoorEvent = Record<string, unknown> & { action: "shown" | "chosen" | "home" | "refused" | "renderer" | "turned_back" | "links" | "prize_look" | "battle_ready" | "facetime_look" | "facetime_short" | "facetime_paid" | "switch_child" };
 
 /** Surprise rooms already asked for this day on this kiosk: the server pays once a day; the kiosk asks once too. */
 const surpriseAsked = new Set<string>();
@@ -70,10 +72,6 @@ const surpriseAsked = new Set<string>();
 export const FINALE_MS = 3400;
 /** A beat in the hallway before a full bar asks for its surprise, so she sees her bar first. */
 const BAR_BEAT_MS = 900;
-/** Her big door's look at the prize: the clip behind the tutor's curtain, and how long its load may take. */
-const DOOR_PRIZE = { clip: "/door-prize/arena", poster: "/door-prize/arena-poster.jpg", loadMs: 8000 };
-/** Children who have watched the door's prize on this kiosk: the big curtain show plays once, then the stage at once. */
-const prizeLooked = new Set<string>();
 /** Longest a link fall may hold the door's opening: each link's beat, and a margin. Then the door goes on regardless. */
 const LINK_BEAT_MS = 300, LINKS_MARGIN_MS = 4000;
 /** The doorway's view goes from over the board (the same picture, so only the buttons fade in) ; the landing's sparkles need a
@@ -83,6 +81,8 @@ const ARRIVE_BOARD_MS = 200, SPARKLES_MS = 700, ARRIVE_WAITING_MS = 500;
 const LEAVE_BOARD_MS = 200, HALLWAY_IN_MS = 300;
 /** How long the board's picture may take after the board itself is known; then the sky stays in the doorway. */
 const PICTURE_WAIT_MS = 1200;
+/** Longest the FaceTime door's flight may take before the call page opens anyway. */
+const FACETIME_FLIGHT_LIMIT_MS = 4000;
 export type ArrivalKind = "board" | "waiting";
 
 type Props = {
@@ -104,6 +104,8 @@ type Props = {
   board?: AdventureBoardJson | null;
   /** She is on her way through a door, or back to her hallway: anything standing over the hallway steps aside. */
   onTrip?: (on: boolean) => void;
+  /** She is behind a tutor door, which stands over the hallway: what waits behind the big door is asked again when she is back. */
+  atTutor?: boolean;
   /** Which kind of door she is at, shared with the tutor door: the first one accepted has it until she is done. */
   doorClaim?: { current: DoorClaim };
   sendEvent: (event: SubjectDoorEvent) => void;
@@ -114,9 +116,10 @@ type Props = {
   surpriseRoom?: SurpriseRoom | null;
   /** Her surprise chest opened in front of her (her companion can react to what it held). */
   onSurpriseChestOpened?: (chest: ServerNodeChest) => void;
-  /** She has a tutor door (TUTOR-01): the bonus layer draws it in the hallway beside the subject doors, so one subject
-   * is a hallway too, and it counts as a door she can open. */
-  tutorDoor?: boolean;
+  /** One level up from her doors: "who is playing?". The kiosk always gives it (wayBackBrowser.test.ts). */
+  onSwitchChild?: () => void;
+  /** Counts up when a first check, which covers her doors, is left: she goes home the usual way. */
+  homeAsked?: number;
   children: ReactNode;
 };
 
@@ -142,17 +145,14 @@ async function pictureDrawable(board: AdventureBoardJson | null): Promise<boolea
 }
 
 /**
- * Her subject doors (owner, 2026-12-01). Two or more subjects with a board: the hallway first, then the board she
- * picks; one subject: straight to her map, as before. The server alone decides whether a door opens.
+ * Her subject doors (owner, 2026-12-01): the hallway first, then the board she picks, with the FaceTime door beside them. The server alone decides whether a door opens.
  */
-export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, loadPacket, arrivalKind, board = null, onTrip, doorClaim, sendEvent, onHallwayChange, getMouthLevel, surpriseRoom, onSurpriseChestOpened, tutorDoor = false, children }: Props) {
+export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, loadPacket, arrivalKind, board = null, onTrip, atTutor = false, doorClaim, sendEvent, onHallwayChange, getMouthLevel, surpriseRoom, onSurpriseChestOpened, onSwitchChild, homeAsked = 0, children }: Props) {
   const doors = useMemo(() => hallwayDoors(subjects), [subjects]);
   // Her one bar to the tests (REPS-01): the big door and its gems follow it, never today's goals.
   const sections = useMemo(() => barSections(doors), [doors]);
-  // One subject has no hallway, except once she walked out of a waiting screen: then her one door waits there (REL-03).
-  const [waitedOut, setWaitedOut] = useState(false);
-  const hasTutorDoor = tutorDoor;
-  const hasHallway = hasHallwayDoors(subjects, hasTutorDoor) || (waitedOut && doors.length >= 1);
+  const hallDoors = useMemo(() => [FACETIME_DOOR, ...doors], [doors]);
+  const hasHallway = hasHallwayDoors(subjects);
   const [view, setView] = useState<"hallway" | "board">(hasHallway ? "hallway" : "board");
   const [opening, setOpening] = useState<Opening | null>(null);
   const [refused, setRefused] = useState<Opening | null>(null);
@@ -164,6 +164,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
   const sendRef = useRef(sendEvent);
   sendRef.current = sendEvent;
   const current = subjects.find((door) => door.current)?.domain ?? null;
+  const companionId = companion?.companionId ?? null;
   const ownClaim = useRef<DoorClaim>(null);
   const claim = doorClaim ?? ownClaim;
   // On her way home, the board stays until the hallway is drawn behind it: never an empty screen in between.
@@ -213,23 +214,12 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
   useEffect(() => {
     if (!showHallway) return;
     shownAt.current = Date.now();
-    console.log(` 🎮 [subject-door] [hallway] [shown] child=${childId} doors=${doorKey}${hasTutorDoor ? ",tutor" : ""}`);
+    console.log(` 🎮 [subject-door] [hallway] [shown] child=${childId} doors=${doorKey},facetime`);
     sendRef.current({ action: "shown", subjects: doors.map(({ domain, ready, building, done }) => ({ domain, ready, building, ...(done ? { locked: true } : {}) })), bar: `${barLog(sections)} full=${barFull(sections)}` });
     // Shown once per visit to the hallway; a packet refresh with the same doors is the same visit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showHallway, childId]);
   useEffect(() => { if (view === "board") entryStops.current = completedStops; }, [view, landings]); // eslint-disable-line react-hooks/exhaustive-deps
-  // TUTOR-01: her tutor door is known only after the bonus answers; if it arrives before she chose any door (one subject
-  // went straight to her board), her hallway opens, as it would have with the door known from the start.
-  useEffect(() => {
-    if (!hasTutorDoor || !hasHallway || chosenCount.current > 0 || inGame) return;
-    setView((current) => {
-      if (current === "hallway") return current;
-      console.log(` 🎮 [subject-door] [hallway] [opened-for-tutor-door] child=${childId}`);
-      return "hallway";
-    });
-  }, [hasTutorDoor]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const hasHallwayRef = useRef(hasHallway);
   hasHallwayRef.current = hasHallway;
   /** The board picture on her screen right now, if a board is what she sees. */
@@ -288,6 +278,8 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
       propsRef.current.loadPacket().then((loaded) => loaded?.apply()).catch((error: unknown) => console.error(" 🎮 [subject-door] [refresh] [failed]", error));
       return;
     }
+    if (calling.current) return; // she has paid and is on her way into her call
+    setPricing(false);
     claim.current = "subject";
     chosenCount.current += 1;
     console.log(` 🎮 [subject-door] [chosen] child=${childId} domain=${domain} via=${via} order=${chosenCount.current}`);
@@ -439,11 +431,55 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     const stopsDone = Math.max(0, completedStops - entryStops.current);
     console.log(` 🎮 [subject-door] [home] child=${childId} from=${current ?? "none"} stopsDone=${stopsDone}`);
     sendRef.current({ action: "home", ...(current ? { from: current } : {}), stopsDone });
-    if (waiting) { setWaitedOut(true); console.log(` 🎮 [subject-door] [home] [from-waiting] child=${childId} doors=${doors.length}`); }
+    if (waiting) console.log(` 🎮 [subject-door] [home] [from-waiting] child=${childId} doors=${doors.length}`);
     sound.cancel();
-    if (!hasHallway && !(waiting && doors.length)) return; // no doors to go home to
+    if (!hasHallway) return; // no doors to go home to
     leaveBoard();
   }, [childId, completedStops, current, hasHallway, leaveBoard, sound, waiting, doors.length]);
+
+  const goHomeRef = useRef(goHome);
+  goHomeRef.current = goHome;
+  useEffect(() => { if (homeAsked) goHomeRef.current(); }, [homeAsked]);
+  /** One level up from her doors. Never while she is on her way through one, or while a door is answering her tap. */
+  const switchChild = useCallback(() => {
+    if (busy.current || trip.current || calling.current) return;
+    sendRef.current({ action: "switch_child" });
+    onSwitchChild?.();
+  }, [onSwitchChild]);
+
+  // The FaceTime door (owner, 2026-12-22): its price first, then the door opens onto the call page. It is no homework
+  // subject: nothing about her subjects moves, and the coins she pays are saved as call time before the door opens.
+  const [pricing, setPricing] = useState(false);
+  const calling = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const callStarted = useRef(false);
+  const tapFaceTime = useCallback(() => {
+    if (busy.current || trip.current || calling.current || claim.current === "tutor") { setPressed(null); return; }
+    latched.current = null;
+    console.log(` 🎮 [facetime-door] [tap] [price-asked] child=${childId}`);
+    setPricing(true);
+  }, [childId, claim]);
+  const leavePrice = useCallback(() => { setPricing(false); setPressed(null); }, []);
+  const startCall = useCallback(() => {
+    if (callStarted.current) return;
+    callStarted.current = true;
+    if (calling.current) clearTimeout(calling.current);
+    console.log(` 🎮 [facetime-door] [call] [opening] child=${childId} companion=${companionId ?? "default"}`);
+    window.location.assign(facetimeDoorUrl(childId, companionId, window.location.search));
+  }, [childId, companionId]);
+  const openFaceTime = useCallback((clock: { coins: number; price: number }) => {
+    sendRef.current({ action: "facetime_paid", coins: clock.coins, price: clock.price });
+    leavePrice();
+    if (prefersReducedMotion()) { startCall(); return; }
+    // The way in never waits on the drawing: paid is paid, so the call opens even if the flight does not report back.
+    calling.current = setTimeout(startCall, FACETIME_FLIGHT_LIMIT_MS);
+    setOnWay(true); setReturningFrom(null);
+    sound.open();
+    placePortal(portalRef.current, 0, 0, 1);
+    setPortal({ domain: "facetime", board: null, mode: "behind", ms: 0 });
+    setTripReady("board");
+    setOpening({ domain: "facetime", nonce: Date.now() });
+  }, [leavePrice, sound, startCall]);
+  useEffect(() => () => { if (calling.current) clearTimeout(calling.current); }, []);
 
   // Her one bar, its gems and the grand door: the server counts and decides; the hallway shows and celebrates.
   const day = surpriseRoom?.day ?? new Date().toLocaleDateString("en-CA");
@@ -452,6 +488,8 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
   /** A goal item the surprise room unlocked (reward goals, 2026-12-02): shown after her chest, until she taps it. */
   const [unlocked, setUnlocked] = useState<{ itemId: string; name: string; shown: boolean } | null>(null);
   useEffect(() => { if (surpriseRoom?.opened) setRoom((current) => (current.open ? current : { ...current, open: true })); }, [surpriseRoom?.opened]);
+  /** The face-off waiting behind her big door, and whether the door is swinging open for it. */
+  const [battle, setBattle] = useState<"waiting" | "opening" | null>(null);
   const roomRef = useRef(room);
   roomRef.current = room;
   const finaleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -505,21 +543,17 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     const timer = setTimeout(() => { console.warn(` 🎮 [subject-door] [links] [not-reported] child=${childId} links=${links}`); linksFell(false); }, links * LINK_BEAT_MS + LINKS_MARGIN_MS);
     return () => clearTimeout(timer);
   }, [linksOwed, showHallway, onWay, chains, childId, linksFell]);
-  // A tap on her locked big door: what is behind it, on the tutor's prize curtain, with a bar for each chain gone.
-  const looking = useRef(false);
-  const lookAtPrize = useCallback(() => {
-    if (looking.current || roomRef.current.open) return;
-    looking.current = true;
+  // A tap on her chained big door: it stays shut, and a card says what is behind it and what is left on each chain.
+  const [locked, setLocked] = useState<typeof chains | null>(null);
+  const lookAtLocked = useCallback(() => {
+    if (roomRef.current.open) return;
     const now = chainsRef.current.map((chain) => (linksDoneRef.current === visitRef.current ? { ...chain, left: chain.left - chain.drop, drop: 0 } : chain));
-    const meter = chainsGone(now);
-    console.log(` 🎮 [subject-door] [prize-look] [play] child=${childId} chains=${meter.gone}/${meter.total}`);
-    sendRef.current({ action: "prize_look", left: now.map((chain) => `${chain.domain}:${chain.left}`).join(",") });
-    playCurtain({ prizeName: "face-off", prizeIcon: "", road: null, mode: "reveal", quick: prizeLooked.has(childId), wrapped: false, owned: false,
-      previewVideo: [{ src: `${DOOR_PRIZE.clip}.webm`, type: "video/webm" }, { src: `${DOOR_PRIZE.clip}.mp4`, type: "video/mp4" }], poster: DOOR_PRIZE.poster,
-      filled: meter.gone, total: Math.max(1, meter.total) }, DOOR_PRIZE.loadMs)
-      .then(() => { prizeLooked.add(childId); })
-      .catch((error: unknown) => console.error(` 🎮 [subject-door] [prize-look] [failed] child=${childId}`, error))
-      .finally(() => { looking.current = false; });
+    const left = now.filter((chain) => chain.left > 0);
+    if (!left.length) return; // every link earned: the door is about to open by itself
+    const what = now.map((chain) => `${chain.domain}:${chain.left}`).join(",");
+    console.log(` 🎮 [subject-door] [big-door] [locked] child=${childId} left=${what}`);
+    sendRef.current({ action: "prize_look", left: what });
+    setLocked(left);
   }, [childId]);
 
   // The bar is full (the server says ready): after a beat for her bar to sparkle, ask once for the surprise room.
@@ -529,27 +563,36 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     return () => clearTimeout(timer);
   }, [showHallway, onWay, linksOwed, surpriseRoom?.ready, askSurprise]);
 
-  // The face-off behind the big door (companion swap): when the door's own ceremony is not on screen, the hallway takes
-  // her there, once per offer. The server alone decides whether one is offered (her full bar, or the owner opened one).
-  const faceOffChecked = useRef<string | null>(null);
+  // The face-off behind the big door (companion swap): when the door's own ceremony is not on screen, the hallway asks
+  // whether one is waiting (her full bar, or the owner opened one: the server alone decides). While one waits the big
+  // door stands there, homework or not, and she opens it with a tap.
+  const mayAsk = hallwayMayAskForFaceOff({ inHallway: showHallway && !atTutor, onWay: onWay || linksOwed, finale: room.finale, chestShown: Boolean(room.chest), goalCardShown: Boolean(unlocked) })
+    && (room.open || !surpriseRoom?.ready);
   useEffect(() => {
-    if (!hallwayMayAskForFaceOff({ inHallway: showHallway, onWay: onWay || linksOwed, finale: room.finale, chestShown: Boolean(room.chest), goalCardShown: Boolean(unlocked) }) || faceOffChecked.current === roomKey) return;
-    const timer = setTimeout(() => {
-      faceOffChecked.current = roomKey;
-      Promise.resolve().then(() => fetch(`/api/child-experience/${encodeURIComponent(childId)}/face-off`))
-        .then((response) => response.json() as Promise<FaceOffOffer>)
-        .then((offer) => {
-          const entered = (key: string) => { try { return window.sessionStorage.getItem(key) === "1"; } catch { return false; } };
-          const enter = shouldEnterFaceOff(offer, entered);
-          console.log(` 🎮 [subject-door] [face-off] [${enter ? "entering" : "not-entering"}] child=${childId} available=${Boolean(offer?.available)} reason=${offer?.reason ?? "none"}`);
-          if (!enter || !offer.offerId) return;
-          try { window.sessionStorage.setItem(enteredKey(offer.offerId), "1"); } catch (error) { console.warn(" 🎮 [subject-door] [face-off] [not-remembered]", error); }
-          window.location.assign(faceOffUrl(childId, window.location.search));
-        })
-        .catch((error: unknown) => console.warn(` 🎮 [subject-door] [face-off] [check-failed] child=${childId}`, error));
-    }, 1400);
-    return () => clearTimeout(timer);
-  }, [showHallway, onWay, linksOwed, room.finale, room.chest, unlocked, roomKey, childId]);
+    if (!mayAsk || battle) return;
+    let left = false;
+    Promise.resolve().then(() => fetch(`/api/child-experience/${encodeURIComponent(childId)}/face-off`))
+      .then((response) => response.json() as Promise<FaceOffOffer>)
+      .then((offer) => {
+        const waits = Boolean(offer?.available && offer.offerId);
+        console.log(` 🎮 [subject-door] [face-off] [${waits ? "waiting" : "none"}] child=${childId} reason=${offer?.reason ?? "none"}`);
+        if (!waits || left) return;
+        setBattle("waiting"); sendRef.current({ action: "battle_ready" });
+      })
+      .catch((error: unknown) => console.warn(` 🎮 [subject-door] [face-off] [check-failed] child=${childId}`, error));
+    return () => { left = true; };
+  }, [mayAsk, battle, childId]);
+  const battleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (battleTimer.current) clearTimeout(battleTimer.current); }, []);
+  const tapGrand = useCallback(() => {
+    if (!battle) { lookAtLocked(); return; }
+    if (!mayAsk || battleTimer.current) return;
+    console.log(` 🎮 [subject-door] [face-off] [entering] child=${childId}`);
+    setBattle("opening");
+    battleTimer.current = setTimeout(() => window.location.assign(faceOffUrl(childId, window.location.search)), roomRef.current.open || prefersReducedMotion() ? 0 : FINALE_MS);
+  }, [battle, mayAsk, childId, lookAtLocked]);
+  // The 3D hallway is drawn once per visit, so a door it was drawn without (or with chains on) needs a fresh drawing.
+  const redrawn = battle !== null;
 
   // One tree for hallway, trip and board, so the doorway's view is the same element from the open door to her board.
   return (
@@ -559,9 +602,9 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
         <div className="sd-hallway" data-waiting={String(boardStays)} data-leaving={String(leaving !== null)}>
           <style>{HALLWAY_CSS}</style>
           <SubjectHallway
-            key={visit}
-            doors={doors}
-            grand={sections.length ? { gems: sections.map((section) => section.domain), full: sections.filter((section) => section.full).map((section) => section.domain), open: room.open, finale: room.finale, chains } : null}
+            key={`${visit}${redrawn ? ":battle" : ""}`}
+            doors={hallDoors}
+            grand={sections.length || battle ? { gems: sections.map((section) => section.domain), full: sections.filter((section) => section.full).map((section) => section.domain), open: room.open || (flat && battle === "opening"), finale: room.finale || (battle === "opening" && !room.open), ready: battle !== null && !room.open, chains: battle ? [] : chains } : null}
             companion={companion}
             opening={opening}
             tripReady={tripReady !== null}
@@ -569,16 +612,16 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
             portal={portalRef}
             pressed={pressed}
             refused={refused}
-            returningFrom={returningFrom}
+            returningFrom={redrawn ? null : returningFrom}
             onDoorPress={pressDoor}
-            onDoorTap={tapDoor}
+            onDoorTap={(domain) => { if (domain === "facetime") tapFaceTime(); else tapDoor(domain); }}
             onFly={() => sound.fly()}
-            onOpened={land}
+            onOpened={(domain) => { if (domain === "facetime") startCall(); else land(); }}
             onReady={hallwayReady}
             onShut={() => sound.close()}
             onSettled={settled}
             onLinksDropped={() => linksFell(!flat)}
-            onGrandTap={lookAtPrize}
+            onGrandTap={tapGrand}
             onRenderer={(drawn, fps, level) => { if (drawn === "flat") setFlat(true); sendRef.current({ action: "renderer", renderer: drawn, fps, level }); }}
             getMouthLevel={getMouthLevel}
           />
@@ -586,6 +629,11 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
       ) : null}
       {showHallway ? (
       <>
+      {!onWay && !atTutor && !room.finale && !room.chest && !unlocked?.shown && battle !== "opening" && onSwitchChild ? <WayBack label="who is playing" picture="faces" onBack={switchChild} zIndex={36} /> : null}
+      {pricing && !onWay ? <FaceTimeCard childId={childId} onPaid={openFaceTime} onClose={leavePrice}
+        onLook={(clock) => sendRef.current({ action: "facetime_look", coins: clock.coins, price: clock.price })}
+        onShort={(clock) => sendRef.current({ action: "facetime_short", coins: clock.coins, price: clock.price })} /> : null}
+      {locked && !battle && !onWay ? <BigDoorCard chains={locked} onClose={() => setLocked(null)} onPick={(domain) => { setLocked(null); tapDoor(domain); }} /> : null}
       {flat ? <TestBar childId={childId} sections={sections} away={onWay} /> : null}
       {room.chest ? (
         <div data-testid="surprise-chest" className="fixed inset-0 z-40 grid place-items-center" style={{ background: "rgba(40,20,70,.45)" }}>
@@ -616,7 +664,8 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
         // Out of reach while she leaves it, so a touch on the fading board never opens anything.
         <div key={landings} inert={onWay} style={{ display: "contents" }}>
           {children}
-          {houseButtonDrawn(subjects, inGame, waiting, hasTutorDoor) ? <HomeDoorButton onClick={goHome} /> : null}
+          {houseButtonDrawn(subjects, inGame, waiting) ? <WayBack label="back to my doors" onBack={goHome} zIndex={40} />
+            : !hasHallway && onSwitchChild && (!inGame || waiting) ? <WayBack label="who is playing" picture="faces" onBack={switchChild} zIndex={40} /> : null}
         </div>
       )}
     </BoardArrivalContext.Provider>
@@ -630,23 +679,3 @@ const HALLWAY_CSS = `
 @keyframes sd-hallway-out{to{opacity:0}}
 @keyframes sd-hallway-in{from{opacity:0}to{opacity:1}}
 `;
-
-function HomeDoorButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-label="back to my doors"
-      onClick={onClick}
-      className="subject-home-door fixed bottom-4 left-4 z-40 h-24 w-20 border-0 bg-transparent p-0"
-      style={{ filter: "drop-shadow(0 6px 10px rgba(30,10,50,.3))" }}
-    >
-      <svg viewBox="0 0 80 96" width="100%" height="100%" aria-hidden="true">
-        <path d="M8 92 V34 Q8 6 40 6 Q72 6 72 34 V92Z" fill="#c98352" />
-        <path d="M16 92 V36 Q16 14 40 14 Q64 14 64 36 V92Z" fill="#ffd77a" />
-        <path d="M20 92 V38 Q20 20 40 20 Q60 20 60 38 V92Z" fill="#ff7a59" />
-        <circle cx="52" cy="60" r="4" fill="#ffd34d" />
-        <path d="M30 44 L40 34 L50 44 V56 H30Z" fill="#fff" opacity=".9" />
-      </svg>
-    </button>
-  );
-}

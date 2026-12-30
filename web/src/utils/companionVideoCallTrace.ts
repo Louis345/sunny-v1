@@ -6,6 +6,7 @@ export type CompanionVideoCallTraceEventName =
   | "call_greeting_audio_ended"
   | "call_greeting_skipped"
   | "speech_listen_start"
+  | "call_hearing_changed"
   | "speech_result"
   | "speech_error"
   | "echo_suppressed"

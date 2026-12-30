@@ -32,13 +32,10 @@ function getActiveLearningGame(
   return "";
 }
 
-export function shouldSuppressTranscriptDuringActiveLearningGame(input: {
-  transcript: string;
-  currentActivityState: CurrentActivityState;
-  currentCanvasState: SessionCanvasState;
-}): boolean {
+/** The game that is listening for her voice right now, or "" when none is or it has finished. */
+export function gameListeningForHerVoice(input: { currentActivityState: CurrentActivityState; currentCanvasState: SessionCanvasState }): string {
   const activeGame = getActiveLearningGame(input.currentActivityState, input.currentCanvasState);
-  if (!activeGame) return false;
+  if (!activeGame) return "";
 
   const phase = String(
     input.currentActivityState?.phase ??
@@ -46,7 +43,16 @@ export function shouldSuppressTranscriptDuringActiveLearningGame(input: {
       input.currentActivityState?.progress ??
       "",
   ).toLowerCase();
-  if (phase.includes("complete") || phase.includes("done")) return false;
+  return phase.includes("complete") || phase.includes("done") ? "" : activeGame;
+}
+
+export function shouldSuppressTranscriptDuringActiveLearningGame(input: {
+  transcript: string;
+  currentActivityState: CurrentActivityState;
+  currentCanvasState: SessionCanvasState;
+}): boolean {
+  const activeGame = gameListeningForHerVoice(input);
+  if (!activeGame) return false;
 
   // The game owns the mic until she names her companion (owner 2026-11-24: the name is the only switch; no keywords).
   if (/\b(matilda|elli|ellie|sunny|charlotte)\b/i.test(input.transcript)) return false;

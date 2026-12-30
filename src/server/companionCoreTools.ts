@@ -21,6 +21,7 @@ import { getShowroomCompanionActTools, getShowroomCompanionActivityTools, getSho
   type ShowroomTalkMode, type ShowroomVisualSnapshot } from "./companionShowroomTalk";
 import { SIDE_TALK_TOOL, keepTimeOnSideTalk, sideTalkAiTool } from "./companionSideTalk";
 import { petFacts } from "./creatureCare";
+import { companionLifeMarkdown } from "../companions/loader";
 import { childPaceFacts, itemAttemptFacts } from "./itemAttemptFacts";
 import { gamePaceFacts } from "./gamePace";
 import { companionSchoolResultLines } from "./companionWorldFacts";
@@ -70,6 +71,7 @@ export type LookUpReaders = {
   schoolwork: (place: CompanionPlace) => string;
   tutorPlan: (place: CompanionPlace) => string;
   testGoal: (place: CompanionPlace) => string;
+  yourLife: (place: CompanionPlace) => string;
 };
 
 /** What she told any companion on any surface: chart facts (current or replaced) and her own words from every companion. */
@@ -95,7 +97,7 @@ function readCycle(place: CompanionPlace) {
 
 export const DEFAULT_LOOK_UP_READERS: LookUpReaders = {
   herWords: readHerWords,
-  pets: place => petFacts(place.childId, { rootDir: place.rootDir }),
+  pets: place => petFacts(place.childId, { rootDir: place.rootDir, farm: true }),
   // Part 6: what each turn no longer carries lives here: today's play, school results, and in a game her pace.
   schoolwork: place => {
     const game = place.activityOnScreen ? (() => {
@@ -111,6 +113,7 @@ export const DEFAULT_LOOK_UP_READERS: LookUpReaders = {
     return [cycle ? describeLiveBoardForCompanion(cycle, place.screenReport) : "", cycle ? describeTutorPlanForCompanion(cycle, place.activityOnScreen ? place.nodeId : undefined) : "",
       todaysPlanSectionForChild(place.childId, { rootDir: place.rootDir })].filter(Boolean).join("\n\n");
   },
+  yourLife: place => companionLifeMarkdown(place.companionId),
   testGoal: place => {
     const { chart, cycle } = readCycle(place);
     const goal = cycle?.domain === "spelling" ? companionSpellingTestObjective({ cycle, homework: chart.homework, history: chart.learningHistory })
@@ -130,6 +133,7 @@ export function lookUpForCompanion(place: CompanionPlace, input: unknown, reader
       : what === "schoolwork" ? read.schoolwork(place)
       : what === "tutor_plan" ? read.tutorPlan(place)
       : what === "test_goal" ? read.testGoal(place)
+      : what === "your_life" ? read.yourLife(place)
       : (() => { throw new Error(`unknown_what:${what}`); })();
     const found = (text ?? "").trim();
     console.log(` 🎮 [companion] [lookUp] [${found ? "ok" : "empty"}] child=${place.childId} what=${what} surface=${place.surface}`);
@@ -174,13 +178,14 @@ function noteAboutHer(place: CompanionPlace, note: z.infer<typeof noteInputSchem
 function noteSunnyProblem(place: CompanionPlace, note: z.infer<typeof noteInputSchema>): NoteResult {
   const herWords = clip(note.herWords, 600);
   const evidenceText = clip(note.text, 600);
+  const tutor = place.screenReport?.tutor, behindTheDoor = tutor && tutor.stage !== "door" ? tutor : null;
   const result = recordProductIssue({
-    childId: place.childId, activityId: place.activityOnScreen && place.activityId ? place.activityId : "unknown_activity",
+    childId: place.childId, activityId: place.activityOnScreen && place.activityId ? place.activityId : behindTheDoor ? `tutor_${behindTheDoor.stage}` : "unknown_activity",
     issueType: "bug_report", severity: note.severity ?? "medium", childUtterance: herWords || evidenceText, evidenceText,
     // The companion's own report: not graded, so it carries no claimed certainty.
     confidence: 0.5, source: herWords ? "child_utterance" : "observed_behavior",
     ...(place.sessionId && { sessionId: place.sessionId }), ...(place.activityOnScreen && place.nodeId && { nodeId: place.nodeId }),
-    ...(place.turnState && { turnState: place.turnState }), activityState: place.activityState ?? null, heardBy: place.heardBy,
+    ...(place.turnState && { turnState: place.turnState }), activityState: behindTheDoor ? { tutor: behindTheDoor } : place.activityState ?? null, heardBy: place.heardBy,
   }, { skipPersistence: !place.persist, rootDir: place.rootDir });
   return { saved: result.persisted, ...(result.persisted ? {} : { reason: "preview_run" }) };
 }
@@ -267,11 +272,11 @@ export function getCompanionCoreAnthropicTools() {
 }
 
 /** The final tool list a video call or showroom turn hands the model (both call routes, first request and follow-up). */
-export function showroomCallTools(input: { mode?: ShowroomTalkMode | string; visualSnapshot?: ShowroomVisualSnapshot }) {
+export function showroomCallTools(input: { mode?: ShowroomTalkMode | string; visualSnapshot?: ShowroomVisualSnapshot; ownedRewardIds?: readonly string[] }) {
   return [
-    ...getShowroomCompanionActTools(),
+    ...getShowroomCompanionActTools(input.mode),
     ...getCompanionCoreAnthropicTools(),
-    ...getShowroomCompanionActivityTools(),
+    ...getShowroomCompanionActivityTools(input.ownedRewardIds),
     ...getShowroomSelfLookTools({ mode: input.mode as ShowroomTalkMode, visualSnapshot: input.visualSnapshot }),
   ];
 }

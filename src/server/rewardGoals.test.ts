@@ -124,6 +124,8 @@ describe("the surprise room unlocks the next goal item", () => {
     expect(log.mock.calls.flat().join("\n")).toMatch(/ 🎮 \[subject-door\] \[surprise\] \[unlocked\] child=lab-child item=outfit:sakura-kimono/);
     // A second open the same day unlocks nothing more.
     expect(openSurpriseRoom(CHILD, { rootDir })).toMatchObject({ ok: true, granted: false });
+    // Each new chest, and only a new one, checks what is left to win (2026-12-27: her chests ran dry and nobody was told).
+    expect(log.mock.calls.flat().filter(line => String(line).includes("[reward-stock] [checked]"))).toHaveLength(1);
     expect((openSurpriseRoom(CHILD, { rootDir }) as { unlocked?: unknown }).unlocked).toBeUndefined();
     expect(getChildChart(CHILD, { rootDir }).companionCare.plan.economy.unlockedItemIds).toEqual([SAKURA]);
 

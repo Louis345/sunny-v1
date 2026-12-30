@@ -50,6 +50,6 @@ describe("rubric format", () => {
   it("builds a strict schema with only judge criteria", () => {
     const schema = scoreToolSchema("conversation") as { required: string[]; additionalProperties: boolean };
     expect(schema.additionalProperties).toBe(false);
-    expect(schema.required).toEqual(["answers_what_she_said", "stops_when_told", "own_companion_not_script"]);
+    expect(schema.required).toEqual(["answers_what_she_said", "own_companion_not_script"]);
   });
 });

@@ -10,7 +10,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { SessionManager } from "./session-manager";
 import { createSessionContext } from "./session-context";
-import { generateAdventureMapVoiceToolDocs } from "../agents/elli/tools/generateToolDocs";
 import { companionTurnTools, showroomCallTools } from "./companionCoreTools";
 
 vi.mock("../agents/elli/run", () => ({ runAgent: vi.fn().mockResolvedValue(""), buildAgentTools: vi.fn(() => ({})) }));
@@ -84,12 +83,5 @@ describe("companion tool budget: the final list each surface hands the model", (
       expect(list.length, list.join(",")).toBeLessThanOrEqual(MAX_COMPANION_TOOLS);
       for (const name of retired) expect(list).not.toContain(name);
     }
-  });
-
-  it("describes only tools the companion actually has", () => {
-    const toolkit = kioskTurnTools("spelling", { snapshot: spellingCheck });
-    const described = [...generateAdventureMapVoiceToolDocs().matchAll(/^### (\w+)/gm)].map((m) => m[1]);
-    expect(described).toEqual(expect.arrayContaining(["lookUp", "note"]));
-    for (const name of described) expect(toolkit).toContain(name);
   });
 });

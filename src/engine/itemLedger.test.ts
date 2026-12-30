@@ -36,6 +36,8 @@ describe("item ledger holds today's values", () => {
       "outfit:navy-ribbon-dress": [130, "epic"], "outfit:teal-ribbon-dress": [130, "epic"], "outfit:plum-ribbon-dress": [150, "epic"],
       "outfit:rose-ribbon-dress": [150, "legendary"], "outfit:sky-ribbon-dress": [130, "epic"],
       "outfit:sunflower-ribbon-dress": [140, "epic"], "outfit:sunset-ribbon-dress": [140, "epic"],
+      "outfit:mint-ribbon-dress": [130, "common"], "outfit:lavender-ribbon-dress": [130, "common"],
+      "outfit:ruby-ribbon-dress": [140, "rare"], "outfit:snow-ribbon-dress": [140, "rare"],
       "outfit:sakura-kimono": [1500, "legendary"], "outfit:wave-kimono": [1500, "legendary"],
       "outfit:sakura-pin": [500, "epic"], "outfit:fan-clip": [500, "epic"], "outfit:fox-mask": [500, "epic"],
     });
@@ -55,11 +57,11 @@ describe("item ledger holds today's values", () => {
     expect(catalog.CHEST_RARITY_ODDS).toBe(CHEST_RARITY_ODDS);
   });
 
-  it("holds items awaiting a grown-up's try-on with their price, but never sells or drops them", () => {
-    const awaiting = LEDGER_ITEMS.filter(item => item.status === "awaiting_try_on").map(item => item.wardrobeItemId);
-    expect(awaiting).toEqual(["mint-ribbon-dress", "lavender-ribbon-dress", "ruby-ribbon-dress", "snow-ribbon-dress"]);
-    for (const id of awaiting) expect(REWARD_CATALOG.some(item => item.wardrobeItemId === id), id).toBe(false);
-    expect(ledgerItemForWardrobe("mint-ribbon-dress")?.price).toBe(130);
+  // 2026-12-27: every year-round dress sat in the epic or legendary tier, so an ordinary chest could never give one and
+  // the chests ran dry unseen. The owner caught it by asking about a game; no test asked which chest can give a dress.
+  it("puts the next dresses where an ordinary chest can give them", () => {
+    const dresses = ["mint", "lavender", "ruby", "snow"].map(name => REWARD_CATALOG.find(item => item.id === `outfit:${name}-ribbon-dress`)?.rarity);
+    expect(dresses).toEqual(["common", "common", "rare", "rare"]); // in the catalog: the family approved them the same day
   });
 
   it("charges exactly the ledger price (the price shown is the price charged)", () => {

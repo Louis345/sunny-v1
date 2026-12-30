@@ -15,10 +15,11 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { doorState, type SubjectDoor } from "../../../../src/shared/subjectDoor";
+import { doorState } from "../../../../src/shared/subjectDoor";
 import { loadCompanionVrm } from "../../utils/loadCompanionVrm";
 import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRetarget";
-import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind } from "./subjectDoorArt";
+import { PRICE_LIST } from "../../../../src/shared/itemLedger";
+import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind, type HallDoor } from "./subjectDoorArt";
 import type { BoardPortraitLook } from "../../lib/boardPortraitLook";
 import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin } from "../../lib/dressCompanion";
 import { HallwaySfx } from "./hallwaySfx";
@@ -27,7 +28,7 @@ import type { HallwayGrand } from "./SubjectHallway";
 import { DoorChainLinks } from "./doorChainLinks";
 
 export type HallwaySceneOptions = {
-  doors: SubjectDoor[];
+  doors: HallDoor[];
   companionUrl: string | null;
   reducedMotion: boolean;
   returningFrom: DoorDomain | null;
@@ -111,7 +112,7 @@ type Gem = { gg: THREE.Group; ringMat: THREE.MeshStandardMaterial; discMat: THRE
 type Grand = {
   g: THREE.Group; leaves: Array<{ hinge: THREE.Group; side: number; ang: { x: number; v: number } }>; lock: THREE.Group; shackle: THREE.Group;
   gems: Partial<Record<DoorDomain, Gem>>; leak: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; raysMat: THREE.ShaderMaterial;
-  gift: THREE.Group; lidPivot: THREE.Group; prize: THREE.Group; lockT: number; lockGone: boolean; open: boolean; wiggleT: number; giftT: number;
+  gift: THREE.Group; lidPivot: THREE.Group; prize: THREE.Group; lockT: number; lockGone: boolean; open: boolean; ajar: number; wiggleT: number; giftT: number;
 };
 type Burst = { p: THREE.Points; g: THREE.BufferGeometry; m: THREE.PointsMaterial; pos: Float32Array; vel: THREE.Vector3[]; age: number; life: number };
 
@@ -295,7 +296,7 @@ export class SubjectHallwayScene {
     this.finale = true;
     console.log(" 🎮 [subject-door] [hallway-3d] [finale] [start]");
     if (this.opts.reducedMotion) { grand.lockGone = true; grand.lock.visible = false; grand.open = true; grand.giftT = 3; this.sfx.fanfare(); return; }
-    grand.lockT = 0; this.cheer(); this.sfx.rattle();
+    grand.lockT = 0; this.cheer(); if (!grand.lockGone) this.sfx.rattle();
     this.later(0.6, () => this.sfx.whoosh());
     this.later(1.3, () => { grand.open = true; this.sfx.creak(); this.sfx.fanfare(); });
     this.later(1.6, () => { this.startConfetti(); this.burst(new V3(0, 2.6, 0.6), 0xffd23f, 120, 3.2, 1.6); this.burst(new V3(0, 2.6, 0.6), 0xff8fb8, 70, 2.6, 1.4); });
@@ -396,6 +397,13 @@ export class SubjectHallwayScene {
     const yTop = (yw: number) => H * (1 - yw / lh), px = W / lw;
     x.fillStyle = light; x.beginPath(); x.roundRect(W * 0.2, yTop(0.62), W * 0.6, 0.36 * px, 26); x.fill();
     x.strokeStyle = "rgba(255,255,255,.45)"; x.lineWidth = 8; x.stroke();
+    if (domain === "facetime" && img) {
+      // What it takes, on its plate: a coin and the price (the server charges from the same list).
+      const py = yTop(0.62) + 0.18 * px, r = 0.12 * px;
+      x.fillStyle = "#f2b51d"; x.beginPath(); x.arc(W * 0.37, py, r, 0, Math.PI * 2); x.fill();
+      x.fillStyle = "#ffd95a"; x.beginPath(); x.arc(W * 0.37, py, r * 0.72, 0, Math.PI * 2); x.fill();
+      x.fillStyle = "#fff"; x.font = `800 ${0.26 * px}px 'Arial Rounded MT Bold',system-ui,sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(String(PRICE_LIST.callMinutes5), W * 0.62, py + 0.01 * px);
+    }
     const cy = yTop(lh * 0.6), R = W * 0.42;
     if (!img) {
       x.fillStyle = light; x.beginPath(); x.roundRect(W * 0.2, cy - R * 0.8, W * 0.6, R * 1.6, 26); x.fill(); x.stroke();
@@ -411,7 +419,7 @@ export class SubjectHallwayScene {
     const t = this.tex(c); t.repeat.set(1 / lw, 1 / lh); t.offset.set(0.5, 0); return t;
   }
 
-  private buildDoor(door: SubjectDoor, x: number): void {
+  private buildDoor(door: HallDoor, x: number): void {
     const look = DOOR_LOOK[door.domain], w = look.w, h = look.h;
     const g = new THREE.Group(); g.position.set(x, 0, 0); this.scene.add(g);
     const twinkle = this.twinkleTex();
@@ -491,7 +499,7 @@ export class SubjectHallwayScene {
   /** Themed props beside each frame, on the side away from the middle, so the middle stays clear for her companion. */
   private addDoorLock(swing: THREE.Group, lw: number): void {
     const brass = std(0xffd23f, { metalness: 0.85, roughness: 0.3 });
-    const lock = new THREE.Group(); lock.position.set(lw / 2, 0.95, 0.2); swing.add(lock);
+    const lock = new THREE.Group(); lock.position.set(lw / 2, 0.42, 0.2); swing.add(lock);
     lock.add(shadowy(new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.28, 0.1, 3, 0.04), brass)));
     const shackle = shadowy(new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.028, 12, 24, Math.PI), std(0xd8dbe4, { metalness: 0.9, roughness: 0.25 })));
     shackle.position.y = 0.14; lock.add(shackle);
@@ -519,6 +527,14 @@ export class SubjectHallwayScene {
       let bx = edge + outward * 0.1 - 0.28;
       ([[0xff6b6b, 0.3, 0.07], [0x4d9de0, 0.26, 0.06], [0xffc83d, 0.33, 0.08], [0x3cc47c, 0.24, 0.06]] as const).forEach(([col, hh, ww]) => {
         const bk = shadowy(new THREE.Mesh(new RoundedBoxGeometry(ww, hh, 0.19, 2, 0.012), std(col, { roughness: 0.6 }))); bk.position.set(bx + ww / 2, 1.445 + hh / 2, 0.13); this.scene.add(bk); bx += ww + 0.012;
+      });
+    } else if (door.domain === "facetime") {
+      // Coins in the air beside it: what this door takes.
+      const gold = std(0xffcf3a, { metalness: 0.7, roughness: 0.3, emissive: 0x8a5a00, emissiveIntensity: 0.25 });
+      ([[0, 0.55, 0.16], [0.16, 1.05, 0.13], [-0.1, 1.5, 0.15]] as const).forEach(([dx, y, r], i) => {
+        const coin = new THREE.Group(); coin.position.set(edge + dx, y, 0.45); this.scene.add(coin);
+        const disc = shadowy(new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.04, 36), gold)); disc.rotation.x = Math.PI / 2; coin.add(disc);
+        this.bob(coin, 0.06, 1.4, i * 2, 0.9);
       });
     } else {
       const stool = new THREE.Group(); stool.position.set(right, 0, 0.45); this.scene.add(stool);
@@ -623,11 +639,13 @@ export class SubjectHallwayScene {
     const smile = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.016, 8, 24, Math.PI), std(0xa2475a)); smile.rotation.z = Math.PI; smile.position.set(0, -0.06, 0.135); prize.add(smile);
     const hit = new THREE.Mesh(new THREE.BoxGeometry(GW + 0.6, GH + 0.6, 0.5), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     hit.position.set(0, (GH + 0.6) / 2, 0.2); hit.userData.grand = true; g.add(hit); this.hits.push(hit);
-    this.grand = { g, leaves, lock, shackle, gems, leak, raysMat, gift, lidPivot, prize, lockT: -1, lockGone: false, open: false, wiggleT: -1, giftT: -1 };
+    this.grand = { g, leaves, lock, shackle, gems, leak, raysMat, gift, lidPivot, prize, lockT: -1, lockGone: false, open: false, ajar: 0, wiggleT: -1, giftT: -1 };
     // Her chains (doorChains.ts): a link for each right answer still needed. An open door has none.
     if (!grand.open && grand.chains?.length) {
       this.chains = new DoorChainLinks(g, grand.chains, { burst: (at, color, count, speed, life) => this.burst(at, color, count, speed, life), clink: (step) => this.sfx.clink(step), chainFall: () => { this.sfx.chainFall(); this.cheer(); } });
     }
+    // A battle waits: no lock, the doors stand ajar with the light coming through, and her tap opens them.
+    if (grand.ready && !grand.open) { this.grand.lockGone = true; lock.visible = false; this.grand.ajar = 0.32; }
     // Already opened today: the room stands open, the present open, no ceremony.
     if (grand.open) { this.grand.lockGone = true; lock.visible = false; this.grand.open = true; this.grand.giftT = 3; leaves.forEach((leaf) => { leaf.ang.x = 1.5; }); this.finale = true; }
   }
@@ -774,7 +792,8 @@ export class SubjectHallwayScene {
     if (!domain) { this.opts.onDoorPress(null); return; }
     // The grand door is locked until today's surprise: a tap rattles the lock.
     if (domain === "grand") {
-      if (this.grand && !this.grand.open) { if (!this.opts.reducedMotion) { this.grand.wiggleT = 0; this.sfx.rattle(); if (this.companion) this.companion.happy = 0.6; } this.opts.onGrandTap?.(); }
+      if (this.grand && !this.grand.open && !this.grand.lockGone) { if (!this.opts.reducedMotion) { this.grand.wiggleT = 0; this.sfx.rattle(); if (this.companion) this.companion.happy = 0.6; } }
+      this.opts.onGrandTap?.();
       return;
     }
     this.opts.onDoorTap(domain);
@@ -906,8 +925,8 @@ export class SubjectHallwayScene {
         if (q >= 1) { grand.lockGone = true; grand.lock.visible = false; }
       }
     }
-    for (const leaf of grand.leaves) { for (let r = dt, n = 0; r > 1e-6 && n < 16; r -= 1 / 60, n++) this.spring(leaf.ang, grand.open ? 1.5 : 0, Math.min(r, 1 / 60), 26, 9); leaf.hinge.rotation.y = leaf.side * leaf.ang.x; }
-    grand.raysMat.uniforms.t.value = RM ? 0 : now; grand.raysMat.uniforms.k.value = 0.35 + (grand.open ? 0.25 : 0);
+    for (const leaf of grand.leaves) { for (let r = dt, n = 0; r > 1e-6 && n < 16; r -= 1 / 60, n++) this.spring(leaf.ang, grand.open ? 1.5 : grand.ajar, Math.min(r, 1 / 60), 26, 9); leaf.hinge.rotation.y = leaf.side * leaf.ang.x; }
+    grand.raysMat.uniforms.t.value = RM ? 0 : now; grand.raysMat.uniforms.k.value = 0.35 + (grand.open || grand.ajar ? 0.25 : 0);
     if (grand.giftT >= 0) {
       grand.giftT += dt; const t = grand.giftT;
       grand.gift.rotation.z = t < 1.0 && !RM ? Math.sin(t * 24) * 0.06 * (1 - t) : 0;

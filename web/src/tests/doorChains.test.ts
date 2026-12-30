@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { chainLayout, chainsGone, doorChains, forgetDoorChains, rememberDoorChains } from "../components/SubjectDoors/doorChains";
+import { chainLayout, doorChains, forgetDoorChains, rememberDoorChains } from "../components/SubjectDoors/doorChains";
 import type { BarSection } from "../../../src/shared/subjectDoor";
 
 // The big door's chains (owner, 2030-04-05): one link is one of her own right answers still needed in a subject, ten
@@ -51,9 +51,5 @@ describe("her door's chains", () => {
   it("one child's door is not another's", () => {
     rememberDoorChains(CHILD, [section("math", 6, 20)]);
     expect(doorChains("other-child", [section("math", 13, 20)])[0].drop).toBe(0);
-  });
-
-  it("counts whole chains gone, for the prize curtain's meter", () => {
-    expect(chainsGone([{ domain: "math", need: 20, left: 9, drop: 0 }, { domain: "spelling", need: 30, left: 30, drop: 0 }])).toEqual({ gone: 1, total: 5 });
   });
 });

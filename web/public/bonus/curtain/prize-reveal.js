@@ -6,6 +6,7 @@
 // mode: "reveal" (the bars she has lit) | "progress" (bar `filled` lights now) | "unlock" (the win: big finale)
 //   | "cheer" (she passed a test that wins no new prize: every bar lit and a small party, no lock opening).
 // owned: true = she already has this prize: its lock is drawn open from the start and nothing new is promised.
+// part: 0 to 1 = how full her next star already is (right answers she gave before): it fills with gold from the bottom.
 // quick: true = the stage appears at once, curtains already open (the big show plays once per prize; TUTOR-02).
 // wrapped: true = the prize is wrapped up with a sleeping moon (her meter is full, her test opens on a later day).
 // The win is only ever "unlock", and it is never quick or wrapped.
@@ -13,6 +14,11 @@
 // prize, and her marker at `at` ("stars" = her next star | "moon" | "challenge" | "prize"), gliding there from `from`.
 // The button shows where it goes: a star (to work), the challenge, a house (home: true, or the moon), or Play on the win.
 // Without a road the meter is the bars and a lock. prizeIcon: the prize's picture on the road.
+// spots: { right, of } = her next star as spots, one a right answer (contract 91), under the road. needsLesson: only a lesson lights it.
+// next: "tomorrow" | "rest" | "making" | "lesson" | "check" | "more" = the end of a round: the golden screen shows her result
+//   instead of the prize: round { right, asked } as marks, the right ones flying into her spots (before -> spots), then her door as it is now.
+// won: true = that round won today's star: it stays gold on her door, and her marker rests on it.
+// Until the prize is hers a padlock hangs on its picture, so it never looks like something to play now.
 // The same ceremony works for any prize (game, outfit, pet) by swapping the data. Pictures and motion only:
 // the prize name is used for screen readers, never drawn. No white flashes: every light is a warm, slow glow.
 
@@ -25,6 +31,7 @@ const DEFAULT_SOUNDS = {
   finale: new URL("sfx/finale.mp3", HERE).href,
 };
 const GAIN = { drumroll: 0.8, curtain: 0.9, fanfare: 0.85, chime: 1.6, finale: 0.9 };
+const NEXT = ["tomorrow", "rest", "making", "lesson", "check", "more"];
 const MODES = ["reveal", "progress", "unlock", "cheer"];
 const log = (action, result = "") => console.log(` 🎮 [prize-reveal] [${action}] ${result}`);
 
@@ -34,6 +41,19 @@ const CSS = `
 .pr-root * { box-sizing: border-box; }
 .pr-back { position: absolute; inset: 0; background:
   radial-gradient(ellipse 60% 55% at 50% 42%, #3a1430 0%, #1c0918 45%, #07030a 100%); }
+.pr-has-spots .pr-screen { width: min(60vw, calc(40vh * 16 / 9)); }
+.pr-has-spots .pr-lights { bottom: 4vh; }
+.pr-spots { display: flex; align-items: center; justify-content: center; gap: 1.2vh; }
+.pr-spots i { position: relative; width: 4.6vh; height: 4.6vh; border-radius: 50%; overflow: hidden; background: #2a1a2a; box-shadow: 0 0 0 .4vh #fff1c4; }
+.pr-spots i b { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(#dcff8a, #8fdc1e); transition: height .25s ease-out; }
+.pr-spots .pr-goal, .pr-spots img { width: 7.5vh; height: 7.5vh; margin-left: .8vh; } .pr-spots .pr-goal .star { fill: #2a1a2a; stroke: #fff1c4; stroke-width: 1; stroke-linejoin: round; transition: fill .3s; } .pr-spots .pr-goal.lit .star { fill: #ffd04a; }
+.pr-result { position: relative; width: 100%; height: 100%; border-radius: 1.4vh; background: radial-gradient(circle at 40% 40%, #43245f, #1c0d2c); display: flex; align-items: center; justify-content: space-evenly; }
+.pr-result .pr-did { display: flex; flex-direction: column; align-items: center; gap: 3.6vh; } .pr-result .pr-did:empty { display: none; }
+.pr-paper { display: grid; grid-template-columns: repeat(5, 4.2vh); gap: 1.1vh 2vh; padding: 2vh 3vh 1.6vh 4.6vh; rotate: -2deg; border-radius: .6vh; box-shadow: 0 .6vh 1.4vh #0008;
+  background: linear-gradient(90deg, #0000 3vh, #f2a7a7 3vh calc(3vh + 2px), #0000 calc(3vh + 2px)), repeating-linear-gradient(#fffdf4 0 5.1vh, #c9d8ea 5.1vh calc(5.1vh + 2px)); }
+.pr-paper svg, .pr-fly svg { display: block; width: 4.2vh; height: 4.2vh; }
+.pr-screen > .pr-lock { position: absolute; right: 2.4vh; bottom: 2.4vh; margin: 0; filter: drop-shadow(0 .3vh .8vh #000c); } .pr-screen > .pr-lock .body { fill: #ffbf3a; stroke: #fff1c4; }
+.pr-next { height: 64%; opacity: 0; } .pr-next svg { height: 100%; display: block; }
 .pr-floor { position: absolute; left: 0; right: 0; bottom: 0; height: 17vh; background:
   linear-gradient(#2a140c, #4a2414 30%, #1b0b06); box-shadow: 0 -2px 0 #c9922f, 0 -6px 18px #0008; }
 .pr-floor::after { content: ""; position: absolute; inset: 0; background:
@@ -66,6 +86,8 @@ const CSS = `
 .pr-bar .star { fill: #4a3446; transition: fill .3s; }
 .pr-bar.lit { background: linear-gradient(#ffe9a3, #ffbf3a 55%, #e08a12); box-shadow: inset 0 -.4vh .6vh #b8650a, 0 0 0 .35vh #fff1c4, 0 0 2.4vh .4vh #ffc24a99; }
 .pr-bar.lit .star { fill: #fffbe9; }
+.pr-bar .pr-part { position: absolute; clip-path: inset(100% 0 0 0); transition: clip-path 1.2s ease-out; } .pr-bar .pr-part .star, .pr-road .pr-bar .pr-part .star { fill: #ffd04a; stroke: none; }
+.pr-bar.lit .pr-part { display: none; }
 .pr-ring { position: absolute; inset: -2.5vh; border-radius: 50%; opacity: 0; pointer-events: none;
   background: radial-gradient(closest-side, #ffe08a00 55%, #ffd76acc 70%, #ffd76a00); }
 .pr-lock { width: clamp(44px, 8.5vh, 84px); height: clamp(44px, 8.5vh, 84px); margin-left: .6vh; }
@@ -101,6 +123,7 @@ const CSS = `
 .pr-go.play { width: clamp(110px, 23vh, 210px); height: clamp(110px, 23vh, 210px); top: 32vh; background: #35d07f; box-shadow: 0 0 0 .8vh #fff, 0 0 5vh 1.5vh #35d07f88; }
 .pr-go.home svg, .pr-go.star svg, .pr-go.challenge svg { margin-left: 0; width: 58%; height: 58%; }
 .pr-go.star .star, .pr-go.challenge .ink { fill: #fffbe9; stroke: #b8650a; stroke-width: 1; stroke-linejoin: round; } .pr-go.challenge .tick { stroke: #b8650a; fill: none; stroke-width: 2; }
+.pr-door-art .star { fill: #ffd04a; stroke: #fffbe9; stroke-width: 1; } .pr-door-art .ink { fill: #ffe9a3; } .pr-door-art.lit .ink { fill: #fff; } .pr-door-art .tick { stroke: #ff5fb8; fill: none; stroke-width: 2; }
 .pr-curtains { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
 .pr-curtain { position: absolute; top: 0; bottom: 0; width: 51%; will-change: transform; backface-visibility: hidden;
   background:
@@ -164,6 +187,19 @@ const HOME = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 24 L24 8 L
 const MOON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="ink" d="M14 2.5A9.8 9.8 0 1 0 21 16.5 8 8 0 1 1 14 2.5Z"/></svg>`;
 const LIST = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect class="ink" x="4" y="1.5" width="16" height="21" rx="2"/>${[6, 12, 18].map((y) => `<path class="tick" d="M8 ${y}l2.2 2 4.6-4.4"/>`).join("")}</svg>`;
 const KID = `<svg viewBox="0 0 44 60" aria-hidden="true"><path d="M8 36h28L22 58z" fill="#7dffb0"/><circle cx="22" cy="21" r="20" fill="#7dffb0"/><circle cx="15" cy="18" r="3" fill="#123"/><circle cx="29" cy="18" r="3" fill="#123"/><path d="M13 26q9 9 18 0" stroke="#123" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`;
+/** The right ones first, then the ones that were not: marked like schoolwork, a green tick or a small calm grey cross. */
+const MARK = (right) => right ? `<svg data-mark="right" viewBox="0 0 24 24"><path d="M4 13l5.500 6L20 5" fill="none" stroke="#2f9e44" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>` : `<svg data-mark="missed" viewBox="0 0 24 24"><path d="M8 8l8 8M16 8l-8 8" fill="none" stroke="#a3a9b3" stroke-width="2.400" stroke-linecap="round"/></svg>`;
+const WAITING = new URL("hourglass.svg", HERE).href, INVITE = (spelling) => new URL(spelling ? "door-spelling.svg" : "door-math.svg", HERE).href;
+const spotRow = (spots, needsLesson) => `<div class="pr-spots">${spots ? `${Array.from({ length: spots.of }, (_, i) => `<i data-spot="${i}"><b></b></i>`).join("")}${STAR.replace("<svg", '<svg class="pr-goal"')}` : needsLesson ? `${PAGE}${STAR.replace("<svg", '<svg class="pr-goal"')}` : ""}</div>`;
+/** A lesson page, still. */
+const PAGE = `<svg class="pr-goal" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="1.500" width="16" height="21" rx="2" fill="#fffdf4" stroke="#5ec8f2"/><path d="M7.500 7h9" stroke="#5ec8f2" stroke-width="3" stroke-linecap="round"/><path d="M7.500 14h9M7.500 17h9M7.500 20h5" stroke="#7b9cc4" stroke-width="1.500" stroke-linecap="round"/></svg>`;
+/** Her door as she will find it: a pencil or a ruler (or what is behind it), an hourglass while her lesson is made, or asleep under the moon (beside the star she won today). A picture, not a button: it never glows. */
+function doorNow(next, spelling, won) {
+  const lit = next === "more" || next === "lesson" || next === "check", making = next === "making", [frame, door] = making ? ["#6d7683", "#a9b1bb"] : !lit ? ["#3a3352", "#554c74"] : spelling ? ["#b83f2a", "#ff7a59"] : ["#5a3399", "#7b4fd6"];
+  const on = (art, x, y, size) => art.replace("<svg", `<svg x="${x}" y="${y}" width="${size}" height="${size}"`);
+  const art = making ? `<image href="${WAITING}" x="19" y="42" width="62" height="62"/>` : next === "lesson" ? on(PAGE, 22, 44, 56) : next === "check" ? on(LIST, 24, 46, 52) : lit ? `<image href="${INVITE(spelling)}" x="19" y="42" width="62" height="62"/>` : won ? `<g data-won-star="">${on(STAR, 25, 26, 50)}</g>${on(MOON, 32, 80, 36)}` : on(MOON, 24, 44, 52);
+  return `<svg viewBox="0 0 100 160" data-next="${next}" aria-hidden="true"><path d="M6 158V52Q6 6 50 6 94 6 94 52V158Z" fill="${frame}"/><path d="M14 158V54Q14 14 50 14 86 14 86 54V158Z" fill="${lit ? "#ffd77a" : frame}"/><path d="M20 158V56Q20 20 50 20 80 20 80 56V158Z" fill="${door}"/><circle cx="71" cy="118" r="4.500" fill="#ffd34d"/><g class="pr-door-art ${lit ? "lit" : ""}">${art}</g></svg>`;
+}
 const PLACES = ["stars", "moon", "challenge", "prize"];
 
 export function normalize(data) {
@@ -174,8 +210,12 @@ export function normalize(data) {
   if (mode === "progress" && filled === 0) { log("data", `progress with filled=0 -> reveal`); mode = "reveal"; }
   const sources = Array.isArray(data?.previewVideo) ? data.previewVideo : data?.previewVideo ? [data.previewVideo] : [];
   const win = mode === "unlock";
+  const part = filled < total ? Math.max(0, Math.min(1, Number(data?.part) || 0)) : 0;
   const road = PLACES.includes(data?.road?.at) ? { at: data.road.at, ...(PLACES.includes(data.road.from) ? { from: data.road.from } : {}) } : null;
-  return { road, home: data?.home === true, prizeIcon: String(data?.prizeIcon || "🎁"), prizeName: String(data?.prizeName || "prize"), sources, poster: data?.poster || "", total, filled, mode, quick: data?.quick === true && !win,
+  const count = (raw) => { const of = Math.min(12, Math.round(Number(raw?.of ?? raw?.asked) || 0)); return of > 0 ? { right: Math.max(0, Math.min(of, Number(raw.right) || 0)), of } : null; };
+  const did = count(data?.round);
+  return { spots: count(data?.spots), before: count(data?.before), round: did && { right: did.right, asked: did.of }, next: NEXT.includes(data?.next) ? data.next : null, needsLesson: data?.needsLesson === true, won: data?.won === true, spelling: data?.subject === "spelling",
+    part, road, home: data?.home === true, prizeIcon: String(data?.prizeIcon || "🎁"), prizeName: String(data?.prizeName || "prize"), sources, poster: data?.poster || "", total, filled, mode, quick: data?.quick === true && !win,
     wrapped: data?.wrapped === true && !win && mode !== "cheer", owned: data?.owned === true && !win };
 }
 
@@ -218,6 +258,7 @@ export function createPrizeReveal(host = document.body, options = {}) {
   // ---- one run at a time: timers + animations are tracked so a replay cancels cleanly ----
   let run = null;
   let pending = null;
+  let gone = false; // she left while the stage was still getting ready: it must not start after that
   function teardown(reason) {
     if (!run) return;
     run.timers.forEach(clearTimeout);
@@ -242,10 +283,11 @@ export function createPrizeReveal(host = document.body, options = {}) {
     root.className = "pr-root";
     root.setAttribute("role", "dialog");
     root.setAttribute("aria-label", `${data.prizeName}: ${data.filled} of ${data.total}`);
-    const video = data.wrapped ? WRAP : data.sources.length
+    const hasSpots = Boolean(data.spots || data.needsLesson);
+    const video = data.next ? `<div class="pr-result"><div class="pr-did">${data.round ? `<div class="pr-paper">${Array.from({ length: data.round.asked }, (_, i) => MARK(i < data.round.right)).join("")}</div>` : ""}${hasSpots ? spotRow(data.spots, data.needsLesson) : ""}</div><div class="pr-next">${doorNow(data.next, data.spelling, data.won)}</div></div>` : data.wrapped ? WRAP : data.sources.length
       ? `<video muted loop playsinline preload="auto" ${data.poster ? `poster="${data.poster}"` : ""}>${data.sources.map((s) => `<source src="${typeof s === "string" ? s : s.src}"${typeof s === "object" && s.type ? ` type="${s.type}"` : ""}>`).join("")}</video>`
       : `<img src="${data.poster}" alt="">`;
-    const bars = Array.from({ length: data.total }, (_, i) => `<div class="pr-bar" data-i="${i}">${STAR}<i class="pr-ring"></i></div>`).join("");
+    const bars = Array.from({ length: data.total }, (_, i) => `<div class="pr-bar" data-i="${i}">${STAR}${i === data.filled && data.part ? STAR.replace("<svg", '<svg class="pr-part"') : ""}<i class="pr-ring"></i></div>`).join("");
     const road = data.road;
     const dash = '<i class="pr-dash"></i>';
     const meter = !road ? `<div class="pr-meter">${bars}${LOCK}</div>` : `<div class="pr-meter pr-road" data-at="${road.at}">${bars.replaceAll('<div class="pr-bar"', `${dash}<div class="pr-bar"`).slice(dash.length)}${dash}<div class="pr-stop moon">${MOON}</div>${dash}<div class="pr-stop challenge">${LIST}</div>${dash}<div class="pr-stop prize"><span></span></div><div class="pr-kid">${KID}</div></div>`;
@@ -253,19 +295,23 @@ export function createPrizeReveal(host = document.body, options = {}) {
     const goLook = road ? ` up ${goes}` : "";
     root.innerHTML = `
       <div class="pr-back"></div><div class="pr-rays"></div><div class="pr-spot"></div><div class="pr-pool"></div><div class="pr-floor"></div>
-      <div class="pr-center"><div class="pr-screen"><div class="pr-glow"></div>${video}</div>${meter}</div>
+      <div class="pr-center"><div class="pr-screen"><div class="pr-glow"></div>${video}${road && !data.next && !data.wrapped && !data.owned && data.mode !== "unlock" && data.mode !== "cheer" ? LOCK : ""}</div>${meter}${hasSpots && !data.next ? spotRow(data.spots, data.needsLesson) : ""}</div>
       <div class="pr-curtains"><div class="pr-curtain l"></div><div class="pr-curtain r"></div></div>
       ${VALANCE_SVG}
       <div class="pr-beam a"></div><div class="pr-beam b"></div>
       <div class="pr-lights">${'<i class="pr-bulb"></i>'.repeat(11)}</div>
       <canvas class="pr-confetti"></canvas>
       <button class="pr-go${goLook}" aria-label="${data.mode === "unlock" && road ? "play" : "continue"}">${{ play: GO, home: HOME, star: STAR, challenge: LIST }[goes]}</button>`;
+    root.classList.toggle("pr-has-spots", hasSpots && !data.next);
     host.appendChild(root);
     const $ = (s) => root.querySelector(s);
     const $$ = (s) => [...root.querySelectorAll(s)];
     const barEls = $$(".pr-bar");
     const preLit = road?.at === "prize" || (road?.from === "challenge" && road.at !== "stars") ? data.total : data.mode === "reveal" ? data.filled : data.filled - 1; // bars already lit before tonight's bar
     barEls.forEach((b, i) => b.classList.toggle("lit", i < preLit));
+    const fillSpots = (right) => $$(".pr-spots i b").forEach((b, i) => { b.style.height = `${Math.round(Math.max(0, Math.min(1, right - i)) * 100)}%`; });
+    const had = data.next && data.before ? data.before.right : data.spots?.right ?? 0;
+    fillSpots(had);
     if (data.owned) $(".pr-lock")?.classList.add("open"); // already hers: the lock is open before anything plays
 
     // warm the video decoder while the stage is still invisible, so its first-frame stall never lands mid-animation
@@ -279,7 +325,7 @@ export function createPrizeReveal(host = document.body, options = {}) {
       await Promise.race([playing, new Promise((r) => setTimeout(r, 1500))]);
       log("video", `warm in ${Math.round(performance.now() - t)} ms`);
     }
-    if (pending !== token) { root.remove(); return { continued: false, reason: "replaced" }; }
+    if (gone || pending !== token) { root.remove(); return { continued: false, reason: "replaced" }; }
 
     const me = { root, timers: [], anims: [], raf: 0, confettiRaf: 0, resolve: null, onKey: null, frames: [], data };
     run = me;
@@ -316,6 +362,7 @@ export function createPrizeReveal(host = document.body, options = {}) {
     const reach = (at) => PLACES.slice(1).forEach((name, i) => stops[name].classList.toggle("on", i + 1 <= PLACES.indexOf(at)));
     const spot = (at, star) => { const el = at === "stars" ? barEls[Math.min(star, data.total - 1)] : stops[at]; return el.offsetLeft + el.offsetWidth / 2; };
     let here = 0;
+    const mine = data.won && road?.at === "stars" ? data.filled - 1 : data.filled; // after a win she stands on the star she just won
     if (road) {
       stops.prize.firstElementChild.textContent = data.prizeIcon;
       const lighting = data.mode === "progress"; // tonight's star lights first, then the marker moves on
@@ -323,11 +370,12 @@ export function createPrizeReveal(host = document.body, options = {}) {
       reach(from);
       here = spot(from, lighting ? data.filled - 1 : data.filled);
       kid.style.transform = `translateX(${here}px)`;
+      kid.dataset.star = String(mine);
     }
     /** The marker glides to where she is now; the stops she has reached light as it arrives. */
     function glide(at0) {
       at(at0, () => {
-        const to = spot(road.at, data.filled);
+        const to = spot(road.at, mine);
         if (to !== here) anim(kid, [{ transform: `translateX(${here}px)` }, { transform: `translateX(${to}px)` }], { duration: reduce ? 1 : 1000, easing: "ease-in-out" });
         at(to === here || reduce ? 0 : 0.9, () => { reach(road.at); log("road", `at=${road.at} stars=${data.filled}/${data.total}`); });
       });
@@ -379,6 +427,8 @@ export function createPrizeReveal(host = document.body, options = {}) {
       anim($(".pr-glow"), [{ opacity: 0 }, { opacity: 1 }, { opacity: 0.55 }], { duration: 1800, delay: 400, easing: "ease-out" });
     });
     if (!data.quick) at(OPEN + 0.35, () => sfx("fanfare"));
+    // a clip that has its own sound is heard once the fanfare has rung; the others are silent files (owner, 2026-12-28)
+    if (v && !data.quick) at(OPEN + 1.8, () => { v.volume = 0.45; v.muted = false; });
 
     // 4. prize meter rises under the screen
     const METER = data.quick ? 0 : OPEN + 1.5;
@@ -392,7 +442,23 @@ export function createPrizeReveal(host = document.body, options = {}) {
     });
 
     // 5. tonight's bar lights (progress + unlock)
-    const LIGHT = METER + (data.quick ? 0.6 : 0.9);
+    // The end of a round: her right answers fly into the spots one by one, then the star, then what comes next.
+    const gained = data.next && data.spots ? Math.max(0, data.spots.right - had) : 0, flights = Math.ceil(gained), EACH = 0.28;
+    for (let n = 0; n < flights; n++) at(METER + 0.7 + n * EACH, () => {
+      const from = $$('[data-mark="right"]')[n], to = $$(".pr-spots i")[Math.min(data.spots.of - 1, Math.floor(had + n))], land = () => { fillSpots(Math.min(data.spots.right, had + n + 1)); sfx("chime"); };
+      if (!from || !to || reduce) { land(); return; }
+      const a = from.getBoundingClientRect(), b = to.getBoundingClientRect(), dot = document.createElement("div");
+      dot.className = "pr-fly"; dot.innerHTML = MARK(true).replace(' data-mark="right"', ""); dot.style.cssText = `position:fixed;left:${a.left}px;top:${a.top}px;width:${a.width}px;height:${a.height}px;z-index:7;pointer-events:none`; root.appendChild(dot);
+      anim(dot, [{ transform: "translate(0,0)" }, { transform: `translate(${b.left - a.left}px,${b.top - a.top}px)` }], { duration: 420, easing: "ease-in" });
+      at(0.42, () => { dot.remove(); land(); });
+    });
+    const LANDED = METER + 0.7 + flights * EACH + (flights ? 0.4 : 0);
+    if (data.next) {
+      if (data.spots && data.spots.right >= data.spots.of) at(LANDED, () => $(".pr-spots .pr-goal")?.classList.add("lit"));
+      const NEXT_AT = LANDED + (data.mode === "progress" ? 1.3 : 0.3);
+      at(NEXT_AT, () => { anim($(".pr-next"), [{ opacity: 0, transform: "scale(.5)" }, { opacity: 1, transform: "scale(1.08)", offset: 0.7 }, { opacity: 1, transform: "scale(1)" }], { duration: 600, easing: "ease-out" }); log("next", `${data.next} right=${data.round?.right ?? "-"} asked=${data.round?.asked ?? "-"} spots=${had}->${data.spots?.right ?? "-"}`); });
+    }
+    const LIGHT = data.next ? LANDED + 0.2 : METER + (data.quick ? 0.6 : 0.9);
     function lightBar(i, at0) {
       const b = barEls[i];
       at(at0, () => {
@@ -403,11 +469,14 @@ export function createPrizeReveal(host = document.body, options = {}) {
         sparkle(b);
       });
     }
+    // What she already earned toward her next star rises in it (the star's shape spans 10% to 85% of its box).
+    if (data.part) at(LIGHT, () => { $(".pr-part").style.clipPath = `inset(${(85 - 75 * data.part).toFixed(1)}% 0 0 0)`; log("part", `next star ${Math.round(data.part * 100)}% full`); });
     if (data.mode !== "reveal" && preLit < data.total) lightBar(data.filled - 1, LIGHT);
 
     // 6. unlock: lock opens, finale, confetti, rays
     let goAt = data.quick ? (data.mode === "reveal" ? 0.4 : LIGHT + 1.0) : data.mode === "reveal" ? METER + 2.2 : LIGHT + 1.4;
     if (road) { const g = data.mode === "progress" ? LIGHT + 0.7 : METER + 0.5; glide(g); if (data.mode === "progress" || road.from) goAt = Math.max(goAt, g + 1.2); }
+    if (data.next) goAt = Math.max(goAt, LANDED + (data.mode === "progress" ? 2.0 : 1.0)); // never before she has seen what comes next
     // The cheer is the same party without the lock: she passed, and no prize changes hands.
     if (data.mode === "unlock" || data.mode === "cheer") {
       const FIN = LIGHT + 0.8;
@@ -519,6 +588,6 @@ export function createPrizeReveal(host = document.body, options = {}) {
     play,
     ready: loading,
     stats: () => (run ? { all: run.stats(), curtainOpen: run.stats(3.6, 5.5) } : null),
-    destroy() { teardown("destroyed"); if (ctx) ctx.close().catch((err) => log("sound", `close failed: ${err.message}`)); },
+    destroy() { gone = true; teardown("destroyed"); if (ctx) ctx.close().catch((err) => log("sound", `close failed: ${err.message}`)); },
   };
 }

@@ -44,7 +44,7 @@ describe("her doors read the game that is drawn, not leftover game state", () =>
     const flags = subjectDoorFlags({ subjects: one, launch: null, postActivity: staleResult, finished: false, directDiscovery: false, preparationScreen: true, boardHeld: false });
     expect(flags.houseButton).toBe(true);
     drawn(one, flags);
-    expect(screen.getByRole("button", { name: "back to my doors" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "spelling door" })).toBeTruthy(); // her hallway, not a dead end
   });
 
   it("an open game launch in a finished session is not drawn, so it does not count as a game", () => {
@@ -58,8 +58,8 @@ describe("her doors read the game that is drawn, not leftover game state", () =>
     expect(flags).toEqual({ inGame: true, waiting: false, houseButton: false });
   });
 
-  it("her plain map with two subjects keeps its house button, and one subject has none, as before", () => {
+  it("her plain map with one subject or two keeps its house button: FaceTime is behind it", () => {
     expect(subjectDoorFlags({ subjects: twoDoors, launch: null, postActivity: null, finished: false, directDiscovery: false, preparationScreen: false, boardHeld: false }).houseButton).toBe(true);
-    expect(subjectDoorFlags({ subjects: [ready("spelling", true)], launch: null, postActivity: null, finished: false, directDiscovery: false, preparationScreen: false, boardHeld: false }).houseButton).toBe(false);
+    expect(subjectDoorFlags({ subjects: [ready("spelling", true)], launch: null, postActivity: null, finished: false, directDiscovery: false, preparationScreen: false, boardHeld: false }).houseButton).toBe(true);
   });
 });

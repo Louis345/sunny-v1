@@ -14,6 +14,8 @@ import { factId, type Payloads } from './spelling/schemas';
 export type CompanionAssignment = Payloads['companion.assigned'];
 /** A face-off she judged behind the big door: who faced whom, who won, and when. */
 export type FaceOffRecord = Payloads['companion.face_off'];
+/** One round of it: who got its star, and her own question when she asked one. */
+export type FaceOffRound = NonNullable<FaceOffRecord['rounds']>[number];
 /** The owner opened one face-off for her early. */
 export type FaceOffGrant = Payloads['companion.face_off_granted'];
 type RowType = 'companion.assigned' | 'companion.face_off' | 'companion.face_off_granted';

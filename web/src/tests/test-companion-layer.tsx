@@ -517,6 +517,28 @@ describe("CompanionLayer raised hand", () => {
   });
 });
 
+// 2026-12-27: mute can be asked for by voice, and only a tap brings her back, so the crossed-out picture itself is that tap.
+describe("CompanionLayer muted portrait", () => {
+  afterEach(() => cleanup());
+  it.each([true, false])("a tap on the muted picture unmutes and does nothing else (summoned=%s)", (summoned) => {
+    const calls = { onToggleMute: vi.fn(), onDismiss: vi.fn(), onSummon: vi.fn() };
+    const props = { mode: "portrait" as const, childId: "fixture", companion, toggledOff: false, summoned, muteControlKind: "companion" as const, ...calls };
+    const { container, rerender } = render(<CompanionLayer {...props} micMuted companionMuted />);
+    const portrait = () => container.querySelector('[data-testid="companion-portrait"]')!;
+    expect(portrait().getAttribute("aria-label")).toBe("Unmute companion");
+    expect(container.querySelector('[data-testid="companion-dismiss-hint"]')).toBeNull();
+    fireEvent.click(portrait());
+    expect(calls.onToggleMute).toHaveBeenCalledOnce();
+    expect(calls.onDismiss).not.toHaveBeenCalled();
+    expect(calls.onSummon).not.toHaveBeenCalled();
+    // Quiet only because a reading game rests her: the tap keeps its usual meaning.
+    rerender(<CompanionLayer {...props} micMuted companionMuted={false} />);
+    fireEvent.click(portrait());
+    expect(calls.onToggleMute).toHaveBeenCalledOnce();
+    expect(summoned ? calls.onDismiss : calls.onSummon).toHaveBeenCalledOnce();
+  });
+});
+
 describe("CompanionLayer portrait mode", () => {
   beforeEach(() => {
     vi.mocked(loadCompanionVrm).mockClear();

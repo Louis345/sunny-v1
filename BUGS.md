@@ -1,3 +1,14 @@
+## 2026-12-28 — Found while giving calls and games one list of companions (open; none fixed in that branch)
+
+Logged per Law 3; each is its own change.
+- **Chess coaches in the wrong voice.** Recorded coach lines exist for two companions; with anyone else at the table the
+  lesson speaks in the first one's voice (`COMPANION_SETS`, `web/public/games/chess/lines.js`).
+- **The films on the prize curtain show one fixed companion** or none, whoever the child has.
+- **The mystery game list follows the config file, not the chart.** `getDopamineGameSlugsForChild`
+  (`src/profiles/childrenConfig.ts`) still uses the companion a child had before a swap. It picks games, not a face.
+- **The start-up body check and the companions' talk about each other skip the call-only companion.** Both read the
+  choosable list (`companionBodyCheck.ts`, `companionWorldFacts.ts`), so a missing body file for her is not reported.
+
 ## 2026-12-21 — A ready board hid behind the "building" screen after a subject switch (fixed: `fix/ready-board-opens`)
 
 A child finished a board in one subject and opened the other subject's door. That board had been ready for hours, but the
@@ -543,3 +554,10 @@ Rename or nickname a companion; more loot and reward variety; sound-it-out recor
 
 ## 2026-12-17 — found while merging #112 into SPEED-01 (open)
 - **Game catalog rows make a spelling forecast stale.** `game.created`, `game.placed`, `game.judged` and `game.retired` are not on the not-learning-evidence list in `src/chart/spelling/projections.ts`, so one written while a spelling forecast or Planner prior is running throws `planner_stale_chart` and the result is thrown away. Decide whether game catalog rows count as learning evidence; if not, add them to the list with a lab like the board.seen one.
+
+## 2026-12-18 — found while testing DONE-01 (open)
+- **A companion lab test fails on its own fixture's test date.** `src/server/companionHumanCaught1216.lab.test.ts:189`
+  asserts the companion prompt never contains `2026-12-18`, but its fixture sets the spelling test date to `2026-12-18`
+  (`:51-52`). On that calendar day the prompt names "today" by that date and the test fails on `main` as well. Fix: pick
+  a fixture date that is not checked against the clock, or freeze the clock in the test.
+

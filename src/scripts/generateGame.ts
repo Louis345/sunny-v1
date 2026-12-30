@@ -4,8 +4,6 @@ import fs from "fs";
 import path from "path";
 import type { ChildProfile } from "../shared/childProfile";
 import { updateChildProfileGenerationModel } from "../profile/updateProfile";
-import type { ErrorSignal } from "../algorithms/types";
-import { scanChildErrorPatterns } from "../engine/error-signals/patternDetector";
 
 export const HAIKU_MODEL = "claude-haiku-4-5-20251001";
 export const SONNET_MODEL = "claude-sonnet-5";
@@ -266,7 +264,6 @@ function buildSonnetPrompt(
   childProfile?: SonnetChildProfile,
   validationFeedback?: string,
   learningTheory?: string,
-  errorSignals?: ErrorSignal[],
 ): string {
   const validationPreamble =
     validationFeedback && validationFeedback.trim().length > 0
@@ -361,12 +358,9 @@ ${referenceHtml}
 `;
 
   const diagnosticBlock =
-    learningTheory || (errorSignals?.length ?? 0) > 0
+    learningTheory
       ? `DIAGNOSTIC THEORY — use this to choose the mechanic:
-${learningTheory ?? "No written theory available."}
-
-Confirmed error signals:
-${JSON.stringify(errorSignals ?? [], null, 2)}
+${learningTheory}
 
 The mechanic is the treatment. Build interactions that directly test the theory.
 If this is a spelling game, every scored interaction must call window.fireAttemptEvent().
@@ -547,7 +541,6 @@ export async function generateQuestGameHtml(args: {
   childProfile?: SonnetChildProfile;
   validationFeedback?: string;
   learningTheory?: string;
-  errorSignals?: ErrorSignal[];
   model?: string;
 }): Promise<string> {
   const referenceHtml = loadOptionalReferenceHtml();
@@ -559,7 +552,6 @@ export async function generateQuestGameHtml(args: {
     args.childProfile,
     args.validationFeedback,
     args.learningTheory,
-    args.errorSignals,
   );
   const genResp = await args.client.messages.create({
     model: args.model ?? SONNET_MODEL,
@@ -743,7 +735,6 @@ async function main(): Promise<void> {
     homeworkType: homeworkTypeForGen,
     testDate: testDateForGen,
     learningTheory: loadLatestHomeworkTheory(childId),
-    errorSignals: scanChildErrorPatterns(childId).patterns,
   });
   console.log("✅ Step 2/4: Quest game ready");
 

@@ -21,6 +21,10 @@ comes next. She asked out loud whether to do one more, and her companion was asl
 
 Passing is unchanged: 8 of 10, with at least 3 of the 4 word problems.
 
+**Owner exception (2026-12-20):** the owner may open one waiting challenge on the day the stars fill
+(`npx tsx src/bonus/openChallengeEarly.ts <childId>`). It fits that one meter, the rule above stays for everyone else, and
+the result is recorded as `sameDay`, so it is never counted as proof that the skill lasted overnight. Day 30 and 60 still check that.
+
 ## Her companion is a proctor (owner, 2026-12-20)
 
 Tutor mode is quiet mode: strictly learning, no games, no chat. It finds out what she really knows and what holds.

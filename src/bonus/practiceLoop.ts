@@ -1,18 +1,25 @@
 import { BLIND_CHECKPOINTS, generateBlindCheck, gradeBlindAnswer, practiceDraft, type BlindCheckSkill } from "./blindCheck";
-import { bonusSkills, openLesson, prizeLocked, runCheckpoint, runId, taken, type BonusState, setLightsBar } from "./bonusPhase";
-export { BAR_RIGHT } from "./bonusPhase";
+import { bonusSkills, openLesson, prizeLocked, runCheckpoint, runId, taken, type BonusRecord, type BonusState, BAR_RIGHT, setLightsBar } from "./bonusPhase";
+export { BAR_RIGHT };
 import { REVIEW_PLACES, REVIEW_TYPES, retentionDue, reviewDue, settleReview, type ReviewRow } from "./retention";
+import { ALMOST, doorStars, METER_BARS, starSpots, type DoorStars, type Earned, type StarSpots } from "./doorStars";
+import { lessonCheckOpen } from "./classroomLesson";
+import { skillShown, waitingRound, type HarderQuestion } from "./harderRounds";
 import { checkPrompts, currentLoop, missedPrompts, notYets } from "./tutorDoor";
 
 /**
  * Practice sets and the 5-bar meter (TUTOR-02 part 1, docs/tickets/session-2026-12-19/TUTOR-02-practice-as-much-as-she-wants.md).
- * Pure: state in, state out. Code writes and grades every practice question; no AI call. A finished set lights one bar,
- * a finished tutor lesson lights one bar, and a full meter opens the mastery test on a later local day.
+ * Pure: state in, state out. Code writes and grades every practice question; no AI call. Every right answer
+ * she gives in practice fills her next bar and stays there (owner, 2026-12-23: the bars reward coming back and working); a
+ * set with 7 of 10 right lights one at once, a finished tutor lesson lights one, and a full meter opens the mastery test,
+ * which alone says whether she learned it, on a later local day.
  * Sets live in their own field (state.practice), never in cycle.finished, so practice never moves the lesson gaps.
  * After a not-yet, practice lights only 4 of the 5 bars: one waits for a finished lesson (lessonOwed). When a passed
  * skill's review is due, 3 of a set's 10 questions are on that skill (retention.ts).
  */
-export const METER_BARS = 5;
+export { METER_BARS };
+/** The math door has had one star a day from this moment (contract 85); stars lit before stay. */
+const ONE_A_DAY_FROM = "2026-12-27T23:30:00.000Z";
 export const SET_SIZE = 10;
 /** A set's question types in order: drill (slots 0-5) with the word problems (6-9) mixed in. */
 const SLOT_ORDER = [0, 1, 6, 2, 3, 7, 4, 8, 5, 9];
@@ -34,8 +41,10 @@ export type OpenSet = {
   review?: { id: string; runId: string; skill: BlindCheckSkill; at: number[] };
   /** TUTOR-05: a review visit: only the 3 review questions, opened while ordinary practice is closed. It lights no bar. */
   reviewOnly?: boolean;
+  /** Contract 94: the harder round this set asks. */
+  harder?: { idea: string; questions: HarderQuestion[] };
 };
-export type FinishedSet = { setId: string; skill: BlindCheckSkill; finishedAt: string; right: number; total: number; overall?: { right: number; total: number }; lit: boolean; last: { itemId: string; correct: boolean }; review?: { id: string; skill: BlindCheckSkill; right: number; total: number }; reviewOnly?: boolean };
+export type FinishedSet = { setId: string; skill: BlindCheckSkill; finishedAt: string; right: number; total: number; overall?: { right: number; total: number }; lit: boolean; last: { itemId: string; correct: boolean }; review?: { id: string; skill: BlindCheckSkill; right: number; total: number }; reviewOnly?: boolean; /** The idea of a harder round. */ harder?: string };
 export type PracticeState = {
   /** Sets ever started (names the next one). */
   started: number;
@@ -74,35 +83,52 @@ export function lessonOwed(state: BonusState, now?: Date): boolean {
   return !(left && now && localDay(new Date(left)) < localDay(now));
 }
 
-/** Her bars in the current loop: finished lessons plus the sets that lit a bar, 5 at most; fullAt = when the fifth one lit. */
-export function loopBars(state: BonusState, now?: Date): { filled: number; total: number; lessons: number; sets: number; fullAt: string | null } {
-  const lessons = (state.cycle?.finished ?? []).map((row) => row.finishedAt);
-  // A set saved before the 7-of-10 rule that was low no longer counts toward her test (#144: a bar means she is ready).
-  const lit = practiceOf(state).sets.filter((row) => row.lit && setLightsBar(row)).map((row) => row.finishedAt).sort();
-  const sets = lessonOwed(state, now) ? lit.slice(0, METER_BARS - 1) : lit;
-  // After a not-yet the meter is full only once the lesson is in: sets finished before it fill 4 bars at most.
-  const first = lessons.length && skillNotYets(state) > 0 ? [...lessons].sort()[0]! : null;
-  const counted = first ? [...sets.filter((at) => at <= first).slice(0, METER_BARS - 1), ...sets.filter((at) => at > first)] : sets;
-  const times = [...lessons, ...counted].sort();
-  return { filled: Math.min(METER_BARS, times.length), total: METER_BARS, lessons: lessons.length, sets: counted.length, fullAt: times[METER_BARS - 1] ?? null };
+/** A star is 7 right in practice, on her own. In a lesson she is being helped, so a right answer there counts a third, and never a whole star. */
+const alone = (right: number) => right / BAR_RIGHT;
+const helped = (row: BonusRecord) => Math.min(ALMOST, alone(row.right ?? 0) / 3);
+
+/** What she earned in this loop: each practice set, each finished lesson, and what she had right in a lesson that was put away. */
+function earned(state: BonusState): Earned[] {
+  const away = state.cycle ? state.bonuses.filter((row) => row.setAsideAt && !row.finishedAt && row.builtAt >= state.cycle!.startedAt) : [];
+  return [
+    ...practiceOf(state).sets.filter((row) => !row.reviewOnly).map((row) => ({ at: row.finishedAt, credit: setLightsBar(row) ? Number(row.lit) : alone((row.overall ?? row).right) })),
+    ...(state.cycle?.finished ?? []).map((row) => ({ at: row.finishedAt, credit: 1, lesson: true })),
+    ...away.map((row) => ({ at: row.setAsideAt!, credit: helped(row), helped: true })),
+  ];
 }
 
-const skillNotYets = (state: BonusState) => { const skills = bonusSkills(state); return skills ? notYets(state, skills.taught) : 0; };
+/** Her stars behind the math door, by the one rule every door has (doorStars.ts). */
+export function mathStars(state: BonusState, now = new Date()): DoorStars {
+  const skills = bonusSkills(state);
+  return doorStars(earned(state), now, { oneADayFrom: ONE_A_DAY_FROM, lastNeedsLesson: Boolean(skills && notYets(state, skills.taught)) && (lessonOwed(state, now) || Boolean(state.cycle?.finished.length)) });
+}
+
+/** How full her next star is drawn: what she has, and what she has right in the set or lesson that is open. Never drawn full before it is lit. */
+function nextStarPart(state: BonusState, now: Date, stars: DoorStars): number {
+  const lesson = openLesson(state), open = practiceOf(state).open;
+  if (stars.filled >= METER_BARS || stars.earned) return stars.part;
+  const waits = lessonOwed(state, now) && stars.filled === METER_BARS - 1;
+  const inSet = !waits && open && !open.reviewOnly ? alone(open.answers.filter((row) => row.correct).length) : 0;
+  return Math.round(Math.min(ALMOST, stars.part + inSet + (lesson ? helped(lesson) : 0)) * 100) / 100;
+}
 
 /**
  * Only a full meter opens the test. null = not full (or no test here: urgent focus, no skill); "tomorrow" = full today,
- * the test opens on a later local day; "open" = the test is due.
+ * the test opens on a later local day; "open" = the test is due (or the owner opened this one meter's test early).
  */
 export function testWait(state: BonusState, now: Date): "open" | "tomorrow" | null {
   if (!bonusSkills(state) || state.focus) return null;
-  const bars = loopBars(state, now);
-  if (bars.filled < METER_BARS || !bars.fullAt) return null;
-  return localDay(now) > localDay(new Date(bars.fullAt)) ? "open" : "tomorrow";
+  const { fullAt, ready } = mathStars(state, now);
+  return !fullAt ? null : ready || state.earlyTest?.fullAt === fullAt ? "open" : "tomorrow";
 }
 
-/** What her stage shows: always 5 bars; unlocked = she already owns this prize; wrapped = full, waiting for tomorrow's test (never the win). */
-export function prizeMeter(state: BonusState, now: Date, owned: boolean): { filled: number; total: number; unlocked: boolean; wrapped: boolean } {
-  return { filled: loopBars(state, now).filled, total: METER_BARS, unlocked: owned, wrapped: testWait(state, now) === "tomorrow" };
+/** needsLesson: her last star is lit by a finished lesson, so no spots are drawn for it. */
+export type PrizeMeter = { filled: number; total: number; unlocked: boolean; wrapped: boolean; part?: number; spots?: StarSpots; needsLesson?: boolean };
+/** What her stage shows: always 5 bars; unlocked = she already owns this prize; wrapped = full, waiting for tomorrow's test (never the win); part = how full her next bar is, when she has earned some of it. */
+export function prizeMeter(state: BonusState, now: Date, owned: boolean): PrizeMeter {
+  const stars = mathStars(state, now), part = nextStarPart(state, now, stars), open = !owned && !stars.earned && stars.filled < METER_BARS, needsLesson = open && stars.filled === METER_BARS - 1 && lessonOwed(state, now);
+  return { filled: stars.filled, total: METER_BARS, unlocked: owned, wrapped: testWait(state, now) === "tomorrow", ...(part ? { part } : {}),
+    ...(needsLesson ? { needsLesson } : open ? { spots: starSpots(part) } : {}) };
 }
 
 /**
@@ -117,8 +143,9 @@ export function practiceOpen(state: BonusState, now?: Date): boolean {
 
 function ordinaryPracticeOpen(state: BonusState, now?: Date): boolean {
   const skills = bonusSkills(state);
-  if (prizeLocked(state) || loopBars(state, now).filled >= METER_BARS) return false;
-  return Boolean(skills && !state.focus && !state.partial && taken(state, runCheckpoint("day0", runId(state)), skills.taught));
+  if (prizeLocked(state) || mathStars(state, now).filled >= METER_BARS) return false;
+  // The six questions after a Classroom lesson come first: practice in between would hide whether the lesson taught it.
+  return Boolean(skills && !state.focus && !state.partial && !lessonCheckOpen(state) && taken(state, runCheckpoint("day0", runId(state)), skills.taught));
 }
 
 /**
@@ -140,7 +167,7 @@ export function reviewVisit(state: BonusState, now?: Date): boolean {
 }
 
 /** Everything a practice question on this skill avoids: her checks on it, all earlier practice, and (first run) the day 0/7/14/30 pools still to come. */
-function metPrompts(state: BonusState, skill: BlindCheckSkill): Set<string> {
+export function metPrompts(state: BonusState, skill: BlindCheckSkill): Set<string> {
   const met = new Set<string>([...(practiceOf(state).prompts[skill] ?? []), ...checkPrompts(state, skill)]);
   if (runId(state) === "r1" && skill === bonusSkills(state)?.taught) {
     for (const checkpoint of BLIND_CHECKPOINTS) for (const item of generateBlindCheck({ childId: state.childId, skill, checkpoint }).items) met.add(item.prompt);
@@ -156,7 +183,8 @@ function withNextItem(state: BonusState, practice: PracticeState, open: OpenSet)
   const slot = open.slots[index]!;
   const review = isReview(open, index);
   const skill = review ? open.review!.skill : open.skill;
-  const draft = practiceDraft({ childId: state.childId, skill, tag: `${open.setId}|${index}`, slot, seen: metPrompts({ ...state, practice }, skill), never: missedPrompts(state, skill) });
+  const asked = review ? undefined : open.harder?.questions[open.items.filter((row) => !row.review).length];
+  const draft = asked ? { ...asked, transfer: "far" as const, reused: false, repeated: false } : practiceDraft({ childId: state.childId, skill, tag: `${open.setId}|${index}`, slot, seen: metPrompts({ ...state, practice }, skill), never: missedPrompts(state, skill) });
   if (draft.reused) console.warn(` 🎮 [practice] [item] [reused-fact] child=${state.childId} skill=${skill} set=${open.setId} question=${index + 1} reused_total=${practice.reused + 1}`);
   if (draft.repeated) console.error(` 🎮 [practice] [item] [repeated-missed-question] child=${state.childId} skill=${skill} set=${open.setId} question=${index + 1}`);
   const item: PracticeItem = { id: `${open.setId}:${index + 1}`, slot, prompt: draft.prompt, transfer: draft.transfer, answer: draft.answer, ...(review ? { review: true } : {}) };
@@ -188,19 +216,26 @@ export function openSet(state: BonusState, now: Date): { state: BonusState; star
     return { state: { ...state, practice: withNextItem(state, { ...practice, started: practice.started + 1 }, open) }, started: true };
   }
   const skill = bonusSkills(state)!.taught;
-  const carry = [...new Set(practice.carry)].filter((slot) => SLOT_ORDER.includes(slot));
-  const types = [...carry, ...SLOT_ORDER.filter((slot) => !carry.includes(slot))];
   const due = reviewDue(state, now);
   const review = due ? { id: `review-${due.reviews.length + 1}@${due.runId}`, runId: due.runId, skill: due.skill, at: [...REVIEW_PLACES] as number[] } : undefined;
+  const round = skillShown(state) ? waitingRound(state) : undefined, setId = `s${practice.started + 1}`;
+  if (round) {
+    const slots = Array.from({ length: round.questions.length + (review ? REVIEW_PLACES.length : 0) }, (_, i) => (review?.at.includes(i) ? REVIEW_TYPES[review.at.indexOf(i)]! : SLOT_ORDER[2]!));
+    const open: OpenSet = { setId, skill, startedAt: now.toISOString(), slots, items: [], answers: [], ...(review ? { review } : {}), harder: { idea: round.idea, questions: round.questions } };
+    const used = { ...state, harder: state.harder!.map((row) => (row === round ? { ...row, setId } : row)) };
+    return { state: { ...used, practice: withNextItem(used, { ...practice, started: practice.started + 1 }, open) }, started: true };
+  }
+  const carry = [...new Set(practice.carry)].filter((slot) => SLOT_ORDER.includes(slot));
+  const types = [...carry, ...SLOT_ORDER.filter((slot) => !carry.includes(slot))];
   const slots = review ? Array.from({ length: SET_SIZE }, (_, i) => (review.at.includes(i) ? REVIEW_TYPES[review.at.indexOf(i)]! : types.shift()!)) : types;
-  const open: OpenSet = { setId: `s${practice.started + 1}`, skill, startedAt: now.toISOString(), slots, items: [], answers: [], ...(review ? { review } : {}) };
+  const open: OpenSet = { setId, skill, startedAt: now.toISOString(), slots, items: [], answers: [], ...(review ? { review } : {}) };
   return { state: { ...state, practice: withNextItem(state, { ...practice, started: practice.started + 1, carry: [] }, open) }, started: true };
 }
 
 export type SetAnswer =
   | { ok: false; status: 400 | 409; error: string }
   | { ok: true; state: BonusState; changed: boolean; correct: boolean; finished: false; set: SetView }
-  | { ok: true; state: BonusState; changed: boolean; correct: boolean; finished: true; lit: boolean; done: FinishedSet; review?: { row: ReviewRow; skill: BlindCheckSkill; waitDays: number } };
+  | { ok: true; state: BonusState; changed: boolean; correct: boolean; finished: true; lit: boolean; /** Her star when this set began. */ part?: number; done: FinishedSet; review?: { row: ReviewRow; skill: BlindCheckSkill; waitDays: number } };
 
 /**
  * One answer, graded here. Blank is refused. The same answer sent again changes nothing and gets the same reply, so a
@@ -226,7 +261,7 @@ export function answerSet(state: BonusState, input: { setId: string; itemId: str
   const slots = [...open.slots];
   let carry = practice.carry;
   // A miss on the skill being taught comes back (never in a review's place). A review miss is not one of those.
-  if (!correct && !isReview(open, index)) {
+  if (!correct && !open.harder && !isReview(open, index)) {
     const back = slots.findIndex((_, i) => i >= index + RETURN_AFTER && !isReview(open, i));
     if (back >= 0) slots[back] = item.slot;
     carry = [...carry.filter((slot) => slot !== item.slot), item.slot].slice(-MAX_CARRY);
@@ -240,19 +275,20 @@ export function answerSet(state: BonusState, input: { setId: string; itemId: str
   const reviewed = open.review
     ? settleReview(state, { runId: open.review.runId, id: open.review.id, setId: open.setId, answers: open.review.at.map((i) => ({ prompt: open.items[i]!.prompt, response: answers[i]!.response, correct: answers[i]!.correct })) }, now)
     : null;
-  const barsBefore = loopBars(state, now).filled;
+  const barsBefore = mathStars(state, now).filled;
   const row: FinishedSet = {
     setId: open.setId, skill: open.skill, finishedAt: now.toISOString(), right: taught.filter((a) => a.correct).length, total: taught.length,
     overall: { right: answers.filter((a) => a.correct).length, total: answers.length },
     lit: true, last: { itemId: item.id, correct },
     ...(reviewed?.row ? { review: { id: reviewed.row.id, skill: open.review!.skill, right: reviewed.row.right, total: reviewed.row.total } } : {}),
     ...(open.reviewOnly ? { reviewOnly: true } : {}),
+    ...(open.harder ? { harder: open.harder.idea } : {}),
   };
   const next = (lit: boolean): BonusState => ({ ...(reviewed?.state ?? state), practice: { ...practice, carry, open: null, sets: [...practice.sets, { ...row, lit }] } });
-  // One rule for the bar (loopBars): the set lit one if it was good enough (setLightsBar) and the meter grew with it.
-  const lit = !open.reviewOnly && setLightsBar(row) && loopBars(next(true), now).filled > barsBefore;
+  // One rule for the star (doorStars.ts): the set lit one if the meter grew with it.
+  const lit = !open.reviewOnly && mathStars(next(true), now).filled > barsBefore;
   return {
-    ok: true, state: next(lit), changed: true, correct, finished: true, lit, done: { ...row, lit },
+    ok: true, state: next(lit), changed: true, correct, finished: true, lit, part: mathStars(state, now).part, done: { ...row, lit },
     ...(reviewed?.row ? { review: { row: reviewed.row, skill: open.review!.skill, waitDays: reviewed.waitDays! } } : {}),
   };
 }

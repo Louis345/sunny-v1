@@ -1,9 +1,14 @@
 /** Companion LLM turn — extracted from SessionManager.runCompanionResponse. */
 // @ts-nocheck
+import { CHILD_ARRIVED } from "./companionCallMoment";
 import { sideTalkLine } from "./companionSideTalk";
 import { companionTurnTools } from "./companionCoreTools";
 import { sideTalkKey as companionSideTalkKey } from "./companionChildFacts";
 import { noteCompanionReply } from "./urgentLearningSupport";
+import { isCompanionSpeechMuted } from "./companionItemHelp";
+import { replyHeldByStop } from "./companionVoiceMute";
+import { wakeNamesFor } from "../companions/loader";
+import { isMuteRequest } from "../shared/muteWords";
 import { randomUUID } from "node:crypto";
 import { rewriteChildNameForTts } from "./sessionTextHelpers";
 import { runAgent, type RunAgentOptions } from "../agents/elli/run";
@@ -104,7 +109,8 @@ async function runCompanionAgent(speculation: CompanionSpeculation | null, opts:
  * turn is confirmed (companionSpeculation.ts). Only when nothing else owns the turn: summoned, idle, no game voice.
  */
 export function speculateCompanionResponse(session: any, transcript: string): CompanionSpeculation | null {
-  if (session.isEnding || session.options?.sttOnly || session.suppressTranscripts) return null;
+  if (session.isEnding || session.options?.sttOnly || session.suppressTranscripts || isCompanionSpeechMuted(session.chartChildId)) return null;
+  if (isMuteRequest(transcript, session.companion ? wakeNamesFor(session.companion) : [])) return null; // the code word is never a question, so no early call is paid for
   if (session.companionPresence !== "summoned" || session.companionInteractionMode !== "conversation") return null;
   if (session.turnSM.getState() !== "IDLE") return null;
   if (session.activeGameNarrationRequestId || session.pendingGameNarrationPlayback) return null;
@@ -200,7 +206,7 @@ export function buildCompanionRequest(session: any, userMessage: string, source:
         : "";
   const boardCtx =
     typeof session.buildCurrentBoardContextForTurn === "function"
-      ? session.buildCurrentBoardContextForTurn(source === "user" ? userMessage : undefined)
+      ? session.buildCurrentBoardContextForTurn(source === "user" ? userMessage : undefined, userMessage === CHILD_ARRIVED)
       : "";
   // Her own side-conversation clock, shared with her FaceTime calls (owner 2026-11-15).
   const sideTalkKey = companionSideTalkKey(session.chartChildId ?? "", session.companion?.name ?? "");
@@ -229,6 +235,16 @@ export async function runCompanionResponseForSession(
 ): Promise<void> {
     if (session.bonusCheckOpen) { // a tutor-door check: she works on her own, so no reply starts, whoever asks (12/19)
       console.log(` 🎮 [companion] [reply] [held] reason=check_open source=${source}`);
+      return;
+    }
+    if (isCompanionSpeechMuted(session.chartChildId)) { // muted = no reply is asked for, so none is paid for (owner, 12/24)
+      console.log(` 🎮 [companion] [reply] [held] reason=muted source=${source}`);
+      session.voiceLatency?.cancelTurn?.("muted");
+      if (session.turnSM.getState() === "PROCESSING") session.turnSM.onInterrupt();
+      return;
+    }
+    if (replyHeldByStop(session, source)) {
+      console.log(` 🎮 [companion] [reply] [held] reason=child_said_stop source=${source}`);
       return;
     }
     if (source === "system" && session.tutorVisit) { // tutor mode: a proctor answers, she never speaks first (12/20)
@@ -278,6 +294,7 @@ export async function runCompanionResponseForSession(
     const startAudio = () => {
       if (audioStarted || !session.ttsBridge) return;
       audioStarted = true;
+      session.companionSpokeAt = Date.now();
       const previousText = session.conversationHistory
         .filter((m) => m.role === "assistant")
         .slice(-3)

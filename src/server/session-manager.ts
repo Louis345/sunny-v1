@@ -1,7 +1,7 @@
 import { setCompanionPaceForChild } from "./currencyAward";
 import { liveItemNode } from "./liveItemBinding";
 import { openAnswerItem, type OpenAnswerItem } from "./answerRevealGate";
-import { isOnlyStopWords } from "../shared/stopWords";
+import { isMuteRequest } from "../shared/muteWords"; import { handleSpokenMute, handleStop, staysAsleep } from "./companionVoiceMute";
 import { itemAnsweredRight } from "./itemAttemptFacts";
 import { canonicalJourneyLaunchable } from '../engine/learningCycleRepository';
 import { reactToRewardDrop } from "./bossDropAward";
@@ -61,6 +61,7 @@ import { createSpeechTools, speechScopeFor } from "./companionSpeechTools";
 import { createReplayWordTools } from "./companionReplayTool";
 import { createSubjectDoorTools } from "./companionSubjectDoorTool";
 import { companionBoardCoreTools } from "./companionCoreTools";
+import { lookAtSession } from "../engine/sessionLook";
 import { RoomTalkBuffer, saveSessionChildFacts, summarizeAndSaveRoomTalk } from "./roomTalk";
 import type { HomeworkExtractionResult } from "../agents/psychologist/psychologist";
 import { GameBridge } from "./game-bridge";
@@ -136,7 +137,7 @@ import * as gev from "./game-event-handler";
 import { runHandleToolCall } from "./tool-call-router";
 import { runSessionStart } from "./session-bootstrap";
 import { runDirectCompanionTurnForSession, runCompanionResponseForSession } from "./companion-response-runner";
-import { dropCompanionSpeculation, duplexInterim, heardCompanionText, shadowStopsTurnHeardWhileSpeaking, speculateCompanionTurn } from "./companionDuplex";
+import { dropCompanionSpeculation, duplexInterim, heardCompanionText, joinHeldThought, shadowStopsTurnHeardWhileSpeaking, speculateCompanionTurn } from "./companionDuplex";
 import type { CompanionSpeculation } from "./companionSpeculation"; import { readDuplexMode, type DuplexMode } from "../shared/duplexMode";
 import {
   hostCanvasClear,
@@ -178,7 +179,7 @@ import {
 } from "./sessionTextHelpers";
 import { buildActivityCompanionContext, companionActivityOnScreen, companionPresenceAfterSpeech, companionScreenReport, dispositionAfterReset,
   handleCompanionPresenceTranscript, routeCompanionPresenceTranscript, prepareInstructionReadRequest, recordActivityCompanionHelp,
-  resolveCompanionHelpTarget, writeCompanionHelpTarget, transitionCompanionPresence } from "./urgentLearningSupport";
+  resolveCompanionHelpTarget, writeCompanionHelpTarget, transitionCompanionPresence, type CompanionPresenceReason } from "./urgentLearningSupport";
 
 export {
   tryPushCreatorDiagPronunciation,
@@ -232,6 +233,7 @@ export class SessionManager {
   inFlightReply: string | null = null;
   /** Replies restarted by the child's speech before any of the reply was heard. */
   private preAudioRestarts = 0;
+  heldThought: { text: string; timer?: NodeJS.Timeout } | null = null; companionRest: "until_called" | "until_next_words" | null = null; childSpeechStartedAt = 0;
   readonly voiceLatency = createLoggedVoiceTurnLatency((record) => this.debugRecorder.recordEvent("latency", "turn", record));
   private currentAbort: AbortController | null = null;
   private companionResponseTurnId = 0;
@@ -838,8 +840,9 @@ export class SessionManager {
 
   public setCompanionPresence(
     state: "collapsed" | "summoned",
-    reason: "client" | "voice" | "read_instruction" = "client",
+    reason: CompanionPresenceReason = "client",
   ): void {
+    if (state === "summoned" && staysAsleep(this, reason)) return;
     if (state === "collapsed") {
       this.clearHeldCompanionEagerTranscript("presence_collapsed");
     }
@@ -857,7 +860,7 @@ export class SessionManager {
     if (state === "summoned" && math && !math.supportIds.length
       && companionActivityOnScreen({ childId: this.chartChildId, ...companionScreenReport(this.options, this.screenReport), activityNodeId: math.nodeId })) math.supportIds.push(`support:${this.sessionId}:${math.itemId}`);
     this.companionInteractionMode = next.mode;
-    this.send("companion_presence", { state, reason });
+    this.send("companion_presence", { state, reason, ...(this.companionRest === "until_called" && { resting: true }) });
     console.log(`  🎮 [companion-presence] [${state}] reason=${reason}`);
   }
 
@@ -969,8 +972,8 @@ export class SessionManager {
     console.log(screenReportLogLine(report));
   }
 
-  public buildCurrentBoardContextForTurn(childSpeech?: string): string {
-    return buildActivityCompanionContext({
+  public buildCurrentBoardContextForTurn(childSpeech?: string, arriving = false): string {
+    return buildActivityCompanionContext({ arriving,
       ...companionScreenReport(this.options, this.screenReport),
       snapshot: this.currentBoardSnapshot,
       childSpeech, speechRate: this.ttsBridge?.getSpeechRate?.(speechScopeFor(this.currentBoardSnapshot)),
@@ -1173,7 +1176,7 @@ export class SessionManager {
     let spoken = false;
     this.ttsBridge?.beginPlayback(requestId, String(metadata.itemId ?? assessment?.itemId ?? ""), Boolean(assessment), true, typeof metadata.launchToken === "string" ? metadata.launchToken : this.currentBoardSnapshot?.launchToken ?? this.spellingLaunch?.launchToken, Boolean(assessment) || metadata.narration === "test_word");
     try {
-      spoken = await gev.narrateGameStimulus({ text, metadata, childName: this.childName, ttsLabel: this.sessionTtsLabel,
+      spoken = await gev.narrateGameStimulus({ text, metadata, childId: this.chartChildId, childName: this.childName, ttsLabel: this.sessionTtsLabel,
         bridge: this.ttsBridge, assessment,
         record: (action, event) => this.debugRecorder.recordEvent("game_narration", action, { ...event, requestId }) });
     } catch (error) {
@@ -1315,6 +1318,7 @@ export class SessionManager {
     this.handleEndOfTurn(value).catch(console.error);
   }
 
+  stopReplyForMute(): void { if (this.currentAbort) this.bargeIn(); } // a reply still being written; a game's own line is left alone
   /** Stop Elli now. `child_speech` also records what the child actually heard before cutting in. */
   bargeIn(cause: "child_speech" | "system" = "system"): void {
     this.voiceLatency?.cancelTurn("barge_in");
@@ -1490,6 +1494,7 @@ export class SessionManager {
       const lines = this.roomTalk.lines();
       void saveSessionChildFacts(this.roomTalk, { childId: endChildId, companionId: this.companion.name, sessionId: this.sessionId });
       this.roomTalk = new RoomTalkBuffer();
+      void lookAtSession({ childId: endChildId, sessionId: this.sessionId, heard: lines }); // contract 84: never throws, logs its own failure
       void summarizeAndSaveRoomTalk({ childId: endChildId, sessionId: this.sessionId, lines })
         .catch((error: unknown) => console.error(" 🔴 [room-talk] [digest] [failed]", error));
     }
@@ -1614,7 +1619,7 @@ export class SessionManager {
     const handle = await connectFlux({
       onOpen: () => console.log("  ✅ Deepgram Flux connected"),
       // A bare start-of-speech sound no longer stops Elli; real words in the live transcript do (onInterim).
-      onStartOfTurn: () => {},
+      onStartOfTurn: () => { this.childSpeechStartedAt = Date.now(); },
       onEagerEndOfTurn: (transcript: string) => this.handleFluxEndOfTurn(transcript, "eager"),
       onTurnResumed: () => { this.clearHeldCompanionEagerTranscript("turn_resumed"); dropCompanionSpeculation(this, "turn_resumed"); },
       onInterim: (text) => { this.send("interim", { text }); duplexInterim(this, text); },
@@ -1649,7 +1654,7 @@ export class SessionManager {
         // Letter-by-letter spelling (spaces between single letters). Not the
         // naive /^([a-zA-Z]\s?)+$/ — that matches normal words like "I want".
         const isSpelling = /^([a-zA-Z]\s+)+[a-zA-Z]$/i.test(transcript.trim());
-        if (isSpelling) {
+        if (isSpelling || isMuteRequest(transcript, wakeNamesFor(this.companion))) { // mute waits for the end of her sentence
           return;
         }
         // Only stamp the dedup token when we actually process the eager transcript.
@@ -1806,15 +1811,18 @@ export class SessionManager {
       return;
     }
 
+    if (handleSpokenMute(this, transcript)) return; // before her name can wake her companion
+
     const activeGame = String(this.currentBoardSnapshot?.game ?? "").toLowerCase();
     const generatedMathActivity =
       activeGame === "generated-baseline" || activeGame === "generated-math";
     const speechCaptureArmed = this.currentBoardSnapshot?.speechCaptureArmed === true;
-    const checkOpen = this.bonusCheckOpen === true, proctor = this.tutorVisit === true && !checkOpen; // a tutor-door check: she works on her own (12/19); else a proctor (12/20)
+    const checkOpen = this.bonusCheckOpen === true, proctor = this.tutorVisit === true && !checkOpen, resting = this.companionRest === "until_called"; // a tutor-door check: she works on her own (12/19); else a proctor (12/20)
     const presenceRoute = routeCompanionPresenceTranscript({
       transcript, presence: this.companionPresence,
-      companionWakeNames: wakeNamesFor(this.companion), speechCaptureArmed, checkOpen, proctor,
+      companionWakeNames: wakeNamesFor(this.companion), speechCaptureArmed, checkOpen, proctor, resting,
     });
+    if (!opts?.fromReadingComplete && handleStop(this, transcript, presenceRoute.action === "dismiss")) return;
     if (this.companionPresence === "collapsed" && presenceRoute.action === "summon_and_respond") {
       this.setCompanionPresence("summoned", "voice");
     }
@@ -1826,7 +1834,7 @@ export class SessionManager {
       transcript,
       presence: this.companionPresence,
       companionWakeNames: wakeNamesFor(this.companion),
-      speechCaptureArmed, checkOpen, proctor,
+      speechCaptureArmed, checkOpen, proctor, resting,
       nodeId: this.currentBoardSnapshot?.nodeId,
       sendFinal: (text) => this.send(/^[a-z]$/i.test(text.trim()) ? "interim" : "final", { text }),
       setPresence: (state, reason) => this.setCompanionPresence(state, reason),
@@ -1837,16 +1845,8 @@ export class SessionManager {
     })) return void this.voiceLatency?.discardLatest("ignored");
 
     let state = this.turnSM.getState();
-    if (state === "IDLE") this.preAudioRestarts = 0;
-    // Her bare stop ends her companion's turn in a game too (a5811f4c did the call screen); it is never a question.
-    if (isOnlyStopWords(transcript) && (this.companionPresence === "summoned" || state === "PROCESSING" || state === "SPEAKING")) {
-      if (state === "PROCESSING" || state === "SPEAKING" || state === "CANVAS_PENDING") this.bargeIn("child_speech");
-      this.turnSM.clearPendingTranscript("child_said_stop");
-      this.debugRecorder.recordTranscript("user", transcript);
-      this.send("final", { text: transcript });
-      console.log(` 🎮 [companion] [stopped] [by-child] reason=bare_stop state=${state}`);
-      return void this.voiceLatency?.discardLatest("ignored");
-    }
+    if (state === "IDLE" && !this.heldThought) this.preAudioRestarts = 0;
+    transcript = joinHeldThought(this, transcript);
     if (
       !opts?.fromReadingComplete &&
       state === "IDLE" &&

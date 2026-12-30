@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bonusPhase, bonusSkills, PRIZE_ID, type BonusState, type CheckRecord } from "./bonusPhase";
+import { bonusPhase, bonusSkills, PRIZES, type BonusState, type CheckRecord } from "./bonusPhase";
 import { answerSet, openSet, practiceOpen } from "./practiceLoop";
 import { retentionDue, startRetention } from "./retention";
 import { checkPrompts, closeLoop, renderTutorDoorReport, tutorDoorReport, tutorMenu, withPick } from "./tutorDoor";
@@ -21,7 +21,7 @@ const check = (skill: CheckRecord["skill"], checkpoint: CheckRecord["checkpoint"
 const teaching = (): BonusState => ({
   childId: "child-a",
   skills: { taught: "rounding", control: "three-digit-subtraction", why: "w", pickedAt: at(-10).toISOString() },
-  cycle: { childId: "child-a", taughtSkill: "rounding", controlSkill: "three-digit-subtraction", plannedBonuses: 3, prizeId: PRIZE_ID, startedAt: at(-10).toISOString(), finished: [{ bonusId: "b1", finishedAt: at(-10).toISOString(), score: { right: 1, total: 4 } }] },
+  cycle: { childId: "child-a", taughtSkill: "rounding", controlSkill: "three-digit-subtraction", plannedBonuses: 3, prizeId: PRIZES[0], startedAt: at(-10).toISOString(), finished: [{ bonusId: "b1", finishedAt: at(-10).toISOString(), score: { right: 1, total: 4 } }] },
   plan: { plannedBonuses: 3, spacingDays: [0, 30, 60], why: "w", expectedScore: 5, decidedAt: at(-10).toISOString() },
   checks: [check("rounding", "day0"), check("three-digit-subtraction", "day0")],
   bonuses: [{ bonusId: "b1", builtAt: at(-10).toISOString(), startedAt: at(-10).toISOString(), finishedAt: at(-10).toISOString(), costUsd: 1 }],
@@ -30,7 +30,7 @@ const teaching = (): BonusState => ({
 const won = (extra: Partial<BonusState> = {}): BonusState => ({
   childId: "child-b", skills: null, cycle: null, plan: null, bonuses: [], run: 2,
   checks: [check("elapsed-time", "day0"), check("area-of-rectangles", "day0", 0), check("elapsed-time", "mastery-1", 10, PASS.toISOString())],
-  prizes: { [PRIZE_ID]: { grantedAt: PASS.toISOString(), ceremonyAt: PASS.toISOString() } },
+  prizes: Object.fromEntries(PRIZES.map((id) => [id, { grantedAt: PASS.toISOString(), ceremonyAt: PASS.toISOString() }])),
   retention: [startRetention({ runId: "r1", skill: "elapsed-time", control: "area-of-rectangles", passedAt: PASS.toISOString() })],
   ...extra,
 });
@@ -87,13 +87,13 @@ describe("a before and after you can trust", () => {
 describe("reviews that stop the skill from fading", () => {
   it("with her prize won and a review due, the door opens for a 3-question review and nothing else", () => {
     expect(practiceOpen(won(), at(1))).toBe(false);
-    expect(practiceOpen(won(), at(3))).toBe(true);
-    const opened = openSet(won(), at(3)).state;
+    expect(practiceOpen(won(), at(4))).toBe(true);
+    const opened = openSet(won(), at(4)).state;
     expect(opened.practice!.open).toMatchObject({ skill: "elapsed-time", slots: [0, 3, 6], review: { skill: "elapsed-time", at: [0, 1, 2] } });
     let state = opened;
     for (let i = 0; i < 3; i++) {
       const item = state.practice!.open!.items[i]!;
-      const out = answerSet(state, { setId: state.practice!.open!.setId, itemId: item.id, response: String(item.answer) }, at(3));
+      const out = answerSet(state, { setId: state.practice!.open!.setId, itemId: item.id, response: String(item.answer) }, at(4));
       if (!out.ok) throw new Error(out.error);
       state = out.state;
       expect(out.finished).toBe(i === 2);
@@ -103,10 +103,10 @@ describe("reviews that stop the skill from fading", () => {
       }
     }
     expect(state.retention![0]!.reviews).toHaveLength(1);
-    expect(state.retention![0]!.waitDays).toBe(7);
-    expect(practiceOpen(state, at(3))).toBe(false);
+    expect(state.retention![0]!.waitDays).toBe(11);
+    expect(practiceOpen(state, at(4))).toBe(false);
   });
   it("the sleeping door says when the next review is, not only the day-30 check", () => {
-    expect(bonusPhase(won(), at(1))).toEqual({ phase: "waiting", nextAt: at(3).toISOString() });
+    expect(bonusPhase(won(), at(1))).toEqual({ phase: "waiting", nextAt: at(4).toISOString() });
   });
 });

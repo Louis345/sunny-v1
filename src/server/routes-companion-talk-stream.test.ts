@@ -37,7 +37,7 @@ vi.mock("@anthropic-ai/sdk", () => ({
             for (const delta of anthropicState.textDeltas) {
               for (const cb of handlers.text ?? []) cb(delta);
             }
-            return { content: anthropicState.finalContent };
+            return { content: anthropicState.finalContent, stop_reason: anthropicState.finalContent.length ? "end_turn" : "max_tokens" };
           },
         };
       },
@@ -71,6 +71,7 @@ vi.mock("./companionTalkStream", async (importOriginal) => {
   return { ...actual, createElevenLabsPcmSpeaker: createFake };
 });
 
+import { callEffort } from "../shared/voiceEffort";
 import { setupRoutes } from "./routes";
 
 type SseFrame = { event: string; data: Record<string, unknown> };
@@ -103,6 +104,7 @@ describe("POST /api/companions/:companionId/talk/stream", () => {
     process.env.TTS_ENABLED = "true";
     delete process.env.SUNNY_COMPANION_TALK_MODEL;
     delete process.env.SUNNY_COMPANION_GAME_MODEL;
+    delete process.env.SUNNY_CALL_EFFORT;
     anthropicState.streamCalls.length = 0;
     anthropicState.createCalls.length = 0;
     anthropicState.textDeltas = ["Hi ", "friend! ", "Let's chat."];
@@ -178,6 +180,36 @@ describe("POST /api/companions/:companionId/talk/stream", () => {
     expect(speakerState.created).toHaveLength(1);
     expect(speakerState.created[0]?.sent.join("")).toContain("Hi friend!");
     expect(speakerState.created[0]?.finished).toBe(true);
+  });
+
+  // Owner, 2026-12-23: on a call the companion answered late or not at all. Why the human caught it: a child introduced
+  // someone and heard nothing. Why logs missed it: a reply with no words was logged as "completed", with no stop reason.
+  // Why the lab missed it: no test looked at the call route's effort or word limit (only the board's voice).
+  it("asks for a quick think and leaves room for words after it, first reply and follow-up", async () => {
+    anthropicState.textDeltas = [];
+    anthropicState.finalContent = [{ type: "tool_use", id: "tu_1", name: "companionAct", input: { type: "animate", payload: { animation: "wave", loop: false } } }];
+    await postStream({ childId: "ila", question: "hello!", mode: "video_call", showroomTheme: "crystal", conversationIntent: "social" });
+    for (const request of [anthropicState.streamCalls[0], anthropicState.createCalls[0]]) {
+      expect(request?.output_config).toEqual({ effort: "low" });
+      expect(request?.max_tokens).toBe(400);
+    }
+  });
+
+  it("SUNNY_CALL_EFFORT changes it without a deploy, and the fast game model is never sent a field it refuses", async () => {
+    process.env.SUNNY_CALL_EFFORT = "medium";
+    const call = { childId: "ila", question: "hello!", mode: "video_call", showroomTheme: "crystal", conversationIntent: "social" };
+    await postStream(call);
+    expect(anthropicState.streamCalls[0]?.output_config).toEqual({ effort: "medium" });
+    expect(callEffort("claude-haiku-4-5-20251001")).toEqual({});
+  });
+
+  it("logs why a reply ended, so a silent one is visible", async () => {
+    const log = vi.spyOn(console, "log");
+    anthropicState.textDeltas = [];
+    anthropicState.finalContent = [];
+    await postStream({ childId: "ila", question: "hello!", mode: "video_call", showroomTheme: "crystal", conversationIntent: "social" });
+    expect(log.mock.calls.map((call) => String(call[0])).some((line) => line.includes("[companion-talk-stream] [reply] [silent]") && line.includes("stop=max_tokens"))).toBe(true);
+    log.mockRestore();
   });
 
   it("runs the follow-up fallback and speaks its text when the stream is tool-only", async () => {

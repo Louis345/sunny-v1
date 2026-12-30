@@ -249,7 +249,7 @@ export function handleWsConnection(
         if (!session) return;
         const state = (msg as Record<string, unknown>).state;
         if (state === "collapsed" || state === "summoned") {
-          session.setCompanionPresence(state, "client");
+          session.setCompanionPresence(state, (msg as Record<string, unknown>).by === "tap" ? "tap" : "client");
         }
         break;
       }
@@ -293,7 +293,8 @@ export function handleWsConnection(
         // S10: a mute press was only in the session trace; it must be in the server log too.
         if ((msg as Record<string, unknown>).event === "companion_speech_mute") {
           console.log(` 🎮 [client-audio] [companion_speech_mute] [${(msg as Record<string, unknown>).muted ? "on" : "off"}]`);
-          setCompanionSpeechMuted(session.chartChildId, (msg as Record<string, unknown>).muted === true);
+          setCompanionSpeechMuted(session.chartChildId, (msg as Record<string, unknown>).muted === true, String((msg as Record<string, unknown>).reason ?? "mute_button"));
+          if ((msg as Record<string, unknown>).muted === true) session.stopReplyForMute?.();
         }
         if ((msg as Record<string, unknown>).event === "playback_started") notePlaybackStarted(session, (msg as Record<string, unknown>).requestId);
         session.recordDebugEvent("client_audio", "status", {

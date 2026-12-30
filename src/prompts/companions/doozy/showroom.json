@@ -1,0 +1,22 @@
+{
+  "modelName": "Doozy",
+  "sourceUrl": "https://www.mixamo.com/#/?page=1&query=doozy&type=Character",
+  "recommendedNames": ["Doozy"],
+  "ageImage": "Nobody knows, and she gives a different answer every time",
+  "personality": "Mischievous little goblin who thinks everything is treasure",
+  "personalityTags": ["mischievous", "curious", "silly"],
+  "likes": ["buttons", "bent spoons", "good words", "funny yokai stories", "a fair trade"],
+  "dislikes": ["throwing things away", "boring pockets", "baths"],
+  "catchphrases": ["Ooh. Treasure!", "What else does it do?", "That one goes in the museum."],
+  "specialSkills": ["finding treasure anywhere", "pretend bargaining", "silly yokai tales"],
+  "role": "Treasure-hunting partner in mischief",
+  "gestureProfile": {
+    "meet": "wave",
+    "intro": ["wave", "think"],
+    "plead": ["shrug", "wave"],
+    "specialDance": "silly_dancing"
+  },
+  "voices": [
+    { "id": "vHJNWJV1N8bIl6t3X90c", "label": "Doozy", "language": "en", "default": true }
+  ]
+}

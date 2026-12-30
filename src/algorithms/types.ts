@@ -41,14 +41,6 @@ export interface ErrorSignal {
   domain: string;
 }
 
-export interface SingleAttemptErrorSignal extends ErrorSignal {
-  frequency: 1;
-  consistency: 1;
-  sessionCount: 1;
-  target: string;
-  attemptedValue: string;
-}
-
 export interface AttemptLogRecord {
   word: string;
   correct: boolean;
@@ -56,27 +48,7 @@ export interface AttemptLogRecord {
   timestamp: string;
   sessionId?: string;
   attemptedValue?: string;
-  errorSignal?: ErrorSignal | SingleAttemptErrorSignal;
-}
-
-export interface PatternResult {
-  childId?: string;
-  patterns: ErrorSignal[];
-  totalRecords: number;
-  classifiedAttempts: number;
-  skippedMissingAttemptedValue: number;
-}
-
-export interface QuestThreshold {
-  unlocked: boolean;
-  reason: "pattern_ready" | "needs_more_sessions" | "needs_confirmed_pattern";
-  totalSessions: number;
-  strongestPattern?: ErrorSignal;
-}
-
-export interface DomainClassifier {
-  domain: Domain | string;
-  classify: (target: string, attempt: string) => SingleAttemptErrorSignal | null;
+  errorSignal?: ErrorSignal;
 }
 
 export interface SM2Track {

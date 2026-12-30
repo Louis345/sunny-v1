@@ -3,6 +3,7 @@ import path from "node:path";
 import { resolveChildContextDir } from "../utils/contextRoot";
 import type { LearningCycleRecordV2, LearningCycleRepositoryOptions } from "./learningCycleRepository";
 import { observationNode } from "./observationNode";
+import { auditMarksOf, markLine } from "./auditMarks";
 
 /** What can happen to a game next: one list for every game (owner, 2026-12-07). new: a game she has never seen; reuse: the same game with new content behind it; repair: one named problem fixed; enhance: one named
  * improvement; retire: off her shelf; watch: too little to tell. The Planner picks from her evidence. */
@@ -54,16 +55,19 @@ export function gameTrackRecord(cycle: LearningCycleRecordV2, opts: Pick<Learnin
   }
   const notes = new Map<string, GameNote>();
   for (const decision of cycle.decisionHistory ?? []) for (const note of decision.gameNotes ?? []) notes.set(note.nodeId, note);
+  const audited = auditMarksOf(cycle.childId);
   return cycle.nodes.filter(node => node.state === "completed").map(node => {
+    const outside = audited.get(`${cycle.homeworkId}/${node.nodeId}`);
     const answers = cycle.observations.filter(row => observationNode(cycle, row)?.nodeId === node.nodeId && typeof row.result?.correct === "boolean");
     const note = notes.get(node.nodeId);
     return { nodeId: node.nodeId, title: node.title, game: String(node.implementationType ?? node.mechanic), answers: answers.length, right: answers.filter(row => row.result.correct).length,
       firstTries: firstTriesOf(answers), answerForm: answerFormOf(node),
-      minutesToFirstAnswer: minutes.get(node.title) ?? null, ...(note ? { tutorNote: `${normalizeGameVerdict(note.verdict) ?? note.verdict}: ${note.why}` } : {}) };
+      minutesToFirstAnswer: minutes.get(node.title) ?? null, ...(note ? { tutorNote: `${normalizeGameVerdict(note.verdict) ?? note.verdict}: ${note.why}` } : {}),
+      ...(outside ? { outsideTutor: markLine(outside) } : {}) };
   });
 }
 
-export type ShelfGame = { ref: string; title: string; homeworkId: string; playedOn: string; answerForm: string; answers: number; right: number; firstTries: FirstTries; latestVerdict?: string };
+export type ShelfGame = { ref: string; title: string; homeworkId: string; playedOn: string; answerForm: string; answers: number; right: number; firstTries: FirstTries; latestVerdict?: string; /** Contract 89: her outside tutor's own mark, from later answers. */ outsideTutor?: string };
 
 /** The shared 3D games that no longer work for this child: her tutor's latest verdict on each is retire, or a parent
  * retired a stop that played it. Only her own cycles count; a later verdict of her tutor brings its own retirement back. */
@@ -85,6 +89,7 @@ export function retiredLibraryGames(cycles: LearningCycleRecordV2[], childId: st
  * come back on any stop (FREE-01, owner 2026-12-15). Code lists; the Planner chooses. A game is named
  * `<homeworkId>/<nodeId>`. */
 export function shelfFrom(cycles: LearningCycleRecordV2[], current: { childId: string; homeworkId: string; domain?: string }, parentRetired: ReadonlySet<string> = new Set()): ShelfGame[] {
+  const audited = auditMarksOf(current.childId);
   return cycles.filter(cycle => cycle.childId === current.childId && cycle.homeworkId !== current.homeworkId && (cycle.domain ?? "") === (current.domain ?? ""))
     .flatMap(cycle => {
       const notes = new Map<string, GameNote>();
@@ -95,10 +100,10 @@ export function shelfFrom(cycles: LearningCycleRecordV2[], current: { childId: s
         && normalizeGameVerdict(notes.get(node.nodeId)?.verdict) !== "retire" && !parentRetired.has(`${cycle.homeworkId}/${node.nodeId}`))
         .map(node => {
           const answers = cycle.observations.filter(row => observationNode(cycle, row)?.nodeId === node.nodeId && typeof row.result?.correct === "boolean");
-          const note = notes.get(node.nodeId);
+          const note = notes.get(node.nodeId), outside = audited.get(`${cycle.homeworkId}/${node.nodeId}`);
           return { ref: `${cycle.homeworkId}/${node.nodeId}`, title: node.title, homeworkId: cycle.homeworkId,
             playedOn: answers.map(row => row.observedAt).sort()[0]?.slice(0, 10) ?? "", answerForm: answerFormOf(node), answers: answers.length,
-            right: answers.filter(row => row.result.correct).length, firstTries: firstTriesOf(answers), ...(note ? { latestVerdict: `${normalizeGameVerdict(note.verdict) ?? note.verdict}: ${note.why}` } : {}) };
+            right: answers.filter(row => row.result.correct).length, firstTries: firstTriesOf(answers), ...(note ? { latestVerdict: `${normalizeGameVerdict(note.verdict) ?? note.verdict}: ${note.why}` } : {}), ...(outside ? { outsideTutor: markLine(outside) } : {}) };
         });
     }).sort((a, b) => b.playedOn.localeCompare(a.playedOn));
 }

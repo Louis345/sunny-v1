@@ -8,6 +8,8 @@ describe("Companion showroom static assets", () => {
     for (const companion of COMPANION_MANIFEST) {
       const relativePath = companion.vrmUrl.replace(/^\//, "");
       const diskPath = path.join(process.cwd(), "public", relativePath);
+      // A private model's license keeps it out of the repo, so CI and fresh clones do not have it.
+      if (companion.privateModel && !fs.existsSync(diskPath)) continue;
       const bytes = fs.existsSync(diskPath) ? fs.readFileSync(diskPath) : null;
       const header = bytes ? bytes.subarray(0, 32).toString("utf8") : "";
 

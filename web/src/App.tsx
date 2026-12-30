@@ -1,3 +1,4 @@
+import { answersOutLoud } from "./utils/spokenActivities";
 import { COMPANION_LOOK_SHOWN_EVENT } from "./lib/boardPortraitLook";
 import {
   useCallback,
@@ -30,6 +31,10 @@ import type { NodeConfig } from "../../src/shared/adventureTypes";
 import { buildNodeLaunchAction } from "../../src/shared/homeworkNodeRouting";
 import { RewardBreakPicker } from "./components/RewardBreakPicker";
 import { BonusLayer } from "./bonus/BonusLayer";
+import type { DoorLightNow } from "./utils/kioskScreenReport";
+import { TutorDoorsDone } from "./components/TutorDoorPicture";
+import { CompanionMutedButton } from "./components/CompanionMutedButton";
+import { CompanionRestingButton } from "./components/CompanionRestingButton";
 import type { DoorClaim } from "./components/SubjectDoors/doorTrip";
 import { ArcadeClock, rewardBreakArcadeTerms } from "./components/CallClock";
 import { CompanionLayer, type CompanionLayerProps } from "./components/CompanionLayer";
@@ -63,6 +68,8 @@ import { RewardDiagOverlay } from "./components/RewardDiagOverlay";
 import { RewardTriggerPanel } from "./components/RewardTriggerPanel";
 import { isRewardDiagEnabled, type RewardDiagEvent } from "./types/rewardDiag";
 import { WordRadar } from "./components/WordRadar";
+import { WAY_BACK_CLEAR_PX, WayBack } from "./components/WayBack";
+import { useSwitchChild } from "./hooks/useSwitchChild";
 import { FlowGameOverlay } from "./components/FlowGameOverlay";
 import { DIAG_WORD_RADAR_ITEMS } from "./fixtures/wordRadarDiagItems";
 import { getCompanionCareFromProfile } from "./utils/companionCareProfile";
@@ -104,7 +111,7 @@ import {
 } from "./utils/adventureBoardGeneratedChoices";
 import { useChildExperiencePacket } from "./hooks/useChildExperiencePacket";
 import type { ChildExperiencePacket } from "../../src/profiles/childExperiencePacket";
-import { homeworkAllLocked, SubjectDoorsGate, subjectDoorFlags, type ArrivalKind, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
+import { hasHallwayDoors, homeworkAllLocked, SubjectDoorsGate, subjectDoorFlags, type ArrivalKind, type SubjectDoorEvent } from "./components/SubjectDoors/SubjectDoorsGate";
 import { analyserLevel } from "./utils/subjectDoorEvents";
 import { useAdaptiveMathGenerationRefresh } from "./hooks/useAdaptiveMathGenerationRefresh";
 import { useFinishedBoard, watchForNextBoard } from "./hooks/useFinishedBoard";
@@ -113,7 +120,7 @@ import { LearningPreparationStatus } from "./components/LearningPreparationStatu
 import { BoardBuildingWait, waitingDoorFacts } from "./components/AdventurePreparation/BoardBuildingWait";
 import { resolvePreparationSurface, useAppAdventurePreparation, boardReadyRaiseHand, hasUnbuiltActivity } from "./components/AdventurePreparation/useAppAdventurePreparation";
 import { isPublishedStatus } from "./components/AdventurePreparation/preparationStatusAdapter";
-import { kioskScreenReport, type TutorScreen } from "./utils/kioskScreenReport";
+import { bothTutorScreens, kioskScreenReport, type TutorScreen } from "./utils/kioskScreenReport";
 import {
   CompanionCareProvider,
   useCompanionCare,
@@ -122,18 +129,14 @@ import { resolveSunnyRuntimeConfig } from "../../src/shared/runtimeConfig";
 import { BossDropReveal } from "./components/BossDropReveal";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "./components/NodeTreasureChest";
 import { ChestThenCreature } from "./components/LiveCreatureEncounter";
-import { CreatureDenOverlay, DenButton } from "./components/CreatureDenOverlay";
+import { FarmButton, PetFarmOverlay } from "./components/PetFarmOverlay";
 import { SidekickBuddy } from "./components/SidekickBuddy";
 import { newestPetCommandAt } from "./lib/petCommand";
 import { fetchCreatures, sendDenAction, startCreatureSession, type CreatureSnapshot } from "./utils/creatureApi";
 import { CREATURE_CATALOG } from "../../src/shared/capturedMonsterCatalog";
 import type { PendingCreatureEncounter } from "../../src/shared/companionCareTypes";
-import { rewardCallHeldReason } from "./utils/rewardCallOffer";
-import { boardCallTicket } from "./utils/callCompanion";
 import { pronunciationBoardCompletion } from "./utils/pronunciationBoardCompletion";
 import type { PostActivityAction } from "../../src/engine/choiceEvents";
-import { CallProgressBadge } from "./components/CallProgressBadge";
-import { RewardCallButton } from "./components/RewardCallButton";
 import {
   playAdventureBoardSfx,
   playUnlockCeremonySfx,
@@ -224,31 +227,12 @@ function CompanionEconomyControls(props: {
   companionName: string;
   tamagotchi: TamagotchiState;
   balance: number;
-  homeworkId?: string;
-  /** False while the one reward-call rule holds the call; the saved ticket waits. */
-  callOffered: boolean;
-  /** On the next-board screen only the call button shows (owner, 2026-11-08: call Elli while it builds). */
-  callOnly?: boolean;
-  boardPublishedAt?: string | null;
-  /** The ticket the server returned with this board's last completion (the saved list may predate it). */
-  serverTicket?: { homeworkId: string; earnedAt: string; bonusUrl?: string };
-  onOpenVideoCall: (ticket: { homeworkId: string; earnedAt: string; bonusUrl?: string }) => void;
 }) {
   const companionCare = useCompanionCare();
   const [shopOpen, setShopOpen] = useState(false);
-  // Offered only for the board she just finished; it does not carry over (owner, 2026-11-08).
-  const earnedTicket = boardCallTicket(companionCare.care?.economy.videoCallTickets, props.serverTicket, props.homeworkId, props.boardPublishedAt);
   if (!props.visible) return null;
   return (
     <>
-      {earnedTicket && props.callOffered ? (
-        <RewardCallButton
-          key={props.callOnly ? "next-board" : "board"}
-          companionName={props.companionName}
-          onCall={() => props.onOpenVideoCall(earnedTicket)}
-        />
-      ) : null}
-      {props.callOnly ? null : <>
       {SHOW_CARE_STRIP ? (
       <TamagotchiStrip
         tamagotchi={props.tamagotchi}
@@ -268,7 +252,6 @@ function CompanionEconomyControls(props: {
         isPurchasing={companionCare.isPurchasing}
         onClose={() => setShopOpen(false)}
       />
-      </>}
     </>
   );
 }
@@ -287,9 +270,11 @@ function shouldUseSessionLoadingOverlay(): boolean {
 function HomeworkBoardUnavailable(props: {
   childName: string;
   error: string | null;
+  wayBack: ReactNode;
 }): ReactNode {
   return (
     <div className="w-screen h-screen overflow-hidden relative bg-zinc-950 text-white">
+      {props.wayBack}
       <div className="absolute inset-0 flex items-center justify-center p-6">
         <div className="max-w-md rounded-lg border border-white/15 bg-white/10 p-6 text-center shadow-2xl">
           <p className="text-sm font-semibold uppercase tracking-wide text-amber-200">
@@ -311,6 +296,11 @@ function HomeworkBoardUnavailable(props: {
       </div>
     </div>
   );
+}
+
+/** Between two children: her session is saying goodbye (at most a few seconds), then the picker opens as a new page. */
+function SwitchingChildScreen(): ReactNode {
+  return <div data-testid="switching-child" className="h-screen w-screen" style={{ background: "linear-gradient(180deg,#7fb6e3,#d6e8f2 75%,#f4e6cc)" }} />;
 }
 
 /** What a subject door opens onto: her board, or a screen she waits on (or a first check, which is its own game). */
@@ -590,6 +580,7 @@ function App() {
     sendMessage,
     micMuted,
     toggleMicMute,
+    holdMic,
     companionSpeechMuted,
     toggleCompanionSpeechMute,
     registerMapNodeType,
@@ -654,7 +645,7 @@ function App() {
   // Her creatures (owner, 2026-11-08): an encounter the Planner placed, her den, and the sidekick by Elli.
   const [creatureEncounter, setCreatureEncounter] = useState<PendingCreatureEncounter | null>(null);
   const [creatureSnapshot, setCreatureSnapshot] = useState<CreatureSnapshot | null>(null);
-  const [creatureDenOpen, setCreatureDenOpen] = useState(false);
+  const [petFarmOpen, setPetFarmOpen] = useState(false);
   const [sidekickCheer, setSidekickCheer] = useState(0);
   const [postActivityEngagement, setPostActivityEngagement] = useState<{
     node: NodeConfig;
@@ -663,7 +654,6 @@ function App() {
     stats: Array<{ label: string; value: string | number }>;
     canTryHarder: boolean;
     coinAward?: { amount: number; balance: number };
-    videoCallTicket?: { homeworkId: string; earnedAt: string; bonusUrl?: string };
   } | null>(null);
   // The chest belongs to one finished stop's panel and leaves with it.
   useEffect(() => { if (!postActivityEngagement) setNodeChest(null); }, [postActivityEngagement]);
@@ -802,12 +792,16 @@ function App() {
   const creatureBoardReady = Boolean(adventureChildId && plannerBoardPacket);
   const creatureSessionLive = creatureBoardReady && state.phase === "active";
   const creatureSessionStartedRef = useRef<string | null>(null);
+  // Contract 55: read again whenever a door's light changes. Her farm waits for her lit tutor doors, never for one she cannot open: dark for this session, or no hallway to reach it from.
+  const [mathLight, setMathLight] = useState<DoorLightNow>("off"), [spellingLight, setSpellingLight] = useState<DoorLightNow>("off"), [farmCalls, setFarmCalls] = useState(0);
+  const noDoors = !hasHallwayDoors(plannerBoardPacket?.subjects ?? []);
   const refreshCreatures = useCallback(() => {
     if (!adventureChildId) return;
-    fetchCreatures(adventureChildId)
+    fetchCreatures(adventureChildId, [...(noDoors || mathLight === "dark" ? ["math"] : []), ...(noDoors || spellingLight === "dark" ? ["spelling"] : [])])
       .then((snapshot) => { if (snapshot) setCreatureSnapshot(snapshot); })
       .catch((error: unknown) => console.error(" 🎮 [creatures] [snapshot] [failed]", error));
-  }, [adventureChildId]);
+  }, [adventureChildId, noDoors, mathLight, spellingLight]);
+  const farmClosedTap = useCallback(() => { setFarmCalls((calls) => calls + 1); refreshCreatures(); }, [refreshCreatures]);
   useEffect(() => {
     if (!adventureChildId || !creatureBoardReady) return;
     if (!creatureSessionLive || creatureSessionStartedRef.current === adventureChildId) {
@@ -887,13 +881,6 @@ function App() {
     (plannerBoardPacketState.loading || Boolean(plannerBoardPacket));
   const targetedBoardHeldForPreparation = shouldHoldTargetedBoardForPreparation(plannerBoardPacket);
   const { finishedBoardId, clearFinishedBoard } = useFinishedBoard(plannerBoardPacket);
-  // An earned call waits for a calm moment: never over a pending reveal, a board being built, or a Quest/Boss.
-  const rewardCallHeld = rewardCallHeldReason(
-    plannerBoardPacket?.childChart.learningCycle, finishedBoardId != null,
-  );
-  useEffect(() => {
-    console.log(` 🎮 [reward-loop] [call-offer] [${rewardCallHeld ? `held:${rewardCallHeld}` : "offerable"}]`);
-  }, [rewardCallHeld]);
   const targetedMathGenerationPending = hasPendingLearningGeneration(plannerBoardPacket, effectiveDiscoveryCompletionHandoff === "targeted-planning")
     || targetedBoardHeldForPreparation;
   const preparationSurfaceInput = { packet: plannerBoardPacket, directDiscoveryMode, handoff: effectiveDiscoveryCompletionHandoff, held: targetedBoardHeldForPreparation, preview: parentPreviewActive };
@@ -914,6 +901,14 @@ function App() {
     endSession();
     console.log(" 🎮 [homework-session] [finish-for-now] [resting]");
   }, [endSession]);
+  // One level up (WayBack.tsx). A first check is her whole subject, so up from it is her doors, or the picker with none.
+  const { switching: switchingChild, switchChild } = useSwitchChild({ childId: adventureChildId, phase: state.phase, endSession });
+  const [homeAsked, setHomeAsked] = useState(0);
+  const behindDoors = hasHallwayDoors(plannerBoardPacket?.subjects ?? []);
+  const leaveFirstCheck = useCallback(() => { if (behindDoors) setHomeAsked((count) => count + 1); else switchChild(); }, [behindDoors, switchChild]);
+  const wayUp = behindDoors
+    ? <WayBack label="back to my doors" onBack={leaveFirstCheck} zIndex={9100} />
+    : <WayBack label="who is playing" picture="faces" onBack={switchChild} zIndex={9100} />;
   const preparation = useAppAdventurePreparation({
     surface: preparationSurface, packet: plannerBoardPacket, childId: adventureChildId,
     homeworkId: plannerBoardPacket?.activeSessionPlan?.activeHomeworkId, finishedBoardId: plannerBoardLaunch ? null : finishedBoardId, status: generationProgress.status,
@@ -931,14 +926,13 @@ function App() {
     .filter((node) => node.state === "completed" || locallyCompletedPlannerNodeIds.includes(node.id)).length;
   // REL-03: her doors read what is drawn (an open game, a waiting screen), never leftover game state; the house button is
   // on every waiting screen, and the companion's screen report says so.
-  // TUTOR-01: she has a tutor door when the bonus is on for her (the bonus layer says so); it counts as a door in her hallway.
-  const [tutorDoorOn, setTutorDoorOn] = useState(false);
   const [onDoorTrip, setOnDoorTrip] = useState(false);
   const doorClaim = useRef<DoorClaim>(null);
-  const [tutorScreen, setTutorScreen] = useState<TutorScreen | null>(null);
+  const [firstTutorScreen, setTutorScreen] = useState<TutorScreen | null>(null), [spellingTutorScreen, setSpellingTutorScreen] = useState<TutorScreen | null>(null);
+  const tutorScreen = bothTutorScreens(firstTutorScreen, spellingTutorScreen);
   const subjectDoorState = subjectDoorFlags({
     subjects: plannerBoardPacket?.subjects ?? [], launch: plannerBoardLaunch, postActivity: postActivityEngagement, finished: homeworkSessionFinished,
-    directDiscovery: directDiscoveryMode, preparationScreen: preparation.screen != null, boardHeld: targetedBoardHeldForPreparation, tutorDoor: tutorDoorOn,
+    directDiscovery: directDiscoveryMode, preparationScreen: preparation.screen != null, boardHeld: targetedBoardHeldForPreparation,
   });
   const subjectHomeDoorShown = Boolean(plannerBoardPacket) && !subjectHallway.shown && subjectDoorState.houseButton;
   const sendSubjectDoorEvent = useCallback((payload: SubjectDoorEvent) => {
@@ -967,6 +961,8 @@ function App() {
   }, [subjectHallway.shown, activeProfileChildId]);
   // TUTOR-04: on the road to her prize her companion sits in the corner as a quiet proctor; at her doors, and while she works, there is no portrait.
   const tutorRoad = tutorScreen?.stage === "curtain";
+  // Work she just finished may have earned a book, or put out the last light her farm waits for: read it again whenever her doors come, go or change.
+  useEffect(() => { if (creatureBoardReady && tutorScreen?.stage !== "check") refreshCreatures(); }, [subjectHallway.shown, tutorScreen?.stage, creatureBoardReady, refreshCreatures]);
   const screenReportKey = JSON.stringify(kioskScreenReport({
     packet: plannerBoardPacket,
     packetLoading: plannerBoardPacketState.loading,
@@ -978,6 +974,7 @@ function App() {
     finished: homeworkSessionFinished,
     companionLook,
     hallway: subjectHallway.shown,
+    farm: petFarmOpen && !homeworkSessionFinished,
     homeDoor: subjectHomeDoorShown,
     tutor: tutorScreen,
     homeworkBoard: homeworkBoardMode,
@@ -1358,6 +1355,8 @@ function App() {
 
   const directDiscoveryAutoLaunchRef = useRef<string | null>(null);
   useEffect(() => {
+    // At her doors nothing opens by itself; the next time she opens this door, the check opens where she left it.
+    if (subjectHallway.shown) { directDiscoveryAutoLaunchRef.current = null; return; }
     if (
       !directDiscoveryMode ||
       effectiveDiscoveryCompletionHandoff ||
@@ -1385,6 +1384,7 @@ function App() {
     plannerBoardLaunch,
     plannerBoardPacket?.activeSessionPlan?.planId,
     sessionReady,
+    subjectHallway.shown,
   ]);
 
   useEffect(() => {
@@ -1716,19 +1716,13 @@ function App() {
     ],
   );
 
-  const [lastServerCallTicket, setLastServerCallTicket] = useState<{ homeworkId: string; earnedAt: string; bonusUrl?: string } | undefined>(undefined);
   const showPlannerBoardEngagementOverlay = useCallback(
     (
       node: NodeConfig,
       result: Record<string, unknown>,
       coinAward?: { amount: number; balance: number },
-      videoCallTicket?: { homeworkId: string; earnedAt: string; bonusUrl?: string },
     ) => {
       const outcome = plannerOutcomeFromResult(result);
-      if (videoCallTicket) {
-        setLastServerCallTicket(videoCallTicket);
-        console.log(` 🎮 [reward-loop] [call-ticket] [received] homework=${videoCallTicket.homeworkId}`);
-      }
       setPostActivityEngagement({
         node,
         outcome: { ...outcome, decisionStartedAtMs: Date.now() },
@@ -1736,50 +1730,10 @@ function App() {
         stats: plannerStatsFromResult(result),
         canTryHarder: false,
         ...(coinAward ? { coinAward } : {}),
-        ...(videoCallTicket ? { videoCallTicket } : {}),
       });
     },
     [],
   );
-
-  const openVideoCallTicket = useCallback(async (
-    ticket: { homeworkId: string; earnedAt: string; bonusUrl?: string },
-  ) => {
-    if (!ticket || !adventureChildId) return;
-    if (rewardCallHeld) {
-      console.log(` 🎮 [reward-loop] [call-offer] [held:${rewardCallHeld}] ticket kept for homework=${ticket.homeworkId}`);
-      return;
-    }
-    const response = await fetch("/api/learning-cycle/reward/open", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ childId: adventureChildId, homeworkId: ticket.homeworkId }),
-    });
-    if (!response.ok) {
-      console.error(` 🔴 [reward-loop] ticket open failed status=${response.status}`);
-      return;
-    }
-    const query = new URLSearchParams({
-      child: adventureChildId,
-      callSource: "game_reward",
-      relationshipState: "earned_reward",
-      rewardId: "video_call_ticket",
-      earnedBy: ticket.homeworkId,
-      homeworkId: ticket.homeworkId,
-      // Her own companion answers the call (BUGS.md 2026-11-08: Ila's call greeted her as Matilda).
-      companion: plannerBoardPacket?.childChart.companion.id ?? effectiveCompanion?.companionId ?? "elli",
-      ...(ticket.bonusUrl ? { bonusUrl: ticket.bonusUrl } : {}),
-    });
-    // The way back to the board keeps the kiosk token (SES-1209-09).
-    const sunnyKioskToken = new URLSearchParams(window.location.search).get("sunnyKioskToken");
-    if (sunnyKioskToken) query.set("sunnyKioskToken", sunnyKioskToken);
-    window.location.assign(`/companions?${query.toString()}`);
-  }, [adventureChildId, rewardCallHeld, plannerBoardPacket?.childChart.companion.id, effectiveCompanion?.companionId]);
-
-  const openEarnedVideoCall = useCallback(() => {
-    const ticket = postActivityEngagement?.videoCallTicket;
-    if (ticket) void openVideoCallTicket(ticket);
-  }, [openVideoCallTicket, postActivityEngagement?.videoCallTicket]);
 
   const replayPlannerBoardLaunch = useCallback(async () => {
     const current = plannerBoardLaunch;
@@ -1830,12 +1784,12 @@ function App() {
       if (completion?.bossDrop) setBossDrop(completion.bossDrop);
       if (completion?.nodeChest) setNodeChest(completion.nodeChest);
       if (completion?.creatureEncounter) setCreatureEncounter(completion.creatureEncounter);
+      refreshCreatures(); // a finished board is a book on her farm
       if (!stopOpensRewardScreen(payload)) {
         // The map's Call button still needs the ticket the reward screen used to carry (Reina, 2026-12-01).
-        if (completion?.videoCallTicket) setLastServerCallTicket(completion.videoCallTicket);
-        console.log(" 🎮 [reward-break] [finish] [no-reward-screen]", { nodeId: launch.node.id, callTicket: Boolean(completion?.videoCallTicket) });
+        console.log(" 🎮 [reward-break] [finish] [no-reward-screen]", { nodeId: launch.node.id });
         closePlannerBoardLaunch();
-      } else showPlannerBoardEngagementOverlay(launch.node, completion ? completion.outcome : payload, completion?.coinAward, completion?.videoCallTicket);
+      } else showPlannerBoardEngagementOverlay(launch.node, completion ? completion.outcome : payload, completion?.coinAward);
       console.log(" 🎮 [AdventureBoard] [canonical-completion] [saved]", { nodeId: launch.node.id, nodeState: completion?.nodeState, completed });
     }).catch((error: unknown) => {
       plannerBoardIframeCompletionKeyRef.current = null;
@@ -1885,7 +1839,7 @@ function App() {
       void discoveryCompletionCoordinatorRef.current.flushForExit().then(() => {
         console.log(" 🎮 [discovery] [exit] [attempts-saved]");
         closePlannerBoardLaunch();
-        if (directDiscoveryMode) endSession();
+        if (directDiscoveryMode) leaveFirstCheck();
       }).catch(error => {
         console.error(" 🎮 [discovery] [exit] [save-failed]", error);
         if (plannerBoardLaunch) setPostActivityEngagement({ node: plannerBoardLaunch.node, outcome: { completed: false }, title: "Progress could not be saved. Try leaving again.", stats: [], canTryHarder: false });
@@ -1905,11 +1859,10 @@ function App() {
       });
     }
     closePlannerBoardLaunch();
-    if (directDiscoveryMode) endSession();
   }, [
     closePlannerBoardLaunch,
     directDiscoveryMode,
-    endSession,
+    leaveFirstCheck,
     finishRewardBreak,
     plannerBoardLaunch,
     postActivityEngagement,
@@ -2231,9 +2184,28 @@ function App() {
     };
   }, [profileApiChildId, profileReloadNonce]);
 
+  // Muted, her microphone rests too, so a muted companion costs nothing (owner, 12/24); an activity she answers out loud keeps it.
+  const voiceGameCompanionSpeechMuted =
+    karaokeReadingActive ||
+    (diagFlowGameOpen != null &&
+      DIAG_GAMES_SUPPRESS_MIC.has(diagFlowGameOpen)) ||
+    (plannerBoardLaunch != null &&
+      DIAG_GAMES_SUPPRESS_MIC.has(
+        plannerBoardLaunch.node.type === "karaoke"
+          ? "reading"
+          : plannerBoardLaunch.node.type,
+      )) ||
+    wordRadarDiagOpen ||
+    (state.phase === "active" && state.canvas.mode === "pronunciation");
+  const spokenActivityOpen = voiceGameCompanionSpeechMuted || answersOutLoud(plannerBoardLaunch?.node.type) || (state.phase === "active" && answersOutLoud(state.canvas.mode));
+  useEffect(() => { holdMic(companionSpeechMuted && !spokenActivityOpen); }, [companionSpeechMuted, holdMic, spokenActivityOpen]);
+
+  if (switchingChild) return <SwitchingChildScreen />;
+
   if (kioskResting) {
     return (
       <KioskRestingScreen
+        onSwitchChild={switchChild}
         onStart={() => {
           console.log(" 🎮 [kiosk-idle] [restart] result=requested");
           window.location.reload();
@@ -2244,6 +2216,7 @@ function App() {
 
   const adventureLoadingMain = (
     <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">
+      {wayUp}
       {theaterLoadingEnabled ? (
         <SessionLoadingOverlay
           childName={
@@ -2291,7 +2264,7 @@ function App() {
   let main: ReactNode = null;
 
   if (homeworkSessionFinished) {
-    main = homeworkBoardMode ? <KioskRestingScreen onStart={() => {
+    main = homeworkBoardMode ? <KioskRestingScreen onSwitchChild={switchChild} onStart={() => {
       console.log(" 🎮 [homework-session] [restart] [requested]");
       window.location.reload();
     }}/> : <div className="w-screen h-screen overflow-hidden"><SessionEnd
@@ -2306,6 +2279,7 @@ function App() {
         error={state.error}
         needsGrownUp={state.errorNeedsGrownUp}
         onRetry={() => window.location.reload()}
+        onSwitchChild={switchChild}
       />
     );
   } else if (state.phase === "picker" && (!homeworkBoardMode || !adventureChildId)) {
@@ -2336,6 +2310,7 @@ function App() {
     if (!adventureChildId) {
       main = (
         <HomeworkBoardUnavailable
+          wayBack={wayUp}
           childName={state.childName ?? selectedChildName ?? "Sunny"}
           error="homework_child_identity_required"
         />
@@ -2358,18 +2333,22 @@ function App() {
           arrivalKind={doorArrivalKind}
           board={plannerBoardPacket.activeSessionPlan?.adventureBoard ?? null}
           onTrip={setOnDoorTrip}
+          atTutor={Boolean(tutorScreen && tutorScreen.stage !== "door")}
           doorClaim={doorClaim}
           sendEvent={sendSubjectDoorEvent}
+          onSwitchChild={switchChild}
+          homeAsked={homeAsked}
           onHallwayChange={handleSubjectHallwayChange}
           getMouthLevel={subjectHallwayMouthLevel}
           surpriseRoom={plannerBoardPacket.surpriseRoom ?? null}
           onSurpriseChestOpened={(chest) => { if (chest.bonus && chest.homeworkId && chest.nodeId) sendMessage("reward_drop", { homeworkId: chest.homeworkId, nodeId: chest.nodeId }); }}
-          tutorDoor={tutorDoorOn}
         >
           {surface}
         </SubjectDoorsGate>
         {/* The bonus's one web hook (TUTOR-01): her tutor door, drawn in her hallway only; off unless the server enables it. */}
-        <BonusLayer childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onDoorChange={setTutorDoorOn} onScreen={setTutorScreen} />
+        <BonusLayer childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setTutorScreen} onLight={setMathLight} farmCalls={farmCalls} />
+        {/* Contract 85: spelling's own tutor door, on the other side. */}
+        <BonusLayer subject="spelling" childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setSpellingTutorScreen} onLight={setSpellingLight} farmCalls={farmCalls} />
         </>
       );
       main = subjectDoors(directDiscoveryMode ? (
@@ -2390,6 +2369,7 @@ function App() {
             directDiscoveryLaunchNode != null,
           ) === "unavailable" ? (
           <HomeworkBoardUnavailable
+            wayBack={wayUp}
             childName={
               state.childName ??
               selectedChildName ??
@@ -2408,16 +2388,7 @@ function App() {
       ) : (
         <div className="w-screen h-screen overflow-hidden relative bg-zinc-950">
           {!plannerBoardLaunch && !postActivityEngagement ? (
-            <DenButton creatureCount={creatureSnapshot?.den.creatures.length ?? 0} onOpen={() => setCreatureDenOpen(true)} />
-          ) : null}
-          {creatureDenOpen && adventureChildId ? (
-            <CreatureDenOverlay childId={adventureChildId} onClose={() => { setCreatureDenOpen(false); refreshCreatures(); }} />
-          ) : null}
-          {!plannerBoardLaunch && !postActivityEngagement ? (
-            <CallProgressBadge
-              stopsLeft={plannerBoardPacket?.boardProgress?.stopsLeft}
-              companionName={plannerBoardPacket?.childChart.companion.displayName ?? "your friend"}
-            />
+            <FarmButton place="map" farm={creatureSnapshot?.farm} closedBy={creatureSnapshot?.farmClosedBy} onClosedTap={farmClosedTap} onOpen={() => setPetFarmOpen(true)} />
           ) : null}
           <AdventureBoardExperience
             packet={plannerBoardPacket}
@@ -2450,7 +2421,7 @@ function App() {
               }}
             />
           ) : null}
-          {targetedMathGenerationPending && !plannerBoardLaunch && !postActivityEngagement && <div className="absolute left-4 top-4 z-20 max-w-sm"><LearningPreparationStatus {...generationProgress} onCheck={generationProgress.checkNow} onFinish={finishHomeworkSession}/></div>}
+          {targetedMathGenerationPending && !plannerBoardLaunch && !postActivityEngagement && <div className="absolute top-4 z-20 max-w-sm" style={{ left: WAY_BACK_CLEAR_PX }}><LearningPreparationStatus {...generationProgress} onCheck={generationProgress.checkNow} onFinish={finishHomeworkSession}/></div>}
         </div>
       ));
     } else if (plannerBoardPacketState.loading) {
@@ -2459,6 +2430,7 @@ function App() {
       // Human-caught invariant: Storybook proves the JSON board can render, but only the live App branch can prove old-board fallback is gone.
       main = (
         <HomeworkBoardUnavailable
+          wayBack={wayUp}
           childName={
             state.childName ??
             selectedChildName ??
@@ -2563,18 +2535,10 @@ function App() {
     diagFlowGameOpen != null ||
     plannerBoardLaunch != null ||
     (state.phase === "active" && state.canvas.mode === "pronunciation");
-  const voiceGameCompanionSpeechMuted =
-    karaokeReadingActive ||
-    (diagFlowGameOpen != null &&
-      DIAG_GAMES_SUPPRESS_MIC.has(diagFlowGameOpen)) ||
-    (plannerBoardLaunch != null &&
-      DIAG_GAMES_SUPPRESS_MIC.has(
-        plannerBoardLaunch.node.type === "karaoke"
-          ? "reading"
-          : plannerBoardLaunch.node.type,
-      )) ||
-    wordRadarDiagOpen ||
-    (state.phase === "active" && state.canvas.mode === "pronunciation");
+
+  // Muted by voice she can be on a screen without the portrait and its tap (her doors, her farm, a free board): one picture is the way back.
+  const mutedPortraitShown = companionPortraitMode && effectiveCompanion != null && !(subjectHallway.shown && !tutorRoad) && !orbCompanionInScene && !petFarmOpen;
+  const studyingAlone = ["check", "score_sheet", "lesson", "practice"].includes(tutorScreen?.stage ?? ""); // her companion is silent there by rule, and nothing covers her work
 
   return (
     <>
@@ -2638,9 +2602,7 @@ function App() {
         }
       />
       <CompanionEconomyControls
-        visible={homeworkBoardMode && !homeworkSessionFinished && plannerBoardLaunch == null && !subjectHallway.shown}
-        callOnly={preparationScreenActive}
-        boardPublishedAt={plannerBoardPacket?.childChart.learningCycle?.boardPublishedAt ?? null}
+        visible={homeworkBoardMode && !homeworkSessionFinished && plannerBoardLaunch == null && !subjectHallway.shown && !preparationScreenActive}
         companionName={
           plannerBoardPacket?.childChart.companion.displayName ??
           (effectiveCompanion?.companionId
@@ -2651,10 +2613,6 @@ function App() {
         }
         tamagotchi={profileTamagotchi ?? DEFAULT_TAMAGOTCHI}
         balance={profileCompanionCurrency}
-        homeworkId={plannerBoardPacket?.childChart.learningCycle?.homeworkId}
-        callOffered={rewardCallHeld == null}
-        serverTicket={lastServerCallTicket}
-        onOpenVideoCall={(ticket) => void openVideoCallTicket(ticket)}
       />
       {adventureMapEnabled &&
       diagMapPanelEnabled &&
@@ -2684,7 +2642,7 @@ function App() {
       <CompanionLayerWithCare
         childId={activeProfileChildId}
         companion={effectiveCompanion}
-        toggledOff={homeworkSessionFinished || orbCompanionInScene}
+        toggledOff={homeworkSessionFinished || orbCompanionInScene || petFarmOpen}
         mode={companionPortraitMode ? "portrait" : "full"}
         idlePose={homeworkBoardMode ? "flank" : "center"}
         karaokeActive={
@@ -2699,6 +2657,7 @@ function App() {
         analyserNodeRef={analyserNodeRef}
         speechBubbleText={preparationScreenActive ? null : companionBubbleText}
         micMuted={companionSpeechMuted || voiceGameCompanionSpeechMuted}
+        companionMuted={companionSpeechMuted}
         muteControlKind="companion"
         onToggleMute={toggleCompanionSpeechMute}
         summoned={
@@ -2708,7 +2667,7 @@ function App() {
         }
         onSummon={
           plannerBoardLaunch || boardMapCompanionCompact
-            ? () => setCompanionPresence("summoned")
+            ? () => setCompanionPresence("summoned", "tap")
             : undefined
         }
         onDismiss={
@@ -2719,7 +2678,22 @@ function App() {
       />
       )}
       </CompanionCareProvider>
-      {sidekickEntry && sidekickSpecies && !homeworkSessionFinished && !creatureDenOpen && !subjectHallway.shown ? (
+      {companionSpeechMuted && !mutedPortraitShown && !homeworkSessionFinished && !studyingAlone ? (
+        <CompanionMutedButton onUnmute={toggleCompanionSpeechMute} />
+      ) : state.companionResting && !(mutedPortraitShown && !companionSummonedNow) && !homeworkSessionFinished && !studyingAlone ? (
+        <CompanionRestingButton onWake={() => setCompanionPresence("summoned", "tap")} />
+      ) : null}
+      {/* Her pet farm (2026-12-27): its round button at her doors and on her map; the farm covers everything until she leaves it. */}
+      {subjectHallway.shown && !onDoorTrip && !homeworkSessionFinished && !petFarmOpen && (!tutorScreen || tutorScreen.stage === "door") ? (
+        <>
+        <FarmButton place="doors" farm={creatureSnapshot?.farm} closedBy={creatureSnapshot?.farmClosedBy} onClosedTap={farmClosedTap} onOpen={() => setPetFarmOpen(true)} />
+        <TutorDoorsDone math={mathLight} spelling={spellingLight} homeworkDone={homeworkAllLocked(plannerBoardPacket?.subjects ?? [])} />
+        </>
+      ) : null}
+      {petFarmOpen && adventureChildId && !homeworkSessionFinished ? (
+        <PetFarmOverlay childId={adventureChildId} onClose={() => { setPetFarmOpen(false); refreshCreatures(); }} />
+      ) : null}
+      {sidekickEntry && sidekickSpecies && !homeworkSessionFinished && !petFarmOpen && !subjectHallway.shown ? (
         <SidekickBuddy
           creature={sidekickSpecies}
           nickname={sidekickEntry.nickname}
@@ -2870,9 +2844,6 @@ function App() {
               onFinished={handlePlannerBoardFinished}
               holdFinish={discoveryRewardsPending}
               coinAward={nodeChest ? null : postActivityEngagement.coinAward}
-              onOpenVideoCall={
-                postActivityEngagement.videoCallTicket && !rewardCallHeld ? openEarnedVideoCall : null
-              }
               treasure={nodeChest || creatureEncounter ? (finish) => (
                 <ChestThenCreature
                   renderChest={nodeChest ? (collect) => (
@@ -2953,6 +2924,7 @@ function App() {
               style={{
                 position: "absolute",
                 inset: 0,
+                left: WAY_BACK_CLEAR_PX, // a made game may put its question in any corner, so the way back stands beside it
                 right: state.companionPresence === "summoned" ? 220 : 0,
                 transition: "right 180ms ease",
               }}
@@ -2990,9 +2962,6 @@ function App() {
               onFinished={handlePlannerBoardFinished}
               holdFinish={discoveryRewardsPending}
               coinAward={nodeChest ? null : postActivityEngagement.coinAward}
-              onOpenVideoCall={
-                postActivityEngagement.videoCallTicket && !rewardCallHeld ? openEarnedVideoCall : null
-              }
               treasure={nodeChest || creatureEncounter ? (finish) => (
                 <ChestThenCreature
                   renderChest={nodeChest ? (collect) => (

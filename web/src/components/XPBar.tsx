@@ -1,7 +1,8 @@
 import { motion } from "framer-motion";
+import { WAY_BACK_CLEAR_PX } from "./WayBack";
 
-/** Where the level card ends (16 px from the top plus its ~72 px height), so badges below it never cover it. */
-export const LEVEL_CARD_BOTTOM_PX = 88;
+/** Where the level card and the way back beside it end, so badges below never cover them. */
+export const LEVEL_CARD_BOTTOM_PX = 100;
 
 export function XPBar({
   level,
@@ -28,7 +29,7 @@ export function XPBar({
       style={{
         position: "fixed",
         top: 16,
-        left: side === "left" ? 16 : undefined,
+        left: side === "left" ? WAY_BACK_CLEAR_PX : undefined,
         right: side === "right" ? 16 : undefined,
         zIndex: 10,
         background: "rgba(255,255,255,0.95)",

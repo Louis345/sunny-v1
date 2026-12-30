@@ -1336,7 +1336,7 @@ async function designNativeBoard(input:LearningCreatorInput,native:NativeLearnin
  * buys it twice, and `stagePrefix` names its saved provider turns. */
 export async function drawJourney(input:Pick<LearningCreatorInput,"client"|"model"|"checkpointFile"|"rawResponseDir"|"previousDesigns"|"retryUncertain"|"child"|"paint">&{journey:AdventureJourneyDefinition;label:string;identity:unknown;stagePrefix:string;previewRules?:import("./adventureBoardCanvas").BoardPreviewRules}):Promise<{composition:AdventureBoardComposition;pattern?:string}> {
   const client=input.client??new Anthropic({apiKey:process.env.ANTHROPIC_API_KEY});
-  const model=input.model??process.env.SUNNY_ARCHITECT_MODEL??"claude-fable-5";
+  const model=input.model??process.env.SUNNY_ARCHITECT_MODEL??"claude-opus-5-6";
   const journey=input.journey,started=Date.now();
   const sourceHash=crypto.createHash("sha256").update(JSON.stringify(input.identity)).digest("hex");
   const saved=input.checkpointFile&&fs.existsSync(input.checkpointFile)?JSON.parse(fs.readFileSync(input.checkpointFile,"utf8")) as {sourceHash?:string;composition?:AdventureBoardComposition;pattern?:string;previews?:number;elapsedMs?:number}:undefined;
@@ -1354,8 +1354,7 @@ export async function drawJourney(input:Pick<LearningCreatorInput,"client"|"mode
   const scene={type:"string",description:"The background picture of the whole map, made for her from who she is: one or two sentences for the illustrator. A wide, bright scene with open ground where the stops sit, and no words or letters. Leave it out to keep the illustrated world."};
   const whatISee={type:"string",description:"Write this first. Before your first look, say what you intend. After a look, describe what the screenshots actually show: can you read every label against the scene, and do any portals or labels crowd or overlap? Say what you will change, or why it is ready."} as const;
   const tool=(name:string,description:string,properties:Record<string,unknown>,required:string[])=>strictTool({name,description,input_schema:{type:"object" as const,additionalProperties:false,required,properties}});
-  // Once the looks are used, the last turn takes changes only: a full redraw costs the child minutes.
-  const finalTool=tool("submit_board","Your looks are used. Submit the map as you last saw it, with any last changes; a redraw costs her waiting time.",{whatISee,pattern,theme,scene,portals,edges,rationale:schemaString},["whatISee","pattern","rationale"]);
+  // The same tools on every turn: Claude Opus 5.6 binds its thinking to the tool list and refuses a changed one.
   const tools=[
     tool("preview_board",`Place the whole map and see it rendered on the real board at 1280x720 and 768x1024, with each portal's measured box and any overlaps. You may look at most ${MAX_BOARD_PREVIEWS} times in total.`,{whatISee,pattern,theme,scene,portals,edges},["whatISee","pattern","theme","portals","edges"]),
     tool("adjust_board","After a look, change only what needs changing and look again. Everything you do not mention stays exactly as it was. This is much faster than sending the whole map again.",{whatISee,pattern,theme,scene,portals,edges},["whatISee"]),
@@ -1375,7 +1374,7 @@ The teacher's journey (immutable): stops ${JSON.stringify(journey.portals.map(po
   let previews=0,drawing:ArtistDrawing|undefined,ending="submitted";
   for(let turn=1;turn<=MAX_BOARD_PREVIEWS+1;turn+=1){
     const mustSubmit=previews>=MAX_BOARD_PREVIEWS;
-    let request={model,max_tokens:Number(process.env.SUNNY_DIRECTOR_MAX_TOKENS??16000),messages,tools:mustSubmit?[finalTool]:tools,tool_choice:mustSubmit?{type:"tool",name:"submit_board"}:{type:"any"}} as Anthropic.MessageCreateParamsNonStreaming;
+    let request={model,max_tokens:Number(process.env.SUNNY_DIRECTOR_MAX_TOKENS??16000),messages,tools,tool_choice:mustSubmit?{type:"tool",name:"submit_board"}:{type:"any"}} as Anthropic.MessageCreateParamsNonStreaming;
     const stage=`${input.stagePrefix}-${turn}`,pointer=draftDir?path.join(draftDir,"provider-receipts",`${stage}.stage.json`):undefined;
     if(pointer&&fs.existsSync(pointer)){
       // Received work is replayed under its original request, never bought again.
@@ -1402,7 +1401,7 @@ The teacher's journey (immutable): stops ${JSON.stringify(journey.portals.map(po
     }
     const tool=response.content.find((block):block is Anthropic.Messages.ToolUseBlock=>block.type==="tool_use"&&["preview_board","adjust_board","submit_board"].includes(block.name));
     if(!tool){ending=`no_tool:${stopReason}`;break;}
-    const given=object(decodeToolInput(tool.input,(mustSubmit?[finalTool]:tools).find(candidate=>candidate.name===tool.name)?.input_schema))??{};
+    const given=object(decodeToolInput(tool.input,tools.find(candidate=>candidate.name===tool.name)?.input_schema))??{};
     if(typeof given.whatISee==="string")console.log(` 🎮 [experience-creator] [self-review] turn=${turn} ${given.whatISee.replace(/\s+/g," ").slice(0,300)}`);
     drawing=drawArtistTurn(drawing,given,tool.name==="preview_board");
     if(tool.name==="submit_board"||mustSubmit)break;
@@ -1410,7 +1409,7 @@ The teacher's journey (immutable): stops ${JSON.stringify(journey.portals.map(po
     const preview=await renderBoardPreview({definition:assembleAdventureBoardDefinition(journey,compositionFromDrawing(journey,drawing),drawing.pattern),rootDir:process.cwd(),directory:path.join(workDir,`look-${previews}`),rules:input.previewRules});
     console.log(` 🎮 [experience-creator] [preview] [shown] look=${previews}/${MAX_BOARD_PREVIEWS}`);
     messages=[...messages,{role:"assistant",content:response.content},{role:"user",content:[{type:"tool_result",tool_use_id:tool.id,content:[
-      {type:"text",text:`Look ${previews} of ${MAX_BOARD_PREVIEWS}. Measured portal boxes in pixels: ${JSON.stringify(preview.portals)}. ${preview.overlaps.length?`These measured boxes overlap: ${JSON.stringify(preview.overlaps)}.`:"No measured boxes overlap."} ${preview.crowded.length?`These are closer than 28 pixels: ${JSON.stringify(preview.crowded)}.`:"Every pair has at least 28 pixels of air."} Artwork ${preview.artworkLoaded?"loaded":"did not load"}. Look at the screenshots: can you read every label? ${previews>=MAX_BOARD_PREVIEWS?"This was your last look; submit now.":"Use adjust_board to change only what needs it, or submit_board without portals and edges to publish this exactly as shown."}`},
+      {type:"text",text:`Look ${previews} of ${MAX_BOARD_PREVIEWS}. Measured portal boxes in pixels: ${JSON.stringify(preview.portals)}. ${preview.overlaps.length?`These measured boxes overlap: ${JSON.stringify(preview.overlaps)}.`:"No measured boxes overlap."} ${preview.crowded.length?`These are closer than 28 pixels: ${JSON.stringify(preview.crowded)}.`:"Every pair has at least 28 pixels of air."} Artwork ${preview.artworkLoaded?"loaded":"did not load"}. Look at the screenshots: can you read every label? ${previews>=MAX_BOARD_PREVIEWS?"This was your last look; submit now with submit_board and name only what changes. A redraw costs her waiting time.":"Use adjust_board to change only what needs it, or submit_board without portals and edges to publish this exactly as shown."}`},
       ...preview.screenshots.flatMap(shot=>[{type:"text" as const,text:shot.viewport},{type:"image" as const,source:{type:"base64" as const,media_type:"image/png" as const,data:fs.readFileSync(shot.file).toString("base64")}}]),
     ]}]}];
   }

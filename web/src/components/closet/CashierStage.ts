@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { CompanionMotor } from "../../companion/CompanionMotor";
 import type { CompanionManifestEntry } from "../../companion/companions.generated";
+import { cashierFrame } from "./cashierRoster";
 import { loadCompanionVrm } from "../../utils/loadCompanionVrm";
 
 const log = (action: string, result: string, detail = "") => console.log(` 🎮 [closet-cashier] [${action}] [${result}]${detail ? ` ${detail}` : ""}`);
@@ -105,8 +106,7 @@ export class CashierStage {
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
     if (head && hips && head.y > hips.y) {
-      const top = head.y + (head.y - hips.y) * 0.45;
-      const bottom = hips.y - (head.y - hips.y) * 0.12;
+      const { top, bottom } = cashierFrame(this.entry?.id ?? "", head.y, hips.y);
       size.y = top - bottom;
       center.set(hips.x, (top + bottom) / 2, hips.z);
     } else {

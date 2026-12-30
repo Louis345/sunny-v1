@@ -40,4 +40,23 @@ it("a finished stop tells her companion how many answers were saved and how many
   expect(saved.nodes[0].state).toBe("completed");
   const text = describeLiveBoardForCompanion(saved as never, { screen: "board", boardId: board.boardId });
   expect(text).toContain("Runway (completed: 2 of 4 words answered and saved, 1 right)");
+
+  // 2026-12-23: once her next board is ready, the finished one stays on her screen for the visit, and her companion was
+  // told only its title. She keeps what the child did there; nothing on it is offered as the next step.
+  const next = { ...board, boardId: `${homeworkId}:board:2`, nodeIds: ["later"], publishedAt: "2026-10-02T00:00:00Z" };
+  const moved = { ...saved, boards: [...(saved.boards ?? []), next], nodes: [...saved.nodes, { ...saved.nodes[0], nodeId: "later", title: "Later Stop", state: "ready" }, { ...saved.nodes[0], nodeId: "left", title: "Left Stop", state: "ready" }] };
+  moved.boards[0] = { ...board, nodeIds: ["runway", "left"] };
+  const earlier = describeLiveBoardForCompanion(moved as never, { screen: "board", boardId: board.boardId });
+  expect(earlier).toContain("Runway (completed: 2 of 4 words answered and saved, 1 right)");
+  expect(earlier).not.toMatch(/Later Stop|Left Stop|open now/);
+  expect(earlier).not.toContain("Next step");
+  expect(describeLiveBoardForCompanion(moved as never, { screen: "board", boardId: "someone-else:board:9" })).toBe("");
+
+  // 2026-12-23, found by reading real saved boards: a lesson's words are done with help and never graded, and her
+  // companion was told "0 right" for them. No log or test compared an ungraded row with what she is told.
+  const ungraded = { ...saved, observations: saved.observations!.map(row => ({ ...row, result: { observedErrorType: "assisted_instruction" } })) };
+  const lesson = describeLiveBoardForCompanion(ungraded as never, { screen: "board", boardId: board.boardId });
+  expect(lesson).toContain("Runway (completed: 2 of 4 words done and saved, not graded)");
+  const mixed = { ...saved, observations: saved.observations!.map((row, i) => (i ? { ...row, result: {} } : row)) };
+  expect(describeLiveBoardForCompanion(mixed as never, { screen: "board", boardId: board.boardId })).toContain("2 of 4 words answered and saved, 1 right, 1 not graded)");
 });

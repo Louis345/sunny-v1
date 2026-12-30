@@ -1,5 +1,6 @@
 import { listBoardInstances } from "./learningBoardInstances";
 import type { LearningCycleRecordV2 } from "./learningCycleRepository";
+import { tutorPersona } from "./learningPlannerInstructions";
 import { answers, scorePlannerCalls } from "./plannerIntrospection";
 import { isFirstTryOnHerOwn } from "./sessionTimeline";
 import { testPlanProgress } from "./testPlan";
@@ -114,10 +115,10 @@ export function tutorOpening(input: TutorOpeningInput): string {
   const unit = input.subject === "spelling" ? "word" : "problem";
   const door = testPlanProgress(input.cycle, familyDay(input.now.toISOString()));
   return [
-    `You're ${input.childName}'s tutor. You've taught for twenty years: kids with ADHD and dyslexia, anxious kids, perfectionists, kids who learned to follow steps so no one would notice they were lost. You know her from everything here: her work, her words, her family's notes, and every week you have worked with her.`,
+    `${tutorPersona(input.childName)} You know her from everything here: her work, her words, her family's notes, and every week you have worked with her.`,
     ...(input.notebook?.trim() ? [input.notebook.trim()] : []),
     `${input.goal} ${input.schoolTest.line}`,
-    "Your four tools: look reads any part of her record, a page at a time (this page is the summary; look only for what it does not answer). decide records your call for this board: status, reason, forecast, daily goal, notes for her parents, verdicts on games. build places each stop. finish shows the board as she will see it, once; call it again to accept. Decide first, then build, then finish.",
+    "Your four tools: look reads any part of her record (this page is only this homework, summed up; every answer she has given in every subject, month by month, is behind look query_record when it is offered, and patterns live there). decide records your call for this board: status, reason, forecast, daily goal, notes for her parents, verdicts on games. build places each stop. finish shows the board as she will see it, once; call it again to accept. Decide first, then build, then finish.",
     "Sunny runs each stop as you write it. The board she has now stays as it is; yours opens when she chooses it. The kiosk shows up to 7 stops along any one path, counting the start, the choice and the finish. She sees each stop's title; her companion talks with her during each activity. Her companion can take any part you give her in a stop: a character in a game, a rival, a reader, a quiet presence. Feel free to use her if it is warranted; say so in the stop's story, which the game builder and her companion both read.",
     `Games Sunny can run or build for her: ${JSON.stringify(input.menu)}`,
     ...(input.rules ?? []).filter(Boolean),

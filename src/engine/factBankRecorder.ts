@@ -1,6 +1,7 @@
 import fs from "fs";
+import { familyDay } from "../utils/familyCalendar";
 import path from "path";
-import { computeSM2 } from "../algorithms/spacedRepetition";
+import { computeSM2, SM2_DEFAULTS } from "../algorithms/spacedRepetition";
 import type { FactBankFile, FactEntry } from "../context/schemas/factBank";
 import { createEmptyFactBank, normalizeFactId } from "../context/schemas/factBank";
 import { getChildChart } from "../profiles/childChart";
@@ -95,14 +96,7 @@ export function recordFactAttempt(
     scaffoldLevel: 0 as const,
     regressionCount: 0,
   };
-  const updated = computeSM2(trackBase, quality as 0 | 1 | 2 | 3 | 4 | 5, {
-      defaultEasinessFactor: 2.5,
-      minEasinessFactor: 1.3,
-      intervalModifier: 1.0,
-      maxNewWordsPerSession: 5,
-      maxReviewWordsPerSession: 12,
-    },
-  );
+  const updated = computeSM2(trackBase, quality as 0 | 1 | 2 | 3 | 4 | 5, SM2_DEFAULTS, familyDay(new Date()));
   entry.tracks[domain] = {
     interval: updated.interval,
     easinessFactor: updated.easinessFactor,

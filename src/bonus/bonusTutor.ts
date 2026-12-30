@@ -1,7 +1,9 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { requestPlannerMessage } from "../engine/plannerTransport";
+import { askTutor, type TutorDesk } from "../engine/tutorMind";
 import type { BlindCheckSkill } from "./blindCheck";
 import type { UrgentBrief } from "./bonusFocus";
+import type { PlayedRound } from "./harderRounds";
+import { CLASSROOM_CONTRACT, type ClassroomScript, type InterventionFacts } from "./classroomLesson";
 
 /**
  * The bonus tutor: a second opinion on Opus 5.5 (bonus-node ticket). It gets one neutral goal and her whole
@@ -13,7 +15,7 @@ export const TUTOR_MODEL = process.env.SUNNY_BONUS_TUTOR_MODEL ?? "claude-opus-5
 export const TUTOR_PROMPT = [
   "You are a tutor. This is your student.",
   "Goal: she can do {skill} on her own, and still can 30 days from now.",
-  "You have her full record. You decide everything: what to teach, how, how much, and how often the bonus comes back.",
+  "You have her record, and leftOut names every part of it you were not given. You decide everything: what to teach, how, how much, and how often the bonus comes back.",
   "Before you teach, write down your plan, why you chose it, and what score you expect.",
 ].join("\n");
 
@@ -45,7 +47,7 @@ export const SKILL_LABELS: Record<BlindCheckSkill, string> = {
  */
 export const PICK_PROMPT = [
   "You are a tutor. This is your student.",
-  "Look at her whole record: her school work done alone, her tutor checks and lessons, and her answers on her boards.",
+  "Look at the whole child: her school work done alone, her tutor checks and lessons, and her answers on her boards. leftOut names every part of her record you were not given.",
   "If she is behind on a skill her class has already taught, choose the one gap that most holds her back, before anything new.",
   "If her foundations are solid, choose a skill that moves her ahead of her class.",
   "Choose the one skill from the menu that she most needs next. You will teach it in bonus lessons, she practices it in sets written by code, and code checks on later days whether it lasted.",
@@ -59,9 +61,11 @@ export type SkillPickDelivery = { taught: string; why: string; usage: { inputTok
 export type TutorRecord = {
   checks: Array<{ skill: string; checkpoint: string; right: number; total: number; notAnswered: number; takenAt: string }>;
   passed: Array<{ skill: string; passedAt: string; status: string; reviewsRight: number; reviewsTotal: number }>;
+  /** Every answer she has given in math, a line per question (2026-12-25). */
+  everyAnswerSheGave?: string[];
 };
 
-export async function runSkillPick(input: { client: Anthropic; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[]; record?: TutorRecord }): Promise<SkillPickDelivery> {
+export async function runSkillPick(input: { client: Anthropic; chart: Record<string, unknown>; menu: readonly BlindCheckSkill[]; record?: TutorRecord; desk?: TutorDesk }): Promise<SkillPickDelivery> {
   const tool: Anthropic.Messages.Tool = {
     name: "pick_skills",
     description: "Pick the skill you will teach next, from the menu.",
@@ -75,28 +79,20 @@ export async function runSkillPick(input: { client: Anthropic; chart: Record<str
       additionalProperties: false,
     } as Anthropic.Messages.Tool.InputSchema,
   };
-  const { student } = tutorFolder({ chart: input.chart, skill: input.menu[0]!, day0: null, ownHistory: [] });
+  const { student, leftOut } = tutorFolder({ chart: input.chart, skill: input.menu[0]!, day0: null, ownHistory: [] });
   const user = [
     PICK_PROMPT, "",
     "Menu:", ...input.menu.map((skill) => `- ${skill}: ${SKILL_LABELS[skill]}`), "",
-    "Her record (JSON):", JSON.stringify(student), "",
+    "Her record (JSON):", JSON.stringify({ ...student, leftOut }), "",
     ...(input.record ? ["What the tutor door has seen of her (JSON):", JSON.stringify(input.record), ""] : []),
     "Answer with the pick_skills tool.",
   ].join("\n");
-  const message = await requestPlannerMessage(input.client, {
-    model: TUTOR_MODEL,
-    max_tokens: 16000,
-    tools: [tool],
-    tool_choice: { type: "tool", name: tool.name },
-    messages: [{ role: "user", content: user }],
-  }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized" });
-  const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
-  if (!block || block.type !== "tool_use") throw new Error(`bonus_skill_pick_no_answer stop=${message.stop_reason}`);
-  const raw = block.input as { taughtSkill?: unknown; why?: unknown };
+  const { answer, usage } = await askTutor({ client: input.client, model: TUTOR_MODEL, question: user, deliver: [tool], maxTokens: 16000, stallMs: TUTOR_STALL_MS, desk: input.desk, missing: "bonus_skill_pick_no_answer" });
+  const raw = answer.input as { taughtSkill?: unknown; why?: unknown };
   return {
     taught: String(raw.taughtSkill ?? ""),
     why: String(raw.why ?? "").slice(0, 2000),
-    usage: { inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0 },
+    usage,
   };
 }
 
@@ -110,13 +106,14 @@ export function tutorPrompt(skillLabel: string): string {
  */
 export const MASTERY_FACTS = [
   "Facts about how this ends (code runs this part, not you):",
-  "- Her prize meter has 5 bars. Each lesson of yours that she finishes lights one bar. So does each practice set: 10 questions on this skill written and graded by code, which she can do as often as she likes, on any day.",
+  "- Her prize meter has 5 bars. Each lesson of yours that she finishes lights one bar. So does each practice set: 10 questions on this skill written and graded by code, which she can do as often as she likes, on any day. A day lights one bar at most, so practice is spread over days. A set with 7 right lights one at once; in a lower one, and in a lesson she has not finished, her right answers fill the next bar and stay there.",
   "- Once she has answered practice sets on this skill, her first-try answers are in her record below (herPracticeSetsThisRun), with the questions she missed and what she answered.",
   "- A full meter opens a mastery test, on a later day than the day the meter filled. Her prize is hers only when she passes that test; finishing your lessons does not win it.",
   "- The test is 10 new items on this skill written by code, 6 drill and 4 word problems. You do not see them before she takes it.",
   "- She passes with at least 8 of 10, including at least 3 of the 4 word problems.",
   "- If it is not yet a pass, her bars reset, the prize stays in sight, and you plan again. You get each question she missed with the answer she gave (yourMasteryTests); code does not show her those questions again. In that new meter, practice sets light 4 of the 5 bars and one bar waits for a finished lesson of yours. After 3 plans on one skill you pick a different skill.",
-  "- After a pass, you pick her next skill and a new meter starts. The passed skill comes back as 3 review questions inside her practice sets after about 3, 7 and 14 days, and code checks it in full 30 and 60 days after the pass. Passing both marks it mastered; a miss starts its reviews again, and it is back on your menu.",
+  "- After a very low first check, or a not-yet, a lesson of yours can run in the Classroom: her companion stands at a chalkboard and a narrator reads your script (the technical facts below say whether this lesson is one). Each Classroom lesson leaves a record (yourClassroomLessons): what she missed, what you wrote was behind it, how you taught it, the test before, 6 questions right after it (3 asked the way her checks ask, 3 in a different way) and what they say about the lesson, the next test after, the practice sets and other lessons between those two tests, and, once that run is passed, her checks 30 and 60 days after the pass. \"unknown\" means not observed yet. A better score after a lesson is a sign, not proof: the practice in between can help too.",
+  "- After a pass, you pick her next skill and a new meter starts. The passed skill comes back as 3 review questions inside her practice sets when the spacing engine says (a longer wait each time she remembers it, the next day after a miss), and code checks it in full 30 and 60 days after the pass, and again at 180. Passing them all marks it mastered; a miss starts its reviews again, and it is back on your menu.",
 ].join("\n");
 
 /** How the page talks to Sunny. Plumbing facts only; nothing about how to teach. */
@@ -124,7 +121,9 @@ export const LESSON_CONTRACT = [
   "Technical facts about where your lesson runs (not teaching advice):",
   "- Deliver the lesson as one complete HTML page. It opens full screen inside Sunny's kiosk app, in an iframe, on a Mac mini with a touch-friendly screen, mouse and keyboard.",
   "- When she is done, the page must call parent.postMessage({ type: \"bonus_complete\", right: <number>, total: <number> }, \"*\") exactly once. right/total are your own count of what she got right; they are recorded as your own view and never decide anything.",
-  "- Optionally, after each answer call parent.postMessage({ type: \"bonus_answer\", correct: <boolean>, prompt: <short string> }, \"*\").",
+  "- After each answer the page must call parent.postMessage({ type: \"bonus_answer\", correct: <boolean>, prompt: <the question>, response: <what she answered> }, \"*\"). What she answered shows how she thinks; without it nobody can learn from the lesson.",
+  "- She can leave at any moment and come back. After each step the page must call parent.postMessage({ type: \"bonus_save\", state: <any JSON that says where she is and her right/total so far> }, \"*\"), under 100 KB. When she comes back, that same JSON is in window.sunnySaved before your code runs (null the first time): start there, never at the beginning again.",
+  "- Length: one idea in a lesson, and about five questions. That is a starting guess, not a law: yourOwnPastBonuses shows how many she answered and how many minutes she stayed, and what was noticed in her sessions (watchedSessions) comes before it. When she misses the same kind of step twice, do not go on asking it. A lesson that ends while she still wants more is a good one; what she did is read after her session, and your next lesson is made from that.",
   "- Scripts may load only from cdn.jsdelivr.net, cdnjs.cloudflare.com or unpkg.com. No other network calls.",
   "- Speaking: never use speechSynthesis or any built-in browser voice (the page is rejected if it does). To say something aloud, call parent.postMessage({ type: \"bonus_say\", id: <unique string>, text: <what to say> }, \"*\"). Sunny reads it aloud in a narrator's voice, not her companion's, and, when it has finished, posts back to your window { type: \"bonus_said\", id } (with failed: true if it could not play). Lines are spoken one at a time in the order sent.",
   "- Her companion is outside the page and hears about your bonus separately; the page cannot talk to her.",
@@ -144,9 +143,9 @@ export const URGENT_CONTRACT = [
  */
 export const TUTOR_STALL_MS = 300000;
 
-const PLANNER_THINKING = /(theory|hypothes|prediction|rationale|journal|planner|decisiontrace|forecast|assumption|engagement|experiment|^bets?$|bet$)/i;
+const PLANNER_THINKING = /(theory|hypothes|prediction|rationale|journal|planner|decisiontrace|forecast|assumption|experiment|^bets?$|bet$)/i;
 const MAX_ARRAY = 40;
-const MAX_STRING = 2000;
+const MAX_STRING = 8000;
 
 export function withoutPlannerThinking(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutPlannerThinking);
@@ -161,18 +160,25 @@ export function withoutPlannerThinking(value: unknown): unknown {
   return value;
 }
 
-function trimmed(value: unknown): unknown {
-  if (Array.isArray(value)) return value.slice(-MAX_ARRAY).map(trimmed);
-  if (typeof value === "string") return value.length > MAX_STRING ? `${value.slice(0, MAX_STRING)}…` : value;
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, trimmed(v)]));
+/** Long lists keep their newest rows; `cut` names each place that happened. */
+function trimmed(value: unknown, at: string, cut: Map<string, string>): unknown {
+  if (Array.isArray(value)) {
+    if (value.length > MAX_ARRAY) cut.set(at, `${at}: the oldest ${value.length - MAX_ARRAY} of ${value.length}`);
+    return value.slice(-MAX_ARRAY).map((row) => trimmed(row, at, cut));
+  }
+  if (typeof value === "string" && value.length > MAX_STRING) { cut.set(at, `${at}: the end of a long text`); return `${value.slice(0, MAX_STRING)}…`; }
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, trimmed(v, `${at}.${k}`, cut)]));
   return value;
 }
 
 export type Day0Summary = { right: number; total: number; nearRight: number; nearTotal: number; farRight: number; farTotal: number };
-export type OwnBonusHistory = { bonusId: string; bet: { plan: string; why: string; expectedScore: number }; finished: boolean; ownScore?: { right: number; total: number } };
+export type OwnBonusHistory = { bonusId: string; bet?: { plan: string; why: string; expectedScore: number }; finished: boolean; ownScore?: { right: number; total: number };
+  /** Contract 84: how far she got and how long she stayed; why the lesson was put away. */ whatSheDid?: { answered: number; firstTryRight: number; minutes: number }; putAwayBecause?: string };
 
 const CHART_KEYS = ["identity", "demographics", "childVoice", "teachingNotes", "learningProfile", "learningHistory", "factBank", "attention", "latestAttentionVitals", "learningCycle"] as const;
+const DROPPABLE = ["learningCycle", "learningHistory", "learningProfile", "factBank", "attention"] as const;
 const FOLDER_BUDGET = 70000;
+const OWN_IDEAS_NOTE = "the homework Planner's own theories and predictions, so that yours are your own";
 
 /** One earlier mastery test on this skill in this run, as the tutor gets it: the score, and each question she missed with her answer (TUTOR-02). */
 export type MasteryMiss = {
@@ -197,22 +203,46 @@ export function practiceFacts(skill: BlindCheckSkill, rows: PracticeRow[]): Prac
   };
 }
 
-export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[]; masteryTests?: MasteryMiss[]; practice?: PracticeFacts | null }) {
-  const student: Record<string, unknown> = {};
-  for (const key of CHART_KEYS) if (input.chart[key] !== undefined) student[key] = trimmed(withoutPlannerThinking(input.chart[key]));
-  let folder = {
-    student, skill: input.skill, day0: input.day0, yourOwnPastBonuses: input.ownHistory,
-    ...(input.masteryTests?.length ? { yourMasteryTests: input.masteryTests } : {}),
-    ...(input.practice ? { herPracticeSetsThisRun: input.practice } : {}),
-  };
-  // Biggest record parts go first if the folder is still over budget; her identity, voice and notes stay.
-  for (const key of ["learningCycle", "learningHistory", "learningProfile", "factBank", "attention"] as const) {
-    if (JSON.stringify(folder).length <= FOLDER_BUDGET) break;
-    const { [key]: _dropped, ...rest } = folder.student;
-    folder = { ...folder, student: rest };
+export function tutorFolder(input: { chart: Record<string, unknown>; skill: BlindCheckSkill; day0: Day0Summary | null; ownHistory: OwnBonusHistory[]; masteryTests?: MasteryMiss[]; practice?: PracticeFacts | null; classroomLessons?: InterventionFacts; watchedSessions?: string; wholeRecordLook?: string; everyAnswer?: string[]; harderRounds?: PlayedRound[] }) {
+  const student: Record<string, unknown> = {}, leftOut: string[] = [], cut = new Map<string, string>();
+  for (const key of CHART_KEYS) {
+    const all = input.chart[key];
+    if (all === undefined) continue;
+    const open = withoutPlannerThinking(all);
+    student[key] = trimmed(open, key, cut);
+    if (!leftOut.includes(OWN_IDEAS_NOTE) && JSON.stringify(open) !== JSON.stringify(all)) leftOut.push(OWN_IDEAS_NOTE);
   }
+  const folder = {
+    ...(input.wholeRecordLook ? { wholeRecordLook: input.wholeRecordLook } : {}),
+    ...(input.watchedSessions ? { watchedSessions: input.watchedSessions } : {}),
+    student, leftOut, skill: input.skill, day0: input.day0, yourOwnPastBonuses: input.ownHistory,
+    ...(input.masteryTests?.length ? { yourMasteryTests: input.masteryTests } : {}),
+    ...(input.everyAnswer?.length ? { everyAnswerSheGave: input.everyAnswer } : {}),
+    ...(input.practice ? { herPracticeSetsThisRun: input.practice } : {}),
+    ...(input.harderRounds?.length ? { harderRoundsSoFar: input.harderRounds } : {}),
+    ...(input.classroomLessons?.length ? { yourClassroomLessons: input.classroomLessons } : {}),
+  };
+  // Over budget, the biggest pieces of her record go first, one at a time, and each is named: never a whole part of it, never in silence.
+  const pieces = DROPPABLE.flatMap((part) => {
+    const inside = student[part];
+    if (!inside || typeof inside !== "object" || Array.isArray(inside)) return [];
+    return Object.entries(inside).map(([name, value]) => ({ part, name, size: JSON.stringify(value ?? null).length }));
+  }).sort((a, b) => b.size - a.size);
+  for (const { part, name } of pieces) {
+    if (JSON.stringify(folder).length <= FOLDER_BUDGET) break;
+    const { [name]: _dropped, ...rest } = student[part] as Record<string, unknown>;
+    student[part] = rest;
+    leftOut.push(`${part}.${name}: too big to fit`);
+    for (const at of [...cut.keys()]) if (`${at}.`.startsWith(`${part}.${name}.`)) cut.delete(at);
+  }
+  leftOut.push(...cut.values());
+  console.log(` 🎮 [bonus] [tutor-folder] [made] chars=${JSON.stringify(folder).length} left_out=${leftOut.length}`);
   return folder;
 }
+
+/** What a page should do and does not. Never a reason to refuse her a lesson: it is logged, and the watch on her sessions sees the result. */
+export const lessonWishes = (html: string): string[] => [["bonus_save", "never saves her place (bonus_save)"], ["sunnySaved", "never reads her saved place (window.sunnySaved)"], ["response", "never says what she answered (response)"]]
+  .flatMap(([word, wish]) => html.includes(word!) ? [] : [wish!]);
 
 const ALLOWED_SCRIPT_HOSTS = new Set(["cdn.jsdelivr.net", "cdnjs.cloudflare.com", "unpkg.com"]);
 const MAX_PAGE = 500000;
@@ -235,11 +265,14 @@ export function lessonContractProblems(html: string): string[] {
 export type TutorDelivery = {
   plan?: { plannedBonuses: number; spacingDays: number[] };
   bet: { plan: string; why: string; expectedScore: number };
-  lessonHtml: string;
+  /** The tutor's page; absent when a Classroom script was asked for. */
+  lessonHtml?: string;
+  /** TUTOR-02 part 3: the Classroom script, as delivered. Not yet trusted: the routes check it (classroomScriptProblems). */
+  classroom?: ClassroomScript;
   usage: { inputTokens: number; outputTokens: number };
 };
 
-function deliverTool(firstBonus: boolean, urgent: boolean): Anthropic.Messages.Tool {
+function deliverTool(firstBonus: boolean, urgent: boolean, classroom: boolean): Anthropic.Messages.Tool {
   const bet = {
     type: "object",
     properties: {
@@ -263,47 +296,50 @@ function deliverTool(firstBonus: boolean, urgent: boolean): Anthropic.Messages.T
   };
   return {
     name: "deliver_bonus",
-    description: "Deliver this bonus: your bet, the lesson page" + (firstBonus ? ", and your plan for the whole cycle." : "."),
+    description: `Deliver this bonus: your bet, the ${classroom ? "Classroom lesson" : "lesson page"}` + (firstBonus ? ", and your plan for the whole cycle." : "."),
     input_schema: {
       type: "object",
       properties: {
         ...(firstBonus ? { cyclePlan: plan } : {}), bet,
-        lessonHtml: { type: "string", description: "The complete HTML page." },
+        ...(classroom ? { classroomLesson: {
+          type: "object",
+          properties: {
+            cause: { type: "string", description: "What you think is behind her misses." },
+            approach: { type: "string", description: "How this lesson teaches it." },
+            steps: { type: "array", items: { type: "array" }, description: "The Classroom steps, in order." },
+          },
+          required: ["cause", "approach", "steps"],
+          additionalProperties: false,
+        } } : { lessonHtml: { type: "string", description: "The complete HTML page." } }),
       },
-      required: [...(firstBonus ? ["cyclePlan"] : []), "bet", "lessonHtml"],
+      required: [...(firstBonus ? ["cyclePlan"] : []), "bet", classroom ? "classroomLesson" : "lessonHtml"],
       additionalProperties: false,
     } as Anthropic.Messages.Tool.InputSchema,
   };
 }
 
 /** What the tutor is asked: the experiment's skill with her folder, or (BONUS-02) an urgent homework brief. */
-export type TutorAsk = { firstBonus: boolean; repairNotes?: string[] } & (
-  | { skill: BlindCheckSkill; folder: ReturnType<typeof tutorFolder>; urgent?: undefined }
-  | { urgent: UrgentBrief; skill?: undefined; folder?: undefined }
+export type TutorAsk = { firstBonus: boolean; repairNotes?: string[]; /** Contract 87: her notes and the lookup. Without it she is asked once, as before. */ desk?: TutorDesk } & (
+  /** classroom (TUTOR-02 part 3): her last test on this run was a not-yet, so the lesson is a Classroom script, not a page. */
+  | { skill: BlindCheckSkill; /** Contract 94: the idea of a harder round she could not do yet, taught instead of the skill. */ idea?: string; folder: ReturnType<typeof tutorFolder>; urgent?: undefined; classroom?: boolean }
+  | { urgent: UrgentBrief; skill?: undefined; folder?: undefined; classroom?: undefined }
 );
 
 export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise<TutorDelivery> {
-  const tool = deliverTool(input.firstBonus, Boolean(input.urgent));
+  const classroom = Boolean(input.classroom);
+  const tool = deliverTool(input.firstBonus, Boolean(input.urgent), classroom);
   const ask = input.urgent
     ? [URGENT_PROMPT, "", URGENT_CONTRACT, "", "Her current homework record (JSON):", JSON.stringify(input.urgent)]
-    : [tutorPrompt(SKILL_LABELS[input.skill]), "", MASTERY_FACTS, "", LESSON_CONTRACT, "", "Her record (JSON):", JSON.stringify(input.folder)];
+    : [tutorPrompt(input.idea ?? SKILL_LABELS[input.skill]), "", MASTERY_FACTS, "", classroom ? CLASSROOM_CONTRACT : LESSON_CONTRACT, "", "Her record (JSON):", JSON.stringify(input.folder)];
   const user = [
     ...ask,
-    ...(input.repairNotes?.length ? ["", "Your last page could not run because: " + input.repairNotes.join("; ")] : []),
+    ...(input.repairNotes?.length ? ["", (classroom ? "Your last Classroom script was not accepted because: " : "Your last page could not run because: ") + input.repairNotes.join("; ")] : []),
     "",
     "Deliver this bonus with the deliver_bonus tool.",
   ].join("\n");
-  const message = await requestPlannerMessage(input.client, {
-    model: TUTOR_MODEL,
-    max_tokens: 64000,
-    tools: [tool],
-    tool_choice: { type: "tool", name: tool.name },
-    messages: [{ role: "user", content: user }],
-  }, { stallTimeout: TUTOR_STALL_MS, thinkingDisplay: "summarized" });
-  const block = message.content.find((part) => part.type === "tool_use" && part.name === tool.name);
-  if (!block || block.type !== "tool_use") throw new Error(`bonus_tutor_no_delivery stop=${message.stop_reason}`);
-  const raw = block.input as { cyclePlan?: { plannedBonuses: number; spacingDays: number[] }; bet: TutorDelivery["bet"]; lessonHtml: string };
-  if (typeof raw.lessonHtml !== "string" || !raw.bet) throw new Error("bonus_tutor_delivery_incomplete");
+  const { answer, usage } = await askTutor({ client: input.client, model: TUTOR_MODEL, question: user, deliver: [tool], maxTokens: 64000, stallMs: TUTOR_STALL_MS, desk: input.desk, missing: "bonus_tutor_no_delivery" });
+  const raw = answer.input as { cyclePlan?: { plannedBonuses: number; spacingDays: number[] }; bet: TutorDelivery["bet"]; lessonHtml?: string; classroomLesson?: ClassroomScript };
+  if (!raw.bet || (classroom ? !raw.classroomLesson : typeof raw.lessonHtml !== "string")) throw new Error("bonus_tutor_delivery_incomplete");
   if (input.firstBonus) {
     const plan = raw.cyclePlan;
     if (!plan || !Number.isInteger(plan.plannedBonuses) || plan.plannedBonuses < 1 || plan.plannedBonuses > 6) throw new Error("bonus_tutor_bad_cycle_plan");
@@ -311,8 +347,8 @@ export async function runTutor(input: { client: Anthropic } & TutorAsk): Promise
   return {
     ...(raw.cyclePlan ? { plan: raw.cyclePlan } : {}),
     bet: raw.bet,
-    lessonHtml: raw.lessonHtml,
-    usage: { inputTokens: message.usage?.input_tokens ?? 0, outputTokens: message.usage?.output_tokens ?? 0 },
+    ...(classroom ? { classroom: raw.classroomLesson! } : { lessonHtml: raw.lessonHtml! }),
+    usage,
   };
 }
 

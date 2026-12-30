@@ -10,7 +10,7 @@ import { bonusPhase, type BonusState, type CheckRecord } from "./bonusPhase";
 import { bonusDir, readBonusState, writeBonusState, writeLesson } from "./bonusStore";
 import { startRetention } from "./retention";
 import { checkItems, masteryCheckpoint } from "./tutorDoor";
-import { BAR_RIGHT, loopBars, METER_BARS, SET_SIZE, testWait } from "./practiceLoop";
+import { BAR_RIGHT, mathStars, METER_BARS, SET_SIZE, testWait } from "./practiceLoop";
 
 /**
  * TUTOR-02 part 1 (docs/tickets/session-2026-12-19/TUTOR-02-practice-as-much-as-she-wants.md): the door stays open for
@@ -116,15 +116,15 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     bonuses: [doneLesson("b1", "2026-12-18T16:00:00.000Z")],
   });
 
-  it(`a set lights a bar only at ${BAR_RIGHT} of ${SET_SIZE} right: four low sets light nothing and no test opens`, async () => {
+  it(`a set lights a bar at once only at ${BAR_RIGHT} of ${SET_SIZE} right: four low sets add up to one bar, never four, and no test opens`, async () => {
     const ctx = start();
-    ctx.seed(planDone("child-a"));
+    ctx.seed({ ...planDone("child-a"), rescueAskedAt: EVENING }); // today's lesson for low sets was asked already
     for (let n = 0; n < 4; n++) {
       const done = await ctx.playSet("child-a", lowSet);
-      expect(done).toMatchObject({ finished: true, lit: false, meter: { filled: 1, total: 5, unlocked: false } }); // the lesson's bar only
+      expect(done).toMatchObject({ finished: true, lit: n === 3, meter: { filled: n === 3 ? 2 : 1, total: 5, unlocked: false } }); // the lesson's bar, then the 8 right of 40
     }
-    expect(ctx.state("child-a").practice!.sets.map((row) => row.lit)).toEqual([false, false, false, false]);
-    expect(loopBars(ctx.state("child-a")).filled).toBe(1);
+    expect(ctx.state("child-a").practice!.sets.map((row) => row.lit)).toEqual([false, false, false, true]);
+    expect(mathStars(ctx.state("child-a")).filled).toBe(2);
     ctx.clock.now = new Date(NEXT_MORNING);
     expect((await ctx.view("child-a")).kind).toBeUndefined(); // no test the next day
   });
@@ -144,7 +144,7 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     await ctx.playSet("child-a", lowSet);
     const v = await ctx.view("child-a");
     expect(v.readyLesson).toMatchObject({ bonusId: "b2" });
-    expect(v.practice).toBe(true); // practice is never blocked by a lesson
+    expect(v.practice).toBe(false); // contract 91: that lesson comes before another set
     const asked = (ctx.deps.deliver as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0];
     expect(asked).toMatchObject({ skill: "rounding", firstBonus: false });
     expect(JSON.stringify(asked.folder)).toContain("999999"); // her wrong answers reach the tutor
@@ -220,10 +220,10 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     expect(last).toMatchObject({ finished: true, lit: false }); // 5 of 7 on the taught skill, 5 of 10 in all
   });
 
-  it("sets saved before the rule that were low no longer count toward the test", () => {
+  it("sets saved before the rule that were low count only their right answers, whatever they were marked", () => {
     const low = (n: number) => ({ setId: `s${n}`, skill: "rounding" as const, finishedAt: `2026-12-19T2${n}:00:00.000Z`, right: 2, total: 10, lit: true, last: { itemId: "x", correct: false } });
     const state: BonusState = { ...planDone("child-a"), practice: { started: 4, sets: [low(1), low(2), low(3), low(4)], open: null, carry: [], prompts: {}, reused: 0 } } as BonusState;
-    expect(loopBars(state).filled).toBe(1); // the lesson's bar only
+    expect(mathStars(state).filled).toBe(2); // the lesson's bar, and one for 8 right of 40
     expect(testWait(state, new Date(NEXT_MORNING))).not.toBe("open");
   });
 
@@ -281,9 +281,9 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
       expect(due.items).toHaveLength(10);
       const result = await ctx.takeTest(childId, due);
       expect(result.body).toMatchObject({ finished: true, outcome: "passed", unlocked: true });
-      // After the pass (TUTOR-04): the prize is won, so the door sleeps and practice is closed until there is a new one.
+      // After the pass: the prize is won and her road starts again toward the next one (2026-12-23), with a new skill.
       const after = await ctx.view(childId);
-      expect(after).toMatchObject({ practice: false, meter: { filled: 0, total: 5, unlocked: true, wrapped: false }, door: { state: "sleeping" } });
+      expect(after).toMatchObject({ prize: { id: "game:sea-battle" }, meter: { filled: 0, total: 5, unlocked: false, wrapped: false } });
       expect((await ctx.post(`/api/bonus/${childId}/set`)).status).toBe(409);
     }
     expect(ctx.deps.grantPrize).toHaveBeenCalledTimes(1 + 1);
@@ -405,12 +405,11 @@ describe("practice sets, the 5-bar meter and the next-day test (TUTOR-02 part 1)
     expect((await ctx.post("/api/bonus/child-b/set")).status).toBe(409);
   });
 
-  it("a lesson being built, one that failed, or one she left never blocks practice", async () => {
+  it("practice waits while a lesson is built; one that failed, or one she left, never blocks it", async () => {
     const failing = start({ deliver: vi.fn(async () => { throw new Error("tutor down"); }) });
     failing.seed({ ...childB(), checks: [day0("rounding"), day0("three-digit-subtraction")] });
     const first = await failing.get("/api/bonus/child-b");
-    expect(first.body).toMatchObject({ phase: "building", practice: true, door: { state: "glowing" } });
-    expect((await failing.post("/api/bonus/child-b/set")).status).toBe(200); // while it builds
+    expect(first.body).toMatchObject({ phase: "building", practice: false, door: { state: "making" } });
     const broken = await failing.view("child-b");
     expect(broken).toMatchObject({ phase: "not-ready", practice: true, door: { state: "glowing" } });
     await failing.playSet("child-b");
@@ -507,9 +506,9 @@ describe("the meter and the clocks (pure)", () => {
 
   it("always has 5 bars: finished sets plus finished lessons of the current loop, and never more than 5", () => {
     expect(METER_BARS).toBe(5);
-    expect(loopBars(childB())).toMatchObject({ filled: 0, total: 5, fullAt: null });
+    expect(mathStars(childB())).toMatchObject({ filled: 0, total: 5, fullAt: null });
     const seven = withSets(Array.from({ length: 7 }, (_, i) => `2026-12-19T1${i}:00:00.000Z`));
-    expect(loopBars(seven)).toMatchObject({ filled: 5, total: 5, fullAt: "2026-12-19T14:00:00.000Z" });
+    expect(mathStars(seven)).toMatchObject({ filled: 5, total: 5, fullAt: "2026-12-19T14:00:00.000Z" });
   });
 
   it("the test waits for a later local day than the one the meter filled", () => {

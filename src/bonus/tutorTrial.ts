@@ -27,9 +27,10 @@ const started = Date.now();
 runTutor({ client: new Anthropic(), skill: "rounding", folder, firstBonus: true })
   .then((d) => {
     const seconds = Math.round((Date.now() - started) / 1000);
-    const problems = lessonContractProblems(d.lessonHtml);
-    fs.writeFileSync(path.join(outDir, "tutor-trial-lesson.html"), d.lessonHtml);
+    const html = d.lessonHtml ?? "";
+    const problems = lessonContractProblems(html);
+    fs.writeFileSync(path.join(outDir, "tutor-trial-lesson.html"), html);
     fs.writeFileSync(path.join(outDir, "tutor-trial-bet.json"), JSON.stringify({ plan: d.plan, bet: d.bet, usage: d.usage, costUsd: tutorCostUsd(d.usage), seconds, problems }, null, 2));
-    console.log(` 🎮 [tutor-trial] [done] seconds=${seconds} cost=$${tutorCostUsd(d.usage).toFixed(2)} html=${d.lessonHtml.length} problems=${problems.join("; ") || "none"}`);
+    console.log(` 🎮 [tutor-trial] [done] seconds=${seconds} cost=$${tutorCostUsd(d.usage).toFixed(2)} html=${html.length} problems=${problems.join("; ") || "none"}`);
   })
   .catch((error: unknown) => { console.error(" 🎮 [tutor-trial] [failed]", error); process.exitCode = 1; });

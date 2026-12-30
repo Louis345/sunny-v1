@@ -1,3 +1,4 @@
+import { CALL_REPLY_MAX_TOKENS, callEffort } from "../shared/voiceEffort";
 import { companionAbilitiesLine } from "./companionTurnTaking";
 import { noteVoiceUsage } from "./usageLedger";
 import { holdCompletion, raiseParentAlert } from "../engine/sunnyHealth";
@@ -8,7 +9,10 @@ import { typedSpellingForChart } from "./spellingKeyboardInput";
 import { takeCompanionHelpItemIds } from "./companionItemHelp";
 import { retroThenDecide } from "../engine/retroBeforeDecision";
 import { writeSessionHandoff } from "../engine/sessionHandoff";
+import { answerFixIt } from "../engine/fixIt";
+import { afterStop } from "../engine/loopWatch";
 import { awardBossDropOnCompletion, awardDiscoveryChest, awardNodeChestOnCompletion, boardFinishedForCall, stopEarnsChest } from "./bossDropAward";
+import { registerPetFarmRoutes } from "./petFarm";
 import { awardBirthdayGiftOnCompletion, awardCreatureEncounterOnCompletion, countBoardForCreatures, registerCreatureRoutes } from "./creatureCare";
 import type { CoinOffer } from "../shared/companionCareTypes";
 import { runOriginalSpellingForecast } from '../chart/spelling/originalForecast';
@@ -17,6 +21,7 @@ import {commitOriginalSpellingAttempt} from './originalSpellingCommit';
 import {withOriginalSpellingChart} from '../chart/spelling/originalResponses';
 import { setupSchoolPaperRoutes } from "./schoolPaperRoutes";
 import { setupKioskHealthRoutes } from "./kioskHealthRoutes";
+import { setupGamePlayRoutes } from "./gamePlay";
 import Anthropic from "@anthropic-ai/sdk";
 import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
 import { randomUUID } from "crypto";
@@ -24,10 +29,12 @@ import express, { type Express, type Request, type Response } from "express";
 import fs from "fs";
 import path from "path";
 import { spawn } from "child_process";
-import { companionForSession, type ChildName as SessionChildName } from "../companions/loader";
+import { companionForSession, companionLifeMarkdown, type ChildName as SessionChildName } from "../companions/loader";
+import { companionCardForChild, recordCallForChild } from "./companionCard";
 import { readChildrenConfig } from "../profiles/childrenConfig";
 import { faceOffOffer, recordFaceOff } from "./faceOff";
 import { faceOffChartContext, faceOffLine, type FaceOffMoment } from "./faceOffLines";
+import { faceOffRounds, faceOffStepLine, keepFaceOffLine, summarizeFaceOffForBoth } from "./faceOffMemory";
 import { generateStoryImage } from "../utils/generateStoryImage";
 import { generateStoryVideo } from "../utils/generateStoryVideo";
 import { buildProfile } from "../profiles/buildProfile";
@@ -77,8 +84,6 @@ import {
   companionCareToView,
   purchaseCompanionStoreItem,
   awardHomeworkBonusCoins,
-  grantVideoCallTicket,
-  markVideoCallTicketOpened,
 } from "../engine/companionCareEngine";
 import {
   applyChoiceEventPreference,
@@ -296,7 +301,6 @@ import {
 } from "../engine/activityEngineConfig";
 import { validateVisualLearnerArtifactConfig } from "../shared/visualLearnerArtifactConfig";
 import { CompanionRegistry } from "../prompts/companions/registry";
-import { tryLoadIntroOnlyShowroomCompanion } from "./introOnlyShowroomCompanion";
 import {
   resolveAllowedShowroomVoiceId,
   type ShowroomVoiceOption,
@@ -379,7 +383,6 @@ import { recordBoardSeen } from "../chart/boardSeen";
 import { checkCompanionBodies } from "./companionBodyCheck";
 import {
   canonicalJourneyFrontier,
-  canonicalStopsLeft,
   assertJourneyChoiceAvailable,
   getLearningCycle,
   transitionLearningCycle,
@@ -420,6 +423,7 @@ const COMPANION_VIDEO_CALL_TRACE_EVENTS = new Set<CompanionVideoCallTraceEventNa
   "call_greeting_audio_ended",
   "call_greeting_skipped",
   "speech_listen_start",
+  "call_hearing_changed",
   "speech_result",
   "speech_error",
   "echo_suppressed",
@@ -863,12 +867,21 @@ export function handleDiagTriggerReward(
 
 export type SunnyRouteRuntime = {
   forecastSpelling?: typeof runOriginalSpellingForecast;
+  afterStop?: typeof afterStop;
   launchAdaptiveMathWorker?: (childId: string, homeworkId: string) => void;
 };
+
+/** What she owns, for the games her companion may open on a call; a call that belongs to no child owns nothing. */
+function ownedRewardsOnCall(talk: { childId: string; callSource?: string }): string[] {
+  if (talk.callSource !== "game_reward") return [];
+  try { return walletForChild(talk.childId).ownedRewardIds; }
+  catch (error) { console.warn(` 🎮 [showroom-talk] [owned-games] [unavailable] child=${talk.childId}`, error); return []; }
+}
 
 export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void {
   const launchTargetedWorker = runtime.launchAdaptiveMathWorker ?? launchAdaptiveMathWorker;
   setupKioskHealthRoutes(app);
+  setupGamePlayRoutes(app);
   setupSchoolPaperRoutes(app);
   setupOriginalSpellingParentRoutes(app, isValidRegistryChildId, undefined, runtime.forecastSpelling);
   setImmediate(() => {
@@ -1091,6 +1104,15 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
     }
   });
 
+  // Contract 82: her answer to one new question in a fix-it stop. Code marks it; the page is not told how it went.
+  app.post("/api/fix-it/:childId/answer", (req: Request, res: Response) => {
+    const childId = String(req.params.childId).trim().toLowerCase(), body = (req.body ?? {}) as Record<string, unknown>;
+    if (!isValidRegistryChildId(childId)) return res.status(404).json({ error: "unknown_child" });
+    if (!learningRouteShouldPersist()) return res.json({ ok: true, skippedPersistence: true });
+    try { answerFixIt({ childId, lessonId: String(body.lessonId ?? ""), questionId: String(body.questionId ?? ""), wrote: String(body.wrote ?? "") }); return res.json({ ok: true }); }
+    catch (error) { console.error(` 🎮 [fix-it] [answer] [failed] child=${childId}`, error); return res.status(500).json({ error: "fix_it_answer_not_saved" }); }
+  });
+
   app.post("/api/learning-cycle/node-complete", (req: Request, res: Response) => {
     const body = req.body as {
       childId?: unknown;
@@ -1169,47 +1191,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       if(becameCompleted && !practiceContinuation && finalCycle.domain==='spelling' && finalCycle.lifecycle==='baseline_evaluating'){
         void (runtime.forecastSpelling??runOriginalSpellingForecast)(childId,homeworkId).catch(error=>console.error(' 🎮 [spelling-forecast] [checkpoint] [needs-attention]',error));
       }
-      let videoCallTicket: { homeworkId: string; earnedAt: string; bonusUrl?: string } | undefined;
-      if (becameCompleted && !practiceContinuation && boardFinishedForCall(finalCycle.lifecycle)) {
-        try {
-          const chart = getChildChart(childId);
-          const earnedAt = new Date().toISOString();
-          let bonusUrl: string | undefined;
-          const planPath = path.join(resolveChildContextDir(childId), "homework", "direct_experience_plan.json");
-          try {
-            const directPlan = JSON.parse(fs.readFileSync(planPath, "utf8")) as { bonusActivity?: { id?: string } };
-            const bonusId = directPlan.bonusActivity?.id?.trim();
-            const bonusFile = bonusId
-              ? path.join(resolveChildContextDir(childId), "homework", "games", homeworkId, `${bonusId}.html`)
-              : "";
-            if (bonusId && fs.existsSync(bonusFile)) {
-              bonusUrl = `/api/homework/game/${encodeURIComponent(childId)}/${encodeURIComponent(homeworkId)}/${encodeURIComponent(`${bonusId}.html`)}`;
-            }
-          } catch {
-            bonusUrl = undefined;
-          }
-          // Legacy cycles without board instances keep one call per list.
-          let boardId: string | undefined;
-          try { boardId = currentBoardInstance(finalCycle).boardId; } catch { boardId = undefined; }
-          const ticket = grantVideoCallTicket(chart.companionCare.plan, homeworkId, earnedAt, bonusUrl, boardId);
-          if (ticket.granted) {
-            saveCompanionCarePlan(chart, ticket.plan);
-            mirrorCompanionCareToLearningProfile(chart, ticket.plan);
-          }
-          const savedTicket = ticket.plan.economy.videoCallTickets?.find(
-            (entry) => (boardId ? entry.boardId === boardId : entry.homeworkId === homeworkId),
-          );
-          if (savedTicket) {
-            videoCallTicket = {
-              homeworkId,
-              earnedAt: savedTicket.earnedAt,
-              ...(savedTicket.bonusUrl ? { bonusUrl: savedTicket.bonusUrl } : {}),
-            };
-          }
-        } catch (error) {
-          console.error(` 🎮 [learning-cycle-route] [video-call-ticket] [deferred] ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
+      // Contracts 82, 83: while she plays on, a look back that failed is tried again and her next fix-it lesson is made if due (never throws, never waited for).
+      if (becameCompleted) void (runtime.afterStop ?? afterStop)({ childId, cycle: finalCycle });
       const bossDrop = awardBossDropOnCompletion(finalCycle, nodeId);
       console.log(` 🎮 [learning-cycle-route] [completion] [saved] child=${childId} node=${nodeId} state=${nodeState} transitioned=${becameCompleted} lifecycle=${finalCycle.lifecycle} revision=${finalCycle.revision}`);
       if (becameCompleted && !practiceContinuation && ["baseline_evaluating", "quest_evaluating", "boss_evaluating"].includes(finalCycle.lifecycle)) {
@@ -1254,7 +1237,6 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         academicAccuracy: updated.evidence?.academic.find(item => item.evidenceId === `${sessionId}:${nodeId}:completion`)?.accuracy ?? null,
         ...(award?.ok ? { coinAward: { amount: 25, balance: award.balance } } : {}),
         ...(nodeChest ? { coinAward: { amount: nodeChest.chest.coins, balance: nodeChest.balance }, nodeChest: nodeChest.chest } : {}),
-        ...(videoCallTicket ? { videoCallTicket } : {}),
         ...(bossDrop ? { bossDrop } : {}),
         ...(creatureEncounter ? { creatureEncounter } : {}),
       });
@@ -1296,6 +1278,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
   });
 
   registerCreatureRoutes(app);
+  registerPetFarmRoutes(app);
 
   // Owner, 2026-11-07: the earned call burns saved minutes; the server owns the clock.
   app.get("/api/rewards/call/:childId", (req: Request, res: Response) => {
@@ -1351,27 +1334,6 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       return res.json({ ok: true, minutesLeft: clock.minutesLeft, secondsLeft: clock.secondsLeft, secondsGranted: 60, coins: clock.coins, free: true });
     }
     return res.json(spendCallMinuteForChild(childId, receiptId));
-  });
-
-  app.post("/api/learning-cycle/reward/open", (req: Request, res: Response) => {
-    const childId = String(req.body?.childId ?? "").trim().toLowerCase();
-    const homeworkId = String(req.body?.homeworkId ?? "").trim();
-    if (!childId || !homeworkId) return res.status(400).json({ error: "childId and homeworkId required" });
-    if (!learningRouteShouldPersist()) return res.status(403).json({ error: "preview_read_only" });
-    try {
-      const chart = getChildChart(childId);
-      const openedAt = new Date().toISOString();
-      const result = markVideoCallTicketOpened(chart.companionCare.plan, homeworkId, openedAt);
-      if (!result.ok) return res.status(404).json({ error: "video_call_ticket_missing" });
-      if (!result.alreadyOpened) {
-        saveCompanionCarePlan(chart, result.plan);
-        mirrorCompanionCareToLearningProfile(chart, result.plan);
-      }
-      console.log(` 🎮 [reward-loop] [ticket-opened] child=${childId} homework=${homeworkId}`);
-      return res.json({ ok: true, alreadyOpened: result.alreadyOpened });
-    } catch (error: unknown) {
-      return res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
-    }
   });
 
   app.post("/api/learning-cycle/reward/bonus-complete", (req: Request, res: Response) => {
@@ -1556,16 +1518,12 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           message: "That assignment is no longer ready. Run homework ingestion before launching the board.",
         });
       }
-      // How close the FaceTime call is: stops left on this board (owner, 2026-11-07). Display only.
-      let stopsLeft: number | undefined;
-      try { stopsLeft = chart.learningCycle ? canonicalStopsLeft(chart.learningCycle) : undefined; }
-      catch (error) { console.warn(` 🎮 [AdventureBoard] [stops-left] [unavailable] child=${childId}`, error); }
       // Her subject doors, from the same chart lanes (owner, 2026-12-01); her board still opens if they cannot be read.
       let subjects: ReturnType<typeof subjectDoorsFromChart> = [];
       let surpriseRoom: ReturnType<typeof surpriseRoomFromChart> | undefined;
       try { subjects = subjectDoorsFromChart(chart); surpriseRoom = surpriseRoomFromChart(chart, subjects); }
       catch (error) { console.warn(` 🎮 [subject-door] [list] [unavailable] child=${childId}`, error); }
-      res.json({ ...buildChildExperiencePacket(chart), ...(stopsLeft !== undefined ? { boardProgress: { stopsLeft } } : {}), subjects, ...(surpriseRoom ? { surpriseRoom } : {}) });
+      res.json({ ...buildChildExperiencePacket(chart), subjects, ...(surpriseRoom ? { surpriseRoom } : {}) });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       res.status(500).json({ error: message });
@@ -1633,6 +1591,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         ...(fromChart.teach && { teach: fromChart.teach }), ...(language && { language, speaksAtHome: fromChart.languages.includes(language) }),
         ...(typeof body.question === "string" && { question: body.question }),
         ...(stars && { stars: { mine: Number(stars.mine) || 0, theirs: Number(stars.theirs) || 0 } }) } });
+      keepFaceOffLine({ childId, companionId, offerId: offer.offerId ?? "none", moment, text: line.text, ...(typeof body.question === "string" && { question: body.question.slice(0, 300) }) });
       return res.json({ ok: true, text: line.text, audio: line.audio.toString("base64") });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1641,15 +1600,28 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
     }
   });
 
+  // Each step of the show, as the page plays it: one line in the kiosk's log, so a show can be followed and one she left is seen.
+  app.post("/api/child-experience/:childId/face-off/step", (req: Request, res: Response) => {
+    const childId = typeof req.params.childId === "string" ? req.params.childId.trim().toLowerCase() : "";
+    if (!isValidRegistryChildId(childId)) return res.status(404).json({ ok: false, error: "unknown_child" });
+    const line = faceOffStepLine(req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {});
+    if (!line) return res.status(400).json({ ok: false, error: "unknown_step" });
+    console.log(` 🎮 [face-off] ${line} child=${childId}`);
+    return res.json({ ok: true });
+  });
+
   app.post("/api/child-experience/:childId/face-off", (req: Request, res: Response) => {
     const childId = typeof req.params.childId === "string" ? req.params.childId.trim().toLowerCase() : "";
     if (!isValidRegistryChildId(childId)) return res.status(404).json({ ok: false, error: "unknown_child" });
     const body = req.body && typeof req.body === "object" ? req.body as Record<string, unknown> : {};
     const stars = body.stars && typeof body.stars === "object" ? body.stars as Record<string, unknown> : {};
     try {
+      const before = faceOffOffer(childId);
       const result = recordFaceOff(childId, { offerId: String(body.offerId ?? ""), challengerId: String(body.challengerId ?? ""), winnerId: String(body.winnerId ?? ""),
-        stars: { current: Number(stars.current) || 0, challenger: Number(stars.challenger) || 0 } });
+        stars: { current: Number(stars.current) || 0, challenger: Number(stars.challenger) || 0 }, rounds: faceOffRounds(body.rounds), seconds: Number(body.seconds) || 0 });
       console.log(` 🎮 [face-off] [result] child=${childId} ok=${result.ok} ${result.ok ? `changed=${result.changed} companion=${result.companionId}` : `reason=${result.reason}`}`);
+      // Only the first time it is recorded: both companions sum up the show, as after a call.
+      if (result.ok && before.available && before.offerId === body.offerId) void summarizeFaceOffForBoth(childId, [before.current.id, String(body.challengerId).trim().toLowerCase()], maybeCompactCompanionInteractionMemory);
       return res.status(result.ok ? 200 : 409).json(result);
     } catch (err: unknown) {
       console.error(` 🎮 [face-off] [result] [failed] child=${childId}`, err instanceof Error ? err.message : String(err));
@@ -2133,29 +2105,26 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       return res.status(400).json({ error: "bad_child_id" });
     }
     try {
-      const chart = getChildChart(childId);
-      const companionId = chart.companion.config.companionId;
-      let voiceId = "";
-      let name = chart.companion.displayName;
-      try {
-        const definition = CompanionRegistry.getById(companionId);
-        voiceId = definition.voiceId;
-        name = name || definition.name;
-      } catch (error: unknown) {
-        console.warn(
-          ` 🎮 [companion] [current] [no-registry-voice] child=${childId} companion=${companionId} reason=${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-      // The companion card carries what she wears (owner, 2026-11-25), so every 3D room dresses her the same way.
-      const wearing = chart.companionCare.plan.inventory.wearing?.[companionId] ?? null;
-      const body = { companionId, name, vrmUrl: chart.companion.config.vrmUrl, voiceId, wearing };
-      console.log(` 🎮 [companion] [current] [ok] child=${childId} companion=${companionId} vrm=${body.vrmUrl} outfit=${wearing?.outfitItemId ?? "own"} accessory=${wearing?.accessoryItemId ?? "none"}`);
-      return res.json(body);
+      return res.json(companionCardForChild(childId));
     } catch (error: unknown) {
       console.warn(
         ` 🎮 [companion] [current] [unknown-child] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`,
       );
       return res.status(404).json({ error: "unknown_child" });
+    }
+  });
+
+  // The call writes who she is calling on her chart; every game then reads the card above (owner, 2026-12-23).
+  app.post("/api/companion/call/:childId", (req: Request, res: Response) => {
+    const childId = String(req.params.childId ?? "").trim().toLowerCase();
+    const companionId = typeof req.body?.companionId === "string" ? req.body.companionId.trim().toLowerCase() : "";
+    if (!childId || !companionId || typeof req.body?.open !== "boolean") return res.status(400).json({ ok: false, error: "call_request_invalid" });
+    try {
+      const ok = recordCallForChild(childId, companionId, req.body.open);
+      return res.status(ok ? 200 : 409).json({ ok });
+    } catch (error: unknown) {
+      console.warn(` 🎮 [companion] [call] [failed] child=${childId} reason=${error instanceof Error ? error.message : String(error)}`);
+      return res.status(404).json({ ok: false, error: "unknown_child" });
     }
   });
 
@@ -2179,21 +2148,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       return res.status(400).json({ ok: false, error: "text_required" });
     }
 
-    let companion: {
-      id: string;
-      name: string;
-      voiceId: string;
-      voiceModelId?: string;
-    };
-    try {
-      companion = CompanionRegistry.getById(companionId);
-    } catch {
-      const introOnly = tryLoadIntroOnlyShowroomCompanion(companionId);
-      if (!introOnly) {
-        return res.status(404).json({ ok: false, error: "unknown_companion" });
-      }
-      companion = introOnly;
-    }
+    const companion = CompanionRegistry.findCallable(companionId);
+    if (!companion) return res.status(404).json({ ok: false, error: "unknown_companion" });
 
     const voiceOptions = readShowroomVoiceOptions(
       companion.id,
@@ -2302,14 +2258,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
   app.post("/api/companions/:companionId/call-moment", async (req: Request, res: Response) => {
     const moment = resolveCallMoment(req.body?.moment);
     if (!moment) return res.status(400).json({ ok: false, error: "unknown_moment" });
-    let companion: { id: string; name: string; personalityMarkdown?: string };
-    try {
-      companion = CompanionRegistry.getById(String(req.params.companionId ?? "").trim());
-    } catch {
-      const introOnly = tryLoadIntroOnlyShowroomCompanion(String(req.params.companionId ?? "").trim());
-      if (!introOnly) return res.status(404).json({ ok: false, error: "unknown_companion" });
-      companion = introOnly;
-    }
+    const companion = CompanionRegistry.findCallable(String(req.params.companionId ?? "").trim());
+    if (!companion) return res.status(404).json({ ok: false, error: "unknown_companion" });
     const childId = typeof req.body?.childId === "string" && req.body.childId.trim() ? req.body.childId.trim().toLowerCase() : "showroom";
     const callSource = typeof req.body?.callSource === "string" ? req.body.callSource : undefined;
     const startedAt = Date.now();
@@ -2323,11 +2273,13 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         mode: talkMode,
         callSource: callSource as CompanionCallSource | undefined,
         relationshipState: req.body?.relationshipState as CompanionRelationshipState | undefined,
-        companionMemory: buildCompanionCallContext({ childId, companionId: companion.id, mode: talkMode, callSource }),
+        // "Say hi" and "why pick me" ask who she is, so there her own life comes along; at the start of a call it does not.
+        companionMemory: [buildCompanionCallContext({ childId, companionId: companion.id, mode: talkMode, callSource }), isShowroomMoment(moment) && companionLifeMarkdown(companion.id)].filter(Boolean).join("\n\n"),
       });
       const message = await new Anthropic().messages.create({
         model: COMPANION_TALK_SONNET_MODEL,
-        max_tokens: 160,
+        max_tokens: CALL_REPLY_MAX_TOKENS,
+        ...callEffort(COMPANION_TALK_SONNET_MODEL),
         system: cacheableShowroomSystem(system),
         messages: [{ role: "user", content: buildCallMomentTurn({ moment, recentLines: resolveRecentCallLines(req.body?.recentLines) }) }],
       });
@@ -2350,22 +2302,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       return res.status(400).json({ ok: false, error: "companionId_required" });
     }
 
-    let companion: {
-      id: string;
-      name: string;
-      voiceId: string;
-      voiceModelId?: string;
-      personalityMarkdown?: string;
-    };
-    try {
-      companion = CompanionRegistry.getById(companionId);
-    } catch {
-      const introOnly = tryLoadIntroOnlyShowroomCompanion(companionId);
-      if (!introOnly) {
-        return res.status(404).json({ ok: false, error: "unknown_companion" });
-      }
-      companion = introOnly;
-    }
+    const companion = CompanionRegistry.findCallable(companionId);
+    if (!companion) return res.status(404).json({ ok: false, error: "unknown_companion" });
 
     const voiceOptions = readShowroomVoiceOptions(
       companion.id,
@@ -2411,6 +2349,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           conversationIntent: talk.conversationIntent,
           shoppingEvent: talk.shoppingEvent,
           closetFacts: talk.closetFacts,
+          callGame: talk.callGame,
           visualSnapshot: talk.visualSnapshot,
           visionRequested: Boolean(talk.visualSnapshot),
         },
@@ -2452,6 +2391,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         conversationIntent: talk.conversationIntent,
         shoppingEvent: talk.shoppingEvent,
         closetFacts: talk.closetFacts,
+        callGame: talk.callGame,
         callClock: talk.callClockEvent ? showroomCallClockFacts(talk.childId, talk.callClockEvent) : undefined,
         companionMemory,
       });
@@ -2462,7 +2402,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       });
       const client = new Anthropic();
       // The final call list, counted by companionToolBudget.test.ts (owner: at most 5).
-      const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot });
+      const ownedRewardIds = ownedRewardsOnCall(talk);
+      const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot, ownedRewardIds });
       const followupGuard = { count: 0 };
       // The system prompt is static across a call (persona + room + memory);
       // caching it cuts Claude's time-to-first-token on every later turn.
@@ -2476,11 +2417,12 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         : COMPANION_TALK_SONNET_MODEL;
       // Game beats need one short line + one gesture call; a tight cap bounds
       // tail latency on fast-model turns.
-      const talkMaxTokens = talk.activityReaction ? 120 : 180;
+      const talkMaxTokens = talk.activityReaction ? 120 : CALL_REPLY_MAX_TOKENS;
       const claudeStartedAt = Date.now();
       const msg = await client.messages.create({
         model: talkModel,
         max_tokens: talkMaxTokens,
+        ...callEffort(talkModel),
         system: cachedSystem,
         messages: messages as Anthropic.MessageParam[],
         tools: showroomTools,
@@ -2528,6 +2470,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       for (const block of activityToolUseBlocks) {
         const activity = createShowroomCompanionActivityRequest({
           childId: talk.childId,
+          ownedRewardIds,
           companionId: talk.companionId,
           rawInput: block.input,
         });
@@ -2573,6 +2516,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         activityToolUseCount: activityToolUseBlocks.length,
         relationshipToolUseCount: relationshipToolResults.length,
         lookUpToolUseCount: lookUps,
+        mutedHerself: companionCommands.some((command) => command.type === "mute"),
         activityReactionEventType: talk.activityReaction?.eventType,
       });
       if (shouldRunToolFollowup) {
@@ -2619,7 +2563,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         const toolFollowupStartedAt = Date.now();
         const afterTool = await client.messages.create({
           model: talkModel,
-          max_tokens: 160,
+          max_tokens: CALL_REPLY_MAX_TOKENS,
+          ...callEffort(talkModel),
           system: cachedSystem,
           messages: [
             ...(messages as Anthropic.MessageParam[]),
@@ -2895,22 +2840,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       if (!companionId) {
         return res.status(400).json({ ok: false, error: "companionId_required" });
       }
-      let companion: {
-        id: string;
-        name: string;
-        voiceId: string;
-        voiceModelId?: string;
-        personalityMarkdown?: string;
-      };
-      try {
-        companion = CompanionRegistry.getById(companionId);
-      } catch {
-        const introOnly = tryLoadIntroOnlyShowroomCompanion(companionId);
-        if (!introOnly) {
-          return res.status(404).json({ ok: false, error: "unknown_companion" });
-        }
-        companion = introOnly;
-      }
+      const companion = CompanionRegistry.findCallable(companionId);
+      if (!companion) return res.status(404).json({ ok: false, error: "unknown_companion" });
       const voiceOptions = readShowroomVoiceOptions(
         companion.id,
         companion.name,
@@ -3040,7 +2971,9 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           // The streaming call used to drop these, so the store never reached her in calls (2026-12-06).
           shoppingEvent: talk.shoppingEvent,
           closetFacts: talk.closetFacts,
+          callGame: talk.callGame,
         });
+        if (talk.callGame) console.log(` 🎮 [call-game] [facts] [told] companion=${talk.companionId} game=${talk.callGame.name} facts=${talk.callGame.facts.length} ${JSON.stringify(talk.callGame.facts.slice(0, 3))}`);
         if (talk.closetFacts) {
           const facts = talk.closetFacts;
           console.log(
@@ -3053,14 +2986,15 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           visualSnapshot: talk.visualSnapshot,
         });
         const client = new Anthropic();
-        const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot });
+        const ownedRewardIds = ownedRewardsOnCall(talk);
+        const showroomTools = showroomCallTools({ mode: talk.mode, visualSnapshot: talk.visualSnapshot, ownedRewardIds });
         const followupGuard = { count: 0 };
         // The stable part is cached (tools + persona/rules); this turn's facts follow uncached.
         const cachedSystem = cacheableShowroomSystem(`${system}\n${companionAbilitiesLine(showroomTools.map(tool => tool.name))}`);
         const talkModel = talk.activityReaction
           ? process.env.SUNNY_COMPANION_GAME_MODEL || GAME_GRADE_HAIKU_MODEL
           : COMPANION_TALK_SONNET_MODEL;
-        const talkMaxTokens = talk.activityReaction ? 120 : 180;
+        const talkMaxTokens = talk.activityReaction ? 120 : CALL_REPLY_MAX_TOKENS;
 
         sse("meta", {
           ok: true,
@@ -3076,6 +3010,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         const messageStream = client.messages.stream({
           model: talkModel,
           max_tokens: talkMaxTokens,
+          ...callEffort(talkModel),
           system: cachedSystem,
           messages: messages as Anthropic.MessageParam[],
           tools: showroomTools,
@@ -3132,6 +3067,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           .map((block) =>
             createShowroomCompanionActivityRequest({
               childId: talk.childId,
+              ownedRewardIds,
               companionId: talk.companionId,
               rawInput: block.input,
             }),
@@ -3155,6 +3091,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           activityToolUseCount: activityToolUseBlocks.length,
           relationshipToolUseCount: relationshipToolResults.length,
           lookUpToolUseCount: lookUps,
+          mutedHerself: companionCommands.some((command) => command.type === "mute"),
           activityReactionEventType: talk.activityReaction?.eventType,
         });
         if (shouldRunToolFollowup && !aborted) {
@@ -3177,7 +3114,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           const toolFollowupStartedAt = Date.now();
           const afterTool = await client.messages.create({
             model: talkModel,
-            max_tokens: 160,
+            max_tokens: CALL_REPLY_MAX_TOKENS,
+            ...callEffort(talkModel),
             system: cachedSystem,
             messages: [
               ...(messages as Anthropic.MessageParam[]),
@@ -3300,6 +3238,8 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         const selfLook = selfLookRequested(msg.content);
         if (selfLook) console.log(` 🎮 [self-look] [requested] child=${talk.childId} companion=${talk.companionId}`);
         if (talk.visualSnapshot?.reason === SELF_LOOK_SNAPSHOT_REASON) console.log(` 🎮 [self-look] [answered] child=${talk.childId} companion=${talk.companionId} claudeMs=${latencySpans.claudeMs ?? "n/a"} totalMs=${latencySpans.requestToResponseMs ?? "n/a"}`);
+        // Why the reply ended: "max_tokens" with no words is a child left waiting for nothing (2026-12-23).
+        console.log(` 🎮 [companion-talk-stream] [reply] [${spokenText ? "spoken" : "silent"}] child=${talk.childId} stop=${msg.stop_reason ?? "unknown"} tokens=${usage?.output_tokens ?? 0} tools=${msg.content.filter(block => block.type === "tool_use").length} limit=${talkMaxTokens} effort=${callEffort(talkModel).output_config?.effort ?? "none"}`);
         noteCompanionVoiceOk(talk.childId);
         console.log(
           ` 🎮 [companion-talk-stream] completed child=${talk.childId} companion=${talk.companionId} firstToken=${latencySpans.firstTokenMs ?? "n/a"}ms firstAudio=${latencySpans.firstAudioMs ?? "n/a"}ms total=${latencySpans.requestToResponseMs}ms`,

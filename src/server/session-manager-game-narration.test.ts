@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { setCompanionSpeechMuted } from "./companionItemHelp";
 import { SessionManager } from "./session-manager";
 
 describe("SessionManager game narration", () => {
@@ -34,6 +35,16 @@ describe("SessionManager game narration", () => {
     expect(order).toEqual(["cancel_reply","connect_word"]);
     expect(session.bargeIn).toHaveBeenCalledOnce();
     clearTimeout((session as any).gameNarrationPlaybackTimer);
+  });
+  // 2026-12-24, owner: muted must cost nothing. The browser already dropped these lines; the voice was still bought.
+  it.each([[{}, 0], [{ narration: "test_word" }, 1]] as const)("muted, buys no voice for a screen line but still says her test word (%o)", async (metadata, spoken) => {
+    const session = { chartChildId: "demo-child", childName: "Demo", sessionTtsLabel: "x", debugRecorder: { recordEvent: vi.fn() }, send: vi.fn(),
+      ttsBridge: { beginPlayback: vi.fn(), connect: async () => {}, sendText: vi.fn(), finish: async () => {} } };
+    setCompanionSpeechMuted("demo-child", true);
+    try { await SessionManager.prototype.speakGameNarration.call(session, "cheese.", { itemId: "cheese", ...metadata }); }
+    finally { setCompanionSpeechMuted("demo-child", false, "test"); clearTimeout((session as any).gameNarrationPlaybackTimer); }
+    expect(session.ttsBridge.sendText).toHaveBeenCalledTimes(spoken);
+    expect(session.send).toHaveBeenCalledWith("audio_done", expect.objectContaining({ itemId: "cheese" })); // the game never waits on it
   });
   it("does not call provider completion browser playback proof", async () => {
     const recordEvent = vi.fn();

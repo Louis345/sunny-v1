@@ -83,7 +83,7 @@ describe("buildSessionPrompt — ADVENTURE_MAP voice slim", () => {
     vi.unstubAllEnvs();
   });
 
-  it("omits canvas capabilities manifest and documents slim tools", async () => {
+  it("omits canvas capabilities manifest and repeats no tool description", async () => {
     vi.stubEnv("ADVENTURE_MAP", "true");
     const prompt = await buildSessionPrompt(
       "Ila",
@@ -96,9 +96,8 @@ describe("buildSessionPrompt — ADVENTURE_MAP voice slim", () => {
     expect(prompt).not.toContain("[Canvas Capabilities]");
     expect(prompt).toContain("The adventure map controls which activities appear on screen");
     expect(prompt).not.toContain("### takeGameScreenshot");
-    expect(prompt).toContain("### companionAct");
-    expect(prompt).toContain("### show_level_path");
-    expect(prompt).toMatch(/show_level_path[\s\S]*never open it proactively/i);
+    // 2026-12-29: what she can do is said once, by the tools themselves (evals/abilities.test.ts), never again in the prompt.
+    expect(prompt).not.toMatch(/### companionAct|### show_level_path/);
   });
 
   it("keeps the worksheet manifest when the same subject is hosted as a worksheet", async () => {

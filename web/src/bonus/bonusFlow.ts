@@ -1,6 +1,6 @@
 import { REWARD_CATALOG } from "../../../src/shared/itemLedger";
 import type { RewardBreakGame } from "../../../src/shared/rewardBreakGames";
-import type { RoadPlace } from "../utils/kioskScreenReport";
+import type { DoorLightNow, DoorLook, RoadPlace, Spots } from "../utils/kioskScreenReport";
 
 /** Pure rules for the bonus layer (bonus-node ticket), so the screen logic has tests. */
 export type BonusView = {
@@ -18,56 +18,105 @@ export type BonusView = {
   /** A prize granted late whose unlock ceremony has not played yet. */
   prizeCeremony?: boolean;
   prizeCeremonyId?: string;
+  /** The prize that late unlock is for; view.prize is already the next one. */
+  ceremonyPrize?: BonusView["prize"];
+  /** The six questions right after a Classroom lesson: they judge the lesson, and come before any practice. */
+  lessonCheck?: boolean;
   bonusId?: string;
   lessonUrl?: string;
   /** unlocked: she already owns this prize (it is won only by passing its test). wrapped (TUTOR-02): the meter is full and her test opens on a later day; the stage shows the prize wrapped. */
-  meter?: { filled: number; total: number; unlocked: boolean; wrapped?: boolean };
+  meter?: { filled: number; total: number; unlocked: boolean; wrapped?: boolean; /** How full her next star is (0 to just under 1): right answers she already gave. */ part?: number; /** Contract 91: that star as spots, one a right answer; absent when no right answer can fill one now. */ spots?: Spots; /** Only a finished lesson lights her last star. */ needsLesson?: boolean };
   prize?: { id: string; name: string; previewVideo: string; poster: string; icon?: string };
-  /** TUTOR-01: the tutor door's look, from the server: glowing (a visit is due) or sleeping until nextAt. */
-  door?: { state: "glowing" | "sleeping"; nextAt?: string };
+  /** TUTOR-01: the tutor door's look, from the server: glowing (a visit is due), sleeping until nextAt, or closed while her next lesson is made. */
+  door?: { state: DoorLook; nextAt?: string };
+  /** What a tap opens (contract 85): a lesson, words that come back, or the challenge. */
+  visit?: "lesson" | "words" | "challenge" | "check";
+  /** The server's refusal: "door_off" = she has no such door. */
+  error?: string;
+  /** The light is off: nothing here earns a star now, and a tap plays her last lesson or words again. */
+  again?: boolean;
+  /** Today's star is lit, so the light is off until tomorrow. */
+  earnedToday?: boolean;
   /** TUTOR-01: this check is the mastery test that ends a loop, or a retention check after a pass. */
   kind?: "mastery" | "retention";
   /** TUTOR-02: a practice set is open to her now. */
   practice?: boolean;
   /** TUTOR-02: a tutor lesson that is ready (or that she left), whatever else is due. */
-  readyLesson?: { bonusId: string; lessonUrl: string } | null;
+  readyLesson?: ReadyLesson | null;
   /** An urgent homework focus is on: the door works as it did before TUTOR-02 (one visit per session). */
   urgent?: boolean;
   /** TUTOR-02: she has seen the big curtain show for this prize (remembered on the server). */
   showSeen?: boolean;
+  /** Contract 85: a subject's own door gives a new visit each time, so one lesson a session does not close it. */
+  everyVisit?: boolean;
+  /** Contract 85: the visit that is ready is her challenge, which wins the prize. */
+  challenge?: boolean;
 };
 
 /** What she has already had this session (TUTOR-02): at most one check or test and one tutor lesson; the rest is practice. */
 export type SessionDone = { check: boolean; lesson: boolean };
 
+/** kind "classroom" (TUTOR-02 part 3): the Classroom engine page plays it and reports its progress to the door. */
+export type ReadyLesson = { bonusId: string; lessonUrl: string; kind?: "classroom" };
+
 /** Her ready lesson, from the server's readyLesson or (the ready phase) its own fields. */
-export function lessonOf(view: BonusView | null): { bonusId: string; lessonUrl: string } | null {
+export function lessonOf(view: BonusView | null): ReadyLesson | null {
   if (view?.readyLesson) return view.readyLesson;
   return view?.phase === "ready" && view.bonusId && view.lessonUrl ? { bonusId: view.bonusId, lessonUrl: view.lessonUrl } : null;
 }
 
 /**
  * What a tap on the tutor door does (TUTOR-02): a due check or test, then a ready lesson, then practice. A check or test
- * she left partway is finished first. A lesson being built, one that failed or one she already had never blocks practice.
+ * she left partway is finished first. A lesson that failed or one she already had never blocks practice; one that
+ * rounds wait for (contract 91: practice is closed) opens even when she had one today.
  */
 export function doorAction(view: BonusView | null, done: SessionDone): "check" | "lesson" | "practice" | "wait" | "none" {
   if (!view?.enabled) return "none";
   if (view.urgent) return done.check || done.lesson ? "none" : starAction(view);
   const leftPartway = view.phase === "check" && (view.answered?.length ?? 0) > 0;
   // Her challenge is the one thing left on a full road, so it never waits for another session (TUTOR-04).
-  if (view.phase === "check" && (leftPartway || !done.check || view.kind === "mastery")) return "check";
-  if (lessonOf(view) && !done.lesson) return "lesson";
+  if (view.phase === "check" && (leftPartway || !done.check || view.kind === "mastery" || view.lessonCheck)) return "check";
+  if (lessonOf(view) && (view.everyVisit || !done.lesson || view.practice === false)) return "lesson";
   if (view.practice) return "practice";
   return view.phase === "building" ? "wait" : "none";
 }
 
 /**
  * The tutor door's look: absent when the bonus is off; glowing while a tap would open something for her this session
- * (TUTOR-02: practice counts); sleeping otherwise.
+ * (TUTOR-02: practice counts); making while her next lesson is made (contract 91); sleeping otherwise.
  */
-export function tutorDoorLook(view: BonusView | null, done: SessionDone): "glowing" | "sleeping" | null {
+export function tutorDoorLook(view: BonusView | null, done: SessionDone): DoorLook | null {
   if (!view?.enabled) return null;
-  return doorAction(view, done) === "none" ? "sleeping" : "glowing";
+  const action = doorAction(view, done);
+  // Today's star is lit: the moon, also while tomorrow's lesson is made.
+  return view.again || action === "none" || (action === "wait" && view.door?.state === "sleeping") ? "sleeping" : action === "wait" ? "making" : "glowing";
+}
+
+/** Her door's light for the rest of her hallway; what each word means is with DoorLightNow. */
+export function doorLight(view: BonusView | null, done: SessionDone): DoorLightNow {
+  if (!view?.enabled) return view?.enabled === false || view?.error === "door_off" ? "none" : "off";
+  if (tutorDoorLook(view, done) === "glowing") return "work";
+  if (view.door?.state !== "sleeping") return view.door?.state === "glowing" ? "dark" : "off";
+  if (view.earnedToday || view.meter?.wrapped) return "won";
+  const wakes = view.door.nextAt ? new Date(view.door.nextAt) : null, today = new Date();
+  return view.phase === "building" || view.phase === "not-ready" || (wakes && (wakes < today || wakes.toDateString() === today.toDateString())) ? "off" : "rest";
+}
+
+/** The one thing that comes next, for the end of a round (contract 91): the same answer her door's look gives. */
+export type NextThing = "tomorrow" | "rest" | "making" | "lesson" | "check" | "more";
+export function nextThing(view: BonusView, done: SessionDone): NextThing {
+  const look = tutorDoorLook(view, done), action = doorAction(view, done);
+  if (look === "making") return "making";
+  if (look !== "glowing") return view.earnedToday || view.meter?.wrapped || view.door?.nextAt ? "tomorrow" : "rest";
+  if (action === "lesson" && view.visit) return view.visit === "lesson" ? "lesson" : view.visit === "words" ? "more" : "check";
+  return action === "lesson" || action === "check" ? action : "more";
+}
+/** What the server says a round came to: a set, a words round or a lesson. */
+export type RoundResult = { round?: { right: number; asked: number }; before?: { filled?: number; spots?: Spots }; meter: NonNullable<BonusView["meter"]> };
+/** Her result on the stage: right of asked, her spots before and after (all of them when the star is won), and what comes next. */
+export function roundOnStage(result: RoundResult, lit: boolean, next: NextThing) {
+  const before = result.before?.spots ?? null;
+  return { won: lit, round: result.round ?? null, before, spots: lit && before ? { right: before.of, of: before.of } : result.meter.spots ?? null, next };
 }
 
 /** Where her marker stands on the road to the prize (TUTOR-04): her next star, the moon (done for today), the challenge, the prize. */
@@ -118,6 +167,9 @@ export function curtainData(view: BonusView, mode: "reveal" | "progress" | "unlo
     poster: view.prize?.poster ?? "",
     filled,
     total,
+    part: filled < total ? view.meter?.part ?? 0 : 0,
+    spots: view.urgent ? null : view.meter?.spots ?? null,
+    needsLesson: !view.urgent && view.meter?.needsLesson === true,
     mode,
     quick: quick && mode !== "unlock",
     wrapped: Boolean(view.meter?.wrapped) && mode !== "unlock" && mode !== "cheer" && !owned,
@@ -136,8 +188,8 @@ export function starAction(view: BonusView | null): "check" | "wait" | "lesson" 
 
 /** After a lesson's curtains (BONUS-02): straight into the transfer check when one is due, else the bonus rests. */
 export function afterLessonStage(view: BonusView | null): "check" | "hidden" {
-  // Only the urgent transfer check: an experiment check due after a lesson still waits for her next session.
-  return view?.enabled && view.phase === "check" && view.transferCheck && view.items ? "check" : "hidden";
+  // Only the checks that judge the lesson (urgent transfer, or the six questions): any other check waits for her next session.
+  return view?.enabled && view.phase === "check" && (view.transferCheck || view.lessonCheck) && view.items ? "check" : "hidden";
 }
 
 /** A prize granted late (its game was installed after her meter filled) plays its unlock once, on her board. */
@@ -147,7 +199,7 @@ export function shouldPlayPrizeCeremony(view: BonusView | null, at: { onBoard: b
 
 /** On the transfer check an empty ✓ is ignored (her first real try is the one that counts); the blind check is unchanged. */
 export function canSubmitAnswer(view: BonusView | null, answer: string): boolean {
-  return !(view?.transferCheck && !answer.trim());
+  return !((view?.transferCheck || view?.lessonCheck) && !answer.trim());
 }
 
 /** A lesson's bonus_answer message, as the practice record the server saves (BONUS-02); anything else is null. */
@@ -166,4 +218,23 @@ export function practiceAnswer(data: unknown, bonusId: string): { bonusId: strin
 /** Only digits count as an answer; spaces, commas and a dollar sign are allowed while she types. */
 export function cleanAnswer(raw: string): string {
   return raw.replace(/[^\d]/g, "").slice(0, 6);
+}
+
+/**
+ * The watch on a Classroom lesson's page (TUTOR-02 part 3). The page tells the door what step it is on every few seconds
+ * (bonus_progress). The door calls the lesson broken when the page never starts talking, goes quiet, or stays on one step
+ * too long while it is not waiting for her. Her thinking time on a question is never counted. Bounded waits, in ms.
+ */
+export const LESSON_WATCH = { startMs: 45000, silenceMs: 20000, stuckMs: 90000, everyMs: 2000 } as const;
+export type LessonPulse = { openedAt: number; lastBeatAt: number | null; calls: number; /** When the step last changed, or she was last being waited for. */ movedAt: number; waiting: boolean };
+
+export function lessonBeat(pulse: LessonPulse, beat: { calls: number; waiting: boolean }, now: number): LessonPulse {
+  const moved = beat.calls !== pulse.calls || beat.waiting || pulse.lastBeatAt === null;
+  return { ...pulse, lastBeatAt: now, calls: beat.calls, waiting: beat.waiting, movedAt: moved ? now : pulse.movedAt };
+}
+
+export function lessonBroken(pulse: LessonPulse, now: number): "no_start_signal" | "no_progress_signal" | "stuck_step" | null {
+  if (pulse.lastBeatAt === null) return now - pulse.openedAt > LESSON_WATCH.startMs ? "no_start_signal" : null;
+  if (now - pulse.lastBeatAt > LESSON_WATCH.silenceMs) return "no_progress_signal";
+  return !pulse.waiting && now - pulse.movedAt > LESSON_WATCH.stuckMs ? "stuck_step" : null;
 }

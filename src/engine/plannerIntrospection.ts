@@ -17,7 +17,7 @@ export type { PlannerSelfReview } from "./learningCycleRepository";
  * Planner's: nothing here ranks, judges or recommends.
  */
 
-const SYNTHETIC = /(^|[:_-])(synthetic|playwright|browser-acceptance|readiness)([:_-]|$)/i;
+export const SYNTHETIC = /(^|[:_-])(synthetic|playwright|browser-acceptance|readiness)([:_-]|$)/i;
 const HELP: Record<LearningObservation["assistance"]["status"], string> = { unassisted: "on her own", assisted: "with help", unknown: "help not recorded" };
 const clip = (text: string, max = 220) => { const flat = text.replace(/\s+/g, " ").trim(); return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat; };
 const seconds = (ms: number) => ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`;

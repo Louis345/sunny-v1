@@ -10,6 +10,8 @@ describe("a companion is told exactly what it can do, from its live tools", () =
     const line = companionAbilitiesLine(["companionAct", "recordProductIssue"]);
     expect(line).toContain("companionAct, recordProductIssue");
     expect(line).toContain("is not something you can do from here");
+    // 12/28: it also said flagging was beyond her, while note carries a report to the people who build Sunny.
+    expect(companionAbilitiesLine(["note"])).not.toMatch(/flag|grown-up/i);
     expect(companionAbilitiesLine([])).toMatch(/no tools this turn/);
   });
 

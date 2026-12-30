@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { resolveShowSlot, runEvent, type ArenaApi, type ArenaEvent, type ArenaShow } from "../components/arena/contract";
-import { asContestant, boardUrlFromFaceOff, enteredKey, faceOffUrl, hallwayMayAskForFaceOff, shouldEnterFaceOff } from "../components/arena/faceOffEntry";
+import { playShow, resolveShowSlot, runEvent, type ArenaApi, type ArenaEvent, type ArenaShow } from "../components/arena/contract";
+import { asContestant, boardUrlFromFaceOff, faceOffUrl, hallwayMayAskForFaceOff, verdictBody } from "../components/arena/faceOffEntry";
 
 /**
  * The Arena's contract (companion swap). A round can only act through ArenaApi, and rounds, shows and looks are data
@@ -9,7 +9,7 @@ import { asContestant, boardUrlFromFaceOff, enteredKey, faceOffUrl, hallwayMayAs
  */
 const events = new Map(Object.values(import.meta.glob<ArenaEvent>("../components/arena/events/*.json", { eager: true, import: "default" })).map((event) => [event.id, event]));
 const shows = Object.values(import.meta.glob<ArenaShow>("../components/arena/shows/*.json", { eager: true, import: "default" }));
-const api = (over: Partial<ArenaApi> = {}): ArenaApi => ({ sayBoth: vi.fn(async () => true), act: vi.fn(), show: vi.fn(async () => null), ask: vi.fn(async () => "a question"), wait: vi.fn(async () => {}), ...over });
+const api = (over: Partial<ArenaApi> = {}): ArenaApi => ({ sayBoth: vi.fn(async () => true), act: vi.fn(), race: vi.fn(async () => null), ask: vi.fn(async () => "a question"), wait: vi.fn(async () => {}), ...over });
 const talk: ArenaEvent = { id: "t", kind: "talk", icon: "x", name: "Talk", serves: "relationship", moment: "why" };
 
 describe("a round acts only through the Arena", () => {
@@ -49,8 +49,10 @@ describe("a round acts only through the Arena", () => {
     expect(vi.mocked(arena.act).mock.calls).toEqual([["L", "dance"], ["R", "dance"], ["L", "idle_stand"], ["R", "idle_stand"]]);
   });
 
-  it("a page round takes the page's own result", async () => {
-    expect(await runEvent({ id: "p", kind: "page", icon: "x", name: "Race", serves: "reward", url: "/arena/x.html", seconds: 5 }, api({ show: vi.fn(async () => "R" as const) }), 0)).toBe("R");
+  it("a race takes its own winner, and too close to call is hers to decide", async () => {
+    const race: ArenaEvent = { id: "p", kind: "race", icon: "x", name: "Race", serves: "reward" };
+    expect(await runEvent(race, api({ race: vi.fn(async () => "R" as const) }), 0)).toBe("R");
+    expect(await runEvent(race, api(), 0)).toBeNull();
   });
 });
 
@@ -71,14 +73,81 @@ describe("who chooses each round", () => {
   });
 });
 
+// 2026-12-22: the show stopped at three stars, so a child's battle ended before the round where she asks her own
+// question. The log showed a finished show; nothing said a round was never reached. Now every round is played, then she
+// asks about herself until one companion has filled her five stars.
+describe("every round, then her questions, until five stars", () => {
+  const fun = ["japanese", "dance-off", "swim-race"];
+  const show: ArenaShow = { id: "s", name: "S", events: ["why-pick-me", { slot: "planner", event: "teach-me" }, { slot: "her", from: fun }, { slot: "her", from: fun }, { slot: "mystery", from: fun }], finale: "who-knows-me", starsToWin: 5, opening: false, closing: false };
+  const stage = (stars: string, over: Partial<ArenaApi> = {}) => {
+    const begun: string[] = [], arena = api({ race: vi.fn(async () => null), ...over }); let given = 0;
+    const judge = vi.fn(async () => (stars[given++] ?? "L") as "L" | "R");
+    const pick = { her: vi.fn(async (pool: ArenaEvent[]) => pool[0]), chance: vi.fn(async (pool: ArenaEvent[]) => pool[0]) };
+    return { begun, arena, judge, pick, hooks: { api: arena, pick, judge, begin: async (event: ArenaEvent) => { begun.push(event.id); }, star: vi.fn(async () => {}), ended: vi.fn(), finale: vi.fn(async () => {}) } };
+  };
+
+  it("plays all five rounds once, then asks until one has five", async () => {
+    const run = stage("LRLRLRLRL");
+    expect(await playShow(show, events, run.hooks)).toEqual({ L: 5, R: 4 });
+    expect([...run.begun.slice(0, 5)].sort()).toEqual(["dance-off", "japanese", "swim-race", "teach-me", "why-pick-me"]);
+    expect(run.begun.slice(5)).toEqual(Array(4).fill("who-knows-me"));
+  });
+
+  it("she picks the order of the fun rounds, and the last one left needs no pick", async () => {
+    const run = stage("LRLRLLL"); await playShow(show, events, run.hooks);
+    expect(run.pick.her).toHaveBeenCalledTimes(2);
+    expect(run.pick.chance).not.toHaveBeenCalled();
+  });
+
+  it("the one who is behind can still win on her questions", async () => {
+    expect(await playShow(show, events, stage("LLLLRRRRR").hooks)).toEqual({ L: 4, R: 5 });
+  });
+
+  it("five stars from the rounds alone: she still asks one question, and no star is given that cannot count", async () => {
+    const run = stage("LLLLL");
+    expect(await playShow(show, events, run.hooks)).toEqual({ L: 5, R: 0 });
+    expect(run.arena.ask).toHaveBeenCalledTimes(1);
+    expect(run.judge).toHaveBeenCalledTimes(5);
+  });
+
+  it("ends when she has no more to ask", async () => {
+    const run = stage("LLRLRR", { ask: vi.fn(async () => "").mockResolvedValueOnce("What do I love?") });
+    expect(await playShow(show, events, run.hooks)).toEqual({ L: 3, R: 3 });
+  });
+
+  // 2026-12-22: only the final stars were kept, so nobody could see afterwards which round won it or what she asked.
+  it("every round is reported once, with who chose it, who got the star and her own question", async () => {
+    const run = stage("LRLRLRR", { ask: vi.fn(async () => "").mockResolvedValueOnce("What do I love?") });
+    await playShow(show, events, run.hooks);
+    const ended = vi.mocked(run.hooks.ended).mock.calls.map(([round]) => round);
+    expect(ended).toHaveLength(7);
+    expect(ended[0]).toMatchObject({ id: "why-pick-me", chosenBy: "the show", held: true, star: "L", decidedBy: "her", seconds: expect.any(Number) });
+    expect(ended[2]).toMatchObject({ chosenBy: "her" });
+    expect(ended[5]).toMatchObject({ id: "who-knows-me", question: "What do I love?", star: "R" });
+    expect(ended[6]).toMatchObject({ id: "who-knows-me", held: false });
+    expect(ended[6]).not.toHaveProperty("star");
+  });
+
+  it("the saved result names the companions, not the sides", () => {
+    expect(verdictBody({ offerId: "o", currentId: "elli", challengerId: "hikari" }, { winner: "R", stars: { L: 1, R: 5 }, seconds: 300, rounds: [{ id: "swim-race", chosenBy: "her", held: true, star: "R", decidedBy: "race", seconds: 20 }, { id: "teach-me", chosenBy: "the Planner", held: false, seconds: 3 }] }))
+      .toEqual({ offerId: "o", challengerId: "hikari", winnerId: "hikari", stars: { current: 1, challenger: 5 }, seconds: 300, rounds: [{ id: "swim-race", chosenBy: "her", held: true, star: "challenger", decidedBy: "race", seconds: 20 }, { id: "teach-me", chosenBy: "the Planner", held: false, seconds: 3 }] });
+  });
+
+  it("never asks forever, even when no answer brings a star", async () => {
+    const run = stage("LR", { race: vi.fn(async () => "R" as const) }), limit = 9;
+    await playShow({ ...show, events: [], starsToWin: 5 }, events, { ...run.hooks, judge: async () => (run.begun.length % 2 ? "L" : "R") });
+    expect(run.begun.length).toBeLessThanOrEqual(limit);
+  });
+});
+
 describe("the data files", () => {
-  it("every round says what it is for, and a page round stays inside the Arena's own pages", () => {
+  it("every round says what it is for, and there is one race", () => {
     expect(events.size).toBeGreaterThan(0);
     for (const event of events.values()) {
       expect(event.serves.trim().length, event.id).toBeGreaterThan(8);
       expect(event.icon, event.id).toBeTruthy();
-      if (event.kind === "page") expect(event.url, event.id).toMatch(/^\/arena\/[a-z0-9-]+\.html$/);
     }
+    expect([...events.values()].filter((event) => event.kind === "race").map((event) => event.id)).toEqual(["swim-race"]);
   });
 
   it("every show names only rounds that exist, and has a learning round", () => {
@@ -86,7 +155,11 @@ describe("the data files", () => {
       const named = show.events.flatMap((slot) => (typeof slot === "string" ? [slot] : slot.slot === "planner" ? [slot.event] : slot.from));
       for (const id of named) expect(events.has(id), `${show.id}: ${id}`).toBe(true);
       expect(named.some((id) => events.get(id)?.serves.startsWith("learning")), show.id).toBe(true);
-      expect(show.starsToWin).toBeGreaterThan(0);
+      expect(events.get(show.finale), show.id).toMatchObject({ kind: "talk", asksHer: true });
+      expect(show.starsToWin, show.id).toBe(5);
+      const fun = [...events.values()].filter((event) => event.id !== show.finale).map((event) => event.id);
+      expect(show.events.length, `${show.id}: a place for every round`).toBe(fun.length);
+      for (const id of fun) expect(named, `${show.id}: ${id} is played`).toContain(id);
     }
   });
 });
@@ -98,16 +171,6 @@ describe("getting to the face-off and back", () => {
     expect(boardUrlFromFaceOff("")).toBeNull();
   });
 
-  it("takes her in once per offer, and never when none is offered", () => {
-    const entered = new Set<string>(), has = (key: string) => entered.has(key);
-    expect(shouldEnterFaceOff({ available: true, offerId: "bar:a" }, has)).toBe(true);
-    entered.add(enteredKey("bar:a"));
-    expect(shouldEnterFaceOff({ available: true, offerId: "bar:a" }, has)).toBe(false);
-    expect(shouldEnterFaceOff({ available: true, offerId: "bar:b" }, has)).toBe(true);
-    expect(shouldEnterFaceOff({ available: false, offerId: "bar:c" }, has)).toBe(false);
-    expect(shouldEnterFaceOff(null, has)).toBe(false);
-  });
-
   it("the hallway asks only when the door's own ceremony is not on screen, whether or not the door is open", () => {
     const calm = { inHallway: true, onWay: false, finale: false, chestShown: false, goalCardShown: false };
     expect(hallwayMayAskForFaceOff(calm)).toBe(true);
@@ -116,6 +179,6 @@ describe("getting to the face-off and back", () => {
 
   it("gives every companion a stage colour and a dance", () => {
     expect(asContestant({ id: "elli", name: "Elli", body: "/companions/sample.vrm" }, 0)).toMatchObject({ dance: "silly_dancing" });
-    expect(asContestant({ id: "someone-new", name: "New", body: "/x.vrm" }, 9).dance).toBe("dance_victory");
+    expect(asContestant({ id: "someone-new", name: "New", body: "/x.vrm" }, 9).dance).toBe("salsa_dancing");
   });
 });

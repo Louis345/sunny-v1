@@ -1,7 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMPANION_DEFAULTS, type CompanionConfig } from "../../../src/shared/companionTypes";
-import { CreatureDenOverlay, DenButton } from "../components/CreatureDenOverlay";
 import { LiveCreatureEncounter } from "../components/LiveCreatureEncounter";
 
 vi.mock("../utils/sparkOrbSfx", () => ({ playSparkOrbSfx: vi.fn(), startSparkOrbPullTone: () => null }));
@@ -89,26 +88,8 @@ describe("LiveCreatureEncounter", () => {
   });
 });
 
-describe("the den on her map", () => {
-  it("the Den button appears only once she has a creature", () => {
-    const { rerender } = render(<DenButton creatureCount={0} onOpen={vi.fn()} />);
-    expect(screen.queryByRole("button", { name: /Den/ })).not.toBeInTheDocument();
-    rerender(<DenButton creatureCount={2} onOpen={vi.fn()} />);
-    expect(screen.getByRole("button", { name: /Den/ })).toBeInTheDocument();
-  });
-
-  it("loads her den from the server and saves a recall there", async () => {
-    render(<CreatureDenOverlay childId="ila" onClose={vi.fn()} />);
-    await waitFor(() => expect(screen.getByTestId("den-wild-lumipuff")).toBeInTheDocument());
-    fireEvent.click(screen.getByTestId("den-wild-lumipuff"));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Recall Lumi/ })));
-    expect(posts.at(-1)).toEqual({ url: "/api/creatures/den", body: { childId: "ila", action: "recall", creatureId: "lumipuff" } });
-    await waitFor(() => expect(screen.getByTestId("den-wild-lumipuff")).toHaveAttribute("data-sidekick", "true"));
-  });
-});
-
 describe("the kiosk wires her creatures in", () => {
-  it("takes the encounter from the completion, starts her creatures once per session, and shows the den and sidekick", async () => {
+  it("takes the encounter from the completion, starts her creatures once per session, and shows her farm and sidekick", async () => {
     const { readFileSync } = await import("node:fs");
     const { resolve } = await import("node:path");
     const app = readFileSync(resolve(__dirname, "../App.tsx"), "utf8");
@@ -121,7 +102,8 @@ describe("the kiosk wires her creatures in", () => {
     expect(app).toContain("if (!adventureChildId || !creatureBoardReady) return;");
     expect(app).toContain('const creatureSessionLive = creatureBoardReady && state.phase === "active";');
     expect(app).toContain("if (!creatureSessionLive || creatureSessionStartedRef.current === adventureChildId) {");
-    expect(app).toContain("<DenButton");
+    expect(app).toContain("<FarmButton");
+    expect(app).toContain("<PetFarmOverlay");
     expect(app).toContain("<SidekickBuddy");
   });
 });

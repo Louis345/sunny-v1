@@ -1,30 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { generateCompanionCapabilities } from "../shared/companions/generateCompanionCapabilities";
-import { COMPANION_CAPABILITIES } from "../shared/companions/registry";
+import { COMPANION_CAPABILITIES, companionActDescription } from "../shared/companions/registry";
 import { ANIMATION_IDS } from "../shared/companions/animations.generated";
 import { z } from "zod";
 
-describe("generateCompanionCapabilities (COMPANION-API-005)", () => {
-  it("includes emote and camera for phase 0.5 prompt", () => {
-    const md = generateCompanionCapabilities(0.5);
-    expect(md).toContain("### emote");
-    expect(md).toContain("### camera");
-    expect(md).toContain("### show_level_path");
-    expect(md).toContain("companionAct");
-    expect(md).not.toContain("### animate");
-    expect(md).not.toContain("### move");
+describe("companionAct describes itself", () => {
+  it("names every action in the registry, with when to use it", () => {
+    const text = companionActDescription();
+    for (const type of COMPANION_CAPABILITIES.keys()) expect(text).toContain(`- ${type} `);
+    expect(text).toMatch(/show_level_path[\s\S]*never open it proactively/i);
   });
 
-  it("tells Elli that the level path is child-invoked", () => {
-    const md = generateCompanionCapabilities(0.5);
-    expect(md).toMatch(/show_level_path[\s\S]*child asks/i);
-    expect(md).toMatch(/show_level_path[\s\S]*never open it proactively/i);
-  });
-
-  it("includes phase 1 capabilities when maxPhase is 1", () => {
-    const md = generateCompanionCapabilities(1);
-    expect(md).toContain("### animate");
-    expect(md).toContain("### move");
+  it("leaves out an action a surface does not have", () => {
+    expect(companionActDescription(["mute"])).not.toContain("- pet ");
   });
 
   it("animate capability schema only accepts FBX-backed animation IDs from animations.generated.ts", () => {

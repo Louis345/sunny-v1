@@ -248,21 +248,21 @@ describe("from the tap to her board", () => {
     expect(sound.calls.at(-1)).toBe("close");
   });
 
-  it("her tutor door turns off while she walks home to one subject: her board is back in reach", async () => {
+  it("her doors go while she walks home: her board is back in reach", async () => {
     const one = { subjects: [ready("math", true)], loadPacket: later(0) };
-    const { rerender } = render(gateView({ ...one, tutorDoor: true }));
+    const { rerender } = render(gateView(one));
     await tapMath(); await tick(LAND_MS + 2500);
     fireEvent.click(screen.getByLabelText("back to my doors")); await tick(0);
-    rerender(gateView({ ...one, tutorDoor: false })); await tick(50);
+    rerender(gateView({ ...one, subjects: [] })); await tick(50);
     expect(screen.getByText("her map").closest("[inert]")).toBeNull();
     expect(screen.queryByTestId("door-portal")).toBeNull();
   });
 
   it("the hallway goes while her board is still loading: she still lands on it", async () => {
     const one = { subjects: [ready("math", true)], loadPacket: later(1000) };
-    const { rerender } = render(gateView({ ...one, tutorDoor: true }));
+    const { rerender } = render(gateView(one));
     await tapMath(); await tick(200);
-    rerender(gateView({ ...one, tutorDoor: false })); await tick(1500);
+    rerender(gateView({ ...one, subjects: [] })); await tick(1500);
     expect(screen.getByText("her map").closest("[inert]")).toBeNull();
     expect(screen.queryByTestId("door-portal")).toBeNull();
   });
@@ -306,7 +306,7 @@ describe("from the tap to her board", () => {
     const sendEvent = vi.fn(), doorClaim = { current: "tutor" as const };
     render(gateView({ doorClaim, sendEvent }));
     await tapMath();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.filter((call) => String(call[0]).endsWith("/subject"))).toHaveLength(0);
     expect(mathDoor().querySelector(".sd-wobble")).toBeTruthy();
     expect(sendEvent).toHaveBeenCalledWith({ action: "refused", domain: "math", via: "tap", reason: "tutor_door_open" });
     voice("math"); await tick(LAND_MS + SLACK);

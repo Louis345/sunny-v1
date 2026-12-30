@@ -293,6 +293,24 @@ describe("successor boards (contract 21)", () => {
     expect((await questFrom({ libraryGame: "opus-reina" })).libraryGame).toBe("opus-reina");
   });
 
+  // Contract 82: the fix-it stop goes through the same door as any stop, carries no homework item, and leaves her record of answers alone.
+  it("keeps a fix-it stop on the board as a lesson that measures nothing itself, and moves on when she finishes it", async () => {
+    const rootDir = root();
+    await finishBaselineBoard(rootDir);
+    const { items: _items, creatorPrompt: _prompt, ...plain } = instrument("next-fix-it", "Fair Shares", []);
+    const stop = { ...plain, libraryGame: "elli-classroom", fixIt: { lessonId: "L1", set: "right_after" } };
+    const successor = { instruments: [instrument("warmup", "Harbor Warmup", ["s-1"]), stop as never] };
+    const decided = await advanceCanonicalCycleFromEvidence({ childId: CHILD, homeworkId: HW, decide: async () => decision("generate_support", successor) }, { rootDir });
+    const node = decided.nodes.find(row => row.title === "Fair Shares")!;
+    expect(node).toMatchObject({ role: "baseline", libraryGame: "elli-classroom", fixIt: { lessonId: "L1", set: "right_after" }, evidenceContract: { academic: false } });
+    expect(node.evidenceContract.itemContracts ?? {}).toEqual({});
+    bindAll(rootDir);
+    recordCanonicalNodeCompletion({ childId: CHILD, homeworkId: HW, sessionId: "s2", nodeId: node.nodeId, result: { completed: true, accuracy: 0, timeSpent_ms: 1000 } }, { rootDir });
+    const after = getLearningCycle(CHILD, HW, { rootDir })!;
+    expect(after.nodes.find(row => row.nodeId === node.nodeId)?.state).toBe("completed");
+    expect(after.observations.length).toBe(decided.observations.length);
+  });
+
   it("test 6: an authorized Quest is visible and follows its authored warmup", async () => {
     const rootDir = root();
     await finishBaselineBoard(rootDir);

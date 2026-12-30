@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<link rel="icon" href="data:,">
+<title>Space Invaders 3D (demo)</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1440; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  canvas { display: block; position: fixed; inset: 0; }
+  body.playing canvas { cursor: none; } body.pick canvas { cursor: pointer; }
+  button { position: fixed; border: 0; border-radius: 50%; color: #fff; display: grid; place-items: center; cursor: pointer; box-shadow: 0 10px 34px #0a062a88, inset 0 -6px 0 #0002, inset 0 3px 0 #fff5; transition: transform .16s, opacity .25s; }
+  button:hover { transform: scale(1.07); } button:active { transform: scale(.93); }
+  button svg { width: 54%; height: 54%; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  [hidden] { display: none !important; }
+  #leave { left: 28px; top: 28px; width: 72px; height: 72px; background: #ffffff2e; backdrop-filter: blur(8px); }
+  #again { left: 50%; bottom: 7%; width: 132px; height: 132px; margin-left: -66px; background: linear-gradient(#ff7fb8, #f43f8e); animation: beat 1.5s ease-in-out infinite; }
+  #swap { left: 178px; bottom: 26px; width: 58px; height: 58px; background: linear-gradient(#8f7bff, #6a4be0); }
+  @keyframes beat { 50% { transform: scale(1.09); } }
+  #hand { position: fixed; left: 0; top: 0; width: 92px; height: 92px; pointer-events: none; opacity: 0; transition: opacity .3s; filter: drop-shadow(0 6px 10px #0007); z-index: 3; }
+  #hand.on { opacity: 1; }
+  .hud { position: fixed; pointer-events: none; opacity: 0; transition: opacity .5s; } body.playing .hud { opacity: 1; }
+  #waves { top: 26px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; }
+  #waves canvas { position: static; height: 34px; width: auto; opacity: .3; filter: grayscale(1) brightness(1.5); transition: opacity .4s, filter .4s, transform .4s; }
+  #waves canvas.now { opacity: 1; filter: drop-shadow(0 0 10px #fff9); transform: scale(1.45); margin: 0 10px; } #waves canvas.done { opacity: .95; filter: none; }
+  #world { top: 24px; right: 28px; width: 108px; height: 108px; filter: drop-shadow(0 6px 16px #0008); } #world svg { width: 100%; height: 100%; overflow: visible; }
+  #world.low { animation: worry .5s ease-in-out infinite alternate; } @keyframes worry { from { transform: rotate(-4deg); } to { transform: rotate(4deg) scale(1.08); } }
+  #pet { right: 28px; bottom: 26px; width: 128px; height: 128px; border-radius: 50%; background: conic-gradient(#ffd23d var(--k, 0%), #ffffff2e 0); display: grid; place-items: center; box-shadow: 0 8px 26px #0007; transition: opacity .5s, transform .3s; }
+  #pet img { width: 106px; height: 106px; border-radius: 50%; background: linear-gradient(#8fd8ff, #7a63e8); } #pet.ready { animation: hop .55s ease-in-out infinite alternate; box-shadow: 0 0 40px #ffd23dcc; } #pet.away img { opacity: .3; } @keyframes hop { to { transform: translateY(-12px) scale(1.06); } }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; background: #1c1440; transition: opacity .6s; } #loading.gone { opacity: 0; pointer-events: none; }
+  #loading i { width: 88px; height: 64px; background: #ff4fa0; clip-path: polygon(18% 0,27% 0,27% 12%,36% 12%,36% 25%,64% 25%,64% 12%,73% 12%,73% 0,82% 0,82% 12%,73% 12%,73% 25%,82% 25%,82% 37%,91% 37%,91% 50%,100% 50%,100% 87%,91% 87%,91% 62%,82% 62%,82% 87%,73% 87%,73% 100%,55% 100%,55% 87%,64% 87%,64% 75%,36% 75%,36% 87%,45% 87%,45% 100%,27% 100%,27% 87%,18% 87%,18% 62%,9% 62%,9% 87%,0 87%,0 50%,9% 50%,9% 37%,18% 37%,18% 25%,27% 25%,27% 12%,18% 12%); animation: march 1.2s steps(4) infinite alternate; }
+  @keyframes march { from { transform: translateX(-110px); } to { transform: translateX(110px); } }
+</style>
+</head>
+<body>
+<div id="loading" aria-label="loading"><i></i></div>
+<div id="waves" class="hud" aria-hidden="true"></div>
+<div id="world" class="hud" aria-label="how much colour the world has"><svg viewBox="0 0 100 100">
+  <defs>
+    <clipPath id="full"><rect id="fullness" x="0" y="0" width="100" height="100"/></clipPath>
+    <g id="isle"><circle cx="50" cy="50" r="44" class="s"/><path d="M12 52c12-12 26-10 38-6 14 5 26 2 38-4 2 8 0 20-10 30-18 16-42 15-56 0-6-6-9-13-10-20z" class="g"/><path d="M33 47V33" class="t"/><circle cx="33" cy="28" r="11" class="l"/><path d="M58 47l0-11 9-8 9 8v9z" class="h"/><path d="M42 74c0-6 8-8 8-1 0-7 8-5 8 1 0 5-8 10-8 10s-8-5-8-10z" class="k"/></g>
+  </defs>
+  <circle cx="50" cy="50" r="49" fill="#fff"/>
+  <g style="--s:#8a86a0;--g:#6f6b84;--t:#55516a;--l:#7c7893;--h:#9a96b0;--k:#5c5870"><use href="#isle"/></g>
+  <g clip-path="url(#full)" style="--s:#8fdcff;--g:#6fce4d;--t:#8a5a3c;--l:#ff9cc6;--h:#ff5a5f;--k:#fff"><use href="#isle"/></g>
+</svg></div>
+<style>#isle .s { fill: var(--s); } #isle .g { fill: var(--g); } #isle .t { stroke: var(--t); stroke-width: 5; } #isle .l { fill: var(--l); } #isle .h { fill: var(--h); } #isle .k { fill: var(--k); }</style>
+<div id="pet" class="hud" aria-label="pet"><img alt=""></div>
+<button id="leave" aria-label="leave" hidden><svg viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l-4 4 4 4M10 12h10"/></svg></button>
+<button id="again" aria-label="again" hidden><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.2-5.100M19 3.500v4h-4"/></svg></button>
+<button id="swap" aria-label="the other companion" hidden><svg viewBox="0 0 24 24"><path d="M4 9h14l-4-4M20 15H6l4 4"/></svg></button>
+<svg id="hand" viewBox="0 0 24 24" fill="#fff" stroke="#3a2a6e" stroke-width="1.2" stroke-linejoin="round"><path d="M8.5 13.5V4.8a1.6 1.6 0 0 1 3.2 0v5.4l5.6 1.1c1.2.3 1.9 1.3 1.7 2.5l-.8 4.7A4 4 0 0 1 14.300 22h-2.500a4 4 0 0 1-3.300-1.800l-3.400-5a1.500 1.500 0 0 1 2.300-1.900z"/></svg>
+<script type="module" src="/src/games/spaceInvaders3d.ts"></script>
+</body>
+</html>

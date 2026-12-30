@@ -13,9 +13,7 @@ import {
   generateCanvasCapabilitiesManifest,
   generateCanvasCapabilitiesManifestCompact,
 } from "../server/canvas/registry";
-import { generateCompanionCapabilities } from "../shared/companions/generateCompanionCapabilities";
 import {
-  generateAdventureMapVoiceToolDocs,
   generateToolNamesLine,
 } from "./elli/tools/generateToolDocs";
 import { generateGameConfigDocs } from "../profile/generateGameConfigDocs";
@@ -484,34 +482,20 @@ function adaptiveMicroProbeInstructions(): string {
   ].join("\n");
 }
 
-/** The kiosk's two record tools (12/16, Part 4): what she shares is about her; what Sunny got wrong goes to the grown-ups. */
-const KIOSK_RECORD_TOOLS = [
-  "## Looking things up and noting",
-  "lookUp reads her records when it helps: what she told you or her other companions, her pets, her schoolwork, her tutor's plan, her test goal. note keeps what you noticed: something about her (a feeling she shares is about her, not about a game), a Sunny problem for the grown-ups, a name she gave you, or time on a side conversation. Speak to her first.",
-].join("\n");
-
 /** Canvas manifest + companion capabilities, or adventure-map voice tail without canvas manifest. */
 function sessionPromptCapabilitiesTail(subject: SessionSubject, options?: BuildSessionPromptOptions): string {
   if (useAdventureMapVoiceSlimPrompt(subject, options?.worksheetMode)) {
     return (
       "\n\n" +
       "The adventure map controls which activities appear on screen. " +
-      "Runtime records activity answers and completions.\n\n" +
-      KIOSK_RECORD_TOOLS +
-      "\n\n" +
-      "## Your tools\n" +
-      generateAdventureMapVoiceToolDocs() +
-      "\n\n" +
-      generateCompanionCapabilities(0.5, ["show_level_path", "check_back_in"])
+      "Runtime records activity answers and completions."
     );
   }
   return (
     "\n\n" +
     generateCanvasCapabilitiesManifest() +
     "\n\n" +
-    adaptiveMicroProbeInstructions() +
-    "\n\n" +
-    generateCompanionCapabilities()
+    adaptiveMicroProbeInstructions()
   );
 }
 
@@ -559,10 +543,6 @@ Do NOT call canvasShow. Do NOT refresh karaoke. Do NOT call any tools unless exp
 When a game is active in a node, wait for the system to send you the result.
 Do not take screenshots to infer game state.
 The system will tell you what happened.
-
-## Your abilities
-
-${generateCompanionCapabilities()}
 
 VRM: A 3D companion body is visible at the bottom-right of the UI. \`companionAct\` controls it (emotes, movement, camera).
 

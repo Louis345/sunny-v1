@@ -19,6 +19,53 @@ export function neonTurntableLayout(count: number, selectedIndex: number, angle 
   });
 }
 
+/** One calm press turns the table in this long; a press right after another in the shorter one. */
+export const NEON_TURN_S = { calm: 1.05, quick: 0.35 } as const;
+/** She has stopped on someone once this long has passed since her last press. */
+export const NEON_SETTLE_S = 0.6;
+const easeOutBack = (x: number) => 1 + 1.6 * Math.pow(x - 1, 3) + 0.6 * Math.pow(x - 1, 2);
+const easeOut = (x: number) => 1 - Math.pow(1 - x, 3);
+
+/**
+ * Turning the table (owner, 2026-12-28: the children want to cycle very fast). Every press moves on at once from
+ * wherever the table is, so none is lost and none waits; the name, voice and lights belong to the one she stops at.
+ */
+export type NeonTurns = {
+  readonly sel: number; readonly quick: boolean; readonly settled: boolean; readonly count: number;
+  press(dir: 1 | -1, t: number): void;
+  /** The page asks for a companion. False when there is nothing to do, or she is still choosing. */
+  goTo(index: number, t: number): boolean;
+  angle(t: number): number;
+  /** True once, on the first look after she has stopped. */
+  settle(t: number): boolean;
+  stop(): void;
+};
+
+export function createNeonTurns(count: number, initial: number): NeonTurns {
+  const step = (Math.PI * 2) / Math.max(1, count);
+  let sel = initial, from = initial * step, to = from, start = -10, quick = false, settled = true, presses = 0;
+  const angle = (t: number) => {
+    const k = Math.max(0, Math.min(1, (t - start) / (quick ? NEON_TURN_S.quick : NEON_TURN_S.calm)));
+    return from + (to - from) * (quick ? easeOut(k) : easeOutBack(k));
+  };
+  const turn = (delta: number, t: number, nextQuick: boolean) => {
+    from = angle(t); to += delta * step; start = t; quick = nextQuick; presses++;
+    sel = (((sel + delta) % count) + count) % count;
+  };
+  return {
+    get sel() { return sel; }, get quick() { return quick; }, get settled() { return settled; }, get count() { return presses; },
+    press(dir, t) { turn(dir, t, !settled && t - start < NEON_SETTLE_S); settled = false; },
+    goTo(index, t) {
+      if (index === sel || index < 0 || index >= count || (!settled && t - start < NEON_SETTLE_S)) return false;
+      let delta = index - sel; if (delta > count / 2) delta -= count; if (delta < -count / 2) delta += count;
+      turn(delta, t, false); settled = true; return true;
+    },
+    angle,
+    settle(t) { if (settled || t - start < NEON_SETTLE_S - 1e-6) return false; settled = true; return true; },
+    stop() { settled = true; },
+  };
+}
+
 export function resolveShowroomPickerMode(search: string): "neon" | "classic" {
   return new URLSearchParams(search).get("picker")?.trim().toLowerCase() === "classic" ? "classic" : "neon";
 }

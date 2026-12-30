@@ -132,6 +132,11 @@ export const TEACHING_TOOLS: Record<string, GameDefinition> = {
 };
 
 export const REWARD_GAMES: Record<string, GameDefinition> = {
+  "air-hockey": {
+    "url": "/games/air-hockey.html",
+    "defaultConfig": {},
+    "voiceEnabled": true
+  },
   "asteroid": {
     "url": "/games/asteroid.html",
     "defaultConfig": {
@@ -145,12 +150,22 @@ export const REWARD_GAMES: Record<string, GameDefinition> = {
     "defaultConfig": {},
     "voiceEnabled": true
   },
+  "sea-battle": {
+    "url": "/games/sea-battle.html",
+    "defaultConfig": {},
+    "voiceEnabled": true
+  },
   "space-frogger": {
     "url": "/games/space-frogger.html",
     "defaultConfig": {
       "duration_seconds": 180,
       "level": 1
     },
+    "voiceEnabled": true
+  },
+  "space-invaders-3d": {
+    "url": "/games/space-invaders-3d.html",
+    "defaultConfig": {},
     "voiceEnabled": true
   },
   "space-invaders": {

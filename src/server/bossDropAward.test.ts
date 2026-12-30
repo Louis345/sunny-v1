@@ -4,6 +4,8 @@ import { CHEST_TABLE } from "../shared/rewardCatalog";
 import { awardBossDropOnCompletion, awardNodeChestOnCompletion, rewardDropSystemEvent } from "./bossDropAward";
 
 const saved: unknown[] = [];
+const watched = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../engine/sunnyHealth", () => ({ watchRewardStock: watched }));
 vi.mock("../profiles/childChart", () => ({ getChildChart: vi.fn(() => ({ companionCare: { plan: saved.at(-1) ?? createStarterCompanionCarePlan({ childId: "demo-pashley", companionId: "elli" }) } })) }));
 vi.mock("../profiles/companionCarePlan", () => ({ saveCompanionCarePlan: vi.fn((_chart, plan) => saved.push(plan)), mirrorCompanionCareToLearningProfile: vi.fn() }));
 afterEach(() => { saved.length = 0; vi.clearAllMocks(); });
@@ -35,6 +37,15 @@ it("gives a chest for a finished ordinary stop, once, and none for the Boss or a
   expect(awardNodeChestOnCompletion(cycle("boss"), "hw:b9:boss")).toBeUndefined();
   expect(awardNodeChestOnCompletion(cycle("quest", "ready"), "hw:b9:boss")).toBeUndefined();
   expect(saved).toHaveLength(1);
+});
+
+// 2026-12-27: her chests had run dry for weeks and nobody was told. Each new chest checks what is left to win.
+it("checks what is left to win after each new chest, with what this chest gave already counted", () => {
+  awardNodeChestOnCompletion(cycle("baseline"), "hw:b9:boss", () => 0);
+  expect(watched).toHaveBeenCalledTimes(1);
+  expect(watched).toHaveBeenCalledWith(saved.at(-1));
+  awardNodeChestOnCompletion(cycle("baseline"), "hw:b9:boss", () => 0); // the same chest shown again
+  expect(watched).toHaveBeenCalledTimes(1);
 });
 
 // Owner, 2026-11-07: when a chest drops something, the companion reacts in her own words from the facts.

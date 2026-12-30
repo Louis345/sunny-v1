@@ -9,6 +9,7 @@ Required learning authority: read [`LEARNING_FEEDBACK_LOOP.md`](./LEARNING_FEEDB
 
 # The vision (read first)
 
+- **The founding idea:** Sunny learns from patterns, not from if-statements: watch, understand, find children like her in the research, predict, hide it in play, test, then change or double down. The full text opens [`LEARNING_FEEDBACK_LOOP.md`](./LEARNING_FEEDBACK_LOOP.md).
 - **The goal:** each girl passes her real school test, and she wants to come back to Sunny tomorrow. Everything serves those two.
 - **One Planner, one menu, one source of truth:** there is one Planner for every subject and stage. Each subject only fills in its facts. Each fact and each list lives in one place; if you are about to copy one, derive it instead.
 - **The Planner thinks like a tutor:** each board, it writes its theory, checks whether she improved and why, and changes course. Help it by giving it facts and its own track record, not rules.

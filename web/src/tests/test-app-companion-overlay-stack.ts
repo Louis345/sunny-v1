@@ -119,7 +119,7 @@ describe("App companion overlay stack", () => {
     expect(src).not.toContain("karaokeShellCompanionOff");
     // Only the session ending turns her portrait off; in the Orb Catcher scene (2026-12-02) the scene shows her, so the
     // floating one hides. At her subject doors the portrait is not rendered at all (DOOR-01, noPortraitAtDoors.test.tsx).
-    expect(src).toContain("toggledOff={homeworkSessionFinished || orbCompanionInScene}");
+    expect(src).toContain("toggledOff={homeworkSessionFinished || orbCompanionInScene || petFarmOpen}");
     expect(src).toContain("micMuted={companionSpeechMuted || voiceGameCompanionSpeechMuted}");
     expect(src).toContain('muteControlKind="companion"');
     expect(src).toContain("onToggleMute={toggleCompanionSpeechMute}");

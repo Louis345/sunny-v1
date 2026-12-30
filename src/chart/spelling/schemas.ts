@@ -136,6 +136,10 @@ export const schemas = {
     'game.placed': z.strictObject({ homeworkId: text, nodeId: text, title: text, role: text, action: z.enum(['new', 'reuse', 'repair', 'enhance']), from: text.nullable() }),
     'game.judged': z.strictObject({ homeworkId: text, nodeId: text, verdict: z.enum(['new', 'reuse', 'repair', 'enhance', 'retire', 'watch']), why: text, change: text.nullable() }),
     'game.retired': z.strictObject({ homeworkId: text, nodeId: text, why: text }),
+    // PLAY-01 (owner 2026-12-21): each game she played, as the game itself measured it. Play, never a learning claim.
+    'game.played': z.strictObject({ gameId: text, from: z.enum(['prize', 'call', 'farm']), outcome: z.enum(['win', 'lose', 'draw', 'finished', 'left']), startedAt: instant, endedAt: instant,
+        ms: z.number().int().min(0), moves: z.number().int().min(0).nullable(), level: z.number().int().min(0).nullable(), captures: z.number().int().min(0).nullable(),
+        undos: z.number().int().min(0).nullable(), hints: z.number().int().min(0).nullable(), idleEvents: z.number().int().min(0).nullable() }),
     // SPEED-01 (owner, 2026-12-16): the first time her kiosk read her new board as ready to play (occurred_at).
     'board.seen': z.strictObject({ homeworkId: text, boardId: text, subject: text, publishedAt: instant }),
     // One memory for every companion (Part 5b, 12/16): each turn with her on any surface, each summary a companion kept,
@@ -154,7 +158,10 @@ export const schemas = {
     // A face-off she judged behind the big door: one per bar she fills (offerId). A dated fact for her companions.
     // The owner opened one face-off for her before her bar was full. His grant; it never changes her reps or her bar.
     'companion.face_off_granted': z.strictObject({ offerId: text, by: z.enum(['owner']), at: instant }),
-    'companion.face_off': z.strictObject({ offerId: text, currentId: text, challengerId: text, winnerId: text, starsCurrent: z.number().int().min(0).max(9), starsChallenger: z.number().int().min(0).max(9), at: instant }),
+    'companion.face_off': z.strictObject({ offerId: text, currentId: text, challengerId: text, winnerId: text, starsCurrent: z.number().int().min(0).max(9), starsChallenger: z.number().int().min(0).max(9), at: instant,
+        // How the show went (2026-12-22): each round, who got its star and her own question. Older rows have none.
+        rounds: z.array(z.strictObject({ id: text, chosenBy: text, held: z.boolean(), star: z.enum(['current', 'challenger']).optional(), decidedBy: z.enum(['her', 'race', 'page']).optional(), seconds: z.number().int().min(0), question: z.string().max(300).optional() })).max(20).optional(),
+        seconds: z.number().int().min(0).optional() }),
     // The tutor's own record (INSPECT-01, owner 2026-12-21): the skill it picked to teach and the untaught comparison, each
     // code-written check it gave (blind, mastery or retention) and each practice answer. Checks are the neutral test of
     // whether she learned; practice answers are practice and never a check.
@@ -166,6 +173,42 @@ export const schemas = {
         readAloud: z.number().int().min(0).optional() }),
     'tutor.practice_answer': z.strictObject({ runId: text, setId: text, itemId: text, skill: text, reviewId: text.nullable(), transfer: text.nullable(),
         prompt: z.string().max(4096).nullable(), response: z.string().max(4096).nullable(), correct: z.boolean() }),
+    // Contract 89 (owner 2026-12-27): a tutor's marks on what school and Sunny taught, each resting on answers given alone on a
+    // later day, and what she chose to look at now or later. `watch` may rest on none.
+    'tutor.audited': z.strictObject({ auditId: text, subject: text, model: text, rows: z.array(z.strictObject({ id: text, mark: z.enum(['reuse', 'repair', 'enhance', 'retire', 'watch']).nullable(), choice: z.enum(['now', 'later', 'not needed']).nullable(),
+        why: text, change: z.string(), answers: z.array(z.strictObject({ id: text, on: date, asked: text, wrote: text, right: z.boolean() })) })).min(1) }),
+    // LOOKBACK-01 (owner 2026-12-23): one AI look back over two months of one subject. The names are its reading; the answers
+    // each problem points at are hers, and every count is code's. The same row for every subject.
+    // Contract 87: `by` marks a row that is not a homework's look: a tutor's note on the same list, or code saying a mistake came back.
+    'look_back.recorded': z.strictObject({ by: z.enum(['tutor', 'code']).optional(), homeworkId: text, subject: text, from: date, to: date, answers: z.number().int().min(0), wrong: z.number().int().min(0), model: text,
+        problems: z.array(z.strictObject({ problemId: text, name: text, seemsTo: text, fault: z.enum(['child', 'question', 'typing', 'unsure']),
+            answers: z.array(z.strictObject({ id: text, on: date, asked: text, wrote: text })).min(1) })) }),
+    // Contract 82 (owner 2026-12-23): one lesson an AI made for one problem on her list, whole, so it can be read months later;
+    // each first answer to its new questions, marked by code; and a lesson that could not be made. The same rows for every subject.
+    'fix_it.made': z.strictObject({ lessonId: text, subject: text, problemId: text, attempt: z.number().int().min(1), title: text, story: text, picture: text, cause: text, approach: text, why: text,
+        sources: z.array(z.strictObject({ title: text, url: text })), model: text, costUsd: z.number().min(0).nullable(), steps: z.array(z.unknown()).min(1),
+        questions: z.array(z.strictObject({ id: text, set: z.enum(['right_after', 'next_day', 'week_later']), kind: z.enum(['word', 'number', 'cards']), ask: z.string(), word: text.optional(), sentence: z.string().optional(),
+            choices: z.array(text).optional(), answer: text })).min(1) }),
+    'fix_it.answered': z.strictObject({ lessonId: text, set: z.enum(['right_after', 'next_day', 'week_later']), questionId: text, asked: text, wrote: text, correct: z.boolean() }),
+    'fix_it.not_made': z.strictObject({ subject: text, problemId: text, on: date, outcome: z.enum(['declined', 'failed']), reason: text }),
+    // Contract 84 (owner 2026-12-23): one AI's look at a whole session, in any subject. The readings are its own; every count is
+    // code's, and a quote is kept only when it was really heard. `earlier` is its verdict on the changes it asked for before.
+    'session_look.recorded': z.strictObject({ sessionId: text, from: instant, to: instant, model: text, costUsd: z.number().min(0).nullable(),
+        answers: z.number().int().min(0), right: z.number().int().min(0), alone: z.number().int().min(0), aloneRight: z.number().int().min(0), helpedAnswers: z.array(text),
+        feeling: z.enum(['enjoying', 'steady', 'tired', 'frustrated', 'unclear']), feelingWhy: z.string(),
+        notices: z.array(z.strictObject({ noticeId: text, what: text, quote: z.string(), rows: z.array(text), sure: z.enum(['sure', 'likely', 'guess']), who: z.enum(['teaching', 'app', 'person']), subject: z.string(), change: z.string(), expect: z.string() })),
+        earlier: z.array(z.strictObject({ noticeId: text, verdict: z.enum(['helped', 'did_not_help', 'no_chance_yet']), because: z.string() })),
+        lessons: z.array(z.strictObject({ id: text, answered: z.number().int().min(0), minutes: z.number().min(0), finished: z.boolean() })),
+        lesson: z.enum(['none', 'keep', 'change']), forParent: z.string(), couldNotTell: z.string() }),
+    'session_look.failed': z.strictObject({ sessionId: text, reason: text }),
+    // Contract 88 (owner 2026-12-25): one tutor's weekly look at everything she ever answered, in every subject. Each idea is a bet
+    // with the answers it rests on; `earlier` is the verdict on its older bets, resting on answers she gave after them.
+    'pattern_look.recorded': z.strictObject({ on: date, model: text, costUsd: z.number().min(0).nullable(), answers: z.number().int().min(0), from: date,
+        ideas: z.array(z.strictObject({ ideaId: text, kind: z.enum(['not_yet', 'works', 'not_hers']), idea: text, because: z.string(), others: z.string(), subjects: z.array(text), sure: z.enum(['sure', 'likely', 'guess']),
+            would_also: z.array(z.strictObject({ asked: text, would_write: text })), test: z.string(), change: z.string(),
+            answers: z.array(z.strictObject({ id: text, on: date, subject: text, asked: text, wrote: text, mark: z.enum(['right', 'wrong', 'not graded']) })).min(1) })),
+        earlier: z.array(z.strictObject({ ideaId: text, verdict: z.enum(['held', 'broke', 'learned', 'no_chance_yet']), because: z.string(), answers: z.array(text) })), forParent: z.string(), couldNotTell: z.string() }),
+    'pattern_look.failed': z.strictObject({ on: date, reason: text }),
     // Replacement schema is validated against the target type inside the transaction.
     'correction.recorded': z.strictObject({ target_event_id: text, reason: text, replacement_payload: z.record(z.string(), z.unknown()) }),
 } as const;
@@ -189,10 +232,10 @@ export const actors: Record<FactType, readonly string[]> = {
     'document.page_read': ['system'], 'paper.question': ['system'], 'school.date_noted': ['system'],
     'session.started': ['system'], 'session.ended': ['system'], 'ai_usage.recorded': ['system'], 'voice_usage.recorded': ['system'],
     'planner.decision_recorded': ['system'], 'reward.recorded': ['system'], 'math.answer_observed': ['system'], 'teaching.source': ['parent'],
-    'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner', 'parent'],
+    'encounter.rated': ['parent', 'child'], 'game.created': ['creator'], 'game.placed': ['system'], 'game.judged': ['planner'], 'game.retired': ['planner', 'parent'], 'game.played': ['system'],
     'board.seen': ['system'],
     'companion.turn': ['system'], 'companion.memory_summarized': ['system'], 'companion.name_given': ['system'], 'companion.game_result': ['system'], 'companion.assigned': ['system'], 'companion.face_off': ['system'], 'companion.face_off_granted': ['system'],
-    'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'],
+    'tutor.skills_picked': ['system'], 'tutor.check_taken': ['system'], 'tutor.practice_answer': ['system'], 'tutor.audited': ['planner'], 'look_back.recorded': ['planner'], 'fix_it.made': ['planner'], 'fix_it.not_made': ['planner'], 'fix_it.answered': ['system'], 'session_look.recorded': ['planner'], 'session_look.failed': ['planner'], 'pattern_look.recorded': ['planner'], 'pattern_look.failed': ['planner'],
 };
 /** Profiles retain caller IDs so a parent can record multiple distinct profile revisions. */
 export function factId(type: FactType, p: Record<string, unknown>): string {
@@ -290,6 +333,7 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'game.placed': key = [p.homeworkId, p.nodeId]; break;
         case 'game.judged': key = [p.homeworkId, p.nodeId, p.verdict, p.why, p.change]; break;
         case 'game.retired': key = [p.homeworkId, p.nodeId, p.why]; break;
+        case 'game.played': key = [p.gameId, p.from, p.startedAt, p.endedAt]; break;
         case 'board.seen': key = [p.homeworkId, p.boardId]; break;
         case 'companion.turn': key = p.turnId; break;
         case 'companion.memory_summarized': key = p.summaryId; break;
@@ -301,6 +345,13 @@ export function factId(type: FactType, p: Record<string, unknown>): string {
         case 'tutor.skills_picked': key = [p.runId, p.taught, p.control]; break;
         case 'tutor.check_taken': key = [p.skill, p.checkpoint]; break;
         case 'tutor.practice_answer': key = [p.setId, p.itemId]; break;
+        case 'tutor.audited': key = p.auditId; break;
+        case 'look_back.recorded': key = [p.subject, p.homeworkId]; break;
+        case 'fix_it.made': key = p.lessonId; break;
+        case 'fix_it.answered': key = [p.lessonId, p.questionId]; break;
+        case 'fix_it.not_made': key = [p.problemId, p.on]; break;
+        case 'session_look.recorded': case 'session_look.failed': key = p.sessionId; break;
+        case 'pattern_look.recorded': case 'pattern_look.failed': key = p.on; break;
     }
     return eventId(type, key);
 }

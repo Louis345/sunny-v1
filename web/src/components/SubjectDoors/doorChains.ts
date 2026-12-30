@@ -36,11 +36,3 @@ export function doorChains(childId: string, sections: BarSection[]): DoorChain[]
     return { domain: section.domain, need: section.need, left: section.need - from, drop: reps - from };
   });
 }
-
-/** Whole chains gone against all her chains: the prize curtain's meter. */
-export function chainsGone(chains: DoorChain[]): { gone: number; total: number } {
-  return chains.reduce((sum, chain) => {
-    const layout = chainLayout(chain.need);
-    return { gone: sum.gone + Math.min(layout.chains, Math.floor((chain.need - chain.left) / layout.per)), total: sum.total + layout.chains };
-  }, { gone: 0, total: 0 });
-}

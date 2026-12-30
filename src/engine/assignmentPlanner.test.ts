@@ -1504,8 +1504,9 @@ describe("assignment planner", () => {
     const prompt = buildAssignmentPlannerPrompt(packet);
     const promptHeader = prompt.split("\nPacket:")[0] ?? prompt;
 
-    expect(ASSIGNMENT_PLANNER_PERSONA.length).toBeLessThan(220);
-    expect(ASSIGNMENT_PLANNER_PERSONA).toContain("assignment planner");
+    // 2026-12-25: a new homework is planned by her tutor, the same person as every later board, not by a job title.
+    expect(ASSIGNMENT_PLANNER_PERSONA.length).toBeLessThan(1_000);
+    expect(ASSIGNMENT_PLANNER_PERSONA).toContain("tutor");
     expect(ASSIGNMENT_PLANNER_PERSONA).toContain("homework as the reality anchor");
     expect(ASSIGNMENT_PLANNER_PERSONA).not.toContain("pediatric learning psychologist");
     expect(ASSIGNMENT_PLANNER_PERSONA).not.toContain("strong sense of taste");

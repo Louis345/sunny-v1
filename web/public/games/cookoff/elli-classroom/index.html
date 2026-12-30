@@ -1,15 +1,13 @@
 <!doctype html>
 <!--
-  Elli's Classroom: look-and-feel demo (2026-11-26). Not wired to Sunny.
-  Shows a 3D classroom where Elli teaches rounding by pointing at a chalk number road:
-  the number sits between two "houses" (tens or hundreds), we count steps to each, the closer house wins,
-  and the number lands ON the house, so its ones (and tens) become 0.
-  Elli's teaching tools are a small JS API (window.ElliClassroom.tools) that a future AI tutor could call;
-  this page only plays a fixed demo LESSON of those calls. Her lines here are demo stand-ins: in Sunny she
-  would speak in her own words from live context.
-  Open: from the repo root run `python3 -m http.server 8765` then visit
-  http://localhost:8765/experiments/elli-classroom/  (Elli's VRM + Mixamo clips load from web/public/).
-  URL options: ?speed=2 (faster), ?auto=1 (auto-answer questions), ?auto=wrong (first tap wrong), ?standin=1
+  The Classroom: a 3D room where her companion teaches at a chalkboard (2026-11-26).
+  The teaching tools are a small JS API (window.ElliClassroom.tools); the page plays one lesson, a script of those calls.
+  The lesson always arrives inside the page (a JSON script tag with the id classroom-lesson): her saved lesson on
+  a homework board, or the tutor's checked script in the tutor door (lesson.door === true; TUTOR-02 part 3). There is no
+  built-in lesson: with no lesson, or one that cannot be read, the page says so and plays nothing.
+  In the tutor door the page talks to the door's frame: bonus_say / bonus_said (her companion's voice plays there),
+  bonus_answer (each graded answer), bonus_progress (what step it is on), one bonus_complete when the lesson has ended,
+  or bonus_broken when it cannot go on.
 -->
 <html lang="en">
 <head>
@@ -66,12 +64,40 @@ body:not(.debug) #ticker,body:not(.debug) #tag{display:none}
 #pad button:active{transform:translateY(4px);box-shadow:0 1px 0 #e3b77a}
 #pad button.ok{background:#5fd8a8;box-shadow:0 5px 0 #33a77a;color:#fff}
 #pad.right .shown{background:#c9f5df}#pad.wrong .shown{animation:wobble .5s ease}
+#letters{position:fixed;left:50%;transform:translateX(-50%);bottom:2.5vh;z-index:7;display:none;flex-direction:column;align-items:center;gap:8px;background:#fffdf7;border-radius:28px;padding:12px 16px;box-shadow:0 10px 0 #e8c9a6,0 18px 40px #6a3b2a55}
+#letters.on{display:flex}
+#letters .top{display:flex;gap:10px;align-items:center}
+#letters .shown{min-width:min(420px,50vw);height:76px;padding:0 18px;border-radius:18px;background:#f3ead8;display:grid;place-items:center;font:700 52px/1 Fredoka,system-ui;color:#3a2340;letter-spacing:4px}
+#letters .row{display:flex;gap:7px}
+#letters button{width:clamp(38px,5vw,64px);height:62px;border:none;border-radius:16px;background:#ffe3b8;font:700 32px/1 Fredoka,system-ui;color:#5a3d2e;box-shadow:0 5px 0 #e3b77a;cursor:pointer}
+#letters button:active{transform:translateY(4px);box-shadow:0 1px 0 #e3b77a}
+#letters button.ok{background:#5fd8a8;box-shadow:0 5px 0 #33a77a;color:#fff}
+#letters button.ear{background:#bfe3ff;box-shadow:0 5px 0 #7db7e0}
+#letters.right .shown{background:#c9f5df}#letters.wrong .shown{animation:wobble .5s ease}
 #clip{position:fixed;inset:0;z-index:30;background:#000;display:none}
 #clip.on{display:block}#clip video,#clip img{width:100%;height:100%;object-fit:contain}
 #report{position:fixed;left:14px;bottom:14px;z-index:9;display:none;border:none;border-radius:16px;background:#fff8ec;padding:10px 14px;font:700 15px system-ui;color:#5a3d2e;cursor:pointer;box-shadow:0 2px 10px #6a3b2a30}
 #report.on{display:block}
 #reportBox{position:fixed;inset:6vh 8vw;z-index:40;display:none;background:#fffdf7;border-radius:24px;padding:20px;overflow:auto;font:14px/1.4 system-ui;color:#3a2340;box-shadow:0 20px 60px #0006}
 #reportBox.on{display:block}#reportBox td{padding:4px 8px;border-bottom:1px solid #eee;vertical-align:top}
+/* The test sheet: the tutor's own test screen (BonusLayer BlindCheck and PracticeSet). No room, no teacher, one box. */
+#sheet{position:fixed;inset:0;z-index:6;display:none;background:radial-gradient(circle at 50% 30%,#3b1d5e,#12061f)}
+body.sheet #sheet{display:block}
+#sheet .dots{position:absolute;top:9vh;left:0;right:0;display:flex;gap:10px;justify-content:center}
+#sheet .dots span{width:22px;height:22px;border-radius:50%;background:#ffffff33}#sheet .dots .now{background:#ffd23f}#sheet .dots .done{background:#b6ff3b}#sheet .dots .missed{background:#ff6b6b}
+#sheet .word{position:absolute;top:19vh;left:0;right:0;text-align:center;color:#fff;font:800 84px/1.2 system-ui;letter-spacing:4px}
+body.sheet #bubble,body.sheet #bubble.on{left:50%!important;top:19vh!important;width:80vw;max-width:900px;transform:translate(-50%,0);background:none;box-shadow:none;color:#fff;font:800 44px/1.3 system-ui}
+body.sheet #bubble::after{display:none}body.sheet #bubble b{color:inherit}
+body.sheet #letters,body.sheet #pad{background:none;box-shadow:none;bottom:7vh;transition:opacity .2s}
+body.sheet .listening{opacity:.3;pointer-events:none}
+body.sheet #letters .top{display:grid;grid-template-columns:auto auto auto;gap:14px;margin-bottom:22px;position:relative}
+body.sheet #letters .ear{grid-column:1/-1;justify-self:center;width:84px;height:84px;border-radius:50%;margin-bottom:14px;border:3px solid #ffffffb3}
+body.sheet #letters button,body.sheet #pad button{background:#ffffff24;color:#fff;box-shadow:none}
+body.sheet #letters button.ok,body.sheet #pad button.ok{background:#b6ff3b;color:#1b0b33}
+body.sheet .shown,body.sheet #letters.right .shown{background:#fff!important;color:#241332!important;border:6px solid transparent}
+body.sheet #letters.right .shown{border-color:#b6ff3b}body.sheet #letters.wrong .shown{border-color:#ff6b6b;animation:none}
+body.sheet #letters.right .top::after,body.sheet #letters.wrong .top::after{position:absolute;right:-70px;bottom:6px;font:900 60px/1 system-ui;content:"✓";color:#b6ff3b}body.sheet #letters.wrong .top::after{content:"✗";color:#ff6b6b}
+body.sheet #pad{flex-direction:column;gap:22px}body.sheet #pad .shown{width:260px}body.sheet #pad .keys{grid-template-columns:repeat(3,90px);gap:10px}body.sheet #pad button{width:90px}
 </style>
 <script type="importmap">{"imports":{
   "three":"https://cdn.jsdelivr.net/npm/three@0.183.2/build/three.module.js",
@@ -83,10 +109,12 @@ body:not(.debug) #ticker,body:not(.debug) #tag{display:none}
 <div id="tag">Elli's Classroom</div>
 <div id="ticker"></div>
 <canvas id="fx"></canvas>
+<div id="sheet"><div class="dots"></div><div class="word"></div></div>
 <div id="bubble"></div>
 <div id="ask"></div>
 <button id="replay" aria-label="Play again">↻</button>
 <div id="pad"><div class="shown"></div><div class="keys"></div></div>
+<div id="letters"><div class="top"><button class="ear" data-key="ear" aria-label="hear it again">🔊</button><div class="shown"></div><button data-key="back" aria-label="erase">⌫</button><button class="ok" data-key="ok" aria-label="done">✓</button></div></div>
 <div id="clip"></div>
 <button id="report">📋 her answers</button>
 <div id="reportBox"></div>
@@ -108,6 +136,42 @@ const VRM_URL = Q.get('vrm') || '/companions/sample.vrm';   // Elli's model (com
 const ANIM_DIR = '/animations/';
 const log = (...a) => console.log(' 🎮 [elli-classroom]', ...a);
 const $ = id => document.getElementById(id);
+
+// ============================ her lesson, and the tutor door ============================
+// The lesson arrives inside the page. No lesson (or one that cannot be read) = nothing plays: there is no built-in one.
+const LESSON = (() => { try { return JSON.parse(document.getElementById('classroom-lesson')?.textContent || 'null'); } catch (e) { console.error(' 🎮 [elli-classroom] [lesson] [unreadable]', e?.message); return null; } })();
+const DOOR = LESSON?.door === true;               // opened from the tutor door: voice, answers and the finish go to the door's frame
+const SAY_WAIT_MS = 30000, BEAT_MS = 4000;
+const door = { over: false, sayN: 0, saying: new Map(), right: 0, total: 0, beat: 0, skip: new Set(), checked: null };
+function toDoor(msg) { try { window.parent.postMessage(msg, '*'); } catch (e) { console.error(' 🎮 [elli-classroom] [door] [post-failed]', msg.type, e?.message); } }
+/** What step the lesson is on and the line on her screen (never an answer), so the door knows the page is alive. */
+function doorBeat() { if (!DOOR || door.over) return; const b = $('bubble');
+  toDoor({ type: 'bonus_progress', calls: state.calls, tool: state.tool, waiting: state.waiting, line: b.classList.contains('on') ? b.textContent : '' }); }
+/** The one message that ends the lesson for the door: complete, or broken. Never both, never twice. */
+function doorEnd(msg) { if (!DOOR || door.over) return; door.over = true; clearInterval(door.beat); log('[door] [' + msg.type + ']', msg.reason || (msg.right + '/' + msg.total)); toDoor(msg); }
+/** Her companion's own voice plays in the door's frame. A line that fails or takes too long goes on with its caption. */
+function doorSay(text) {
+  const id = 'c' + (++door.sayN);
+  return new Promise(res => {
+    const guard = setTimeout(() => { door.saying.delete(id); console.warn(' 🎮 [elli-classroom] [voice] [timeout] caption only'); res(); }, SAY_WAIT_MS);
+    door.saying.set(id, failed => { clearTimeout(guard); door.saying.delete(id); if (failed) console.warn(' 🎮 [elli-classroom] [voice] [failed] caption only'); res(); });
+    toDoor({ type: 'bonus_say', id, text });
+  });
+}
+if (DOOR) {
+  // Contract 90: her answer is saved, and these questions are not asked any more. Their dots go, so nothing looks unfinished.
+  addEventListener('message', e => { if (e.source !== window.parent || e.data?.type !== 'bonus_checked') return;
+    for (const id of e.data.skip || []) if (!door.skip.has(id)) { door.skip.add(id); document.querySelector('#sheet .dots')?.lastElementChild?.remove(); } door.checked?.(); });
+  addEventListener('message', e => { if (e.source === window.parent && e.data?.type === 'bonus_said') door.saying.get(e.data.id)?.(e.data.failed === true); });
+  addEventListener('error', e => doorEnd({ type: 'bonus_broken', reason: 'script_error: ' + String(e.message || '').slice(0, 120) }));
+  door.beat = setInterval(doorBeat, BEAT_MS);
+}
+// Contract 84: she left and came back. The steps up to her last answered question are drawn again fast and silent, then it goes on.
+const BACK_AT = DOOR && Number.isInteger(window.sunnySaved?.step) ? window.sunnySaved.step : 0;
+if (BACK_AT) { door.right = +window.sunnySaved.right || 0; door.total = +window.sunnySaved.total || 0; }
+let REPLAY = false;
+/** On a homework board Sunny's bridge records her answers; in the tutor door they go to the door instead. */
+const evidence = () => (DOOR ? null : window.SunnyEvidence);
 
 // ============================ tiny tween clock (game time, so ?speed works) ============================
 const tweens = [];
@@ -465,12 +529,111 @@ function drawPlaceValue(g, pv, t) {
   }
   g.globalAlpha = 1;
 }
+// ---- whole-board figures: a clock, a grid of unit squares, groups of dots, a column sum. One at a time, in B.fig. ----
+const CLK = { x: 600, y: BH / 2, r: 400 }, SUM = { w: 250, a: 300, b: 530, rule: 668, ans: 835, note: 138 }, GROUP_COLS = ['#8fd0ff', '#ffa3bd', '#ffd84d', '#7af0b8'];
+const unit = k => Math.max(0, Math.min(1, k));
+const sumX = j => BW / 2 + (1 - j) * SUM.w;                     // the ones column is j = 0
+const placeCol = j => PV_COL[10 ** j] || ['#ffd84d', '#c79a00'];
+function chalkText(g, text, x, y, px, fill = COL.chalk, stroke) {
+  g.font = `700 ${px}px Fredoka, system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (stroke) { g.lineWidth = px / 15; g.strokeStyle = stroke; g.strokeText(text, x, y); } g.fillStyle = fill; g.fillText(text, x, y);
+}
+/** A clock move as the hops the board marks: to the next hour when the move goes past it, then whole hours, then fives. The same arithmetic as classroomLesson.ts (a test runs both). */
+function clockHops(t, minutes) {
+  const hops = []; let left = minutes; const hop = n => { hops.push(n); t += n; left -= n; };
+  const toHour = (60 - t % 60) % 60; if (toHour && left > toHour) hop(toHour);
+  for (let i = 0; left > 0 && i < 180; i++) hop(left >= 60 && t % 60 === 0 ? 60 : Math.min(left, 5 - t % 5));   // Law 2: a hop is a minute or more, and the guard is the longest move
+  return hops;
+}
+/** What writing the answer digit of column i marks besides the digit, as [column, text]: the carried 1, or a trade (this column's new value, the lender's, and 9 on each zero it passes through; a zero that an earlier trade already made a 9 trades nothing). The same arithmetic as classroomLesson.ts. */
+function regroup(a, op, b, i) {
+  const d = (n, j) => Math.floor(n / 10 ** j) % 10, into = [0];
+  for (let j = 0; j < 4; j++) into.push(op === '+' ? +(d(a, j) + d(b, j) + into[j] >= 10) : +(d(a, j) - into[j] < d(b, j)));
+  if (!into[i + 1] || d(a, i) < into[i]) return [];
+  if (op === '+') return [[i + 1, '1']];
+  const out = [[i, String(d(a, i) - into[i] + 10)]];
+  for (let j = i + 1; j < 4; j++) { out.push([j, String(d(a, j) ? d(a, j) - 1 : 9)]); if (d(a, j)) break; }
+  return out;
+}
+function gridBox(f) { const s = Math.min(210, 1500 / f.cols, 720 / f.rows); return { s, x: BW / 2 - f.cols * s / 2, y: BH / 2 + 50 - f.rows * s / 2, w: f.cols * s, h: f.rows * s }; }
+const FIG = {
+  clock(g, c) {
+    const { x, y, r } = CLK, k = unit(c.p * 1.5), at = (min, len) => { const a = min / 60 * Math.PI * 2 - Math.PI / 2; return [x + Math.cos(a) * len, y + Math.sin(a) * len]; };
+    g.fillStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.arc(x, y, r * k, 0, 7); g.fill();
+    chalk(g, COL.chalk, 14); g.beginPath(); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); g.stroke();
+    for (let m = 0; m < 60 * k; m++) { const five = m % 5 === 0; chalk(g, COL.chalk, five ? 10 : 4); g.beginPath(); g.moveTo(...at(m, r - (five ? 36 : 24))); g.lineTo(...at(m, r - 10)); g.stroke(); }
+    noShadow(g); g.globalAlpha = B.alpha * unit(c.p * 3 - 1);
+    for (let n = 1; n <= 12; n++) chalkText(g, String(n), ...at(n * 5, r * .77), 84);
+    g.globalAlpha = B.alpha;
+    if (c.trail != null) { const a0 = c.trail / 60 * Math.PI * 2 - Math.PI / 2; chalk(g, '#ffd84d', 16); g.beginPath(); g.arc(x, y, r + 32, a0, a0 + (c.t - c.trail) / 60 * Math.PI * 2); g.stroke(); }
+    const hands = unit(c.p * 3 - 2);
+    chalk(g, COL.high, 30); g.beginPath(); g.moveTo(x, y); g.lineTo(...at(c.t / 12, r * .42 * hands)); g.stroke();                  // hour hand: once round in 12 hours
+    chalk(g, COL.low, 18); g.beginPath(); g.moveTo(x, y); g.lineTo(...at(c.t, r * .64 * hands)); g.stroke(); noShadow(g);
+    g.fillStyle = COL.chalk; g.beginPath(); g.arc(x, y, 24, 0, 7); g.fill();
+    // one chalk mark per hop with its own size; the total is never written
+    let hx = 1130, hy = 170;
+    for (const h of c.hops) { const big = h.n > 5, w = big ? 400 : 140; if (hx + w > BW - 60) { hx = 1130; hy += 160; }
+      g.save(); g.translate(hx + w / 2, hy); g.scale(h.s, h.s); g.fillStyle = h.n === 60 ? 'rgba(255,111,145,.3)' : 'rgba(255,216,77,.2)'; g.beginPath(); g.roundRect(-w / 2, -65, w, 130, 65); g.fill();
+      chalk(g, h.n === 60 ? '#ffa3bd' : '#ffd84d', 7); g.stroke(); noShadow(g); chalkText(g, h.n === 60 ? '1 hour' : big ? h.n + ' min' : String(h.n), 0, 5, 86); g.restore(); hx += w + 20; }
+  },
+  grid(g, f) {
+    const { s, x, y, w, h } = gridBox(f), k = unit(f.p);
+    for (let r = 0; r < f.rows && f.fill > r; r++) { g.fillStyle = r % 2 ? 'rgba(255,111,145,.6)' : 'rgba(74,168,255,.6)'; g.fillRect(x, y + r * s, w * unit(f.fill - r), s); }
+    chalk(g, COL.chalk, 5); g.beginPath();
+    for (let c = 1; c < f.cols; c++) { g.moveTo(x + c * s, y); g.lineTo(x + c * s, y + h * k); } for (let r = 1; r < f.rows; r++) { g.moveTo(x, y + r * s); g.lineTo(x + w * k, y + r * s); } g.stroke();
+    chalk(g, COL.chalk, 12); g.strokeRect(x, y, w * k, h * k);
+    // the two side lengths (never the number of squares)
+    g.globalAlpha = B.alpha * unit(f.p * 3 - 2); chalk(g, '#ffd84d', 7); g.beginPath();
+    g.moveTo(x, y - 54); g.lineTo(x, y - 26); g.moveTo(x, y - 40); g.lineTo(x + w, y - 40); g.moveTo(x + w, y - 54); g.lineTo(x + w, y - 26);
+    g.moveTo(x + w + 26, y); g.lineTo(x + w + 54, y); g.moveTo(x + w + 40, y); g.lineTo(x + w + 40, y + h); g.moveTo(x + w + 26, y + h); g.lineTo(x + w + 54, y + h); g.stroke(); noShadow(g);
+    chalkText(g, String(f.cols), x + w / 2, y - 100, 96, '#ffd84d'); chalkText(g, String(f.rows), x + w + 120, y + h / 2, 96, '#ffd84d');
+  },
+  /** Up to three short lines, chalked from left to right as a hand writes them; f.lit is coloured wherever it stands. */
+  text(g, f) {
+    const n = f.lines.length, room = (BH - 120) / n; g.textAlign = 'left'; g.textBaseline = 'middle';
+    f.lines.forEach((text, i) => {
+      let px = Math.min(n === 1 ? 520 : 330, room * .95); g.font = `700 ${px}px Fredoka, system-ui`; const wide = g.measureText(text).width; if (wide > BW - 160) { px *= (BW - 160) / wide; g.font = `700 ${px}px Fredoka, system-ui`; }
+      const w = g.measureText(text).width, x = BW / 2 - w / 2, y = 60 + room * (i + .5), k = unit(f.p * n - i); if (k <= 0) return;
+      g.save(); g.beginPath(); g.rect(x - 30, y - px, (w + 60) * k, px * 2); g.clip();
+      const parts = f.lit ? text.split(f.lit).flatMap((part, j) => (j ? [f.lit, part] : [part])) : [text]; let at = x;
+      parts.forEach((part, j) => { const lit = f.lit && j % 2 === 1; g.fillStyle = lit ? '#ffd84d' : COL.chalk; if (lit) { g.lineWidth = px / 22; g.strokeStyle = '#e0457b'; g.strokeText(part, at, y); } g.fillText(part, at, y); at += g.measureText(part).width; });
+      g.restore();
+    });
+  },
+  groups(g, f) {
+    let lines = 1, R = 0;
+    for (let n = 1; n <= 2; n++) { const fit = Math.min((BW - 120) / Math.ceil(f.groups / n), (BH - 70) / n) / 2 - 20; if (fit > R) { R = fit; lines = n; } }
+    R = Math.min(R, 260); const perLine = Math.ceil(f.groups / lines), cell = 2 * R + 40;
+    const per = Math.ceil(Math.sqrt(f.each)), rows = Math.ceil(f.each / per), sp = Math.min(R * .55, 2 * (R - 16) / (Math.hypot(per - 1, rows - 1) + 1.1));
+    for (let i = 0; i < f.groups && f.p > i; i++) {
+      const line = Math.floor(i / perLine), inLine = Math.min(perLine, f.groups - line * perLine), k = unit(f.p - i), col = GROUP_COLS[i % 4];
+      g.save(); g.translate(BW / 2 + (i % perLine - (inLine - 1) / 2) * cell, BH / 2 + (line - (lines - 1) / 2) * cell); g.scale(k * (1.2 - .2 * k), k * (1.2 - .2 * k));
+      g.fillStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.arc(0, 0, R, 0, 7); g.fill(); chalk(g, col, 9); g.stroke(); noShadow(g);
+      g.fillStyle = col;
+      for (let d = 0; d < f.each; d++) { const row = Math.floor(d / per), inRow = Math.min(per, f.each - row * per); g.beginPath(); g.arc((d % per - (inRow - 1) / 2) * sp, (row - (rows - 1) / 2) * sp, sp * .36, 0, 7); g.fill(); }
+      g.restore();
+    }
+  },
+  cols(g, f) {
+    const row = (n, y, k, top) => String(n).split('').reverse().forEach((ch, j) => { g.globalAlpha = B.alpha * k; chalkText(g, ch, sumX(j), y, 220, placeCol(j)[0], placeCol(j)[1]);
+      if (top && f.notes[j]?.strike) { g.globalAlpha = B.alpha * f.notes[j].s; chalk(g, '#ffd84d', 12); g.beginPath(); g.moveTo(sumX(j) - 74, y + 78); g.lineTo(sumX(j) + 74, y - 78); g.stroke(); noShadow(g); } });
+    row(f.a, SUM.a, unit(f.p * 3), true); row(f.b, SUM.b, unit(f.p * 3 - 1));
+    g.globalAlpha = B.alpha * unit(f.p * 3 - 1); chalkText(g, f.op === '-' ? '\u2212' : '+', sumX(3) - 20, SUM.b, 190);
+    g.globalAlpha = B.alpha; const k = unit(f.p * 3 - 2);
+    if (k > 0) { chalk(g, COL.chalk, 14); g.beginPath(); g.moveTo(sumX(3) - 130, SUM.rule); g.lineTo(sumX(3) - 130 + (sumX(0) + 140 - sumX(3) + 130) * k, SUM.rule); g.stroke(); noShadow(g); }
+    for (const [j, note] of Object.entries(f.notes)) { g.save(); g.translate(sumX(+j), SUM.note); g.scale(note.s, note.s); chalkText(g, note.text, 0, 0, 100, '#ffd84d'); g.restore(); }
+    for (const [j, d] of Object.entries(f.ans)) { g.save(); g.translate(sumX(+j), SUM.ans); g.scale(d.s, d.s); chalkText(g, d.d, 0, 0, 220, placeCol(+j)[0], placeCol(+j)[1]); g.restore(); }
+  },
+};
+/** A figure takes the whole board: whatever was on it is wiped first. */
+async function freshBoard() { if (B.line || B.pv || B.piece || B.fig) await tools.clearBoard(); }
 function arcPoint(a, k) { const x0 = xOf(a.a), x1 = xOf(a.b), y0 = LINE_Y + 18, cx = (x0 + x1) / 2, cy = y0 + a.depth; const u = 1 - k; return [u * u * x0 + 2 * u * k * cx + k * k * x1, u * u * y0 + 2 * u * k * cy + k * k * y0]; }
 function drawBoard(t) {
   const g = bg; g.globalAlpha = 1; g.drawImage(boardBg, 0, 0); noShadow(g);
   if (B.pv) drawPlaceValue(g, B.pv, t);
   if (B.piece && !B.piece.broken) { g.save(); g.globalAlpha = B.alpha * B.piece.alpha; try { B.piece.fn(g, BW, BH, t - B.piece.since, B.piece.st, t); }
     catch (e) { B.piece.broken = true; console.error(' 🎮 [elli-classroom] [piece] [draw-failed]', B.piece.id, e?.message); } g.restore(); noShadow(g); g.globalAlpha = 1; }
+  if (B.fig) { g.globalAlpha = B.alpha; FIG[B.fig.kind](g, B.fig, t); noShadow(g); g.globalAlpha = 1; }
   if (!B.line) { for (const s of B.sparks) { g.globalAlpha = Math.max(0, s.life) * B.alpha; g.fillStyle = s.c; star(g, s.x, s.y, s.r); } g.globalAlpha = 1; return; }
   g.globalAlpha = B.alpha;
   const L = B.line, lineEnd = LX - 60 + (RX - LX + 120) * L.p;
@@ -521,7 +684,7 @@ const ticker = $('ticker');
 const tools = {
   /** Chalk a number road from `from` to `to`. Tick spacing is 1 for small spans, 10 for hundreds. */
   async drawNumberLine(from, to) {
-    B.pv = null; B.piece = null; const span = to - from; B.line = { from, to, tick: span <= 20 ? 1 : 10, p: 0, tens: span <= 20 ? 1 : 2 };
+    B.pv = null; B.piece = null; B.fig = null; const span = to - from; B.line = { from, to, tick: span <= 20 ? 1 : 10, p: 0, tens: span <= 20 ? 1 : 2 };
     elliFocus(BW / 2, LINE_Y); await tween(B.line, 'p', 1, 1.3, ease.inOut);
   },
   /** Put a house on the road at `n` (a round number: a "tens house" or "hundreds house"). */
@@ -582,19 +745,112 @@ const tools = {
     B.caption = { from: String(n), to: String(target), s: 0 }; await tween(B.caption, 's', 1, .5, ease.back);
   },
   /** Wipe the board clean. */
-  async clearBoard() { await tween(B, 'alpha', 0, .5); Object.assign(B, { line: null, pv: null, piece: null, houses: [], token: null, arcs: [], tallies: [], flag: null, link: null, caption: null, sparks: [] }); B.alpha = 1; },
+  async clearBoard() { await tween(B, 'alpha', 0, .5); Object.assign(B, { line: null, pv: null, piece: null, fig: null, houses: [], token: null, arcs: [], tallies: [], flag: null, link: null, caption: null, sparks: [] }); B.alpha = 1; },
   /** Place-value board (takes the whole board): a column per digit (100s, 10s, 1s) with base-ten blocks. `focus` (100, 10 or 1) makes one column glow. */
   async showPlaceValue(n, focus) {
     const digits = String(Math.abs(Math.round(n))).slice(-3);
     if (B.pv && B.pv.digits === digits) { B.pv.focus = focus || null; boardDirty = true; await wait(.6); return; }
-    if (B.line || B.pv || B.piece) await tools.clearBoard();
+    await freshBoard();
     B.pv = { digits, p: 0, focus: focus || null }; elliFocus(BW / 2, BH / 2); await tween(B.pv, 'p', 1, 1.6, ease.inOut);
     sparkle(BW / 2, 270, 14);
+  },
+  /** A clock face (takes the whole board) with its numerals and both hands at hour:minute. */
+  async showClock(hour, minute) {
+    await freshBoard(); B.fig = { kind: 'clock', t: hour * 60 + minute, p: 0, hops: [], trail: null }; elliFocus(CLK.x, CLK.y);
+    await tween(B.fig, 'p', 1, 1.5, ease.inOut); sparkle(CLK.x, CLK.y, 12);
+  },
+  /** The hands sweep forward `minutes` (at most 180), one hop at a time; each hop leaves a chalk mark with its own size, never the total. */
+  async moveClock(minutes) {
+    const c = B.fig; if (c?.kind !== 'clock') return;
+    for (const n of clockHops(c.t, Math.max(1, Math.min(180, Math.round(minutes) || 1)))) {
+      const to = c.t + n; c.trail = c.t; elliFocus(CLK.x, CLK.y - CLK.r * .5);
+      await tween(c, 't', to, n === 60 ? 1.6 : .4 + n * .02, ease.inOut); c.t = to;
+      const mark = { n, s: 0 }; c.hops.push(mark); await tween(mark, 's', 1, .25, ease.back);
+    }
+    c.trail = null; boardDirty = true; await wait(.3);
+  },
+  /** A rectangle of unit squares (takes the whole board) with its two side lengths written beside it, not the number of squares. */
+  async showGrid(rows, columns) {
+    await freshBoard(); B.fig = { kind: 'grid', rows, cols: columns, p: 0, fill: 0 }; elliFocus(BW / 2, BH / 2);
+    await tween(B.fig, 'p', 1, 1.3, ease.inOut); boardDirty = true;
+  },
+  /** Colours the grid's squares in, one row at a time. Writes no numbers. */
+  async fillGrid() {
+    const f = B.fig; if (f?.kind !== 'grid') return; const box = gridBox(f);
+    for (let r = Math.round(f.fill); r < f.rows; r++) { elliFocus(BW / 2, box.y + (r + .5) * box.s); await tween(f, 'fill', r + 1, .45, ease.inOut); await wait(.12); }
+    boardDirty = true;
+  },
+  /** `groups` circles with `each` dots in every one (takes the whole board). Writes no numbers. */
+  async showGroups(groups, each) {
+    await freshBoard(); B.fig = { kind: 'groups', groups, each, p: 0 }; elliFocus(BW / 2, BH / 2);
+    await tween(B.fig, 'p', groups, .4 + groups * .3, ease.linear); boardDirty = true;
+  },
+  /** Chalks 1 to 3 short lines (takes the whole board); `lit` is a part of them to colour. */
+  async showText(lines, lit) {
+    await freshBoard(); B.fig = { kind: 'text', lines: [].concat(lines), lit: lit || '', p: 0 }; elliFocus(BW / 2, BH / 2);
+    await tween(B.fig, 'p', 1, .8 + .13 * B.fig.lines.join('').length, ease.linear); boardDirty = true; await wait(.3);
+  },
+  /** The tutor's own screen for what she does alone: one dot a question, one box. 'test' gives no sign of right or wrong; 'practice' marks each. null = back to the room. `done` = answered before she left. */
+  async sheet(kind, done = 0) {
+    QUIET = kind === 'test'; document.body.classList.toggle('sheet', Boolean(kind)); log('[sheet] ' + (kind || 'away')); if (!kind) return;
+    const left = currentScript.filter(step => step[0] === 'check' || step[0] === 'practice').length;
+    document.querySelector('#sheet .dots').innerHTML = Array.from({ length: done + left }, (_, i) => `<span class="${i < done ? 'done' : i === done ? 'now' : ''}"></span>`).join('');
+  },
+  /** Contract 82: one new question on her own. The page is never given the answer; Sunny marks what she sends. */
+  async check(q) {
+    if (door.skip.has(q.id)) return; state.checking = q.id;
+    try { const given = q.kind === 'word' ? await tools.askWord(q.word, q.sentence, null) : q.kind === 'number' ? await tools.askNumber(q.ask, null) : q.kind === 'read' ? await tools.ask('🔊', q.choices, null, `Find the word ${q.word}.`) : await tools.ask(q.ask, q.choices, null); await sendCheck(q.id, String(given.choice), q.wait === true); dot('done'); }
+    finally { state.checking = null; }
+  },
+  /** Contract 85: a word she once missed. Her first try is the one Sunny marks; after a miss she sees it, it goes, and she writes it once more. */
+  async practice(q) {
+    state.checking = q.id;
+    try {
+      const first = await tools.askWord(q.word, q.sentence); await sendCheck(q.id, String(first.choice)); dot(first.correct ? 'done' : 'missed');
+      if (!first.correct) { const seen = document.querySelector('#sheet .word'); seen.textContent = q.word; await speak(q.word); await wait(1.6); seen.textContent = ''; await tools.askWord(q.word, q.sentence); }
+    } finally { state.checking = null; }
+  },
+  /** The word is said, used and said again, never written; she types it on letter keys or the keyboard. */
+  async askWord(word, sentence, answer = word) {
+    const line = wordLine(word, sentence), box = $('letters'), shown = box.querySelector('.shown'); let typed = '', done; const t0 = performance.now();
+    const result = new Promise(res => { done = res; }); shown.textContent = ''; box.classList.remove('right', 'wrong'); B.live++;
+    if (!box.querySelector('.row')) for (const row of ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']) { const div = document.createElement('div'); div.className = 'row';
+      for (const ch of row) { const b = document.createElement('button'); b.textContent = ch; b.dataset.key = ch; div.append(b); } box.append(div); }
+    const press = key => { if (key === 'ear') { speak(line); return; } if (key === 'back') typed = typed.slice(0, -1); else if (key === 'ok') { if (typed) done(typed); return; } else if (typed.length < 24) typed += key; shown.textContent = typed; };
+    const click = e => { const key = e.target.closest('button')?.dataset.key; if (key) press(key); };
+    // e.code still names the key when a Japanese input method is on.
+    const down = e => { if (e.metaKey || e.ctrlKey) return; const key = /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : { Backspace: 'back', Enter: 'ok', NumpadEnter: 'ok' }[e.code]; if (key) { e.preventDefault(); press(key); } };
+    // On the sheet the box stays in view, dim until the word has been said.
+    const heard = askAloud('🔊', line, 'a word she hears'); if (onSheet()) { bubble.classList.remove('on'); box.classList.add('on', 'listening'); }
+    await heard; await wait(beat()); box.classList.remove('listening'); box.classList.add('on'); box.addEventListener('click', click); addEventListener('keydown', down); state.waiting = true; const stopWait = waitTime();
+    if (AUTO) { const wrongFirst = AUTO === 'wrong' && !state.autoWrongUsed; state.autoWrongUsed = true; setTimeout(() => { for (const ch of wrongFirst ? 'zz' : word) press(ch); press('ok'); }, 1600); }
+    const given = await result; stopWait(); state.waiting = false; box.removeEventListener('click', click); removeEventListener('keydown', down);
+    const correct = answer == null ? null : given.toLowerCase() === String(answer).toLowerCase();
+    record('word', 'a word she hears', null, answer, given, correct, t0); bubble.classList.remove('on');
+    if (QUIET || correct == null) { setMood('warm'); elli.st.nod = 1; }
+    else if (correct) { box.classList.add('right'); if (!onSheet()) { setMood('surprised'); gesture('surprise_jump'); confetti(); setTimeout(() => setMood('happy'), 350 / SPEED); } }
+    else { box.classList.add('wrong'); setMood('gentle'); elli.st.nod = 1; }
+    await wait(onSheet() && !QUIET ? .9 : .55); box.classList.remove('on'); B.live--; await wait(.3);
+    return { choice: given, correct: correct !== false };
+  },
+  /** A column sum (takes the whole board): a over b lined up by place, a line, and an empty answer row. op is '+' or '-'. */
+  async showColumns(a, op, b) {
+    await freshBoard(); B.fig = { kind: 'cols', a, op, b, p: 0, ans: {}, notes: {} }; elliFocus(BW / 2, SUM.b);
+    await tween(B.fig, 'p', 1, 1.5, ease.inOut); boardDirty = true;
+  },
+  /** Writes one digit in the answer row at `place` (1, 10, 100, 1000), with that column's carry (a small 1 over the next column) or regrouping (crossed digits, new values over them). */
+  async writeDigit(place, digit) {
+    const f = B.fig, j = [1, 10, 100, 1000].indexOf(place); if (f?.kind !== 'cols' || j < 0) return;
+    const marks = async () => { for (const [col, text] of regroup(f.a, f.op, f.b, j)) { if (f.notes[col]?.text === text) continue;
+      const note = f.notes[col] = { text, s: 0, strike: f.op === '-' }; elliFocus(sumX(col), SUM.note); await tween(note, 's', 1, .35, ease.back); await wait(.2); } };
+    if (f.op === '-') await marks();
+    const d = f.ans[j] = { d: String(digit).slice(0, 1), s: 0 }; elliFocus(sumX(j), SUM.ans); await tween(d, 's', 1, .4, ease.back); sparkle(sumX(j), SUM.ans, 8);
+    if (f.op === '+') await marks();
   },
   /** A board piece the tutor drew itself (lesson.pieces[id]); takes the whole board. `st` is the state its code draws from. */
   async showPiece(id, st = {}) {
     const piece = PIECES[id]; if (!piece) { console.warn(' 🎮 [elli-classroom] [piece] [missing]', id); return; }
-    if (B.line || B.pv || (B.piece && B.piece.id !== id)) await tools.clearBoard();
+    if (B.line || B.pv || B.fig || (B.piece && B.piece.id !== id)) await tools.clearBoard();
     B.piece = { id, fn: piece, st, since: T, alpha: B.piece?.id === id ? 1 : 0 }; log('[piece] [show]', id, JSON.stringify(st));
     const pt = Array.isArray(st.point) ? st.point : [BW / 2, BH / 2]; elliFocus(pt[0], pt[1]);
     if (B.piece.alpha < 1) await tween(B.piece, 'alpha', 1, .5); else await wait(.4);
@@ -618,10 +874,12 @@ const tools = {
     shown.textContent = ''; keys.innerHTML = ''; pad.classList.remove('right', 'wrong');
     for (const k of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '⌫', '✓']) { const b = document.createElement('button'); b.textContent = k; b.dataset.key = k; if (k === '✓') b.className = 'ok';
       b.addEventListener('click', () => { if (k === '⌫') typed = typed.slice(0, -1); else if (k === '✓') { if (typed) done(typed); return; } else if (typed.length < 4) typed += k; shown.textContent = typed; }); keys.append(b); }
-    await heard; await wait(beat() + .2); pad.classList.add('on'); state.waiting = true; const stopWait = waitTime();
+    // The keyboard's number keys work too, whatever input method is on.
+    const down = e => { if (e.metaKey || e.ctrlKey) return; const k = /^(Digit|Numpad)\d$/.test(e.code) ? e.code.slice(-1) : { Backspace: '⌫', Enter: '✓', NumpadEnter: '✓' }[e.code]; if (k) { e.preventDefault(); pad.querySelector(`[data-key="${k}"]`)?.click(); } };
+    await heard; await wait(beat() + .2); pad.classList.add('on'); addEventListener('keydown', down); state.waiting = true; const stopWait = waitTime();
     if (AUTO) { const wrongFirst = AUTO === 'wrong' && !state.autoWrongUsed; state.autoWrongUsed = true; const v = String(answer == null ? 5 : wrongFirst ? +answer + 10 : answer);
       setTimeout(() => { for (const ch of v) pad.querySelector(`[data-key="${ch}"]`)?.click(); pad.querySelector('[data-key="✓"]')?.click(); }, 2600); }
-    const given = await result; stopWait(); const correct = answer == null ? null : +given === +answer; state.waiting = false;
+    const given = await result; removeEventListener('keydown', down); stopWait(); const correct = answer == null ? null : +given === +answer; state.waiting = false;
     record('number', text, null, answer, given, correct, t0); bubble.classList.remove('on');
     if (QUIET) { setMood('warm'); elli.st.nod = 1; }
     else if (correct) { pad.classList.add('right'); setMood('surprised'); gesture('surprise_jump'); confetti(); setTimeout(() => setMood('happy'), 350 / SPEED); }
@@ -636,8 +894,8 @@ const tools = {
     await tween(elli.st, 'talk', 0, .15); bubble.classList.remove('on'); await wait(beat());
   },
   /** Elli asks a question with big picture answers (houses). Resolves with { choice, correct }. */
-  async ask(text, choices, answer) {
-    const heard = askAloud(text); B.houses.forEach(h => tween(h, 'hint', 1, .4)); B.live++;
+  async ask(text, choices, answer, line = text) {
+    const heard = askAloud(text, line, line === text ? text : 'a word she hears'); bubble.onclick = line === text ? null : () => { speak(line); }; B.houses.forEach(h => tween(h, 'hint', 1, .4)); B.live++;
     askEl.innerHTML = ''; let done;
     const result = new Promise(res => { done = res; });
     const t0 = performance.now();
@@ -649,7 +907,7 @@ const tools = {
     if (words.length) log('[ask] [cards-read-aloud] n=' + words.length);
     state.waiting = true; const stopWait = waitTime();
     if (AUTO) { const wrongFirst = AUTO === 'wrong' && !state.autoWrongUsed; state.autoWrongUsed = true; setTimeout(() => askEl.querySelector(`[data-choice="${wrongFirst && answer != null ? choices.find(c => String(c) !== String(answer)) : answer ?? choices[0]}"]`)?.click(), 2600); }
-    const r = await result; stopWait(); state.waiting = false; log('[ask] [answered] choice=' + r.choice + ' correct=' + r.correct); record('cards', text, choices, answer, r.choice, answer == null ? null : r.correct, t0);
+    const r = await result; stopWait(); bubble.onclick = null; state.waiting = false; log('[ask] [answered] choice=' + r.choice + ' correct=' + r.correct); record('cards', text, choices, answer, r.choice, answer == null ? null : r.correct, t0);
     bubble.classList.remove('on');
     if (QUIET) { setMood('warm'); elli.st.nod = 1; await wait(.45); askEl.classList.remove('on'); }
     else if (r.correct) { setMood('surprised'); gesture('surprise_jump'); confetti(); setTimeout(() => setMood('happy'), 350 / SPEED); await wait(.45); askEl.classList.remove('on'); }
@@ -674,7 +932,8 @@ function saveAnswers() {
 }
 function record(kind, question, choices, answer, given, correct, t0) {
   // Sunny records it through the bridge exactly as she gave it: her own problems as practice, lesson questions as play.
-  try { window.SunnyEvidence?.attemptRecorded?.({ target: question, childAction: kind === 'number' ? { typed: given } : { chose: given },
+  if (DOOR && correct != null && !state.checking) { door.total++; if (correct) door.right++; toDoor({ type: 'bonus_answer', correct, prompt: kind === 'word' ? answer : question, response: String(given) }); }
+  try { evidence()?.attemptRecorded?.({ target: question, childAction: kind === 'number' ? { typed: given } : { chose: given },
     result: { correct: correct == null ? undefined : correct, ms: Math.round(performance.now() - t0) } }); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [attempt-failed]', e?.message); }
   const row = { kind, question, choices, answer, given, correct, seconds: Math.round((performance.now() - t0) / 100) / 10 }; state.answers.push(row);
   log('[answer] [recorded]', JSON.stringify(row)); try { localStorage.setItem('elli-classroom-answers', JSON.stringify(state.answers)); } catch { /* private window */ }
@@ -684,6 +943,22 @@ function houseSVG(n) {
   return `<svg viewBox="0 0 200 200"><ellipse cx="100" cy="186" rx="80" ry="9" fill="#00000018"/><path d="M28 96 L100 26 L172 96 Z" fill="${deep}"/><rect x="42" y="90" width="116" height="92" rx="10" fill="${c}"/>
     <circle cx="100" cy="68" r="14" fill="#fff6d8"/><rect x="128" y="136" width="22" height="46" rx="11" fill="#7a4b2e"/>
     <text x="90" y="142" font-family="Fredoka,system-ui" font-weight="700" font-size="${String(n).length > 2 ? 40 : 48}" text-anchor="middle" fill="#fff" stroke="${deep}" stroke-width="6" paint-order="stroke">${n}</text></svg>`;
+}
+/** The line a word is asked with. The same as fixIt.ts wordLine (a test runs both). */
+const wordLine = (word, sentence) => [`${word}.`, (sentence || '').trim(), `${word}.`].filter(Boolean).join(' ');
+const onSheet = () => document.body.classList.contains('sheet');
+/** Fills the dot of the question she just answered, and lights the next. */
+function dot(how) { const now = document.querySelector('#sheet .now'); if (!now) return; now.className = how; if (now.nextElementSibling) now.nextElementSibling.className = 'now'; }
+/** Sends one check answer, trying again if the kiosk is busy. An answer that never lands is said plainly in the log. */
+async function sendCheck(questionId, wrote, wait = false) {
+  if (DOOR) { const saved = wait && new Promise(res => { const late = setTimeout(() => { console.warn(' 🎮 [elli-classroom] [check] [no-answer] goes on'); res(); }, 12000); door.checked = () => { clearTimeout(late); res(); }; });
+    toDoor({ type: 'bonus_check', id: questionId, wrote }); if (saved) await saved; return; }   // the door's frame saves it, and tries again
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try { const r = await fetch('/api/fix-it/' + encodeURIComponent(window.SunnyLibrary.childId) + '/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lessonId: LESSON.lessonId, questionId, wrote }) });
+      if (r.ok) return log('[check] [sent]', questionId); if (r.status < 500) throw new Error('refused ' + r.status); } catch (e) { console.warn(' 🎮 [elli-classroom] [check] [retry]', attempt, e?.message); }
+    await new Promise(r => setTimeout(r, 500 * attempt));
+  }
+  console.error(' 🎮 [elli-classroom] [check] [lost]', questionId);
 }
 const bubble = $('bubble'), askEl = $('ask');
 const VOICE = {}, VIDEOS = {}, PIECES = {}; let QUIET = false; let voiceBase = '';
@@ -703,10 +978,10 @@ const MOODS = { warm: { happy: .35 }, happy: { happy: .85 }, excited: { happy: 1
 const MOOD_KEYS = ['happy', 'surprised', 'relaxed', 'sad'];
 function setMood(name) { elli.mood = { name: MOODS[name] ? name : 'warm', at: T }; }
 /** Elli asks: she looks at the kid, a curious face, and the answers appear only after she has finished asking. */
-function askAloud(text) {
-  try { window.SunnyEvidence?.targetPresented?.({ target: text }); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [present-failed]', e?.message); }
+function askAloud(text, line = text, target = text) {
+  try { evidence()?.targetPresented?.({ target }); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [present-failed]', e?.message); }
   setMood('curious'); bubble.innerHTML = text; bubble.classList.add('on'); tween(elli.st, 'talk', 1, .15);
-  return Promise.race([speak(text), wait(1.2 + text.split(/\s+/).length * .25)]).then(() => tween(elli.st, 'talk', 0, .2));
+  return Promise.race([speak(line), wait(1.2 + line.split(/\s+/).length * .25)]).then(() => tween(elli.st, 'talk', 0, .2));
 }
 /** Wait time: if she is still thinking after 10 s, Elli leans in with a warm face, no words (and again at 25 s). */
 function waitTime() {
@@ -715,6 +990,8 @@ function waitTime() {
   return () => { timers.forEach(clearTimeout); tween(elli.st, 'lean', 0, .4); };
 }
 function speak(text) {
+  if (REPLAY) return Promise.resolve();
+  if (DOOR) return doorSay(text);
   const file = VOICE[text]; if (!file) return window.SunnyLibrary ? window.SunnyLibrary.speak(text, { reason: 'classroom_line' }).catch(e => console.warn(' 🎮 [elli-classroom] [voice] [narration-failed]', e?.message)) : Promise.resolve();
   return new Promise(res => { const a = new Audio(voiceBase + file); hookLipSync(a); a.onplay = () => { voice.playing = true; }; const guard = setTimeout(() => { voice.playing = false; res(); }, 15000);
     a.onended = a.onerror = () => { voice.playing = false; clearTimeout(guard); res(); }; a.play().catch(e => { console.warn(' 🎮 [elli-classroom] [voice] [blocked]', e?.message); clearTimeout(guard); res(); }); });
@@ -722,54 +999,40 @@ function speak(text) {
 function elliFocus(bx, by) { const p = toBoardWorld(bx, by); elli.pointAt.copy(p); focusTarget.copy(p); }
 const focusTarget = new THREE.Vector3();
 
-// ============================ the demo lesson (a fixed script of tool calls) ============================
-// In Sunny, an AI tutor would choose these calls and Elli's words from live context; this is one hand-written run.
-const LESSON = [
-  ['gesture', 'wave'], ['say', 'Hi there!'], ['say', "Let's find a home for 87."],
-  ['drawNumberLine', 80, 90], ['say', 'Here is the number road.'],
-  ['placeHouse', 80], ['placeHouse', 90], ['say', 'Two houses. 80 and 90.'],
-  ['placeNumber', 87], ['say', '87 lives here.'],
-  ['showTens', 87], ['say', 'See the 8? That is the 80 house.'],
-  ['ask', 'Which house is closer?', [80, 90], 90],
-  ['countSteps', 87, 80], ['say', '7 steps back.'],
-  ['countSteps', 87, 90], ['say', 'Only 3 steps!'],
-  ['showCloser', 90], ['say', '3 is less. 90 wins!'],
-  ['walkTo', 87, 90], ['say', 'We land ON the house.'], ['say', 'No steps left. So 7 turns to 0!'],
-  ['gesture', 'silly_dancing'], ['clearBoard'], ['say', 'Now big houses!'],
-  ['drawNumberLine', 200, 300], ['placeHouse', 200], ['placeHouse', 300],
-  ['placeNumber', 278], ['showTens', 278], ['say', 'The 2 means the 200 house.'],
-  ['markHalfway', 200, 300], ['say', 'The middle is 250.'],
-  ['ask', 'Which house is closer?', [200, 300], 300],
-  ['countSteps', 278, 200], ['say', '78 steps back. Far!'],
-  ['countSteps', 278, 300], ['say', 'Just 22 steps!'],
-  ['showCloser', 300], ['walkTo', 278, 300], ['say', '278 goes to 300!'],
-  ['gesture', 'dance_victory'], ['say', 'You did it!'],
-];
-const state = { step: -1, tool: '', waiting: false, done: false, autoWrongUsed: false, events: [], answers: [] };
+// ============================ playing the lesson (a script of tool calls) ============================
+const state = { step: -1, tool: 'loading', calls: 0, waiting: false, done: false, autoWrongUsed: false, events: [], answers: [] };
 async function run(script, depth = 0) {
   state.done = false;
   for (let i = 0; i < script.length; i++) {
-    const [name, ...args] = script[i]; state.step = i; state.tool = name;
+    if (!depth) { const was = REPLAY; REPLAY = i < BACK_AT; if (was && !REPLAY) log('[lesson] [back] at step ' + i); if (REPLAY && /^(say|ask|askNumber|askWord|celebrate|playClip)$/.test(script[i][0])) continue; }
+    const [name, ...args] = script[i]; state.step = i; state.tool = name; state.calls++; doorBeat();
     ticker.textContent = `${name}(${args.map(a => JSON.stringify(a)).join(', ')})`;
     state.events.push(name + ':' + args.join(',')); log('[tool] [call]', ticker.textContent);
     const fn = tools[name]; if (!fn) { console.warn(' 🎮 [elli-classroom] [tool] [unknown]', name); continue; }
-    const pointy = /^(showPiece|showPlaceValue|drawNumberLine|placeHouse|placeNumber|showTens|markHalfway|countSteps|walkTo|showCloser)$/.test(name);
+    const pointy = /^(showPiece|showPlaceValue|showClock|moveClock|showGrid|fillGrid|showGroups|showColumns|showText|writeDigit|drawNumberLine|placeHouse|placeNumber|showTens|markHalfway|countSteps|walkTo|showCloser)$/.test(name);
     if (pointy) { tween(elli.st, 'point', 1, .35); tween(elli.st, 'turn', .62, .5, ease.inOut); }
-    const nArgs = name === 'ask' ? 3 : name === 'askNumber' ? 2 : -1;
+    const nArgs = name === 'ask' ? 3 : name === 'askNumber' || name === 'askWord' ? 2 : -1;
+    if (name === 'askWord' && args[1] && typeof args[1] === 'object') args.splice(1, 0, '');   // no sentence, only branches
     const branches = nArgs > 0 && args[nArgs] && typeof args[nArgs] === 'object' && !Array.isArray(args[nArgs]) ? args[nArgs] : null;
     const result = await fn(...(nArgs > 0 ? args.slice(0, nArgs) : args));
     if (branches) { const next = result?.correct ? branches.right : branches.wrong; if (Array.isArray(next) && depth < 3) await run(next, depth + 1); }
-    if (pointy && !/^(drawNumberLine|placeHouse|placeNumber|showTens|markHalfway|countSteps|walkTo|showCloser)$/.test(script[i + 1]?.[0] || '')) { tween(elli.st, 'point', 0, .4); tween(elli.st, 'turn', .28, .6, ease.inOut); }
+    if (DOOR && !depth && name.startsWith('ask')) toDoor({ type: 'bonus_save', state: { step: i + 1, right: door.right, total: door.total } });
+    if (pointy && !/^(showClock|moveClock|showGrid|fillGrid|showGroups|showColumns|writeDigit|drawNumberLine|placeHouse|placeNumber|showTens|markHalfway|countSteps|walkTo|showCloser)$/.test(script[i + 1]?.[0] || '')) { tween(elli.st, 'point', 0, .4); tween(elli.st, 'turn', .28, .6, ease.inOut); }
   }
   if (depth) return;
-  ticker.textContent = ''; state.done = true; state.tool = 'done'; $('replay').classList.add('on'); $('report').classList.add('on'); log('[lesson] [done] answers=' + state.answers.length); if (window.SunnyEvidence?.activityCompleted) { try { window.SunnyEvidence.activityCompleted({ result: { answers: state.answers.length } }); } catch (e) { console.error(' 🎮 [elli-classroom] [evidence] [complete-failed]', e?.message); } } else if (!AUTO && state.answers.length) saveAnswers();
+  ticker.textContent = ''; state.done = true; state.tool = 'done'; log('[lesson] [done] answers=' + state.answers.length);
+  // In the tutor door the lesson has truly ended here: one bonus_complete, and no replay (it would end twice).
+  if (DOOR) { doorEnd({ type: 'bonus_complete', right: door.right, total: door.total }); return; }
+  // Contract 82: a fix-it stop has no homework items; Sunny holds her answers, so the page only says it has ended.
+  if (LESSON?.fixIt) { window.sendNodeComplete({ completed: true, ended: true, won: true }); return; }
+  $('replay').classList.add('on'); $('report').classList.add('on'); if (window.SunnyEvidence?.activityCompleted) { try { window.SunnyEvidence.activityCompleted({ result: { answers: state.answers.length } }); } catch (e) { console.error(' 🎮 [elli-classroom] [evidence] [complete-failed]', e?.message); } } else if (!AUTO && state.answers.length) saveAnswers();
 }
 $('report').addEventListener('click', () => { const box = $('reportBox'); box.classList.toggle('on');
   box.innerHTML = '<b>Her answers</b> (tap to close) <button id="saveAns" style="margin-left:12px;font-size:15px">💾 Save</button><table>' + state.answers.map((a, i) => `<tr><td>${i + 1}</td><td>${a.question}</td><td>${a.choices ? a.choices.join(' / ') : 'number pad'}</td><td>said <b>${a.given}</b></td><td>${a.correct == null ? 'her view' : a.correct ? '✅' : '❌ (' + a.answer + ')'}</td><td>${a.seconds}s</td></tr>`).join('') + '</table>'; });
 $('reportBox').addEventListener('click', e => { if (e.target.id === 'saveAns') { e.stopPropagation(); saveAnswers(); return; } $('reportBox').classList.remove('on'); });
 $('replay').addEventListener('click', () => { $('replay').classList.remove('on'); state.autoWrongUsed = false; state.answers = []; tools.clearBoard().then(() => run(currentScript)).catch(e => console.error(' 🎮 [elli-classroom] [lesson] [failed]', e)); });
-let currentScript = LESSON;
-window.ElliClassroom = { tools, run, LESSON, state, voice, mood: () => elli.mood.name, lean: () => elli.st.lean };
+let currentScript = [];
+window.ElliClassroom = { tools, run, state, voice, mood: () => elli.mood.name, lean: () => elli.st.lean };
 
 // ============================ confetti (screen space) ============================
 const conf = [];
@@ -790,7 +1053,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 function frameBody() {
-  clockR.update(); const rawDt = Math.min(.05, clockR.getDelta()), dt = rawDt * SPEED; T += dt;
+  clockR.update(); const rawDt = Math.min(.05, clockR.getDelta()), dt = rawDt * SPEED * (REPLAY ? 40 : 1); T += dt;
   stepTweens(dt);
   // board sparks
   for (let i = B.sparks.length - 1; i >= 0; i--) { const s = B.sparks[i]; s.vy += 900 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt * 1.4; if (s.life <= 0) B.sparks.splice(i, 1); }
@@ -837,19 +1100,24 @@ function frameBody() {
 (async () => {
   try { await Promise.race([document.fonts.load('700 80px Fredoka'), new Promise(r => setTimeout(r, 2500))]); } catch (e) { console.warn(' 🎮 [elli-classroom] [font] [fallback]', e?.message); }
   drawBoard(0); boardTex.needsUpdate = true;
-  try { await loadElli(); } catch (e) { console.warn(' 🎮 [elli-classroom] [elli] [vrm-unavailable] using stand-in:', e?.message); buildStandIn(); }
+  // A visit that is only the sheet never shows the teacher, so it does not wait for her.
+  if (DOOR && LESSON?.steps?.[0]?.[0] === 'sheet') buildStandIn();
+  else try { await loadElli(); } catch (e) { console.warn(' 🎮 [elli-classroom] [elli] [vrm-unavailable] using stand-in:', e?.message); buildStandIn(); }
   elliFocus(BW / 2, BH / 2); elli.gaze.position.copy(camera.position);
   requestAnimationFrame(frame);
   $('loading').classList.add('done');
-  const lessonUrl = null;
-  const embedded = document.getElementById('classroom-lesson');
-  let script = LESSON;
-  if (lessonUrl || embedded) {
-    const lesson = embedded ? JSON.parse(embedded.textContent || '{}') : await (await fetch(lessonUrl)).json(); script = lesson.steps; Object.assign(VOICE, lesson.voice || {}); Object.assign(VIDEOS, lesson.clips || {}); QUIET = lesson.quiet === true; if (QUIET) log('[lesson] [quiet] no right/wrong reactions');
-    for (const [id, code] of Object.entries(lesson.pieces || {})) { try { PIECES[id] = new Function('g', 'W', 'H', 'k', 's', 't', code); log('[piece] [compiled]', id); } catch (e) { console.error(' 🎮 [elli-classroom] [piece] [compile-failed]', id, e?.message); } }
+  // No lesson, no play: missing or broken lesson data is said plainly (and to the tutor door), never replaced by a demo.
+  const lesson = LESSON;
+  if (!lesson || !Array.isArray(lesson.steps) || !lesson.steps.length) { console.error(' 🎮 [elli-classroom] [lesson] [missing] nothing to play'); state.tool = 'missing'; doorEnd({ type: 'bonus_broken', reason: 'lesson_missing' }); return; }
+  let script = lesson.steps;
+  {
+    QUIET = lesson.quiet === true; if (QUIET) log('[lesson] [quiet] no right/wrong reactions');
+    // The tutor door's script is steps only: no recorded voice, no clips, and no drawing code from the tutor is ever run.
+    if (!DOOR) { Object.assign(VOICE, lesson.voice || {}); Object.assign(VIDEOS, lesson.clips || {});
+      for (const [id, code] of Object.entries(lesson.pieces || {})) { try { PIECES[id] = new Function('g', 'W', 'H', 'k', 's', 't', code); log('[piece] [compiled]', id); } catch (e) { console.error(' 🎮 [elli-classroom] [piece] [compile-failed]', id, e?.message); } } }
     const from = Q.get('from');   // for us: jump ahead. A step number, or 'reward' = just before the last clip
     if (from) { const lastClip = script.map(st => st[0]).lastIndexOf('playClip'); const at = from === 'reward' ? Math.max(0, lastClip - 2) : +from || 0; script = script.slice(at); log('[lesson] [jump] from=' + at); }
-    voiceBase = embedded ? '' : lessonUrl.replace(/[^/]*$/, ''); log('[lesson] [loaded]', embedded ? 'board:' + (lesson.lessonId || '?') : lessonUrl, 'steps=' + script.length);
+    log('[lesson] [loaded]', (DOOR ? 'door:' : 'board:') + (lesson.lessonId || '?'), 'steps=' + script.length);
     // Her turn: the step's own problems, after the teaching and before the reward, said in her companion's voice.
     const own = (window.SunnyLibrary?.items || []).filter(it => Number.isFinite(Number(it.answer)));
     if (own.length) {
@@ -858,15 +1126,16 @@ function frameBody() {
       script = reward > 0 ? [...script.slice(0, reward), ...turn, ...script.slice(reward)] : [...script, ...turn];
       log('[lesson] [her-turn] problems=' + own.length);
     }
-    if (!AUTO) { const go = document.createElement('button'); go.textContent = '▶'; go.setAttribute('aria-label', 'start');
+    // Behind the door her tap on it was the start, and the voice plays in the door's own page; a second start button lost a child (2026-12-24).
+    if (!AUTO && !DOOR) { const go = document.createElement('button'); go.textContent = '▶'; go.setAttribute('aria-label', 'start');
       go.style.cssText = 'position:fixed;inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:180px;height:180px;border-radius:50%;border:8px solid #fff;background:#f6a83b;color:#fff;font-size:80px;z-index:50;cursor:pointer';
       document.body.append(go); await new Promise(r => go.addEventListener('click', r, { once: true })); go.remove(); }
   }
   await wait(.8);
   currentScript = script;
-  try { window.SunnyEvidence?.activityStarted?.({}); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [start-failed]', e?.message); }
+  try { evidence()?.activityStarted?.({}); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [start-failed]', e?.message); }
   await run(script);
-})().catch(e => console.error(' 🎮 [elli-classroom] [boot] [failed]', e));
+})().catch(e => { console.error(' 🎮 [elli-classroom] [boot] [failed]', e); doorEnd({ type: 'bonus_broken', reason: 'lesson_failed: ' + String(e?.message || e).slice(0, 120) }); });
 </script>
 </body>
 </html>

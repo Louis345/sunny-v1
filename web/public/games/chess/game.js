@@ -7,6 +7,7 @@ import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { VRMLoaderPlugin } from "@pixiv/three-vrm";
 import { Chess } from "chess.js";
+import { chessFacts } from "./facts.js"; // what her companion is told about the board on a call
 import { LINES, COACH, clipPath, COMPANION_SETS } from "./lines.js"; // every spoken line, each with a pre-recorded ElevenLabs clip
 
 const params = new URLSearchParams(location.search);
@@ -256,9 +257,9 @@ function say(text, who, emoji = "") {
   src.start();
 }
 const bubbleEl = $("bubble");
-let bubbleWho = null, bubbleUntil = 0;
+let bubbleWho = null, bubbleUntil = 0, callPhase = "idle"; // callPhase: what the call companion is doing now
 function showBubble(who, emoji) {
-  if (!emoji) return;
+  if (!emoji || callPhase === "thinking") return;
   bubbleEl.textContent = emoji;
   bubbleWho = who;
   bubbleUntil = performance.now() + 2200;
@@ -660,7 +661,7 @@ function play(name, fade = 0.3) {
   if (prev && prev !== next) prev.crossFadeTo(next, fade, false);
   companion.current = name;
 }
-mixer.addEventListener("finished", () => { play(speaker?.kind === "companion" ? "talking" : "idle_stand", 0.4); });
+mixer.addEventListener("finished", () => { play(speaker?.kind === "companion" || callPhase === "speaking" ? "talking" : "idle_stand", 0.4); });
 function placeCompanion() {
   vrm.scene.position.copy(companion.base);
   vrm.scene.rotation.y = companion.yaw + (V0 ? Math.PI : 0);
@@ -668,6 +669,17 @@ function placeCompanion() {
 placeCompanion();
 vrm.springBoneManager?.reset?.();
 const ME = { kind: "companion" };
+/** She is on a call: the companion at the table thinks and talks when the call companion does (owner, 2026-12-23). */
+function setCallPhase(phase) {
+  if (phase === callPhase) return;
+  const before = callPhase;
+  callPhase = phase;
+  log("call", "companion-phase", phase);
+  if (phase === "thinking") { bubbleEl.innerHTML = "<i></i><i></i><i></i>"; bubbleEl.classList.add("think", "show"); bubbleWho = ME; return; }
+  if (before === "thinking") { bubbleEl.classList.remove("think", "show"); bubbleWho = null; }
+  if (phase === "speaking") play("talking", 0.3);
+  else if (before === "speaking" && companion.current === "talking") play("idle_stand", 0.4);
+}
 function companionSay(text, emoji, anim) {
   say(text, ME, emoji);
   if (anim) play(anim);
@@ -717,6 +729,9 @@ function stateExtras() {
     boardState: chess.fen(), turn: humanTurn() ? "child" : "companion", inCheck: chess.isCheck(), score: materialOf("w") - materialOf("b"),
     activeDuration_ms: vitals.startedAt ? Date.now() - vitals.startedAt : 0, idleEvents: vitals.idleEvents, reengagements: vitals.reengagements,
     frustrationSignals: vitals.frustrationSignals.slice(-6), flowSignals: vitals.flowSignals.slice(-6),
+    players: !state.study && state.mode === "two" && $("start").classList.contains("hidden") ? 2 : 1, // two at one screen: her call companion rests
+    companionFacts: chessFacts(chess, { mode: state.mode, human: state.human, playing: state.playing, level: state.level,
+      ...(state.study ? { lesson: { name: STUDY[state.study.li].name, board: state.study.bi + 1, boards: STUDY[state.study.li].boards.length } } : {}) }),
   };
 }
 function progressText() {
@@ -1304,7 +1319,7 @@ async function swingCamera() {
   const target = chess.turn() === "w" ? 0 : Math.PI;
   if (Math.abs(target - CAM.azTarget) < 0.01) return;
   SFX.whoosh();
-  companionSay(pick(LINES.twoTurn.slice(chess.turn() === "w" ? 1 : 0)), chess.turn() === "w" ? "⚪" : "🟣");
+  showBubble(ME, chess.turn() === "w" ? "⚪" : "🟣"); // shown, not said: two children playing each other already talk plenty (owner, 12/24)
   const from = CAM.az;
   CAM.azTarget = target;
   await tween(1.1, (k) => { CAM.az = from + (target - from) * k; });
@@ -1389,6 +1404,7 @@ function goHome() {
   companion.base.set(0, 0, -1.45); companion.yaw = 0; placeCompanion();
   CAM.az = 0; CAM.azTarget = 0;
   play("wave");
+  report();
 }
 
 function undo() {
@@ -1461,7 +1477,12 @@ function tapSquare(sq) {
   if (p && p.color !== mover) { peek(p); return; }
   if (state.selected) { state.selected.shake = 1; SFX.nope(); deselect(); }
 }
-canvas.addEventListener("pointerdown", (e) => tapSquare(squareFromEvent(e)));
+const companionBox = new THREE.Box3();
+canvas.addEventListener("pointerdown", (e) => {
+  const sq = squareFromEvent(e); // also aims the ray
+  if (!sq && window.parent !== window && ray.ray.intersectsBox(companionBox.setFromObject(vrm.scene))) { log("call", "companion", "tapped"); window.parent.postMessage({ type: "companion_tapped" }, "*"); return; }
+  tapSquare(sq);
+});
 
 $("bHome").onclick = $("bHome2").onclick = () => goHome();
 $("bAgain").onclick = () => newGame(state.mode, state.level);
@@ -1569,15 +1590,17 @@ function updateCompanion(t, dt) {
   vrm.update(dt);
 }
 
-const _bp = new THREE.Vector3();
+const _bp = new THREE.Vector3(), _side = new THREE.Vector3();
 function updateBubble() {
   if (!bubbleWho) return;
-  if (performance.now() > bubbleUntil && speaker !== bubbleWho) { bubbleEl.classList.remove("show"); bubbleWho = null; return; }
-  if (bubbleWho.kind === "companion") { const h = vrm.humanoid.getRawBoneNode("head"); h?.getWorldPosition(_bp); _bp.y += 0.32; }
+  if (performance.now() > bubbleUntil && !(callPhase === "thinking" && bubbleWho === ME) && speaker !== bubbleWho) { bubbleEl.classList.remove("show"); bubbleWho = null; return; }
+  const hers = bubbleWho.kind === "companion"; // hers floats beside her face, a piece's sits on top of it
+  if (hers) { vrm.humanoid.getRawBoneNode("head")?.getWorldPosition(_bp); _bp.y += 0.08; _bp.add(_side.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(0.17)); }
   else { _bp.copy(worldOf(bubbleWho.piece.group.position)); _bp.y += 0.42; }
+  bubbleEl.classList.toggle("beside", hers);
   _bp.project(camera);
   bubbleEl.style.left = `${((_bp.x + 1) / 2) * innerWidth}px`;
-  bubbleEl.style.top = `${((1 - _bp.y) / 2) * innerHeight}px`;
+  bubbleEl.style.top = `${Math.max(hers ? 60 : 0, ((1 - _bp.y) / 2) * innerHeight)}px`;
 }
 
 function frame() {
@@ -1644,7 +1667,7 @@ function showStart(msg) {
 }
 if (IN_CALL) {
   if (window.__chessStart) showStart(window.__chessStart); // it arrived while the scene was loading
-  addEventListener("message", (e) => { if (e.data?.type === "start") showStart(e.data); });
+  addEventListener("message", (e) => { if (e.data?.type === "start") showStart(e.data); if (e.data?.type === "companion_phase") setCallPhase(String(e.data.phase)); });
   window.parent.postMessage({ type: "ready" }, "*");
 }
 else showStart();

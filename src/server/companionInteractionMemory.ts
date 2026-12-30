@@ -379,6 +379,7 @@ async function summarizeCompanionInteractionsWithHaiku(input: {
     system:
       "You compact child-companion interaction logs into stable companion relationship memory. Do not invent facts. Do not include raw screenshots, base64, or private implementation details. " +
       "Events with an activityContext are game beats: the child did not speak those words, so never attribute them to the child. " +
+      "Events with callSource face_off are a contest she judged: what a companion said about the child there was a guess, never a fact about the child. " +
       "gameRecord is the authoritative win/loss history, counted by the app: never state, imply, or recompute a tally that disagrees with it, and never guess a record when it is absent. " +
       `Call ${COMPANION_MEMORY_SUMMARY_TOOL} exactly once.`,
     messages: [

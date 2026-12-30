@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import {expect,it,vi} from 'vitest';
 import {requestPlannerMessage,readPlannerToolReceipt,plannerTransportPolicy} from './plannerTransport';
 const params={model:'claude-opus-5-5',max_tokens:6000,messages:[{role:'user' as const,content:'fixture'}],tools:[{name:'submit',input_schema:{type:'object' as const}}],tool_choice:{type:'tool' as const,name:'submit'}};
-it.each(['claude-opus-5-5','claude-sonnet-5-5','claude-fable-5-1'])('streams %s with an explicit reasoning budget and no automatic retry',async(model)=>{
+it.each(['claude-opus-5-6','claude-opus-5-5','claude-sonnet-5-5','claude-fable-5-1'])('streams %s with an explicit reasoning budget and no automatic retry',async(model)=>{
  const message={stop_reason:'tool_use',content:[{type:'tool_use',name:'submit',input:{ok:true}}]};
  const finalMessage=vi.fn(async()=>message),stream=vi.fn((_args:unknown,_options?:unknown)=>({finalMessage})),create=vi.fn();
  expect(await requestPlannerMessage({messages:{stream,create}} as never,{...params,model})).toBe(message);
@@ -123,4 +123,14 @@ it('asks for summarized thinking only when the caller opts in, so other callers 
   expect(stream.mock.calls[1]?.[0]).not.toHaveProperty('thinking');
   await requestPlannerMessage({messages:{stream}} as never,{...params,model:'claude-sonnet-4-5'},{thinkingDisplay:'summarized'}).catch(()=>{});
  }finally{log.mockRestore();}
+});
+
+// 2026-12-23: a lesson's web search read whole pages, and the lesson's own cost counted only the question. The provider sends the
+// full count in the last event; the pinned SDK copies only the output count from it, so the cost was too low.
+it('counts what the provider counted at the end of the call, web pages read included',async()=>{
+ let emit:(event:unknown)=>void=()=>{};
+ const finalMessage=async()=>{emit({type:'message_start'});emit({type:'message_delta',usage:{input_tokens:41000,output_tokens:9,cache_read_input_tokens:null,server_tool_use:{web_search_requests:3}}});return {id:'m1',stop_reason:'end_turn',content:[],usage:{input_tokens:7,output_tokens:9,cache_read_input_tokens:5}};};
+ const stream=vi.fn(()=>({on:(name:string,handler:(event:unknown)=>void)=>{if(name==='streamEvent')emit=handler;},finalMessage}));
+ const message=await requestPlannerMessage({messages:{stream,create:vi.fn()}} as never,{model:'claude-opus-5-6',max_tokens:100,messages:[]});
+ expect(message.usage).toMatchObject({input_tokens:41000,output_tokens:9,cache_read_input_tokens:5,server_tool_use:{web_search_requests:3}});
 });

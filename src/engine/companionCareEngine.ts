@@ -1,3 +1,5 @@
+import { FARM_FOODS, isFarmFood } from "../shared/petFarmRules";
+import { addFarmFood } from "./petFarmEngine";
 import type {
   BossDrop,
   BossDropTier,
@@ -206,68 +208,6 @@ export function purchaseCompanionStoreItem(
   };
 }
 
-export function grantVideoCallTicket(
-  plan: CompanionCarePlan,
-  homeworkIdRaw: string,
-  nowIso: string,
-  bonusUrl?: string,
-  boardId?: string,
-): { plan: CompanionCarePlan; granted: boolean } {
-  const homeworkId = homeworkIdRaw.trim();
-  if (!homeworkId) return { plan, granted: false };
-  const tickets = plan.economy.videoCallTickets ?? [];
-  // One ticket per completed board; legacy tickets without a board stay one per list.
-  const duplicate = boardId
-    ? tickets.some((ticket) => ticket.boardId === boardId)
-    : tickets.some((ticket) => ticket.homeworkId === homeworkId);
-  if (duplicate) return { plan, granted: false };
-  return {
-    granted: true,
-    plan: {
-      ...plan,
-      economy: {
-        ...plan.economy,
-        videoCallTickets: [...tickets, {
-          homeworkId,
-          ...(boardId ? { boardId } : {}),
-          earnedAt: nowIso,
-          ...(bonusUrl ? { bonusUrl } : {}),
-        }],
-      },
-      updatedAt: nowIso,
-    },
-  };
-}
-
-export function markVideoCallTicketOpened(
-  plan: CompanionCarePlan,
-  homeworkIdRaw: string,
-  nowIso: string,
-): { plan: CompanionCarePlan; ok: boolean; alreadyOpened: boolean } {
-  const homeworkId = homeworkIdRaw.trim();
-  const tickets = plan.economy.videoCallTickets ?? [];
-  const forList = tickets.filter((entry) => entry.homeworkId === homeworkId);
-  if (forList.length === 0) return { plan, ok: false, alreadyOpened: false };
-  // The newest unopened ticket for this list; when every ticket is already open, this call was already counted.
-  const ticket = [...forList].reverse().find((entry) => !entry.openedAt);
-  if (!ticket) return { plan, ok: true, alreadyOpened: true };
-  return {
-    ok: true,
-    alreadyOpened: false,
-    plan: {
-      ...plan,
-      economy: {
-        ...plan.economy,
-        // No free minutes per board (2026-11-10): call time is earned as chest loot, so it cannot pile up.
-        videoCallTickets: tickets.map((entry) =>
-          entry === ticket ? { ...entry, openedAt: nowIso } : entry,
-        ),
-      },
-      updatedAt: nowIso,
-    },
-  };
-}
-
 export function awardHomeworkBonusCoins(
   plan: CompanionCarePlan,
   input: {
@@ -420,10 +360,13 @@ export function purchaseWithCoins(
   if (prior) return { ok: true, plan, price: prior.price, duplicate: true };
   const owned = plan.inventory.rewards ?? [];
   const offer = input.offer;
-  const item = offer.kind === "call_minutes" ? undefined : REWARD_CATALOG.find((row) => row.id === offer.itemId);
+  const item = offer.kind === "call_minutes" || offer.kind === "pet_food" ? undefined : REWARD_CATALOG.find((row) => row.id === offer.itemId);
   let price: number;
   if (offer.kind === "call_minutes") price = PRICE_LIST.callMinutes5;
-  else if (offer.kind === "game_play") {
+  else if (offer.kind === "pet_food") {
+    if (!isFarmFood(offer.foodId)) return { ok: false, reason: "unknown_offer" };
+    price = FARM_FOODS[offer.foodId].price;
+  } else if (offer.kind === "game_play") {
     // The game registry says what a reward game is; the collection only says whether she owns it.
     const gameId = offer.itemId.replace(/^game:/, "");
     if (!Object.prototype.hasOwnProperty.call(REWARD_GAMES, gameId) && item?.kind !== "game") return { ok: false, reason: "unknown_offer" };
@@ -444,7 +387,7 @@ export function purchaseWithCoins(
     price,
     duplicate: false,
     plan: {
-      ...plan,
+      ...(offer.kind === "pet_food" ? addFarmFood(plan, offer.foodId) : plan),
       economy: {
         ...(offer.kind === "call_minutes" ? withCallSeconds(plan.economy, callSecondsOf(plan.economy) + offer.minutes * 60) : plan.economy),
         coins: balance - price,

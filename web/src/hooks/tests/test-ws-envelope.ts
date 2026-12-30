@@ -759,6 +759,21 @@ describe("WS envelope vs canvas payload type", () => {
     expect(messages.filter((message) => message.type === "barge_in")).toHaveLength(0);
   });
 
+  // 2026-12-24: muted, her microphone still streamed every word of the room to be transcribed.
+  it("sends no microphone sound while it is held off, and sends it again after", async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useSession());
+    act(() => result.current.startSession("demo-child"));
+    const ws = wsInstances[0]!;
+    await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+    const sound = { inputBuffer: { getChannelData: () => new Float32Array(4096).fill(0.2) } } as unknown as AudioProcessingEvent;
+    const sent = () => ws.send.mock.calls.map(([raw]) => JSON.parse(String(raw))).filter((message) => message.type === "audio").length;
+    act(() => { result.current.holdMic(true); micProcessor?.onaudioprocess?.(sound); });
+    expect(sent()).toBe(0);
+    act(() => { result.current.holdMic(false); micProcessor?.onaudioprocess?.(sound); });
+    expect(sent()).toBeGreaterThan(0);
+  });
+
   it("quiets companion speech without muting the child or required Word Radar audio", async () => {
     // Human catch: Saori tapped the companion's Mute control, then Word Radar
     // could neither hear the child nor play the spelling prompt.

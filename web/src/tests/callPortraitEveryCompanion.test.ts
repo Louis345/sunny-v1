@@ -40,8 +40,9 @@ describe("every companion has a portrait in the call", () => {
   it("each companion's own model file ships with the kiosk (checked where the models are installed)", () => {
     const dir = path.join(process.cwd(), "public/companions");
     const installed = fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => name.endsWith(".vrm")) : [];
-    if (installed.length === 0) return; // CI has no licensed model files; the kiosk and dev machines do.
+    if (installed.length === 0) return;
     for (const entry of COMPANION_MANIFEST) {
+      if (process.env.CI && entry.privateModel) continue; // Kept out of git on purpose, so CI can never have it.
       const url = entry.companionConfig?.vrmUrl ?? entry.vrmUrl;
       expect(installed, `${entry.id} model ${url}`).toContain(path.basename(url));
     }

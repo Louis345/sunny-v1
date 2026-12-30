@@ -7,6 +7,7 @@
  * something to record. Logs showed the record call but nothing flagged that the persona itself pulled toward work;
  * no lab compared the board persona with the call persona.
  */
+import { NOTE_DESCRIPTION } from "./companionCoreToolSpec";
 import fs from "fs";
 import path from "path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +20,8 @@ import { buildCurrentBoardSnapshot, buildCurrentBoardSnapshotContext } from "./c
 import { prepareInstructionReadRequest } from "./urgentLearningSupport";
 
 const srcDir = path.resolve(__dirname, "..");
+/** The opening of her page: who she is. Her life items are looked up, not carried (companionHello.test.ts). */
+const whoSheIs = (id: string) => fs.readFileSync(path.resolve(srcDir, "prompts/companions", id, "personality.md"), "utf8").split("## Her life")[0].trim();
 const WITH_HER =
   "**With her.** You're her friend first, wherever you meet: on her board, in a game, on a call. She has schoolwork in Sunny and you know how it's going; helping her understand it and do it on her own is one of the things you do together. When she brings you something else (a feeling, a pet, a story), that's the conversation. When the work comes back is your call.";
 
@@ -38,7 +41,7 @@ afterEach(() => vi.unstubAllEnvs());
 describe("one persona composition for each companion on every surface", () => {
   it.each([["elli", "Elli"], ["matilda", "Matilda"]] as const)("%s's board prompt and call prompt carry the same persona", async (id, name) => {
     const persona = companionPersonaMarkdown(id);
-    expect(persona).toContain(fs.readFileSync(path.resolve(srcDir, "prompts/companions", id, "personality.md"), "utf8").trim());
+    expect(persona).toContain(whoSheIs(id));
     expect(persona).toContain(fs.readFileSync(path.resolve(srcDir, "companions", `${id}.md`), "utf8").trim());
     expect(persona).toContain(readCompanionBaseMarkdown());
     expect(await boardPrompt(id)).toContain(persona);
@@ -50,7 +53,7 @@ describe("one persona composition for each companion on every surface", () => {
   it("a call-only companion gets the same shared base and her own personality", () => {
     const persona = companionPersonaMarkdown("hikari");
     expect(persona).toContain(readCompanionBaseMarkdown());
-    expect(persona).toContain(fs.readFileSync(path.resolve(srcDir, "prompts/companions/hikari/personality.md"), "utf8").trim());
+    expect(persona).toContain(whoSheIs("hikari"));
     expect(callPrompt("hikari", "Hikari")).toContain(persona);
   });
 });
@@ -111,12 +114,10 @@ describe("text another companion receives does not name Elli", () => {
 describe("a feeling is not a learning signal, and no tool call ends her turn", () => {
   it("the record guidance lists no frustration or feelings as things to record", async () => {
     const prompt = await boardPrompt("elli");
-    // 12/16 (Part 4): the kiosk's record guidance names note (and lookUp), never recordChildSignal.
-    const probe = prompt.slice(prompt.indexOf("## Looking things up and noting"), prompt.indexOf("## Your tools"));
-    expect(probe).toContain("note keeps what you noticed");
-    expect(probe).toContain("a feeling she shares is about her, not about a game");
+    // 2026-12-29: the note tool's own description is the only record guidance.
+    expect(NOTE_DESCRIPTION).toContain("a feeling she shares is about her, not about a game");
     expect(prompt).not.toContain("recordChildSignal");
-    expect(probe).not.toMatch(/frustration|strong reaction/i);
+    expect(NOTE_DESCRIPTION).not.toMatch(/frustration|strong reaction/i);
   });
 
   it("the spoken-turn facts do not say a tool call ends her turn", async () => {

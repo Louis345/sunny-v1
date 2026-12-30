@@ -46,10 +46,13 @@ const christmas = (wardrobeItemId: string, name: string, icon: string, rarity: R
   ({ id: `outfit:${wardrobeItemId}`, kind: "outfit", name, icon, rarity, wardrobeItemId, slot, season: CHRISTMAS_2026.id });
 
 export const LEDGER_ITEMS: readonly LedgerItem[] = [
-  { id: "game:asteroid", kind: "game", name: "Asteroid", icon: "🚀", rarity: "rare", gameId: "asteroid" },
-  { id: "game:space-frogger", kind: "game", name: "Space Frogger", icon: "🐸", rarity: "epic", gameId: "space-frogger" },
-  { id: "game:space-invaders", kind: "game", name: "Space Invaders", icon: "👾", rarity: "legendary", gameId: "space-invaders" },
+  { id: "game:asteroid", kind: "game", name: "Asteroid", icon: "🚀", rarity: "common", gameId: "asteroid" },
+  { id: "game:space-frogger", kind: "game", name: "Space Frogger", icon: "🐸", rarity: "common", gameId: "space-frogger" },
+  { id: "game:space-invaders", kind: "game", name: "Space Invaders", icon: "👾", rarity: "common", gameId: "space-invaders" },
   { id: "game:chess", kind: "game", name: "Chess", icon: "♟️", rarity: "legendary", gameId: "chess", prize: true, fullScreen: true },
+  { id: "game:sea-battle", kind: "game", name: "Sea Battle", icon: "⚓", rarity: "legendary", gameId: "sea-battle", prize: true, fullScreen: true },
+  { id: "game:air-hockey", kind: "game", name: "Air Hockey", icon: "🏒", rarity: "legendary", gameId: "air-hockey", prize: true, fullScreen: true },
+  { id: "game:space-invaders-3d", kind: "game", name: "Space Invaders 3D", icon: "🛸", rarity: "legendary", gameId: "space-invaders-3d", prize: true, fullScreen: true },
   { id: "outfit:cat-ears", kind: "outfit", name: "Cat Ears", icon: "🐱", rarity: "common", wardrobeItemId: "cat-ears", price: 40 },
   { id: "outfit:royal-crown", kind: "outfit", name: "Royal Crown", icon: "👑", rarity: "common", wardrobeItemId: "royal-crown", price: 50 },
   { id: "outfit:star-halo", kind: "outfit", name: "Star Halo", icon: "✨", rarity: "rare", wardrobeItemId: "star-halo", price: 60 },
@@ -85,12 +88,11 @@ export const LEDGER_ITEMS: readonly LedgerItem[] = [
   { id: "outfit:sakura-pin", kind: "outfit", name: "Sakura Pin", icon: "🌸", rarity: "epic", wardrobeItemId: "sakura-pin", price: 500, slot: "head", goal: true },
   { id: "outfit:fan-clip", kind: "outfit", name: "Fan Clip", icon: "🪭", rarity: "epic", wardrobeItemId: "fan-clip", price: 500, slot: "head", goal: true },
   { id: "outfit:fox-mask", kind: "outfit", name: "Fox Mask", icon: "🦊", rarity: "epic", wardrobeItemId: "fox-mask", price: 500, slot: "head", goal: true },
-  // Waiting for a grown-up's try-on (owner, 2026-11-14): shown in testing mode only; never sold or dropped until
-  // the status goes and they join the kids' store.
-  { id: "outfit:mint-ribbon-dress", kind: "outfit", name: "Mint Ribbon Dress", icon: "👗", rarity: "epic", wardrobeItemId: "mint-ribbon-dress", price: 130, status: "awaiting_try_on" },
-  { id: "outfit:lavender-ribbon-dress", kind: "outfit", name: "Lavender Ribbon Dress", icon: "👗", rarity: "epic", wardrobeItemId: "lavender-ribbon-dress", price: 130, status: "awaiting_try_on" },
-  { id: "outfit:ruby-ribbon-dress", kind: "outfit", name: "Ruby Ribbon Dress", icon: "👗", rarity: "epic", wardrobeItemId: "ruby-ribbon-dress", price: 140, status: "awaiting_try_on" },
-  { id: "outfit:snow-ribbon-dress", kind: "outfit", name: "Snow Ribbon Dress", icon: "👗", rarity: "epic", wardrobeItemId: "snow-ribbon-dress", price: 140, status: "awaiting_try_on" },
+  // Released 2026-12-27 (owner: no more waiting on a person for dresses; code and a rendered check decide). Held since 11/14.
+  { id: "outfit:mint-ribbon-dress", kind: "outfit", name: "Mint Ribbon Dress", icon: "👗", rarity: "common", wardrobeItemId: "mint-ribbon-dress", price: 130 },
+  { id: "outfit:lavender-ribbon-dress", kind: "outfit", name: "Lavender Ribbon Dress", icon: "👗", rarity: "common", wardrobeItemId: "lavender-ribbon-dress", price: 130 },
+  { id: "outfit:ruby-ribbon-dress", kind: "outfit", name: "Ruby Ribbon Dress", icon: "👗", rarity: "rare", wardrobeItemId: "ruby-ribbon-dress", price: 140 },
+  { id: "outfit:snow-ribbon-dress", kind: "outfit", name: "Snow Ribbon Dress", icon: "👗", rarity: "rare", wardrobeItemId: "snow-ribbon-dress", price: 140 },
 ];
 
 /** Everything she can earn now: the ledger without rows still held back. */

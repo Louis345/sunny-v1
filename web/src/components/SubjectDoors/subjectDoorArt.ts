@@ -1,6 +1,10 @@
 import type { SubjectDoor } from "../../../../src/shared/subjectDoor";
 
-export type DoorDomain = SubjectDoor["domain"];
+/** A door in her hallway: a subject, or FaceTime (owner, 2026-12-22), which is no subject: no board, plan or chain. */
+export type DoorDomain = SubjectDoor["domain"] | "facetime";
+export type HallDoor = Omit<SubjectDoor, "domain"> & { domain: DoorDomain };
+/** Always there and always open, homework or not; her coins are what it takes. */
+export const FACETIME_DOOR: HallDoor = { domain: "facetime", ready: true, building: false, testDate: null, current: false };
 export type DoorKind = "rect" | "round" | "pointed" | "hatch";
 
 /** Each door: its own colour, silhouette and size (approved 3D hallway mock, 2026-12-01). */
@@ -8,6 +12,7 @@ export const DOOR_LOOK: Record<DoorDomain, { color: string; side: string; kind: 
   math: { color: "#18a497", side: "#0f7a70", kind: "rect", w: 1.42, h: 2.25 },
   spelling: { color: "#ff7a59", side: "#d4553a", kind: "round", w: 1.3, h: 2.42 },
   reading: { color: "#8a63e6", side: "#6342c0", kind: "pointed", w: 1.3, h: 2.55 },
+  facetime: { color: "#2f7df0", side: "#1d56b5", kind: "rect", w: 1.42, h: 2.3 },
   science: { color: "#3fb24f", side: "#2a8538", kind: "hatch", w: 1.4, h: 2.3 },
 };
 
@@ -27,6 +32,12 @@ const blk = (x: number, y: number, l: string, c: string, r = 0) =>
 /** The subject's big picture: what she recognises the door by (pictures, not words). */
 export function doorArt(domain: DoorDomain): string {
   const o = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" aria-hidden="true">';
+  if (domain === "facetime") return o +
+    '<rect x="44" y="14" width="112" height="172" rx="24" fill="#20284a"/><rect x="54" y="26" width="92" height="148" rx="14" fill="#9fdcff"/>' +
+    '<path d="M58 174 Q60 128 100 128 Q140 128 142 174Z" fill="#fff"/><path d="M66 96 Q62 46 100 46 Q138 46 134 96 L138 142 Q126 134 126 118 H74 Q74 134 62 142Z" fill="#7a4a34"/>' +
+    '<ellipse cx="100" cy="92" rx="26" ry="30" fill="#ffe0cc"/><path d="M73 88 Q78 60 100 62 Q122 60 127 88 Q112 80 104 70 Q92 84 73 88Z" fill="#7a4a34"/>' +
+    '<circle cx="90" cy="95" r="4.5" fill="#3a2a2a"/><circle cx="110" cy="95" r="4.5" fill="#3a2a2a"/><path d="M91 107 Q100 116 109 107" stroke="#d45a6a" stroke-width="4" fill="none" stroke-linecap="round"/>' +
+    '<circle cx="154" cy="160" r="30" fill="#3cc47c" stroke="#fff" stroke-width="7"/><rect x="138" y="149" width="21" height="22" rx="5" fill="#fff"/><path d="M161 157 L172 150 V170 L161 163Z" fill="#fff"/></svg>';
   if (domain === "math") return o +
     '<circle cx="58" cy="58" r="34" fill="#4d9de0"/><circle cx="47" cy="46" r="9" fill="#fff" opacity=".35"/>' +
     '<path d="M146 26 L180 90 L112 90Z" fill="#ffc83d" stroke="#ffc83d" stroke-width="12" stroke-linejoin="round"/>' +

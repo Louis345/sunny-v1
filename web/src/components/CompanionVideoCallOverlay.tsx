@@ -1,10 +1,12 @@
 import { type ReactNode, type RefObject } from "react";
+import { WAY_BACK_CLEAR_PX } from "./WayBack";
 import { AnimatePresence, motion } from "framer-motion";
 import { CALL_SCREEN_CONTROLS } from "../../../src/shared/companions/callScreenControls";
 import {
   Eye,
   Gamepad2,
   Mic,
+  MicOff,
   PhoneOff,
   Send,
   Shirt,
@@ -54,6 +56,9 @@ export type CompanionVideoCallOverlayProps = {
   onGoShopping?: () => void;
   /** Her games: lit when won, dark until then (owner, 2026-11-09). */
   onOpenGames?: () => void;
+  /** Muted, her companion hears nothing and is asked for nothing (owner, 12/24). */
+  muted?: boolean;
+  onToggleMute?: () => void;
   onAskVoice: () => void;
   onQuestionChange: (value: string) => void;
   onSubmitQuestion: () => void;
@@ -68,6 +73,34 @@ function phaseLabel(phase: CompanionVideoCallTalkPhase, companionName: string): 
   if (phase === "thinking") return `${companionName} is thinking`;
   if (phase === "speaking") return `${companionName} is answering`;
   return "Ready";
+}
+
+/** She heard you and is thinking: a big bubble beside her picture, no words (owner 2026-12-23: "kids are impatient"). */
+function CallThoughtBubble({ small, portraitView }: { small: boolean; portraitView: boolean }) {
+  const size = small ? 0.68 : 1;
+  const puff = { background: "#fff", borderRadius: "50%", boxShadow: "0 0 26px rgba(196,150,255,0.95)" } as const;
+  const beside = small
+    ? portraitView ? "min(21vw, 178px) + 2vw" : "min(24vw, 210px) + 2vw"
+    : portraitView ? "min(28vw, 210px) + 3vw" : "min(30vw, 230px) + 3vw";
+  const above = portraitView ? "clamp(180px, 26vh, 260px)" : small ? "clamp(230px, 32vh, 320px)" : "clamp(270px, 38vh, 370px)";
+  return (
+    <motion.div data-testid="call-thought-bubble" aria-hidden
+      initial={{ opacity: 0, scale: 0.3 }} animate={{ opacity: 1, scale: [0.3, 1.12, 1] }} exit={{ opacity: 0, scale: 0.6 }}
+      transition={{ duration: 0.28, ease: "easeOut" }}
+      style={{ position: "absolute", right: `calc(${beside} - 14px)`, bottom: above, zIndex: 5, display: "flex", alignItems: "flex-end", transformOrigin: "100% 100%", pointerEvents: "none" }}>
+      <motion.div animate={{ y: [0, -7, 0], boxShadow: ["0 0 34px rgba(196,150,255,0.8)", "0 0 74px rgba(255,190,240,1)", "0 0 34px rgba(196,150,255,0.8)"] }}
+        transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }}
+        style={{ display: "flex", alignItems: "center", gap: 18 * size, padding: `${34 * size}px ${40 * size}px`, borderRadius: 90, background: "#fff" }}>
+        {["#8b5cf6", "#ec4899", "#f59e0b"].map((color, index) => (
+          <motion.span key={color} animate={{ y: [0, -20 * size, 0], scale: [1, 1.25, 1] }}
+            transition={{ duration: 0.8, repeat: Infinity, delay: index * 0.14, ease: "easeInOut" }}
+            style={{ width: 32 * size, height: 32 * size, borderRadius: "50%", background: color, display: "block" }} />
+        ))}
+      </motion.div>
+      <span style={{ ...puff, width: 28 * size, height: 28 * size, marginLeft: -12, marginBottom: -20 * size }} />
+      <span style={{ ...puff, width: 16 * size, height: 16 * size, marginLeft: 4, marginBottom: -38 * size }} />
+    </motion.div>
+  );
 }
 
 export function CompanionVideoCallOverlay({
@@ -96,6 +129,8 @@ export function CompanionVideoCallOverlay({
   onCopyTraceLink,
   onGoShopping,
   onOpenGames,
+  muted = false,
+  onToggleMute,
   onAskVoice,
   onQuestionChange,
   onSubmitQuestion,
@@ -111,7 +146,7 @@ export function CompanionVideoCallOverlay({
   const isPortraitCompanionView = resolvedCompanionView === "portrait";
   const showHandsFreeControls = handsFree && cameraState === "live";
   const showConversationCaption =
-    Boolean(responseText || error) || (!isPlayLayout && talkPhase !== "idle");
+    Boolean(responseText || error) || (!isPlayLayout && talkPhase !== "idle" && talkPhase !== "thinking");
   const captionEyebrow = isPlayLayout && responseText ? companionName : phaseLabel(talkPhase, companionName);
 
   return (
@@ -211,7 +246,7 @@ export function CompanionVideoCallOverlay({
             style={{
               position: "absolute",
               top: 18,
-              left: 18,
+              left: WAY_BACK_CLEAR_PX,
               right: 18,
               zIndex: 3,
               display: "flex",
@@ -483,7 +518,11 @@ export function CompanionVideoCallOverlay({
               boxShadow:
                 phase === "calling"
                   ? "0 0 0 10px rgba(124,92,255,0.16), 0 22px 72px rgba(0,0,0,0.38), 0 0 52px rgba(124,92,255,0.38)"
-                  : "0 22px 72px rgba(0,0,0,0.38)",
+                  : talkPhase === "thinking" ? "0 0 0 5px rgba(196,150,255,0.9), 0 0 60px rgba(255,190,240,0.75)" : "0 22px 72px rgba(0,0,0,0.38)",
+              // She leans in while she thinks.
+              transform: talkPhase === "thinking" ? "scale(1.07)" : "none",
+              transformOrigin: "100% 100%",
+              transition: "transform 220ms ease-out, box-shadow 220ms ease-out",
               overflow: "hidden",
               backdropFilter: "blur(18px)",
             }}
@@ -521,6 +560,10 @@ export function CompanionVideoCallOverlay({
               </span>
             </div>
           </div>
+
+          <AnimatePresence>
+            {talkPhase === "thinking" && <CallThoughtBubble key="call-thought-bubble" small={isPlayLayout} portraitView={isPortraitCompanionView} />}
+          </AnimatePresence>
 
           {showConversationCaption && (
             <div
@@ -637,7 +680,7 @@ export function CompanionVideoCallOverlay({
                 transform: "translateX(-50%)",
                 zIndex: 5,
                 display: "inline-grid",
-                gridTemplateColumns: "auto 46px 46px 52px",
+                gridTemplateColumns: onToggleMute ? "auto 46px 46px 46px 52px" : "auto 46px 46px 52px",
                 alignItems: "center",
                 gap: 8,
                 padding: 8,
@@ -669,9 +712,30 @@ export function CompanionVideoCallOverlay({
               >
                 <span>{CALL_SCREEN_CONTROLS.handsFree.label}</span>
                 <span style={{ color: "rgba(248,250,252,0.68)", fontSize: 10 }}>
-                  {phaseLabel(talkPhase, companionName)}
+                  {muted ? "Muted" : phaseLabel(talkPhase, companionName)}
                 </span>
               </div>
+              {onToggleMute ? (
+                <button
+                  type="button"
+                  aria-label={muted ? "Unmute" : "Mute"}
+                  aria-pressed={muted}
+                  onClick={onToggleMute}
+                  style={{
+                    width: 46,
+                    height: 42,
+                    borderRadius: 8,
+                    border: "1px solid rgba(255,255,255,0.18)",
+                    background: muted ? "#dc2626" : "rgba(255,255,255,0.12)",
+                    color: "#fff",
+                    display: "grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                  }}
+                >
+                  {muted ? <MicOff size={18} aria-hidden /> : <Mic size={18} aria-hidden />}
+                </button>
+              ) : null}
               <button
                 type="button"
                 aria-label="Let companion look"

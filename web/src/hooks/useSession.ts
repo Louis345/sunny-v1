@@ -230,6 +230,8 @@ interface SessionState {
   firstAudioChunkReceived: boolean;
   /** Host-controlled activity companion presentation. */
   companionPresence: "collapsed" | "summoned";
+  /** She told her companion to stop: asleep until called by name or tapped (contract 93). */
+  companionResting?: boolean;
   /** Server-owned progression snapshot used by read-only level UI. */
   progression: ChildProgressionSnapshot | null;
 }
@@ -519,7 +521,7 @@ export function useSession(options?: UseSessionOptions) {
     diagGameSessionReady: false,
     sessionBootReady: false,
     firstAudioChunkReceived: false,
-    companionPresence: "collapsed",
+    companionPresence: "collapsed", companionResting: false,
     progression: null,
   });
 
@@ -529,12 +531,27 @@ export function useSession(options?: UseSessionOptions) {
   const [micMuted, setMicMuted] = useState(false);
   const micMutedRef = useRef(false);
   micMutedRef.current = micMuted;
+  /** Held off while her companion is muted (owner, 12/24): no sound is sent, so nothing is transcribed or paid. */
+  const micHeldRef = useRef(false);
+  const holdMic = useCallback((held: boolean) => {
+    if (held === micHeldRef.current) return;
+    micHeldRef.current = held;
+    console.log(` 🎮 [session-microphone] [hold] [${held ? "on" : "off"}]`);
+  }, []);
   const [ttsMuted, setTtsMuted] = useState(false);
   const ttsMutedRef = useRef(false);
   ttsMutedRef.current = ttsMuted;
   const [companionSpeechMuted, setCompanionSpeechMuted] = useState(false);
   const companionSpeechMutedRef = useRef(false);
   companionSpeechMutedRef.current = companionSpeechMuted;
+  /** The one mute, whoever asks: the button, her spoken word, or her companion. The server follows what is sent here. */
+  const muteCompanionSpeech = useCallback((muted: boolean, reason: string) => {
+    companionSpeechMutedRef.current = muted;
+    setCompanionSpeechMuted(muted);
+    sendMessageRef.current("client_audio_status", {event:"companion_speech_mute",muted,reason,
+      requestId:activePlaybackRequestIdRef.current, speaking:isPlayingRef.current});
+    console.log(` 🎮 [session-audio] [companion-speech] [${muted ? "quiet" : "audible"}] reason=${reason}`);
+  }, []);
   const [mapNodeType, setMapNodeType] = useState<string | null>(null);
   const registerMapNodeType = useCallback((t: string | null) => {
     setMapNodeType(t);
@@ -849,6 +866,7 @@ export function useSession(options?: UseSessionOptions) {
           const held = actionOutboxRef.current.take();
           if (held) queueMicrotask(() => sendMessageRef.current(held.type, held.payload));
         }
+        if (companionSpeechMutedRef.current) muteCompanionSpeech(true, "session_resumed"); // a new server session starts unmuted
         sessionReconnectAttemptRef.current = 0;
         if (sessionStartTimeoutRef.current) {
           clearTimeout(sessionStartTimeoutRef.current);
@@ -886,7 +904,7 @@ export function useSession(options?: UseSessionOptions) {
           diagGameSessionReady: false,
           sessionBootReady: false,
           firstAudioChunkReceived: false,
-          companionPresence: "collapsed",
+          companionPresence: "collapsed", companionResting: false,
           companion: {
             childName: m.childName ?? m.child ?? "",
             companionName: m.companionName ?? m.companion ?? "",
@@ -928,7 +946,7 @@ export function useSession(options?: UseSessionOptions) {
       case "companion_presence": {
         const presence = (msg as Record<string, unknown>).state;
         if (presence !== "collapsed" && presence !== "summoned") break;
-        setStateRef.current((s) => ({ ...s, companionPresence: presence }));
+        setStateRef.current((s) => ({ ...s, companionPresence: presence, companionResting: (msg as Record<string, unknown>).resting === true }));
         break;
       }
 
@@ -941,6 +959,10 @@ export function useSession(options?: UseSessionOptions) {
           words: typeof opened.words === "string" ? opened.words : undefined } }));
         break;
       }
+      case "companion_mute":
+        muteCompanionSpeech(true, msg.by === "companion" ? "companion" : "code_word");
+        break;
+
       case "companion_command": {
         const command = (msg as Record<string, unknown>).command;
         if (!command || typeof command !== "object") break;
@@ -1510,7 +1532,7 @@ export function useSession(options?: UseSessionOptions) {
           diagGameSessionReady: false,
           sessionBootReady: false,
           firstAudioChunkReceived: false,
-          companionPresence: "collapsed",
+          companionPresence: "collapsed", companionResting: false,
           };
         });
         stopMicRef.current();
@@ -1607,7 +1629,7 @@ export function useSession(options?: UseSessionOptions) {
         silence.gain.value = 0;
 
         processor.onaudioprocess = (e) => {
-          if (micMutedRef.current) return;
+          if (micMutedRef.current || micHeldRef.current) return;
 
           const float32 = e.inputBuffer.getChannelData(0);
 
@@ -1995,6 +2017,9 @@ export function useSession(options?: UseSessionOptions) {
       clearTimeout(sessionReconnectTimerRef.current);
       sessionReconnectTimerRef.current = null;
     }
+    // Ended while still connecting: the start that was waiting for the line must not go out after the goodbye.
+    if (sessionStartPollRef.current) { clearInterval(sessionStartPollRef.current); sessionStartPollRef.current = null; }
+    if (sessionStartTimeoutRef.current) { clearTimeout(sessionStartTimeoutRef.current); sessionStartTimeoutRef.current = null; }
     sendMessage("end_session");
   }, [sendMessage, cancelPlayback]);
 
@@ -2006,14 +2031,7 @@ export function useSession(options?: UseSessionOptions) {
     sendMessage("client_audio_status", {event:"microphone_mute",muted:next});
   }, [sendMessage]);
 
-  const toggleCompanionSpeechMute = useCallback(() => {
-    const next = !companionSpeechMutedRef.current;
-    companionSpeechMutedRef.current = next;
-    setCompanionSpeechMuted(next);
-    sendMessageRef.current("client_audio_status", {event:"companion_speech_mute",muted:next,
-      requestId:activePlaybackRequestIdRef.current, speaking:isPlayingRef.current});
-    console.log(` 🎮 [session-audio] [companion-speech] [${next ? "quiet" : "audible"}]`);
-  }, []);
+  const toggleCompanionSpeechMute = useCallback(() => muteCompanionSpeech(!companionSpeechMutedRef.current, "mute_button"), [muteCompanionSpeech]);
 
   useEffect(() => {
     mediaStreamRef.current?.getAudioTracks().forEach((t) => {
@@ -2072,7 +2090,7 @@ export function useSession(options?: UseSessionOptions) {
       diagGameSessionReady: false,
       sessionBootReady: false,
       firstAudioChunkReceived: false,
-      companionPresence: "collapsed",
+      companionPresence: "collapsed", companionResting: false,
       progression: null,
     });
     wsRef.current?.close();
@@ -2166,9 +2184,9 @@ export function useSession(options?: UseSessionOptions) {
   );
 
   const setCompanionPresence = useCallback(
-    (presence: "collapsed" | "summoned") => {
+    (presence: "collapsed" | "summoned", by?: "tap") => {
       setState((current) => ({ ...current, companionPresence: presence }));
-      sendMessage("companion_presence", { state: presence });
+      sendMessage("companion_presence", { state: presence, ...(by && { by }) });
     },
     [sendMessage],
   );
@@ -2208,6 +2226,7 @@ export function useSession(options?: UseSessionOptions) {
     reportScreen,
     micMuted,
     toggleMicMute,
+    holdMic,
     companionSpeechMuted,
     toggleCompanionSpeechMute,
     setCompanionPresence,

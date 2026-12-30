@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="/games/_contract.js"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Sea Battle</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #7cc8f5; touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas { display: block; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 88px; }
+  #loading span { animation: bob 1.4s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-14px) rotate(6deg); } }
+</style>
+</head>
+<body>
+<div id="loading" aria-label="loading"><span>⛵️</span></div>
+<script>
+// One finished round, through the shared contract. A reward game: play, no graded items, so no flagged words.
+window.seaBattleComplete = function (r) {
+  sendNodeComplete({
+    completed: true,
+    accuracy: r.accuracy,
+    flaggedWords: [],
+    xpEarned: r.xpEarned,
+    timeSpent_ms: r.timeSpent_ms,
+    result: r.result,
+    moves: r.moves,
+    vitalSigns: r.vitalSigns,
+  });
+};
+</script>
+<!-- built from web/src/games/seaBattle.ts by web/vite.sea-battle.config.ts -->
+<script type="module" src="/games/sea-battle/game.js"></script>
+</body>
+</html>

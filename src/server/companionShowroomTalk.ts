@@ -1,4 +1,5 @@
 import { closetFactLines, resolveClosetFacts, type ShowroomClosetFacts } from "./companionClosetFacts";
+import { callGameLines, resolveCallGame, type ShowroomCallGame } from "./companionCallGameFacts";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { companionPersonaMarkdown } from "../companions/loader";
@@ -6,12 +7,13 @@ import {
   type CompanionCommand,
   type AnimationName,
 } from "../shared/companions/companionContract";
-import { COMPANION_CAPABILITIES } from "../shared/companions/registry";
+import { COMPANION_CAPABILITIES, companionActDescription } from "../shared/companions/registry";
 import { validateCompanionCommand } from "../shared/companions/validateCompanionCommand";
 import {
   resolveAllowedShowroomVoiceId,
   type ShowroomVoiceOption,
 } from "./companionShowroomVoice";
+import { REWARD_CATALOG } from "../shared/itemLedger";
 import type { CompanionCareMemory } from "../shared/companionCareTypes";
 import {
   COMPANION_ACTIVITY_IDS,
@@ -87,6 +89,8 @@ export type CompanionCallSource =
   | "game_reward"
   | "dev_preview"
   | "activity_help"
+  /** A line in a face-off behind the big door (never offered to call requests). */
+  | "face_off"
   /** Homework-session talk with no activity-help request behind it (never offered to call requests). */
   | "conversation";
 export type CompanionRelationshipState = "previewing" | "selected" | "earned_reward";
@@ -102,7 +106,7 @@ export type ShowroomCompanionActivityRequest = {
   source: "claude";
   childId: string;
   companionId: string;
-  activityId: ShowroomCompanionActivityId;
+  activityId: ShowroomCompanionActivityId | `game:${string}`;
   surface: ShowroomCompanionActivitySurface;
   reason: string;
   timestamp: number;
@@ -181,6 +185,8 @@ export type ResolvedShowroomTalkRequest = {
   shoppingEvent?: ShowroomShoppingEvent;
   /** The closet/store screen's facts (owner 2026-12-06: facts only, her opinions are her own). */
   closetFacts?: ShowroomClosetFacts;
+  /** The game open on her call screen, in the game's own facts. */
+  callGame?: ShowroomCallGame;
   callClockEvent?: ShowroomCallClockEvent;
   companionLook?: ShowroomCompanionLook;
 };
@@ -282,20 +288,20 @@ export type ShowroomClaudeMessage = {
       >;
 };
 
-export function getShowroomCompanionActTools() {
+export function getShowroomCompanionActTools(mode?: string) {
+  // Only a call has a mute to turn on; the showroom has no microphone open and no way back from one.
+  const types = SHOWROOM_COMPANION_ACT_CAPABILITIES.filter((type) => type !== "mute" || mode === "video_call");
   return [
     {
       name: "companionAct",
-      description:
-        "Drive the visible VRM companion with validated motion, facial expression, movement, or camera commands. Use this for gestures instead of saying action lines aloud.",
+      description: companionActDescription(types),
       input_schema: {
         type: "object" as const,
         properties: {
           type: {
             type: "string",
-            enum: SHOWROOM_COMPANION_ACT_CAPABILITIES,
-            description:
-              "Capability id. Use animate for gestures, emote for facial feeling, camera for framing, and move for small symbolic shifts.",
+            enum: types,
+            description: "Which action; each is described above.",
           },
           payload: {
             description:
@@ -310,7 +316,20 @@ export function getShowroomCompanionActTools() {
   ];
 }
 
-export function getShowroomCompanionActivityTools() {
+/** The reward games she owns, as the activity ids her companion may open ("game:chess"). */
+export function ownedCallGames(ownedRewardIds: readonly string[] | undefined): Array<{ id: string; name: string }> {
+  return REWARD_CATALOG.filter((item) => item.kind === "game" && ownedRewardIds?.includes(item.id)).map(({ id, name }) => ({ id, name }));
+}
+
+/** The games she has not won and where each comes from, so her companion can answer "why can't I play it?" (owner, 2026-12-27). */
+function gamesToWin(ownedRewardIds: readonly string[] | undefined): string {
+  const left = REWARD_CATALOG.filter((item) => item.kind === "game" && !ownedRewardIds?.includes(item.id)), names = left.filter((item) => !item.prize).map((item) => item.name).join(", ");
+  const from = [names && `${names} (each can be in the treasure chest after a finished stop)`, left.some((item) => item.prize) && "surprise prize games behind her tutor doors (what they are is not told to you)"].filter(Boolean);
+  return from.length ? ` Not won yet, so they cannot be opened: ${from.join("; ")}.` : "";
+}
+
+export function getShowroomCompanionActivityTools(ownedRewardIds?: readonly string[]) {
+  const owned = ownedCallGames(ownedRewardIds);
   return [
     {
       name: "openCompanionActivity",
@@ -321,8 +340,8 @@ export function getShowroomCompanionActivityTools() {
         properties: {
           activityId: {
             type: "string",
-            enum: [...COMPANION_ACTIVITY_IDS],
-            description: `The companion activity to open. Available: ${COMPANION_ACTIVITY_IDS.join(", ")}.`,
+            enum: [...COMPANION_ACTIVITY_IDS as string[], ...owned.map((game) => game.id)],
+            description: `The companion activity to open. Available: ${COMPANION_ACTIVITY_IDS.join(", ")}.${owned.length ? ` Games she owns: ${owned.map((game) => `${game.id} (${game.name})`).join(", ")}.` : ""}${gamesToWin(ownedRewardIds)}`,
           },
           surface: {
             type: "string",
@@ -359,6 +378,8 @@ export function createShowroomCompanionActivityRequest(input: {
   childId: string;
   companionId: string;
   rawInput: unknown;
+  /** What she owns: a reward game opens only when it is hers. */
+  ownedRewardIds?: readonly string[];
   now?: number;
 }): ShowroomCompanionActivityRequest | null {
   if (!input.rawInput || typeof input.rawInput !== "object" || Array.isArray(input.rawInput)) {
@@ -367,7 +388,8 @@ export function createShowroomCompanionActivityRequest(input: {
   const raw = input.rawInput as Record<string, unknown>;
   const activityId = typeof raw.activityId === "string" ? raw.activityId.trim() : "";
   const surface = typeof raw.surface === "string" ? raw.surface.trim() : "";
-  if (!isCompanionActivityId(activityId) || !SHOWROOM_COMPANION_ACTIVITY_SURFACES.has(surface)) {
+  const known = isCompanionActivityId(activityId) || ownedCallGames(input.ownedRewardIds).some((game) => game.id === activityId);
+  if (!known || !SHOWROOM_COMPANION_ACTIVITY_SURFACES.has(surface)) {
     return null;
   }
   const reason =
@@ -378,7 +400,7 @@ export function createShowroomCompanionActivityRequest(input: {
     source: "claude",
     childId: input.childId,
     companionId: input.companionId,
-    activityId: activityId as ShowroomCompanionActivityId,
+    activityId: activityId as ShowroomCompanionActivityRequest["activityId"],
     surface: surface as ShowroomCompanionActivitySurface,
     reason,
     timestamp: input.now ?? Date.now(),
@@ -727,6 +749,7 @@ export function resolveShowroomTalkRequest(
   if (closetFacts === null) {
     return { ok: false, status: 400, error: "invalid_closet_facts" };
   }
+  const callGame = resolveCallGame(raw.callGame);
   const callClockEvent = raw.callClockEvent == null ? undefined
     : CALL_CLOCK_EVENTS.find((event) => event === raw.callClockEvent) ?? null;
   if (callClockEvent === null) {
@@ -752,6 +775,7 @@ export function resolveShowroomTalkRequest(
       ...(mode === "video_call" && conversationIntent && { conversationIntent }),
       ...(mode === "video_call" && shoppingEvent && { shoppingEvent }),
       ...(mode === "video_call" && closetFacts && { closetFacts }),
+      ...(mode === "video_call" && callGame && { callGame }),
       ...(mode === "video_call" && callClockEvent && { callClockEvent }),
       ...(mode === "video_call" && callTraceId && { callTraceId }),
       ...(mode === "video_call" && turnId && { turnId }),
@@ -808,6 +832,8 @@ export function buildShowroomTalkSystemPrompt(input: {
   companionMemory?: string;
   shoppingEvent?: ShowroomShoppingEvent;
   closetFacts?: ShowroomClosetFacts;
+  /** The game open on her call screen, in the game's own facts. */
+  callGame?: ShowroomCallGame;
   callClock?: ShowroomCallClockFacts;
 }): string {
   const callSource = input.callSource ?? "showroom";
@@ -827,10 +853,8 @@ export function buildShowroomTalkSystemPrompt(input: {
     // Owner 2026-11-24: persona plus the facts of the moment; no style rules (prompt sweep).
     "Your voice starts as soon as your first sentence is ready, so a short first sentence is heard sooner.",
     "She may be playing, chatting, joking, testing the call, or asking for help.",
-    "lookUp reads her records (what she told you or her other companions, her pets, her schoolwork). note keeps what you noticed, including a nickname or a role she gives you.",
-    "companionAct moves your body (a wave, a nod, a dance).",
+    "lookUp reads her records (what she told you or her other companions, her pets, her schoolwork) and your own life (your_life, for when she asks about you). note keeps what you noticed, including a nickname or a role she gives you.",
     `openCompanionActivity with activityId (${COMPANION_ACTIVITY_IDS.join(", ")}) and surface=video_call_overlay opens a game on the call: ${describeCompanionActivityChoices()}.`,
-    "A reply can be words, a movement, both, or nothing.",
     "This chat cannot grant coins, XP, store purchases, or talent unlocks.",
     "The message text of this reply is what she hears; tool results come back after it is sent.",
     STABLE_PROMPT_END,
@@ -880,6 +904,7 @@ export function buildShowroomTalkSystemPrompt(input: {
     lines.push("Her call screen has exactly the controls listed in What is on her screen right now.");
   }
   if (input.closetFacts) lines.push(...closetFactLines(input.closetFacts));
+  if (input.callGame) lines.push(...callGameLines(input.callGame));
   if (input.shoppingEvent?.type === "item_reviewed") {
     lines.push(
       `Live store event: the child selected item id=${input.shoppingEvent.itemId} for review.`,
@@ -1089,8 +1114,11 @@ export function shouldRunShowroomToolFollowup(input: {
   relationshipToolUseCount?: number;
   /** lookUp calls: their result matters, so a follow-up runs even after she spoke (Part 4b, 12/16). */
   lookUpToolUseCount?: number;
+  /** She muted herself: nothing more is heard, so nothing more is paid for (owner, 12/24). */
+  mutedHerself?: boolean;
   activityReactionEventType?: ShowroomActivityReactionEventType;
 }): boolean {
+  if (input.mutedHerself) return false;
   const toolUseCount =
     input.companionActToolUseCount + input.activityToolUseCount + (input.relationshipToolUseCount ?? 0);
   if (toolUseCount === 0) return false;

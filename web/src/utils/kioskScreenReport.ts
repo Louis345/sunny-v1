@@ -5,14 +5,36 @@ import type { PreparationWaitingReport } from "../components/AdventurePreparatio
  * The tutor door's visible stage (12/19): a check sends only its progress, never its questions, answers or score sheet.
  * A practice set (TUTOR-02) is not a check: it sends the question on her screen, never its answer.
  */
-export type TutorScreen = { stage: "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice" | "prize"; door?: "glowing" | "sleeping"; answered?: number; total?: number; question?: string;
+export type TutorScreen = { stage: "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice" | "prize"; door?: DoorLook; answered?: number; total?: number; question?: string;
   /** The road to her prize on the stage (TUTOR-04): her stars, and where her marker stands. */
-  road?: { stars: number; total: number; at: RoadPlace; prize: string } };
+  road?: { stars: number; total: number; at: RoadPlace; prize: string };
+  /** Contract 85: which subject's own tutor door this is (absent = her first one), and that door's look beside the first one. */
+  subject?: "spelling"; spellingDoor?: DoorLook;
+  /** Contract 91: the right answers her next star holds, of how many it takes. */
+  spots?: Spots; spellingSpots?: Spots;
+  /** Why a door that still opens has its light off, and that what is open is her last lesson again: no star either way. */
+  light?: DoorLight; spellingLight?: DoorLight; again?: true };
+/** making: closed while her next lesson is made; it lights by itself. */
+export type DoorLook = "glowing" | "sleeping" | "making";
+/**
+ * Her door's light, for the rest of her hallway. work: a tap opens something for her. dark: asleep for this session though
+ * the server has work. won / rest: nothing is left behind it until another day, with or without today's star. none: she
+ * has no such door. off: anything else (her lesson is being made or may still come today, or it is not read yet).
+ */
+export type DoorLightNow = "work" | "dark" | "won" | "rest" | "none" | "off";
+export type Spots = { right: number; of: number };
+export type DoorLight = "earned" | "nothing-new";
+/** Two tutor doors, one screen: a visit covers everything; in her hallway both doors are named. */
+export function bothTutorScreens(first: TutorScreen | null, spelling: TutorScreen | null): TutorScreen | null {
+  const visit = [first, spelling].find((row) => row && row.stage !== "door");
+  if (visit || !spelling?.door) return visit ?? first;
+  return { ...(first ?? { stage: "door" as const }), spellingDoor: spelling.door, ...(spelling.light ? { spellingLight: spelling.light } : {}), ...(spelling.spots ? { spellingSpots: spelling.spots } : {}) };
+}
 export type RoadPlace = "stars" | "moon" | "challenge" | "prize";
 
 /** What the kiosk is showing, as reported to Sunny. The only description of the screen Elli receives. */
 export type KioskScreenReport = {
-  screen: "loading" | "unavailable" | "evaluation" | "waiting" | "board" | "activity" | "resting" | "hallway" | "tutor" | "session";
+  screen: "loading" | "unavailable" | "evaluation" | "waiting" | "board" | "activity" | "resting" | "hallway" | "tutor" | "farm" | "session";
   boardId?: string;
   boardTitle?: string;
   nodeId?: string;
@@ -41,6 +63,8 @@ export function kioskScreenReport(input: {
   hallway?: boolean;
   /** Her board shows the home door to her subject doors. */
   homeDoor?: boolean;
+  /** Her pet farm covers everything (2026-12-27). */
+  farm?: boolean;
   /** What the tutor door layer shows: its door on the hallway, or a stage covering everything under it. */
   tutor?: TutorScreen | null;
   /** False outside the homework board (the talk session screen); the kiosk reports its screen in every mode. */
@@ -52,6 +76,7 @@ export function kioskScreenReport(input: {
 
 function screenReportOf(input: Parameters<typeof kioskScreenReport>[0]): KioskScreenReport {
   if (input.finished) return { screen: "resting" };
+  if (input.farm) return { screen: "farm" };
   if (input.homeworkBoard === false) return { screen: "session" };
   if (input.tutor && input.tutor.stage !== "door") return { screen: "tutor", tutor: input.tutor };
   if (input.hallway && input.packet) return input.tutor ? { screen: "hallway", tutor: input.tutor } : { screen: "hallway" };

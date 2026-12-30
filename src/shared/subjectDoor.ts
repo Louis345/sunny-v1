@@ -17,7 +17,7 @@ export function lockedWhy(done: DoorDone): string {
 }
 
 /** What a door looks like, for every hallway and record (DONE-01): open, still being built, or locked (all played). */
-export function doorState(door: SubjectDoor): "ready" | "building" | "locked" {
+export function doorState(door: Omit<SubjectDoor, "domain"> & { domain: string }): "ready" | "building" | "locked" {
   return door.ready ? "ready" : door.done ? "locked" : "building";
 }
 
@@ -43,5 +43,5 @@ export const barFull = (sections: BarSection[]): boolean => sections.length > 0 
 export const barLog = (sections: BarSection[]): string => sections.map((s) => `${s.domain}:${s.reps}/${s.need}`).join(",") || "none";
 
 /** The tutor door beside her subject doors (TUTOR-01): it glows when a tutor visit is due and sleeps (moon) until the next
- * one (nextAt). Absent when the bonus is off for her. Its look only; the bonus routes decide what a visit holds. */
-export type TutorDoor = { state: "glowing" | "sleeping"; nextAt?: string };
+ * one (nextAt), or is closed while her next lesson is made ("making", contract 91: not glowing, and nothing to do in it). Absent when the bonus is off for her. Its look only; the bonus routes decide what a visit holds. */
+export type TutorDoor = { state: "glowing" | "sleeping" | "making"; nextAt?: string };

@@ -19,7 +19,7 @@ vi.mock("../engine/childSignals", async (importOriginal) => ({
 
 import { noteForCompanion, applyCompanionCoreToolUses, type CompanionPlace } from "./companionCoreTools";
 import { readLivingProfile, livingProfileLines } from "./livingProfileFacts";
-import { listChildProductIssues } from "../engine/productIssues";
+import { companionReportsSince, listChildProductIssues, recordProductIssue } from "../engine/productIssues";
 import { readCompanionCareMemoryForPrompt } from "./companionInteractionMemory";
 import { sideTalkLine } from "./companionSideTalk";
 import { sideTalkKey } from "./companionChildFacts";
@@ -87,6 +87,19 @@ describe("note: one write tool, each kind to the store its readers use", () => {
     expect(issue).toMatchObject({ issueType: "bug_report", severity: "high", childUtterance: "this gate is broken", evidenceText: "The gate clue did not match the picture.",
       source: "child_utterance", sessionId: "s-1", activityId: "word-radar", nodeId: "n1", turnState: "LISTENING", activityState: { game: "word-radar" }, heardBy: "room_mic" });
     expect(signals.recordChildSignal).not.toHaveBeenCalled();
+  });
+
+  // 2026-12-28: a report from a tutor lesson said only "unknown_activity", and the nightly note never listed one.
+  it("sunny_problem in a tutor lesson keeps what was on her screen, and reaches the nightly note", () => {
+    noteForCompanion(place({ screen: "tutor", activityOnScreen: false, activityId: undefined, nodeId: undefined, itemId: undefined, activityState: null,
+      screenReport: { screen: "tutor", tutor: { stage: "lesson", question: "7 x 6" } } }), { kind: "sunny_problem", text: "The picture does not match.", herWords: "the picture is wrong" });
+    noteForCompanion(place(), { kind: "sunny_problem", text: "The gate stayed shut." }); // noticed by her companion, not said
+    recordProductIssue({ childId: "lab-juno", activityId: "session_look", issueType: "bug_report", severity: "medium", childUtterance: "x", evidenceText: "x", confidence: 0.5, source: "observed_behavior" }, { rootDir: root });
+    const filed = companionReportsSince("lab-juno", "2000-01-01", { rootDir: root });
+    expect(filed.map(row => row.activityId)).toEqual(["tutor_lesson", "word-radar"]); // the nightly look lists its own finds itself
+    expect(filed[0]).toMatchObject({ childUtterance: "the picture is wrong", activityState: { tutor: { stage: "lesson", question: "7 x 6" } } });
+    expect(companionReportsSince("lab-juno", "2999-01-01", { rootDir: root })).toEqual([]);
+    expect(fs.readFileSync(path.join(process.cwd(), "src/scripts/noticedReport.ts"), "utf8")).toMatch(/companionReportsSince\(childId, since\)/);
   });
 
   it("sunny_problem with no activity on screen is not filed under the last game", () => {

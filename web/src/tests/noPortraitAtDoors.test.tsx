@@ -45,7 +45,7 @@ describe("DOOR-01: no companion portrait at the subject doors", { timeout: 10_00
 
   it("(b) the board and activities keep the same portrait rule", () => {
     expect(layerJsx).toContain('mode={companionPortraitMode ? "portrait" : "full"}');
-    expect(layerJsx).toContain("toggledOff={homeworkSessionFinished || orbCompanionInScene}");
+    expect(layerJsx).toContain("toggledOff={homeworkSessionFinished || orbCompanionInScene || petFarmOpen}");
     expect(app).toMatch(/const companionPortraitMode =\s*preparationScreenActive \|\|\s*boardMapCompanionCompact \|\|\s*karaokeReadingActive \|\|\s*diagFlowGameOpen != null \|\|\s*plannerBoardLaunch != null \|\|/);
   });
 

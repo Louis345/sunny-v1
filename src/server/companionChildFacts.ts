@@ -15,18 +15,21 @@ export type CompanionChildFacts = {
   age?: number;
   grade?: number;
   favorites: string[];
+  /** What works and what does not work for her, as her chart says it (12/19: she said her companion talks too much; only the Planner was told). */
+  works: string[];
+  doesNotWork: string[];
 };
 
 const MAX_FAVORITE_LINES = 10;
 
-function favoriteThingsFromSoul(aboutHer: string | null): string[] {
-  if (!aboutHer) return [];
-  const section = aboutHer.split(/^(?=## )/m).find((part) => /^## favorite things/i.test(part.trim()));
+/** One section of her chart's about-her text, as plain lines. */
+function aboutHerSection(aboutHer: string | null, title: RegExp): string[] {
+  const section = aboutHer?.split(/^(?=## )/m).find((part) => title.test(part.trim()));
   if (!section) return [];
   return section
     .split("\n")
     .slice(1)
-    .map((line) => line.replace(/^\s*[-*]\s*/, "").trim())
+    .map((line) => line.replace(/^\s*[-*]\s*/, "").replace(/\*\*/g, "").trim())
     .filter((line) => line && !/^-+$/.test(line))
     .map((line) => line.slice(0, 160));
 }
@@ -37,13 +40,18 @@ export function readCompanionChildFacts(
 ): CompanionChildFacts | null {
   try {
     const chart = opts.chart ?? getChildChart(childId, { rootDir: opts.rootDir });
-    const favorites = [...chart.childVoice.favorites, ...favoriteThingsFromSoul(chart.childVoice.aboutHer)];
+    const aboutHer = chart.childVoice.aboutHer;
+    const favorites = [...chart.childVoice.favorites, ...aboutHerSection(aboutHer, /^## favorite things/i)];
+    const works = aboutHerSection(aboutHer, /^## what works/i), doesNotWork = aboutHerSection(aboutHer, /^## what doesn.?t work/i);
+    console.log(` 🎮 [companion-memory] [child_facts] [included] child=${childId} works=${works.length} does_not_work=${doesNotWork.length}`);
     return {
       name: chart.identity.displayName,
       sayName: chart.identity.ttsName,
       ...(typeof chart.demographics?.age === "number" && { age: chart.demographics.age }),
       ...(typeof chart.demographics?.grade === "number" && { grade: chart.demographics.grade }),
       favorites: [...new Set(favorites)].slice(0, MAX_FAVORITE_LINES),
+      works,
+      doesNotWork,
     };
   } catch (err: unknown) {
     // A call still happens without facts; the log says the companion is talking to someone it cannot name.
@@ -61,6 +69,8 @@ export function formatCompanionChildFacts(facts: CompanionChildFacts | null): st
     `Name: ${facts.name} (say it ${facts.sayName}).`,
     [facts.age != null && `age ${facts.age}`, facts.grade != null && `grade ${facts.grade}`].filter(Boolean).join(", ") || null,
     facts.favorites.length ? `Things she loves: ${facts.favorites.join("; ")}.` : null,
+    facts.works.length ? `What works for her: ${facts.works.join("; ")}.` : null,
+    facts.doesNotWork.length ? `What does not work for her: ${facts.doesNotWork.join("; ")}.` : null,
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");

@@ -186,6 +186,39 @@ describe("useSession companion audio gate", () => {
     expect(playbackSources).toHaveLength(1);
   });
 
+  // 2026-12-27: one mute. A spoken mute and her companion's own mute press the same button; only a tap takes it off.
+  it("a mute asked for by voice is the button's mute: heard twice it stays on, and a tap undoes it", async () => {
+    vi.useFakeTimers();
+    const {result}=renderHook(()=>useSession());
+    await act(async()=>{result.current.startSession("creator");await Promise.resolve();});
+    const ws=wsInstances[0]!;
+    await act(async()=>{await vi.advanceTimersByTimeAsync(101);});
+    const told=()=>ws.send.mock.calls.map(([m])=>JSON.parse(m)).filter(m=>m.event==="companion_speech_mute");
+    act(()=>deliverJson(ws,{type:"companion_mute",by:"code_word"}));
+    expect(result.current.companionSpeechMuted).toBe(true);
+    expect(told()).toEqual([expect.objectContaining({muted:true,reason:"code_word"})]);
+    act(()=>deliverJson(ws,{type:"companion_mute",by:"companion"}));
+    expect(result.current.companionSpeechMuted).toBe(true);
+    act(()=>result.current.toggleCompanionSpeechMute());
+    expect(result.current.companionSpeechMuted).toBe(false);
+    expect(told().at(-1)).toMatchObject({muted:false,reason:"mute_button"});
+  });
+
+  it("after a reconnect the server is told she is still muted, because a new server session starts unmuted", async () => {
+    vi.useFakeTimers();
+    const {result}=renderHook(()=>useSession());
+    await act(async()=>{result.current.startSession("creator");await Promise.resolve();});
+    const ws=wsInstances[0]!;
+    await act(async()=>{await vi.advanceTimersByTimeAsync(101);});
+    act(()=>deliverJson(ws,{type:"session_started",sessionId:"s1",child:"demo"}));
+    const told=()=>ws.send.mock.calls.map(([m])=>JSON.parse(m)).filter(m=>m.event==="companion_speech_mute");
+    expect(told()).toHaveLength(0);
+    act(()=>deliverJson(ws,{type:"companion_mute",by:"code_word"}));
+    act(()=>deliverJson(ws,{type:"session_started",sessionId:"s2",child:"demo"}));
+    expect(told()).toHaveLength(2);
+    expect(told().at(-1)).toMatchObject({muted:true,reason:"session_resumed"});
+  });
+
   it("acknowledges the word after a trailing PCM chunk instead of leaving replay blocked", async () => {
     // Live run: synthesized words repeatedly timed out awaiting playback proof.
     // Earlier tests never delivered PCM after the stream-done marker.

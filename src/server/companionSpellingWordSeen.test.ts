@@ -53,3 +53,21 @@ it("uses the game's opened word when the screen report names an item that is not
   expect(context).not.toMatch(/cannot see which problem/);
   expect(context).toContain('"suddenly"');
 });
+
+// 2026-12-19: a built game shows its hint by the word itself, not the item id, and the hint became "the last opened
+// item". So right after a hint, when the child was stuck and asked for help, the companion was told she could not see
+// the problem. A review of the kiosk log caught it, not a human; the lab missed it because no test asked for help after a hint.
+it("still knows the word, and the child's tries on it, after the game showed a hint", async () => {
+  const { noteItemOpened, noteItemAnswer, noteItemHint } = await import("./itemAttemptFacts");
+  const { buildActivityCompanionContext, resolveCompanionHelpTarget } = await import("./urgentLearningSupport");
+  const t0 = Date.parse("2026-12-19T21:16:00Z");
+  noteItemOpened("lab-hint", "kiko", "w-sud", t0);
+  noteItemAnswer("lab-hint", "kiko", "w-sud", "suddnly", cycle as never, t0 + 10_000);
+  noteItemHint("lab-hint", "kiko", "Suddenly", t0 + 11_000);
+  const snapshot = { childId: "lab-hint", sessionId: "s", nodeId: "kiko", game: "generated-game", targetIsSpeakable: true, answerVisibility: "hidden", allowedActivities: [], updatedAt: "2026-12-19T21:17:00.000Z" } as never;
+  const context = buildActivityCompanionContext({ childId: "lab-hint", companionId: "Elli", presence: "summoned", snapshot });
+  expect(context).not.toMatch(/cannot see which problem/);
+  expect(context).toMatch(/suddnly \(not right\)/);
+  // Help given now is saved on that word, as help on any other open word is.
+  expect(resolveCompanionHelpTarget({ childId: "lab-hint", presence: "summoned", source: "user", snapshot }).openItemId).toBe("w-sud");
+});

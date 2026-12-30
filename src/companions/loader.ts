@@ -175,6 +175,7 @@ function readUnderSrcIfPresent(relativePath: string): string {
 /**
  * Her one persona, the same on every surface (board, activity, video call, showroom): the shared base, her identity
  * sheet when she has one, and her personality. What is on her screen and which tools she has belong to the surface.
+ * Her life items are left out: carried every turn, the same few were read out as news at every hello (2026-12-28).
  */
 export function companionPersonaMarkdown(companionId: string): string {
   const id = companionId.trim().toLowerCase();
@@ -182,6 +183,16 @@ export function companionPersonaMarkdown(companionId: string): string {
   return [
     readCompanionBaseMarkdown(),
     readUnderSrcIfPresent(`companions/${id}.md`),
-    readUnderSrcIfPresent(`prompts/companions/${id}/personality.md`),
+    readUnderSrcIfPresent(`prompts/companions/${id}/personality.md`).replace(HER_LIFE, "").trim(),
   ].filter(Boolean).join("\n\n");
+}
+
+/** The parts of her page about her own days: the life section, and the example line, which is one of its items. */
+const HER_LIFE = /^## Her life\n[\s\S]*?(?=^## |^In her voice)|^In her voice.*$\n?/gm;
+
+/** Her own projects, pets and running jokes, for when the child asks about her (lookUp your_life). */
+export function companionLifeMarkdown(companionId: string): string {
+  const id = companionId.trim().toLowerCase();
+  if (!/^[a-z0-9_-]+$/.test(id)) return "";
+  return (readUnderSrcIfPresent(`prompts/companions/${id}/personality.md`).match(HER_LIFE) ?? []).map((part) => part.trim()).join("\n\n");
 }

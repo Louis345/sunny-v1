@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BLIND_CHECKPOINTS, generateBlindCheck } from "./blindCheck";
-import { bonusPhase, PRIZE_ID, type BonusState, type CheckRecord } from "./bonusPhase";
+import { bonusPhase, PRIZES, type BonusState, type CheckRecord } from "./bonusPhase";
 import { gameAudit, gameSkillOf } from "./gameAudit";
 import { openSet, practiceOpen } from "./practiceLoop";
 import { retentionDue, startRetention, upgradeBonusState } from "./retention";
@@ -19,7 +19,7 @@ const check = (skill: CheckRecord["skill"], checkpoint: CheckRecord["checkpoint"
 const won = (extra: Partial<BonusState> = {}): BonusState => ({
   childId: "child-b", skills: null, cycle: null, plan: null, bonuses: [], run: 2,
   checks: [check("elapsed-time", "day0", 2), check("elapsed-time", "mastery-1", 10, PASS.toISOString())],
-  prizes: { [PRIZE_ID]: { grantedAt: PASS.toISOString(), ceremonyAt: PASS.toISOString() } },
+  prizes: Object.fromEntries(PRIZES.map((id) => [id, { grantedAt: PASS.toISOString(), ceremonyAt: PASS.toISOString() }])),
   retention: [startRetention({ runId: "r1", skill: "elapsed-time", passedAt: PASS.toISOString() })],
   loops: [{ runId: "r1", skill: "elapsed-time", loop: 1, why: "w", startedAt: at(-5).toISOString(), endedAt: PASS.toISOString(), outcome: "passed", test: { checkpoint: "mastery-1", right: 10, total: 10, nearRight: 6, nearTotal: 6, farRight: 4, farTotal: 4 }, bets: [], items: [] }] as unknown as BonusState["loops"],
   ...extra,
@@ -56,15 +56,15 @@ describe("old saved work loads safely", () => {
 });
 
 describe("a review respects everything else going on", () => {
-  const reviewing = () => openSet(won(), at(3)).state;
+  const reviewing = () => openSet(won(), at(4)).state;
   it("a half-done review does not open past urgent homework help or a half-done check", () => {
-    expect(practiceOpen(reviewing(), at(3))).toBe(true);
-    expect(practiceOpen({ ...reviewing(), focus: { homeworkId: "h" } } as unknown as BonusState, at(3))).toBe(false);
-    expect(practiceOpen({ ...reviewing(), partial: { skill: "elapsed-time", checkpoint: "retain30", answers: [] } }, at(3))).toBe(false);
+    expect(practiceOpen(reviewing(), at(4))).toBe(true);
+    expect(practiceOpen({ ...reviewing(), focus: { homeworkId: "h" } } as unknown as BonusState, at(4))).toBe(false);
+    expect(practiceOpen({ ...reviewing(), partial: { skill: "elapsed-time", checkpoint: "retain30", answers: [] } }, at(4))).toBe(false);
   });
   it("a half-done review on a skill that is now mastered does not open", () => {
     const state = reviewing();
-    expect(practiceOpen({ ...state, retention: state.retention!.map((r) => ({ ...r, status: "mastered" as const })) }, at(3))).toBe(false);
+    expect(practiceOpen({ ...state, retention: state.retention!.map((r) => ({ ...r, status: "mastered" as const })) }, at(4))).toBe(false);
   });
   it("a missed day-30 check with the prize won still gets its new day-30 and day-60 checks (contract 80 needs day-60 evidence)", () => {
     const missed = won({ retention: [{ ...won().retention![0]!, round: 2, from: at(30).toISOString() }], checks: [...won().checks, check("elapsed-time", "retain30", 2, at(30).toISOString())] });

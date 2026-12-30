@@ -1,10 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { CompanionRegistry } from "../prompts/companions/registry";
-import { tryLoadIntroOnlyShowroomCompanion } from "../server/introOnlyShowroomCompanion";
 
 describe("CompanionRegistry", () => {
   it("discovers all prompt companions (elli, matilda, hikari, showroom chars)", () => {
-    expect(CompanionRegistry.getAll().length).toBe(8);
+    expect(CompanionRegistry.getAll().length).toBe(9);
   });
 
   it("getById returns elli", () => {
@@ -35,18 +34,13 @@ describe("CompanionRegistry", () => {
     );
   });
 
-  it("tryLoadIntroOnlyShowroomCompanion returns voice meta for kefla", () => {
-    const row = tryLoadIntroOnlyShowroomCompanion("kefla");
-    expect(row).not.toBeNull();
-    expect(row!.id).toBe("kefla");
-    expect(row!.name).toBe("Kefla");
-    expect(row!.voiceId.length).toBeGreaterThan(5);
-    expect(row!.voiceModelId).toBeTruthy();
-  });
-
-  it("tryLoadIntroOnlyShowroomCompanion returns null for registry companions", () => {
-    expect(tryLoadIntroOnlyShowroomCompanion("elli")).toBeNull();
-    expect(tryLoadIntroOnlyShowroomCompanion("matilda")).toBeNull();
+  it("findCallable has her, with a voice and a body", () => {
+    expect(CompanionRegistry.findCallable("kefla")).toMatchObject({
+      id: "kefla",
+      voiceId: expect.stringMatching(/.{6}/),
+      voiceModelId: expect.any(String),
+      vrmPath: expect.stringMatching(/\.vrm$/),
+    });
   });
 
   it("getById throws on unknown id", () => {

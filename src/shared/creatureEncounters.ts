@@ -171,6 +171,8 @@ function goalFor(species: CapturedMonsterConfig, history: CreatureEncounterHisto
   switch (source.kind) {
     case "starter":
       return "Your first friend";
+    case "shop":
+      return "In the pet shop on your farm";
     case "milestone":
       return `Guaranteed after ${source.boards} boards: ${Math.min(history.boardsCompleted, source.boards)} of ${source.boards} boards`;
     case "weekly_drop": {
