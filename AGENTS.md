@@ -1,7 +1,6 @@
 **Freedom first (owner, 2026-12-13):** I'm paying for the AI's judgment, not a pipeline. Never steer Sunny's AI with if-else logic, keyword checks, caps or orders in prompts to force an outcome; that is the easy path, and it is wrong here. Give the AI the facts, every tool, and an open door ("feel free to use the companion in any game if it's warranted; be creative, be thoughtful"), then let it decide, and measure whether it worked. Code owns only safety, truth and the honest record. When a fix feels like "tell the AI to do X", the fix is a missing fact or tool instead.
 
 Organic first: Sunny is an adaptive learning system, so code must route truth, evidence, and safety while Elli handles human conversation from live context instead of canned scripted responses.
-Every human-caught child-session bug must become a lab invariant: explain why the human caught it, why logs did or did not catch it, and why the AI lab missed it.
 Every child-facing full-screen screen has a visible way out: a picture button (no words needed) that leaves the screen without losing what she already did. Each such screen has a test that fails if it renders without that button (first instance: the bonus check and lesson, where a child got stuck with no exit while the logs showed nothing wrong).
 XState owns every voice and turn-taking state. One voice at a time: the game's narrator reads only on-screen text and test words, the companion is the only one who converses, and when the child speaks both stop (`src/server/voiceFloor.ts`, `web/src/utils/voiceFloor.ts`).
 
@@ -19,6 +18,19 @@ Required learning authority: read [`LEARNING_FEEDBACK_LOOP.md`](./LEARNING_FEEDB
 - **The children are real:** nothing reaches them untested, and nothing merges until the owner has tested it with them.
 
 When a change fights this vision, stop and ask. Tests catch drift after the fact; this page is what keeps an agent from drifting in the first place.
+
+# When a human notices a problem: why did the AI need them?
+
+Ask this before any fix (owner, 2026-12-30; StrongDM's software factory asks "Why am I doing this?"). The goal is that Sunny notices, explains, fixes and proves on its own.
+
+1. **Find the cause.** Prove it with evidence; do not guess (rule 5).
+2. **Name each place a human was needed:** to notice, to explain, to fix, to confirm. Say why the logs and the lab missed it.
+3. **Replace the human there** with the missing fact, tool or check, never with an if-statement for this one case.
+4. **Fix it at the root,** so every child, companion and door inherits it.
+5. **Prove it.** Bring the problem back on purpose: a test fails if it returns, and the AI catches it with no human help.
+6. **Write down what still needs a human, and why.** That is the next thing to remove.
+
+A human still decides what cannot be undone, what costs money, and what the children are taught.
 
 # Sunny: six rules for AI agents
 
@@ -63,7 +75,6 @@ The canvas, the runtime and Elli carry out the order faithfully. They never veto
 ## 6. Every rule is a test [Laws 1, 2, 7]
 
 - Red, then green: write the test, watch it fail, then implement. Never skip, weaken or delete a test to get green.
-- Every human-caught bug becomes a lab invariant that fails if it returns, with a note on why the human caught it, why the logs did or did not, and why the lab missed it.
 - Recursion, listeners and polling have a proven exit, a guard, and a test that checks it.
 - Before handover, `npm run build` and the relevant tests pass, and before any child session the $0 next-board robot (`src/scripts/spellingNextBoardAcceptance.test.ts`) passes. Say plainly what was and was not verified, including what only a real session on Saori can prove.
 
