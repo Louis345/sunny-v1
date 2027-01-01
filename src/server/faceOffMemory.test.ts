@@ -34,6 +34,13 @@ describe("a show is kept", () => {
     expect(readCompanionInteractionEvents("tester", null, { rootDir })).toHaveLength(2);
   });
 
+  // 2027-01-01: companions asked "what is it?" and nothing could hear her. What she tells them is hers, and is kept as hers.
+  it("what she tells them after a question is kept as her own words", () => {
+    const rootDir = chart();
+    keepFaceOffLine({ childId: "tester", offerId: row.offerId, companionId: "elli", moment: "told", question: "What color is my kite?", told: "It is green", text: "Green! I will remember." }, { rootDir });
+    expect(readCompanionInteractionEvents("tester", "elli", { rootDir })[0]).toMatchObject({ questionText: "It is green", companionText: "Green! I will remember.", eventType: "companion_talk_completed" });
+  });
+
   it("the rounds are kept on the face-off row, cleaned and bounded", () => {
     chart();
     expect(recordFaceOffRow("tester", { ...row, rounds, seconds: 300 })).toBe("written");

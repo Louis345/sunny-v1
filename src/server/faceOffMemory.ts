@@ -9,10 +9,10 @@ import { recordCompanionInteractionEvent } from "./companionInteractionMemory";
 export const FACE_OFF_SOURCE = "face_off";
 export const faceOffSession = (offerId: string) => `face-off:${offerId}`;
 
-/** One line a companion said to her, kept as a turn. Her own question is the only thing filed as her words. Never throws: a line she already heard is not lost because it could not be saved. */
-export function keepFaceOffLine(line: { childId: string; companionId: string; offerId: string; moment: string; text: string; question?: string }, opts: { rootDir?: string } = {}): boolean {
+/** One line a companion said to her, kept as a turn. Her own question, and what she told them after it, are the only things filed as her words. Never throws: a line she already heard is not lost because it could not be saved. */
+export function keepFaceOffLine(line: { childId: string; companionId: string; offerId: string; moment: string; text: string; question?: string; told?: string }, opts: { rootDir?: string } = {}): boolean {
   try {
-    const question = line.moment === "answer" ? line.question?.trim() ?? "" : "";
+    const question = (line.moment === "answer" ? line.question : line.moment === "told" ? line.told : "")?.trim() ?? "";
     return recordCompanionInteractionEvent({ childId: line.childId, companionId: line.companionId, surface: "showroom", callSource: FACE_OFF_SOURCE, relationshipState: "selected",
       eventType: question ? "companion_talk_completed" : "companion_activity_completed", questionText: question, companionText: line.text, commandCount: 0, visionUsed: false, sessionId: faceOffSession(line.offerId),
       ...(!question && { activityContext: { activityId: FACE_OFF_SOURCE, eventType: line.moment } }) }, opts).persisted;
@@ -43,7 +43,7 @@ export function faceOffRounds(raw: unknown): FaceOffRound[] {
 }
 
 const STEPS = new Set(["started", "picked", "round", "left", "failed", "crowned"]);
-const STEP_FIELDS = ["id", "round", "current", "challenger", "winner", "held", "star", "decidedBy", "chosenBy", "seconds", "fps", "asked", "cheers", "referee", "stars", "why"];
+const STEP_FIELDS = ["id", "round", "stage", "current", "challenger", "winner", "held", "star", "decidedBy", "chosenBy", "seconds", "fps", "asked", "told", "cheers", "referee", "stars", "why"];
 /** One step of a show for the kiosk's log: known fields only, one line, and never what she said. */
 export function faceOffStepLine(body: Record<string, unknown>): string | null {
   if (!STEPS.has(String(body.step))) return null;

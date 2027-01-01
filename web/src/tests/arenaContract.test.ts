@@ -129,8 +129,14 @@ describe("every round, then her questions, until five stars", () => {
   });
 
   it("the saved result names the companions, not the sides", () => {
-    expect(verdictBody({ offerId: "o", currentId: "elli", challengerId: "hikari" }, { winner: "R", stars: { L: 1, R: 5 }, seconds: 300, rounds: [{ id: "swim-race", chosenBy: "her", held: true, star: "R", decidedBy: "race", seconds: 20 }, { id: "teach-me", chosenBy: "the Planner", held: false, seconds: 3 }] }))
-      .toEqual({ offerId: "o", challengerId: "hikari", winnerId: "hikari", stars: { current: 1, challenger: 5 }, seconds: 300, rounds: [{ id: "swim-race", chosenBy: "her", held: true, star: "challenger", decidedBy: "race", seconds: 20 }, { id: "teach-me", chosenBy: "the Planner", held: false, seconds: 3 }] });
+    expect(verdictBody({ offerId: "o", currentId: "elli", challengerId: "hikari" }, { stage: "sunny-garden", winner: "R", stars: { L: 1, R: 5 }, seconds: 300, rounds: [{ id: "swim-race", chosenBy: "her", held: true, star: "R", decidedBy: "race", seconds: 20 }, { id: "teach-me", chosenBy: "the Planner", held: false, seconds: 3 }] }))
+      .toEqual({ stage: "sunny-garden", offerId: "o", challengerId: "hikari", winnerId: "hikari", stars: { current: 1, challenger: 5 }, seconds: 300, rounds: [{ id: "swim-race", chosenBy: "her", held: true, star: "challenger", decidedBy: "race", seconds: 20 }, { id: "teach-me", chosenBy: "the Planner", held: false, seconds: 3 }] });
+  });
+
+  it("the stage knows when she is judging her own question, so she can tell them the answer", async () => {
+    const run = stage("LRLRLL"); await playShow(show, events, run.hooks);
+    expect(run.judge.mock.calls[0]).toEqual([undefined]);
+    expect(run.judge.mock.calls.at(-1)).toEqual(["a question"]);
   });
 
   it("never asks forever, even when no answer brings a star", async () => {

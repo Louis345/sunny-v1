@@ -1,4 +1,4 @@
-import { assignCompanion, grantFaceOffRow, readFaceOffGrants, readFaceOffs, recordFaceOffRow, type FaceOffRound } from "../chart/companionAssignment";
+import { assignCompanion, FIRST_STAGE, grantFaceOffRow, readFaceOffGrants, readFaceOffs, recordFaceOffRow, type FaceOffRound } from "../chart/companionAssignment";
 import { familyDay } from "../utils/familyCalendar";
 import { getChildChart } from "../profiles/childChart";
 import { CompanionRegistry } from "../prompts/companions/registry";
@@ -17,6 +17,8 @@ export type FaceOffOffer = {
   available: boolean; reason?: "no_bar" | "bar_not_full" | "already_held" | "no_challenger";
   /** The bar she filled: the same id for as long as her tests are the same, so one bar earns one face-off. */
   offerId: string | null; current: FaceOffContestant; challengers: FaceOffContestant[];
+  /** The stages of her battles so far, oldest first. */
+  stagesSeen: string[];
 };
 export type FaceOffResult =
   | { ok: true; changed: boolean; companionId: string }
@@ -38,7 +40,7 @@ function contestants(wearing: (id: string) => CompanionWearing | null): FaceOffC
 export function faceOffOffer(childId: string, opts: Options = {}): FaceOffOffer {
   const chart = getChildChart(childId, opts.rootDir ? { rootDir: opts.rootDir } : undefined);
   const doors = opts.doors ?? subjectDoorsFromChart(chart), sections = barSections(doors), barId = barOfferId(doors);
-  const held = new Set(readFaceOffs(chart.childId).map((row) => row.offerId));
+  const past = readFaceOffs(chart.childId), held = new Set(past.map((row) => row.offerId));
   // Her own filled bar comes first. Otherwise one the owner opened for her early, if it has not been held yet.
   const earned = Boolean(barId) && barFull(sections) && !held.has(barId!);
   const granted = earned ? undefined : readFaceOffGrants(chart.childId).map((row) => row.offerId).filter((id) => !held.has(id)).at(-1);
@@ -50,7 +52,7 @@ export function faceOffOffer(childId: string, opts: Options = {}): FaceOffOffer 
     : granted || earned ? undefined
       : !sections.length || !barId ? "no_bar" as const
         : !barFull(sections) ? "bar_not_full" as const : "already_held" as const;
-  return { available: !reason, ...(reason && { reason }), offerId, current, challengers };
+  return { available: !reason, ...(reason && { reason }), offerId, current, challengers, stagesSeen: past.map((row) => row.stage ?? FIRST_STAGE) };
 }
 
 /**
@@ -67,7 +69,7 @@ export function grantFaceOff(childId: string, opts: { nowIso?: string } = {}): {
  * Her verdict. The face-off is recorded once per offer; her companion changes only when the challenger won. A repeated
  * confirm for the same offer gives the first answer again and writes nothing new.
  */
-export function recordFaceOff(childId: string, input: { offerId: string; challengerId: string; winnerId: string; stars: { current: number; challenger: number }; rounds?: FaceOffRound[]; seconds?: number }, opts: Options = {}): FaceOffResult {
+export function recordFaceOff(childId: string, input: { offerId: string; challengerId: string; winnerId: string; stars: { current: number; challenger: number }; rounds?: FaceOffRound[]; seconds?: number; stage?: string }, opts: Options = {}): FaceOffResult {
   const chart = getChildChart(childId, opts.rootDir ? { rootDir: opts.rootDir } : undefined);
   const held = readFaceOffs(chart.childId).find((row) => row.offerId === input.offerId);
   if (held) {
@@ -83,7 +85,7 @@ export function recordFaceOff(childId: string, input: { offerId: string; challen
   if (winnerId !== offer.current.id && winnerId !== challengerId) return { ok: false, reason: "winner_not_in_face_off" };
   const at = opts.nowIso ?? new Date().toISOString(), clamp = (stars: number) => Math.max(0, Math.min(9, Math.floor(Number(stars) || 0)));
   const outcome = recordFaceOffRow(chart.childId, { offerId: input.offerId, currentId: offer.current.id, challengerId, winnerId, starsCurrent: clamp(input.stars.current), starsChallenger: clamp(input.stars.challenger), at,
-    ...(input.rounds?.length && { rounds: input.rounds }), ...(input.seconds && { seconds: Math.max(0, Math.min(7200, Math.round(input.seconds))) }) });
+    ...(/^[a-z0-9-]{3,40}$/.test(input.stage ?? "") && { stage: input.stage }), ...(input.rounds?.length && { rounds: input.rounds }), ...(input.seconds && { seconds: Math.max(0, Math.min(7200, Math.round(input.seconds))) }) });
   if (outcome === "blocked" || outcome === "failed") return { ok: false, reason: "no_chart" };
   const changed = winnerId !== offer.current.id;
   if (changed && assignCompanion(chart.childId, { companionId: winnerId, fromCompanionId: offer.current.id, via: "door_swap", at }) === "failed") return { ok: false, reason: "no_chart" };
