@@ -13,7 +13,9 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { celebrate, loadDressedBody, play, type Body } from "./bodies";
 import { createArenaFloor } from "./arenaFloor";
 import { askHer } from "./herQuestion";
-import { playShow, type ArenaApi, type ArenaEvent, type ArenaShow, type ArenaSkin, type Contestant, type RoundMoment, type RoundRecord, type ShowResult, type SideId } from "./contract";
+import { judgeAndHear, sayInTurn } from "./turns";
+import { playShow, type ArenaApi, type ArenaEvent, type ArenaShow, type Contestant, type RoundMoment, type RoundRecord, type ShowResult, type SideId } from "./contract";
+import { buildProps, nextStage, type ArenaStage } from "./stages";
 import { livePoolSound } from "./poolSound";
 import { openSwimRace, type SwimRace } from "./swimPool";
 import { refereeFor } from "./swimRules";
@@ -22,7 +24,7 @@ import { faceOffLine, playLine, type Line } from "./voices";
 const found = <T extends { id: string }>(modules: Record<string, unknown>) => new Map(Object.values(modules).map((value) => [(value as T).id, value as T]));
 export const EVENTS = found<ArenaEvent>(import.meta.glob("./events/*.json", { eager: true, import: "default" }));
 export const SHOWS = found<ArenaShow>(import.meta.glob("./shows/*.json", { eager: true, import: "default" }));
-export const SKINS = found<ArenaSkin>(import.meta.glob("./skins/*.json", { eager: true, import: "default" }));
+export const SKINS = found<ArenaStage>(import.meta.glob("./skins/*.json", { eager: true, import: "default" }));
 const log = (action: string, result: string) => console.log(` 🎮 [arena] [${action}] ${result}`);
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const easeOutBack = (x: number) => 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2);
@@ -61,6 +63,7 @@ const HUD = `
 .ar-ask.on{display:flex}.ar-ask input{display:none;width:44vmin;font-size:2.4vmin;padding:1.2vmin 1.6vmin;border-radius:2vmin;border:0}
 .ar-ask.typed input{display:block}.ar-ask .ar-done{background:#3fb24f;color:#fff}
 .ar-ask button{width:13vmin;height:13vmin;border-radius:50%;border:.7vmin solid #fff;background:#ffd23f;font-size:6.5vmin;cursor:pointer;box-shadow:0 1vmin 3vmin rgba(0,0,0,.45)}
+.ar-ask.telling .ar-done{display:none}
 .ar-ask.hearing button{background:#ff7aa8;animation:ar-bob .7s ease-in-out infinite}
 .ar-home{position:absolute;left:2vmin;top:2vmin;width:9vmin;height:9vmin;border-radius:50%;border:.5vmin solid #fff;background:rgba(10,6,24,.6);font-size:4.6vmin;cursor:pointer}
 .ar-cards{position:absolute;left:50%;top:42vh;transform:translateX(-50%);display:none;gap:3vmin}
@@ -80,7 +83,9 @@ const HUD = `
 </div>`;
 
 export type ArenaOptions = {
-  childId: string; left: Contestant; right: Contestant; showId: string; skinId: string;
+  childId: string; left: Contestant; right: Contestant; showId: string;
+  /** The stages of her battles so far, oldest first: the next one is another. */
+  stagesSeen: readonly string[];
   /** Every companion there is: the referee is drawn from those not competing. */
   everyone: Array<{ id: string; body: string }>;
   /** Words on screen for a grown-up watching (what was said, the round's name). Her own screen has none. */
@@ -97,7 +102,7 @@ export type ArenaOptions = {
 };
 
 export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Promise<ShowResult> {
-  const show = SHOWS.get(options.showId), skin = SKINS.get(options.skinId) ?? [...SKINS.values()][0];
+  const show = SHOWS.get(options.showId), skin = nextStage([...SKINS.values()], options.stagesSeen);
   if (!show) throw new Error(`unknown show ${options.showId}`);
   host.innerHTML = HUD;
   const root = host.querySelector<HTMLElement>(".ar")!, view = root.querySelector<HTMLElement>(".ar-view")!;
@@ -123,6 +128,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   const ringMat = new THREE.MeshBasicMaterial({ color: skin.ring });
   const ring = new THREE.Mesh(new THREE.TorusGeometry(4.3, 0.06, 12, 96), ringMat); ring.rotation.x = Math.PI / 2; ring.position.y = 0.2; scene.add(ring);
 
+  const set = buildProps(skin.props); scene.add(set.group);
   const spots: Record<SideId, THREE.Vector3> = { L: new THREE.Vector3(-1.7, 0.18, 0.6), R: new THREE.Vector3(1.7, 0.18, 0.6) };
   const cones: THREE.Mesh<THREE.ConeGeometry, THREE.MeshBasicMaterial>[] = [];
   (["L", "R"] as SideId[]).forEach((side) => {
@@ -200,7 +206,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   // turns to the one who is; the light is on the one who has the floor.
   const talkFloor = createArenaFloor();
   talkFloor.onChange((holder) => { actors.L.facing = holder === "R" ? 0.95 : 0.28; actors.R.facing = holder === "L" ? -0.95 : -0.28; });
-  let disposed = false, last = performance.now(), lastFrameAt = performance.now(), nod = 0, frames = 0, askedHow: string | undefined, pool: SwimRace | null = null, raceNote: { cheers?: string; referee?: string } = {};
+  let disposed = false, last = performance.now(), lastFrameAt = performance.now(), nod = 0, frames = 0, askedHow: string | undefined, toldHow: string | undefined, spokeFirst: SideId = "L", pool: SwimRace | null = null, raceNote: { cheers?: string; referee?: string } = {};
   const rounds: RoundRecord[] = [], showFrom = performance.now(); let roundFrom = showFrom;
   const dummy = new THREE.Object3D();
   const frameStep = () => {
@@ -219,7 +225,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     crowd.instanceMatrix.needsUpdate = true;
     nod = Math.max(0, nod - dt); judges.forEach((g, i) => { g.children[1].position.y = 1.14 - Math.max(0, Math.sin((nod * 6) + i)) * 0.05 * Math.min(1, nod); });
     cones.forEach((cone, i) => { cone.material.opacity = (talkFloor.holder() === (i ? "R" : "L") ? 0.13 : 0.03) + 0.012 * Math.sin(t * 2 + i * 2); });
-    ring.scale.setScalar(1 + 0.01 * Math.sin(t * 3));
+    set.frame(t); ring.scale.setScalar(1 + 0.01 * Math.sin(t * 3));
     for (let i = bursts.length - 1; i >= 0; i--) {
       const b = bursts[i]; b.age += dt; const p = b.points.geometry.getAttribute("position") as THREE.BufferAttribute;
       b.vel.forEach((v, k) => { v.y -= dt * 3; p.setXYZ(k, p.getX(k) + v.x * dt, p.getY(k) + v.y * dt, p.getZ(k) + v.z * dt); }); p.needsUpdate = true;
@@ -239,14 +245,16 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   navigator.mediaDevices?.getUserMedia({ video: { width: 320, height: 320 } })
     .then((stream) => { const cam = el<HTMLVideoElement>(".ar-judge video"); cam.srcObject = stream; cam.style.display = "block"; })
     .catch((error: unknown) => log("judge-camera", `off (${error instanceof Error ? error.name : "blocked"}): showing the smiley`));
-  const judge = () => new Promise<SideId>((resolve) => {
-    root.classList.add("judging"); nod = 3;
-    root.querySelectorAll<HTMLButtonElement>(".ar-give").forEach((button) => { button.onclick = () => { root.classList.remove("judging"); resolve(button.dataset.side as SideId); }; });
-  });
+  const judge = (question?: string) => {
+    nod = 3;
+    // The one who answered first reacts to what she tells them; both keep it.
+    return judgeAndHear(root, question ? { listen: options.listen, told: (how) => { toldHow = how; },
+      heard: async (told) => speak(spokeFirst, await lineFor(spokeFirst, "told", { question, told })) } : undefined);
+  };
 
   // ------------------------------------------------------------ the contract: all a round can do
   const other = (side: SideId): SideId => (side === "L" ? "R" : "L");
-  const lineFor = (side: SideId, moment: string, extra: { language?: string; question?: string; stars?: { mine: number; theirs: number } } = {}) =>
+  const lineFor = (side: SideId, moment: string, extra: { language?: string; question?: string; told?: string; justSaid?: string; stars?: { mine: number; theirs: number } } = {}) =>
     faceOffLine(options.childId, { companionId: actors[side].who.id, opponentId: actors[other(side)].who.id, moment, ...extra });
   const speak = async (side: SideId, spoken: Line | null) => {
     if (!spoken) return;
@@ -257,11 +265,8 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   };
   const api: ArenaApi = {
     sayBoth: async (first, moment: RoundMoment, extra) => {
-      caption("", "…");
-      // Both think at once; the first speaks as soon as she is ready, the second when the floor is hers.
-      const one = lineFor(first, moment, extra), two = lineFor(other(first), moment, extra);
-      await speak(first, await one); await sleep(400); await speak(other(first), await two);
-      return Boolean(await one || await two);
+      caption("", "…"); spokeFirst = first;
+      return sayInTurn(first, (side, justSaid) => lineFor(side, moment, { ...extra, ...(justSaid && { justSaid }) }), speak, () => sleep(400));
     },
     act: (side, clip) => { const a = actors[side]; a.happy = 1; play(a, clip === "dance" ? a.who.dance : clip); },
     race: async () => {
@@ -286,8 +291,8 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   drawScreen("", `${options.left.name}  ⚡  ${options.right.name}`); await fireworks(6); for (const a of [actors.L, actors.R]) play(a, a.who.win); await wait(1.2);
   if (show.opening) {
     options.note("Before it starts, each one speaks for herself.");
-    const [first, second] = await Promise.all([lineFor("L", "opening"), lineFor("R", "opening")]);
-    play(actors.L, "defeated"); await wait(0.9); await speak("L", first); await speak("R", second);
+    play(actors.L, "defeated");
+    await sayInTurn("L", (side, justSaid) => lineFor(side, "opening", { ...(justSaid && { justSaid }) }), speak);
   }
   // Who chooses each round: the show (fixed), her (picture cards), chance (mystery), or the Planner (what it is about).
   const pickCard = (pool: ArenaEvent[]) => new Promise<ArenaEvent>((resolve) => {
@@ -307,15 +312,15 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   const stars = await playShow(show, EVENTS, {
     api, judge, pick: { her: pickCard, chance: drawMystery },
     begin: async (event, chosenBy) => {
-      log("event", `start id=${event.id} kind=${event.kind} chosenBy=${chosenBy}`); options.step("picked", { round: event.id, chosenBy });
-      frames = 0; roundFrom = performance.now(); askedHow = undefined; raceNote = {};
+      log("event", `start id=${event.id} kind=${event.kind} chosenBy=${chosenBy}`); options.step("picked", { stage: skin.id, round: event.id, chosenBy });
+      frames = 0; roundFrom = performance.now(); askedHow = toldHow = undefined; raceNote = {};
       options.note(`${event.name}, chosen by ${chosenBy}. (${event.serves})`);
       drawScreen(event.id === show.finale ? `${event.icon}❓` : event.icon, event.name); await wait(1.2);
     },
     ended: (round) => {
       rounds.push(round); caption("", "");
       if (!round.held) log("event", `skipped id=${round.id} reason=could_not_be_held`);
-      options.step("round", { id: round.id, chosenBy: round.chosenBy, held: round.held, star: round.star && actors[round.star].who.id, decidedBy: round.decidedBy, seconds: round.seconds, fps: frames / Math.max(1, (performance.now() - roundFrom) / 1000), asked: askedHow, ...raceNote });
+      options.step("round", { id: round.id, chosenBy: round.chosenBy, held: round.held, star: round.star && actors[round.star].who.id, decidedBy: round.decidedBy, seconds: round.seconds, fps: frames / Math.max(1, (performance.now() - roundFrom) / 1000), asked: askedHow, told: toldHow, ...raceNote });
     },
     star: async (winner, now, event, decidedBy) => {
       caption("", ""); sideEl(winner).querySelectorAll(".ar-stars i").forEach((star, index) => star.classList.toggle("on", index < now[winner]));
@@ -331,7 +336,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   sideEl(winner).classList.add("won"); drawScreen("👑", actors[winner].who.name);
   burst(spots[winner].clone().setY(1.6), 0xffd23f, 200); burst(spots[winner].clone().setY(1.6), 0xffffff, 120);
   options.note(`${actors[winner].who.name} won ${stars[winner]} to ${stars[loser]}.`);
-  const result: ShowResult = { winner, stars, rounds, seconds: Math.round((performance.now() - showFrom) / 1000) };
+  const result: ShowResult = { stage: skin.id, winner, stars, rounds, seconds: Math.round((performance.now() - showFrom) / 1000) };
   // Their closing words are asked for first: once the verdict is saved, the server says who her companion is anew.
   const closing = show.closing ? await Promise.all([
       lineFor(loser, "lost", { stars: { mine: stars[loser], theirs: stars[winner] } }), lineFor(winner, "won", { stars: { mine: stars[winner], theirs: stars[loser] } })]) : null;
@@ -351,6 +356,6 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
 
   disposed = true; clearInterval(hiddenTimer); renderer.setAnimationLoop(null);
   (el<HTMLVideoElement>(".ar-judge video").srcObject as MediaStream | null)?.getTracks().forEach((track) => track.stop());
-  renderer.dispose(); composer.dispose();
+  set.dispose(); renderer.dispose(); composer.dispose();
   return result;
 }

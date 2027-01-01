@@ -6,7 +6,7 @@ import type { Contestant, ShowResult, SideId } from "./contract";
  * call page: the homework app is not mounted there, so nothing else runs behind it.
  */
 export type OfferContestant = { id: string; name: string; body: string; wearing?: ChartWearing | null };
-export type FaceOffOffer = { ok?: boolean; available: boolean; reason?: string; offerId: string | null; current: OfferContestant; challengers: OfferContestant[] };
+export type FaceOffOffer = { ok?: boolean; available: boolean; reason?: string; offerId: string | null; current: OfferContestant; challengers: OfferContestant[]; stagesSeen?: string[] };
 
 const withToken = (search: string, child: string): URLSearchParams => {
   const next = new URLSearchParams({ child }), token = new URLSearchParams(search).get("sunnyKioskToken")?.trim();
@@ -32,7 +32,7 @@ export const hallwayMayAskForFaceOff = (state: { inHallway: boolean; onWay: bool
 /** What the server is told when the show is over: companions by name, never by the side of the stage they stood on. */
 export function verdictBody(who: { offerId: string | null; currentId: string; challengerId: string }, result: ShowResult) {
   const role = (side: SideId) => (side === "L" ? "current" as const : "challenger" as const);
-  return { offerId: who.offerId, challengerId: who.challengerId, winnerId: result.winner === "L" ? who.currentId : who.challengerId, stars: { current: result.stars.L, challenger: result.stars.R }, seconds: result.seconds,
+  return { ...(result.stage && { stage: result.stage }), offerId: who.offerId, challengerId: who.challengerId, winnerId: result.winner === "L" ? who.currentId : who.challengerId, stars: { current: result.stars.L, challenger: result.stars.R }, seconds: result.seconds,
     rounds: result.rounds.map(({ star, ...round }) => ({ ...round, ...(star && { star: role(star) }) })) };
 }
 

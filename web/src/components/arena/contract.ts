@@ -52,12 +52,9 @@ export type ShowSlot = string | { slot: "her" | "mystery"; from: string[] } | { 
  */
 export type ArenaShow = { id: string; name: string; events: ShowSlot[]; finale: string; starsToWin: number; opening: boolean; closing: boolean };
 
-/** A look for the Arena: colours only, so a new theme is a new file. */
-export type ArenaSkin = { id: string; name: string; sky: number; fog: number; floor: number; ring: number; crowd: number; screen: string; bloom: number };
-
 /** One round as it went, for the record: "held: false" is a round nobody could play, or a question she did not ask. */
 export type RoundRecord = { id: string; chosenBy: string; held: boolean; star?: SideId; decidedBy?: "race" | "her"; seconds: number; question?: string };
-export type ShowResult = { winner: SideId; stars: Record<SideId, number>; rounds: RoundRecord[]; seconds: number };
+export type ShowResult = { stage?: string; winner: SideId; stars: Record<SideId, number>; rounds: RoundRecord[]; seconds: number };
 
 /** How a round runs: only through the Arena's api. "skip": the round could not be held, so nobody gets a star. */
 export async function runEvent(event: ArenaEvent, api: ArenaApi, index: number): Promise<SideId | null | "skip"> {
@@ -90,7 +87,8 @@ export type ShowHooks = {
   api: ArenaApi;
   pick: { her(pool: ArenaEvent[]): Promise<ArenaEvent>; chance(pool: ArenaEvent[]): Promise<ArenaEvent> };
   begin(event: ArenaEvent, chosenBy: string): Promise<void>;
-  judge(): Promise<SideId>;
+  /** She gives her star. After her own question the stage gets it, so she can tell them the real answer first. */
+  judge(question?: string): Promise<SideId>;
   star(winner: SideId, stars: Record<SideId, number>, event: ArenaEvent, decidedBy: "race" | "her"): Promise<void>;
   /** A round is over, held or not: the one place it is reported. */
   ended(round: RoundRecord): void;
@@ -112,7 +110,7 @@ export async function playShow(show: ArenaShow, events: ReadonlyMap<string, Aren
     if (decided === "skip") { ended(false); return false; }
     played += 1;
     if (won()) { ended(true); return true; } // her stars are already full: no star is given that cannot count
-    const winner = decided ?? await stage.judge();
+    const winner = decided ?? await stage.judge(question || undefined);
     stars[winner] += 1;
     await stage.star(winner, { ...stars }, event, decided ? "race" : "her");
     ended(true, { star: winner, decidedBy: decided ? "race" : "her" });
