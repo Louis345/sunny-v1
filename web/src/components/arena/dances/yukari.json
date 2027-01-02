@@ -1,0 +1,33 @@
+{
+  "id": "longest-scarf-lullaby",
+  "for": "yukari",
+  "style": "a slow scarf dance with one fox pounce",
+  "why": "She is cozy and slow, knits a scarf that never ends, watches the stars, and her fox side slips out once when nobody expects it.",
+  "bpm": 70,
+  "beat": { "kick": "x-----", "clap": "------", "hat": "----x-", "notes": ["A4", "C5", "E5", "D5", "-", "C5", "G4", "B4", "D5", "C5", "-", "-"], "voice": "sine" },
+  "moves": [
+    { "at": 0, "leftHand": [-0.25, -0.4, 0.45], "rightHand": [0.25, -0.4, 0.45], "fists": 0.2 },
+    { "at": 0.5, "hips": [0.05, -0.02, 0], "head": [0, 0, 8] },
+    { "at": 1.1, "chest": [16, 0, 0], "head": [16, 0, 0], "hips": [0, -0.06, -0.05] },
+    { "at": 1.6, "leftFoot": [0.2, 0.08, 0], "hips": [-0.12, -0.1, 0], "chest": [8, 0, 0] },
+    { "at": 2, "hips": [0, -0.22, 0], "leftHand": [-0.2, -0.4, 0.6], "rightHand": [0.2, -0.45, 0.55], "chest": [10, 0, 0], "pelvis": [0, 0, 0], "head": [14, 0, 0], "leftFoot": [0.35, 0, 0], "rightFoot": [-0.3, 0, 0] },
+    { "at": 3, "leftFoot": [0.35, 0, 0], "rightFoot": [-0.3, 0, 0], "hips": [0.25, -0.16, 0], "leftHand": [0.75, 0.55, 0.2], "rightHand": [0.15, -0.35, 0.5], "chest": [0, 16, 12], "pelvis": [0, 0, 4], "head": [-10, 28, 10] },
+    { "at": 3.75, "hips": [0, -0.22, 0], "leftHand": [-0.2, -0.4, 0.6], "rightHand": [0.2, -0.45, 0.55], "chest": [10, 0, 0], "pelvis": [0, 0, 0], "head": [14, 0, 0] },
+    { "at": 4.75, "rightFoot": [-0.35, 0, 0], "leftFoot": [0.3, 0, 0], "hips": [-0.25, -0.16, 0], "rightHand": [-0.75, 0.55, 0.2], "leftHand": [-0.15, -0.35, 0.5], "chest": [0, -16, -12], "pelvis": [0, 0, -4], "head": [-10, -28, -10] },
+    { "at": 5.5, "hips": [0, -0.22, 0], "leftHand": [-0.2, -0.4, 0.6], "rightHand": [0.2, -0.45, 0.55], "chest": [10, 0, 0], "pelvis": [0, 0, 0], "head": [14, 0, 0] },
+    { "at": 6.25, "leftHand": [0, 0, 0.5], "rightHand": [-0.6, 0.1, 0.4], "hips": [0, -0.04, 0], "leftFoot": [0.06, 0, 0], "rightFoot": [-0.06, 0, 0], "chest": [0, -15, 0], "head": [0, -10, 8] },
+    { "at": 7, "turn": 180, "leftHand": [0.6, 0.35, 0.3], "rightHand": [0, 0, 0.5], "chest": [0, 0, 0], "rightFoot": [-0.05, 0.08, 0.05] },
+    { "at": 7.75, "turn": 360, "leftHand": [-0.05, -0.05, 0.5], "rightHand": [0.05, -0.15, 0.5], "rightFoot": [-0.06, 0, 0], "head": [8, 0, -8] },
+    { "at": 8.35, "hips": [0.06, -0.03, 0], "head": [4, 0, 8] },
+    { "at": 9, "hips": [-0.12, 0, 0], "leftHand": [0.45, 0.88, 0.15], "rightHand": [-0.1, -0.45, 0.3], "chest": [-8, 10, -8], "head": [-26, 24, 0], "leftFoot": [0.25, 0, 0.08], "rightFoot": [-0.08, 0, 0] },
+    { "at": 10, "leftHand": [0.15, 0.95, 0.2], "head": [-26, 5, 6], "hips": [-0.04, 0, 0] },
+    { "at": 10.75, "hips": [0, -0.3, 0], "leftFoot": [0.12, 0, 0], "rightFoot": [-0.12, 0, 0], "leftHand": [0.05, -0.15, 0.5], "rightHand": [-0.05, -0.15, 0.5], "chest": [16, 0, 0], "head": [-10, 0, 0], "fists": 0.8, "how": "sharp" },
+    { "at": 11.15, "hips": [0, 0.2, 0.1], "leftFoot": [0.1, 0.25, 0.05], "rightFoot": [-0.1, 0.25, 0.05], "leftHand": [0.1, 0.3, 0.7], "rightHand": [-0.1, 0.3, 0.7], "chest": [6, 0, 0] },
+    { "at": 11.5, "hips": [0, -0.25, 0.15], "leftFoot": [0.12, 0, 0.15], "rightFoot": [-0.12, 0, 0.15], "leftHand": [0.1, -0.1, 0.8], "rightHand": [-0.1, -0.1, 0.8], "chest": [18, 0, 0] },
+    { "at": 12.25, "hips": [0, 0, 0.15], "leftHand": [-0.25, -0.4, 0.45], "rightHand": [0.25, -0.4, 0.45], "chest": [0, 0, 0], "head": [0, 25, 0], "fists": 0.2 },
+    { "at": 13.25, "hips": [0.08, -0.06, 0.15], "leftHand": [0.3, 0.3, 0.45], "rightHand": [-0.1, -0.3, 0.45], "head": [4, 0, 16], "chest": [0, 0, 6], "rightFoot": [-0.1, 0, 0.05], "fists": 0.8 },
+    { "at": 14.25, "head": [4, 0, 18], "hips": [0.08, -0.1, 0.15] },
+    { "at": 14.75, "head": [4, 0, -4], "hips": [0.06, -0.02, 0.15] },
+    { "at": 16, "head": [4, 0, -8], "chest": [0, 0, -4] }
+  ]
+}

@@ -12,11 +12,11 @@ import { puff } from "./poolSound";
  * - hands: from that hand's shoulder, in arm lengths ([0, 1, 0] is straight up, [0.15, -0.95, 0.08] hangs down);
  * - feet: from where that foot stands, in leg lengths; hips: from where they are when she stands, in leg lengths;
  * - chest, pelvis, head: degrees [forwards, towards her left, leaning to her left]; turn: the whole body, in degrees.
- * A move names only what changes; the rest stays as it was. "sharp" snaps there and holds, otherwise it glides.
+ * A move names only what changes; the rest stays as it was. "sharp" snaps there and holds, "even" keeps one speed (a walk), otherwise it glides.
  */
 type Triple = readonly [number, number, number];
 type Channels = { leftHand: Triple; rightHand: Triple; leftFoot: Triple; rightFoot: Triple; hips: Triple; chest: Triple; pelvis: Triple; head: Triple; turn: number; bob: number; fists: number };
-export type DanceMove = { at: number; how?: "smooth" | "sharp" } & Partial<Channels>;
+export type DanceMove = { at: number; how?: "smooth" | "sharp" | "even" } & Partial<Channels>;
 /** One letter or note is half a beat; each line repeats until the dance ends. "x" sounds, "-" rests. */
 export type DanceBeat = { kick: string; clap: string; hat: string; notes: readonly string[]; voice?: "sine" | "triangle" | "square" | "sawtooth" };
 export type Dance = { id: string; for: string; style: string; why: string; bpm: number; beat: DanceBeat; moves: readonly DanceMove[] };
@@ -58,7 +58,7 @@ export function danceProblems(dance: Dance): string[] {
 function poseAt(moves: readonly Required<DanceMove>[], beat: number): Channels {
   let i = 0; while (i < moves.length - 2 && moves[i + 1].at <= beat) i++;
   const a = moves[i], b = moves[Math.min(i + 1, moves.length - 1)], span = b.at - a.at, raw = span > 0 ? Math.min(1, Math.max(0, (beat - a.at) / span)) : 1;
-  const x = b.how === "sharp" ? Math.min(1, raw / 0.35) : raw, q = x * x * (3 - 2 * x), mix = (p: number, r: number) => p + (r - p) * q;
+  const x = b.how === "sharp" ? Math.min(1, raw / 0.35) : raw, q = b.how === "even" ? raw : x * x * (3 - 2 * x), mix = (p: number, r: number) => p + (r - p) * q;
   return Object.fromEntries((Object.keys(STAND) as Array<keyof Channels>).map((key) => { const p = a[key], r = b[key]; return [key, typeof p === "number" ? mix(p, r as number) : (p as Triple).map((v, k) => mix(v, (r as Triple)[k]))]; })) as unknown as Channels;
 }
 

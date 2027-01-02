@@ -58,7 +58,7 @@ const HUD = `
 .ar-stars{font-size:4.4vmin;white-space:nowrap;color:rgba(255,255,255,.45);text-shadow:0 .3vmin .8vmin rgba(0,0,0,.6)}
 .ar-stars i{font-style:normal;display:inline-block;transition:transform .4s,color .4s}.ar-stars i.on{color:#ffd23f;transform:scale(1.25)}
 .ar-give,.ar-go{display:none;margin:1vmin auto 0;width:11vmin;height:11vmin;border-radius:50%;border:.7vmin solid #fff;background:#ffd23f;font-size:5.5vmin;cursor:pointer;box-shadow:0 1vmin 3vmin rgba(0,0,0,.45);animation:ar-bob 1.4s ease-in-out infinite}
-.ar.judging .ar-give,.ar-go.on{display:block}.ar-go{background:#3fb24f;color:#fff}
+.ar.judging .ar-give,.ar-go.on{display:block}.ar .ar-go{background:#3fb24f;color:#fff}
 @keyframes ar-bob{50%{transform:translateY(-1.2vmin)}}
 .ar-cap{position:absolute;left:50%;top:38.5vh;transform:translateX(-50%);max-width:54vw;padding:1vmin 2vmin;border-radius:2vmin;background:rgba(10,6,24,.8);font-size:2.2vmin;line-height:1.4;text-align:center}
 .ar-cap:empty{display:none}.ar-cap b{color:#ffd23f}
@@ -209,7 +209,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
   // turns to the one who is; the light is on the one who has the floor.
   const talkFloor = createArenaFloor();
   talkFloor.onChange((holder) => { actors.L.facing = holder === "R" ? 0.95 : 0.28; actors.R.facing = holder === "L" ? -0.95 : -0.28; });
-  let disposed = false, last = performance.now(), lastFrameAt = performance.now(), nod = 0, frames = 0, askedHow: string | undefined, toldHow: string | undefined, spokeFirst: SideId = "L", pool: SwimRace | null = null, raceNote: { cheers?: string; referee?: string } = {};
+  let dancing = false, disposed = false, last = performance.now(), lastFrameAt = performance.now(), nod = 0, frames = 0, askedHow: string | undefined, toldHow: string | undefined, spokeFirst: SideId = "L", pool: SwimRace | null = null, raceNote: { cheers?: string; referee?: string } = {};
   const rounds: RoundRecord[] = [], showFrom = performance.now(); let roundFrom = showFrom;
   const dummy = new THREE.Object3D();
   const frameStep = () => {
@@ -227,7 +227,7 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
     crowdAt.forEach((c, i) => { dummy.position.set(c.x, 0.5 + Math.abs(Math.sin(t * 1.6 + c.ph)) * 0.12, c.z); dummy.rotation.z = Math.sin(t * 1.1 + c.ph) * 0.12; dummy.updateMatrix(); crowd.setMatrixAt(i, dummy.matrix); });
     crowd.instanceMatrix.needsUpdate = true;
     nod = Math.max(0, nod - dt); judges.forEach((g, i) => { g.children[1].position.y = 1.14 - Math.max(0, Math.sin((nod * 6) + i)) * 0.05 * Math.min(1, nod); });
-    cones.forEach((cone, i) => { cone.material.opacity = (talkFloor.holder() === (i ? "R" : "L") ? 0.13 : 0.03) + 0.012 * Math.sin(t * 2 + i * 2); });
+    cones.forEach((cone, i) => { cone.material.opacity = (talkFloor.holder() === (i ? "R" : "L") && !dancing ? 0.13 : dancing ? 0.012 : 0.03) + 0.012 * Math.sin(t * 2 + i * 2); });
     set.frame(t); ring.scale.setScalar(1 + 0.01 * Math.sin(t * 3));
     for (let i = bursts.length - 1; i >= 0; i--) {
       const b = bursts[i]; b.age += dt; const p = b.points.geometry.getAttribute("position") as THREE.BufferAttribute;
@@ -280,8 +280,8 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
       const a = actors[side], dance = DANCE_FILES.get(a.who.id), seconds = a.actions.dance && dance ? danceSeconds(dance) : 5.5;
       const stopBeat = a.actions.dance && dance ? playDanceBeat(dance) : () => {}, near = (q: number) => { const k = q * q * (3 - 2 * q); camera.position.set(spots[side].x * 0.75 * k, 2.25 - 0.45 * k, 8.2 - 2.6 * k); camera.lookAt(spots[side].x * 0.85 * k, 1.75 - 0.5 * k, 0); };
       log("dance", `start id=${a.who.id} dance=${dance?.id ?? "none"} seconds=${seconds}`);
-      a.happy = 1; a.facing = 0; play(a, a.actions.dance ? "dance" : a.who.win);
-      try { await tween(0.9, near); await wait(Math.max(0, seconds - 0.9)); nod = 2; burst(spots[side].clone().setY(1.5), a.who.color, 120); play(a, "idle_stand", 0.45); await tween(0.8, (q) => near(1 - q)); } finally { stopBeat(); }
+      dancing = true; a.happy = 1; a.facing = 0; play(a, a.actions.dance ? "dance" : a.who.win);
+      try { await tween(0.9, near); await wait(Math.max(0, seconds - 0.9)); nod = 2; burst(spots[side].clone().setY(1.5), a.who.color, 120); play(a, "idle_stand", 0.45); await tween(0.8, (q) => near(1 - q)); } finally { dancing = false; stopBeat(); }
     }),
     race: async () => {
       // The referee is loaded only now, and a race without one is still a race.
