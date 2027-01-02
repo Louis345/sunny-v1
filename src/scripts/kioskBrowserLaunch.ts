@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import { execFile } from "child_process";
 import { findStaleSunnyKioskPids } from "../server/certificationRuntime";
 
@@ -205,21 +203,4 @@ export function watchKioskForeignTabs(env: Partial<Record<string, string | undef
       .finally(() => { checking = false; });
   }, KIOSK_FOREIGN_TAB_POLL_MS);
   timer.unref();
-}
-
-/** Chrome keeps "use graphics acceleration" in its profile. Off means no 3D at all, so each start puts it back on. Only call while that Chrome is closed: it writes the file when it quits. */
-export function turnOnKioskGraphics(profileDir: string): "already-on" | "switched-on" | "unreadable" {
-  const file = path.join(profileDir, "Local State");
-  if (!fs.existsSync(file)) return "already-on"; // a new profile starts with it on
-  try {
-    const state = JSON.parse(fs.readFileSync(file, "utf8")) as { hardware_acceleration_mode?: { enabled?: boolean } };
-    if (state.hardware_acceleration_mode?.enabled !== false) return "already-on";
-    fs.writeFileSync(`${file}.sunny`, JSON.stringify({ ...state, hardware_acceleration_mode: { ...state.hardware_acceleration_mode, enabled: true } }), { mode: 0o600 });
-    fs.renameSync(`${file}.sunny`, file);
-    console.log(" 🎮 [kiosk] [graphics] [switched-on] it had been switched off in the kiosk's Chrome");
-    return "switched-on";
-  } catch (error) {
-    console.error(" 🎮 [kiosk] [graphics] [unreadable]", error);
-    return "unreadable";
-  }
 }
