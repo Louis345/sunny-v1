@@ -19,6 +19,19 @@ Required learning authority: read [`LEARNING_FEEDBACK_LOOP.md`](./LEARNING_FEEDB
 
 When a change fights this vision, stop and ask. Tests catch drift after the fact; this page is what keeps an agent from drifting in the first place.
 
+## Two tracks (owner, 2027-01-02)
+
+| | Learning track: the big doors | Testing track: the tutor doors below them |
+|---|---|---|
+| For | Learning while having fun | Finding what is missing, teaching that gap, and proving it lasts |
+| Feels like | Generated lessons and games, 3D, companions, surprises | A test center (Pearson VUE): quiet, no games, nothing that distracts |
+| Reward | Along the way, inside the fun | One prize to work toward. When she taps the door she sees what she is playing for and how far she is. It waits outside the questions and the lesson, and pays for honest work, never for speed or taps |
+| Her companion | Takes part | A proctor: explains how it works when asked, never hints |
+| Who decides | The Planner | A separate AI, the tutor, who reads her answers and never the Planner's theories |
+| Counts as proof | Only a check she does alone, never play or practice | What she does alone, marked by code, asked again on later days |
+
+A new subject gets both. Never bring fun from the left into a check on the right, and never take a game score on the left as proof. How the right side works is contract 85 in [`LEARNING_FEEDBACK_LOOP.md`](./LEARNING_FEEDBACK_LOOP.md).
+
 # When a human notices a problem: why did the AI need them?
 
 Ask this before any fix (owner, 2026-12-30; StrongDM's software factory asks "Why am I doing this?"). The goal is that Sunny notices, explains, fixes and proves on its own.
@@ -31,6 +44,17 @@ Ask this before any fix (owner, 2026-12-30; StrongDM's software factory asks "Wh
 6. **Write down what still needs a human, and why.** That is the next thing to remove.
 
 A human still decides what cannot be undone, what costs money, and what the children are taught.
+
+## Sunny measures itself (owner, 2027-01-02)
+
+The goal is the top of Dan Shapiro's scale, the dark factory: a goal goes in, a proven result comes out, and nobody stands in the middle. For Sunny that means a learning system that teaches, measures, finds its own mistakes and corrects itself.
+
+- **Everything is measured inside the app.** No plan, test or check may need a parent to quiz, tick, listen, watch or read a log.
+- **Writing "a parent does X" is the warning sign.** Stop, name what Sunny cannot see or hear yet, and build that instead.
+- **What Sunny cannot measure yet is "not known".** It is not handed to the family, and it is never claimed.
+- **School tests stay the outside truth.** They happen anyway; Sunny reads the marked paper by itself and checks its own predictions against it.
+
+Why it is written here: an agent was asked how to prove the children's Japanese improves, and planned for a parent to test them on paper. Four AI models had suggested it and none was told this rule.
 
 # Sunny: six rules for AI agents
 
