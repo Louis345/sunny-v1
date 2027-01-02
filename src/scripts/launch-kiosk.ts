@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { runningBuilds, waitForBuildsBeforeQuit } from "./kioskBuildWait";
 import { resolveContextRoot } from "../utils/contextRoot";
-import { acceptVisibleMacKiosk, bringKioskToFront, countMacWindows, kioskBrowserCommand, kioskBrowserExitAction, kioskWindowWatchAction, macShutdownBrowserTargets, kioskDebugArgs, KIOSK_DISK_CACHE_ARG, nextEmptyWindowChecks, turnOnKioskGraphics, watchKioskForeignTabs } from "./kioskBrowserLaunch";
+import { acceptVisibleMacKiosk, bringKioskToFront, countMacWindows, kioskBrowserCommand, kioskBrowserExitAction, kioskWindowWatchAction, macShutdownBrowserTargets, kioskDebugArgs, KIOSK_DISK_CACHE_ARG, nextEmptyWindowChecks, watchKioskForeignTabs } from "./kioskBrowserLaunch";
 import { writeCanvasCapabilities } from "../utils/generateCanvasCapabilities";
 writeCanvasCapabilities();
 
@@ -259,7 +259,6 @@ async function main() {
     const openVisibleBrowser = async (): Promise<void> => {
       chromium = null;
       await stopStaleSunnyKiosks(BROWSER_PROFILE_DIR);
-      turnOnKioskGraphics(BROWSER_PROFILE_DIR);
       // Step 3: Launch a full-size Sunny window the family can minimize (--kiosk refuses to on macOS).
       const browsers = process.platform === "darwin" ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"] : [
         "chromium-browser", // Pi OS
