@@ -79,6 +79,12 @@ describe("the move a companion makes when the screen turns to her (owner, 2027-0
     move.start(b.vrm, 1); run(move, b, 1); expect(move.active).toBe(true);
   });
 
+  it("a move that was cut short takes its waiting sounds with it, even when the same companion starts again at once", () => {
+    // Her flame, tapped during her demo, starts the same move again: the first one's boom still went off (2027-01-01, heard in a recording).
+    const source = fs.readFileSync(path.join(__dirname, "../components/neon/NeonPickerStage.tsx"), "utf8");
+    expect(source).toContain("const run = ++arrivalRun"); expect(source).toMatch(/if \(!arriving \|\| run !== arrivalRun\) return;/);
+  });
+
   it("the stage ends it on a turn, a call, a power-up, a pause and a close, and draws it once while loading", () => {
     const source = fs.readFileSync(path.join(__dirname, "../components/neon/NeonPickerStage.tsx"), "utf8");
     for (const why of ["switched away", "call", "power-up", "paused", "closed"]) expect(source).toContain(`endArrival("${why}")`);

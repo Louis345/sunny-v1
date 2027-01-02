@@ -452,14 +452,15 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   });
 
   // ---- interactions ----
-  let arriving: ArrivalPose | null = null;
+  let arriving: ArrivalPose | null = null, arrivalRun = 0;
   /** `quiet`: her power-up brings its own recorded sound and its own fire. */
   const startArrival = (c: Comp, quiet = false) => {
-    const move = arrivals.get(c), turn = turns.count; if (!move || !c.vrm) return false;
+    const move = arrivals.get(c); if (!move || !c.vrm) return false;
+    const run = ++arrivalRun;
     arriving = move; move.start(c.vrm, M.call); log("arrival", `start companion=${c.entry.id}`);
     if (!quiet && canPowerUp(c.entry.id)) powerUp?.setBody(c.vrm);
     move.cues.forEach((cue) => later(() => {
-      if (arriving !== move || turn !== turns.count) return;
+      if (!arriving || run !== arrivalRun) return;
       if (cue.sound && !quiet) SFX[cue.sound](); if (cue.clip) play(c, cue.clip, 0.3); if (cue.sparks !== undefined) burst(move.focus, cue.sparks, 36, 1.3, 0.9);
     }, cue.at * 1000));
     return true;
