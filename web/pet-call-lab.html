@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Calling a pet (demo)</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#123;font:800 30px ui-rounded,system-ui,sans-serif;color:#2b1f4d}
+#board{position:fixed;inset:0;background:url(/generated/adventure-board-demo/silent-letter-world.jpeg) center/cover}
+#dusk{position:fixed;inset:0;background:#150b45;opacity:0;transition:opacity 1.2s;z-index:3}
+#lesson{position:fixed;inset:0;z-index:2;background:linear-gradient(#e9f4ff,#fdf0ff);transform:translateX(100%);transition:transform .7s cubic-bezier(.3,.8,.3,1);display:grid;place-items:center}
+#lesson.on{transform:none}
+#card{background:#fff;border-radius:40px;padding:34px 60px 40px;box-shadow:0 14px 0 #d9cdf0;text-align:center;margin-top:-90px}
+#dots{display:grid;grid-template-columns:repeat(4,46px);gap:14px;justify-content:center;margin-bottom:26px}#dots i{height:46px;border-radius:50%;background:#ff8ab5}
+#sum{font-size:58px;margin-bottom:22px}#keys{display:flex;gap:20px;justify-content:center}#keys b{width:104px;height:84px;border-radius:24px;background:#eee6fb;display:grid;place-items:center;font-size:40px;transition:.2s}#keys b.yes{background:#7ee06a;color:#fff;transform:scale(1.12)}
+canvas{position:fixed;inset:0;z-index:10;pointer-events:none}
+.say{position:fixed;z-index:11;padding:16px 26px;border-radius:30px;background:#fff;box-shadow:0 8px 24px #0005;opacity:0;transform:scale(.6);transition:.25s cubic-bezier(.3,1.6,.5,1)}.say.on{opacity:1;transform:none}
+#kid{left:50%;top:34px;margin-left:-230px;width:410px;text-align:center;background:#ffd84f}#kid::before{content:"🎤  "}
+</style></head><body><div id="board"></div><div id="lesson"><div id="card"><div id="dots"></div><div id="sum">3 × 4 = ?</div><div id="keys"><b>7</b><b id="right">12</b><b>14</b></div></div></div><div id="dusk"></div><div class="say" id="kid"></div><script type="module" src="/src/components/petCallLab.js"></script></body></html>
