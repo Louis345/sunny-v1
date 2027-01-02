@@ -15,7 +15,7 @@ import { localDay, mathStars, answerSet, openSet, practiceOpen, prizeMeter, setV
 import { lightOff, starSpots, stillMaking } from "./doorStars";
 import { settleRetentionCheck, retentionCalendar } from "./retention";
 import { raiseParentAlert } from "../engine/sunnyHealth";
-import { nextPrize, PRIZES, type PrizeId, prizeLocked, rescueDue, setLightsBar, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
+import { nextPrize, PRIZES, type PrizeId, prizeLocked, rescueDue, setLightsBar, teachAgainDue, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, lessonPath, readBonusEvents, readBonusState, readClassroomScript, writeBonusState, writeClassroomScript, writeLesson } from "./bonusStore";
 import { sitDown, type TutorDesk } from "../engine/tutorMind";
 import { tutorSubject } from "../engine/tutorSubjects";
@@ -23,7 +23,7 @@ import { lessonContractProblems, lessonWishes, practiceFacts, runSkillPick, runT
 import { childVerdict, type ChildExperimentFacts, type SkillScores } from "./bonusVerdict";
 import { grantBonusPrize, prizeGameInstalled } from "./bonusPrize";
 import { allTransferChecks, answerTransferItem, finishFocusLesson, nextFocusLessonId, numbersSeen, startTransferCheck, urgentBrief } from "./bonusFocus";
-import { leftRow, lessonEvidence, lessonHistory, MAX_PLACE, pageWithPlace, readPlace, setLessonAside, writePlace, reviewOwed } from "./lessonWatch";
+import { leftRow, lessonEvidence, lessonHistory, MAX_PLACE, pageWithPlace, readPlace, askToTeachAgain, setLessonAside, writePlace, reviewOwed } from "./lessonWatch";
 import { registerLookHelper } from "../engine/sessionLook";
 import { exportEvents } from "../chart/exportEvents";
 import { withLedgerChart } from "../chart/ledgerWrite";
@@ -154,7 +154,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
 
   /** Which ask a build or a not-ready belongs to: one urgent focus (BONUS-02), a skill pick, or the lessons of one loop. */
   const askKey = (state: BonusState) => (state.focus ? `focus:${state.focus.homeworkId}:${state.focus.setAt}`
-    : bonusSkills(state) ? (rescueDue(state, deps.now()) ? `rescue:${runId(state)}:${deps.now().toDateString()}` : reworkDue(state) ? `rework:${runId(state)}:${lessonVersion(state)}` : !openLesson(state) && harderDue(state, deps.now()) ? `harder:${runId(state)}:${deps.now().toDateString()}` : `lesson:${runId(state)}:${currentLoop(state)}`) : `pick:${runId(state)}`);
+    : bonusSkills(state) ? (rescueDue(state, deps.now()) ? `rescue:${runId(state)}:${deps.now().toDateString()}` : reworkDue(state) ? `rework:${runId(state)}:${lessonVersion(state)}` : teachAgainDue(state) ? `again:${runId(state)}:${state.teachAgain!.after}` : !openLesson(state) && harderDue(state, deps.now()) ? `harder:${runId(state)}:${deps.now().toDateString()}` : `lesson:${runId(state)}:${currentLoop(state)}`) : `pick:${runId(state)}`);
   const isNotReady = (childId: string, state: BonusState) => {
     const failed = notReady.get(childId);
     if (!failed || failed.key !== askKey(state)) return false;
@@ -201,7 +201,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     let ask: TutorAsk;
     const { answers, noticed, patterns, desk } = herFile(childId, chart);
     let rescue = false;
-    const rework = !focus && reworkDue(state);
+    const rework = !focus && (reworkDue(state) || teachAgainDue(state));
     if (focus) {
       let cycle: unknown = null;
       try { cycle = deps.loadCycle?.(childId, focus.homeworkId) ?? null; }
@@ -1023,7 +1023,15 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
   // Contract 84: the observer asks what happened in here, and may ask for a different lesson.
   registerLookHelper({ name: "tutor-door", evidence: (childId, window) => enabled(childId) ? lessonEvidence(childId, window, root) : { rows: [], given: [] }, act: async (childId, look) => {
     if (!enabled(childId)) return;
-    const state = readBonusState(childId, root), id = openLesson(state)?.bonusId, last = readBonusEvents(childId, root).filter((row) => row.type === "practice_answer" && row.bonusId === id).at(-1);
+    const state = readBonusState(childId, root), id = openLesson(state)?.bonusId, again = askToTeachAgain(state, { now: deps.now(), lookedUntil: look.lookedUntil, why: look.why });
+    if (again) {
+      // The look has not ended yet: `looked`, right below, calls the tutor.
+      writeBonusState(again, root);
+      appendBonusEvent(childId, { type: "bonus_teach_again", bonusId: again.teachAgain!.after, by: "observer", reason: look.why }, root);
+      console.log(` 🎮 [bonus] [lesson] [teach-again] child=${childId} after=${again.teachAgain!.after} by=observer`);
+      return;
+    }
+    const last = readBonusEvents(childId, root).filter((row) => row.type === "practice_answer" && row.bonusId === id).at(-1);
     const next = setLessonAside(state, { now: deps.now(), lastAnswerAt: last ? String(last.at) : null, lookedUntil: look.lookedUntil, why: look.why });
     if (!next) { console.log(` 🎮 [bonus] [lesson] [kept] child=${childId} bonus=${id ?? "none"}`); return; }
     writeBonusState(next, root);
