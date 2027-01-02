@@ -19,6 +19,8 @@ import type { ChartWearing } from "../../lib/wardrobeWallet";
 import { getGameSfxSensory, getSharedAudioContext, sfxOutput } from "../../utils/gameSfx";
 import { POWER_UP_SECONDS, playPowerUpSound, PowerUpEffect } from "../../companion/powerUpEffect";
 import { canPowerUp, powerUpMove } from "../../companion/companionVfxState";
+import { arrivalPose } from "../../companion/arrivalPose";
+import type { ArrivalPose } from "../../companion/arrivalMove";
 import { PowerUpButton } from "../PowerUpButton";
 import { createNeonQuality, createNeonTurns, neonTurntableLayout, stepNeonQuality } from "./neonPicker";
 
@@ -356,8 +358,10 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   };
 
   // ---- loading: VRMs + Mixamo clips; a failed VRM is an empty pedestal, never a blank stage ----
-  const powerClips = [...new Set(entries.map((entry) => powerUpMove(entry.id)?.animation).filter((name): name is string => Boolean(name)))];
-  const clips = [...ANIMS, ...powerClips], total = clips.length + N;
+  /** The move that is hers alone when the table stops on her; the others wave. */
+  const arrivals = new Map<Comp, ArrivalPose>();
+  comps.forEach((c) => { const move = arrivalPose(c.entry.id); if (move) { arrivals.set(c, move); scene.add(move.group); } });
+  const clips = [...new Set([...ANIMS, ...[...arrivals.values()].flatMap((move) => move.clips)])], total = clips.length + N;
   let loaded = 0;
   const tick = () => { loaded++; events.onProgress((loaded / total) * 0.6); }; // the rest of the bar is the first drawing
   const vrmLoader = new GLTFLoader(); vrmLoader.register((parser) => new VRMLoaderPlugin(parser));
@@ -392,7 +396,8 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
       steps.push(() => {
         comps.forEach((other) => { if (other.vrm) { other.vrm.scene.visible = other === c; castShadow(other, other === c); } });
         if (powerUp && canPowerUp(c.entry.id)) { powerUp.setBody(vrm); powerUp.setPower(1); powerUp.tick(0.05, camera); }
-        composer.render(); powerUp?.clear();
+        const arrival = arrivals.get(c); arrival?.preview(vrm);
+        composer.render(); powerUp?.clear(); arrival?.stop();
       });
     }
     let shown = performance.now();
@@ -418,7 +423,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
       const mixer = new THREE.AnimationMixer(vrm.scene); c.mixer = mixer;
       animRoots.forEach((entry) => {
         if (!entry || entry.root.animations.length === 0) return;
-        if (powerClips.includes(entry.name) && powerUpMove(c.entry.id)?.animation !== entry.name) return;
+        if (!(ANIMS as readonly string[]).includes(entry.name) && !arrivals.get(c)?.clips.includes(entry.name)) return;
         // animations[0] can be an empty placeholder: take the clip with the most tracks (sandbox finding).
         const src = entry.root.animations.reduce((m, x) => (x.tracks.length > m.tracks.length ? x : m));
         const clip = src.tracks.length ? retargetMixamoClipToVrm(src, entry.root, vrm) : null;
@@ -447,15 +452,29 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   });
 
   // ---- interactions ----
+  let arriving: ArrivalPose | null = null;
+  /** `quiet`: her power-up brings its own recorded sound and its own fire. */
+  const startArrival = (c: Comp, quiet = false) => {
+    const move = arrivals.get(c), turn = turns.count; if (!move || !c.vrm) return false;
+    arriving = move; move.start(c.vrm, M.call); log("arrival", `start companion=${c.entry.id}`);
+    if (!quiet && canPowerUp(c.entry.id)) powerUp?.setBody(c.vrm);
+    move.cues.forEach((cue) => later(() => {
+      if (arriving !== move || turn !== turns.count) return;
+      if (cue.sound && !quiet) SFX[cue.sound](); if (cue.clip) play(c, cue.clip, 0.3); if (cue.sparks !== undefined) burst(move.focus, cue.sparks, 36, 1.3, 0.9);
+    }, cue.at * 1000));
+    return true;
+  };
+  const endArrival = (why: string) => { if (!arriving) return; arriving.stop(); arriving = null; if (!power) powerUp?.setPower(0); log("arrival", `stopped (${why})`); };
   const settle = () => {
-    const c = comps[turns.sel]; play(c, "wave", 0.3); c.happy = 1; SFX.chime();
+    const c = comps[turns.sel]; c.happy = 1; SFX.chime();
+    if (!startArrival(c)) play(c, "wave", 0.3);
     burst(c.ped.position.clone().setY(0.2), 0xffe14d, 40, 1.6, 1.0);
     log("select", `settled index=${turns.sel} companion=${c.entry.id}`);
     events.onSettle(turns.sel);
   };
   /** Leaves whoever was in front: her fire goes out and she goes back to standing. */
   const leave = (index: number) => {
-    endPower("switched away"); state.lastInput = clock.elapsedTime;
+    endPower("switched away"); endArrival("switched away"); state.lastInput = clock.elapsedTime;
     if (comps[index].current !== "idle_stand") play(comps[index], "idle_stand", 0.4);
     events.onSelecting(turns.sel, turns.quick);
   };
@@ -476,14 +495,13 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   const endPower = (why: string) => {
     if (!power) return;
     const { by, stopSound } = power; power = null; stopSound(); powerUp?.setPower(0);
-    if (by.current === powerUpMove(by.entry.id)?.animation) play(by, "idle_stand", 0.5);
     events.onPower(false); log("power-up", `off companion=${by.entry.id} (${why})`);
   };
   const togglePower = () => {
     if (!ready || paused || state.mode !== "browse") return;
-    if (power) { endPower("tapped again"); return; }
+    if (power) { endPower("tapped again"); endArrival("tapped again"); return; }
     const c = comps[turns.sel], move = powerUpMove(c.entry.id); if (!move || !powerUp || !c.vrm) return;
-    unlockAudio(); powerUp.setBody(c.vrm); powerUp.setPower(1); if (move.animation) play(c, move.animation, 0.3);
+    endArrival("power-up"); unlockAudio(); powerUp.setBody(c.vrm); powerUp.setPower(1); if (c.current !== "idle_stand") play(c, "idle_stand", 0.3); startArrival(c, true);
     const mine = { by: c, stopSound: playPowerUpSound(c.entry.id), until: clock.elapsedTime + POWER_UP_SECONDS }; power = mine;
     const foot = () => c.ped.position.clone().setY(0.25);
     ([[0.5, () => shockwave(c.ped.position, 0xff9a1c, 1.3)], [0.75, () => burst(foot(), 0xffb02e, 90, 2.4, 1.6)], [2.4, () => burst(foot(), 0xffe14d, 60, 2, 1.6)]] as Array<[number, () => void]>)
@@ -504,7 +522,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   };
   const startCall = () => {
     if (!ready || paused || state.mode !== "browse") return;
-    unlockAudio(); endPower("call");
+    unlockAudio(); endPower("call"); endArrival("call");
     if (!turns.settled) { turns.stop(); events.onSettle(turns.sel); } // she called the one in front before the turn settled
     state.mode = "call"; state.callT = clock.elapsedTime; const c = comps[turns.sel]; state.callId++;
     events.onMode("call");
@@ -541,7 +559,8 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
     animators.forEach((a) => a(t, dt));
     if (turns.settle(t) && state.mode === "browse") settle();
     if (power && t >= power.until) endPower("burned out");
-    if (power) state.lastInput = t;
+    if (arriving) { arriving.tick(dt); if (!power) powerUp?.setPower(arriving.aura); if (!arriving.active) { arriving = null; log("arrival", "done"); } }
+    if (power || arriving) state.lastInput = t;
     placeComps(t);
 
     // call choreography: camera push-in, warp, arches, ring beam
@@ -591,17 +610,18 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
       if (!shown) return; // hidden companions don't animate at all
       if (!isSel && c.sel < 0.05 && (frameNo + c.i) % 2) return;
       const cdt = c.acc; c.acc = 0;
-      c.mixer.update(cdt);
+      c.mixer.update(cdt); if (isSel) arriving?.pose();
       const em = vrm.expressionManager;
       if (em) {
         c.blinkAt -= cdt; let blink = 0; if (c.blinkAt < 0.12 && c.blinkAt > 0) blink = Math.sin(((0.12 - c.blinkAt) / 0.12) * Math.PI); if (c.blinkAt <= 0) c.blinkAt = rand(2, 5);
         c.happy = Math.max(0, c.happy - cdt * 0.25);
-        em.setValue("blink", c.happy > 0.4 ? 0 : blink); em.setValue("happy", Math.min(0.85, c.happy));
+        em.setValue("blink", c.happy > 0.4 ? 0 : blink); em.setValue("happy", Math.min(0.85, c.happy)); em.setValue("aa", isSel && arriving ? arriving.mouth : 0);
       }
       // head look toward pointer/camera (additive on top of the animation)
       const head = vrm.humanoid?.getNormalizedBoneNode("head");
       if (head) {
-        const hp = head.getWorldPosition(tmp); const dx = lookTarget.x - hp.x, dz = lookTarget.z - hp.z, dy = lookTarget.y - hp.y;
+        const look = (isSel && arriving?.lookAt) || lookTarget;
+        const hp = head.getWorldPosition(tmp); const dx = look.x - hp.x, dz = look.z - hp.z, dy = look.y - hp.y;
         const yawW = Math.atan2(dx, dz) - (vrm.scene.rotation.y - (c.v0 ? Math.PI : 0)); const pitch = Math.atan2(dy, Math.hypot(dx, dz));
         const wgt = 0.35 + 0.65 * c.sel;
         c.lookYaw += (THREE.MathUtils.clamp(yawW, -0.6, 0.6) * wgt - c.lookYaw) * Math.min(1, cdt * 5);
@@ -618,9 +638,9 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
     }
     updateBursts(dt); updateWaves(dt); powerUp?.tick(dt, camera);
     composer.render();
-    // Changing the resolution costs one long frame, so it waits until she has stopped choosing and nothing is burning.
+    // Changing the resolution costs one long frame, so it waits until she has stopped choosing and nothing is burning or growing.
     if (nextPr === null) { nextPr = stepNeonQuality(quality, rawDt, t, state.mode === "call" && t - state.callT < 4); }
-    if (nextPr !== null && turns.settled && !power && state.mode === "browse" && t - state.lastInput > 3) {
+    if (nextPr !== null && turns.settled && !power && !arriving && state.mode === "browse" && t - state.lastInput > 3) {
       log("quality", `${renderer.getPixelRatio().toFixed(2)} -> ${nextPr.toFixed(2)} (${(1 / Math.max(quality.lastAvg, 1e-3)).toFixed(0)} fps)`); applyRenderPR(nextPr); nextPr = null;
     }
     raf = window.requestAnimationFrame(frame);
@@ -636,7 +656,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
     paused = next;
     if (paused) {
       if (raf) { window.cancelAnimationFrame(raf); raf = 0; }
-      endPower("paused"); powerUp?.clear(); audio.setMuted(true);
+      endPower("paused"); endArrival("paused"); powerUp?.clear(); audio.setMuted(true);
       log("paused", "loop stopped, stage sound muted");
       return;
     }
@@ -682,7 +702,7 @@ function createNeonEngine(host: HTMLDivElement, glowEl: HTMLDivElement, entries:
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    endPower("closed"); powerUp?.dispose();
+    endPower("closed"); endArrival("closed"); powerUp?.dispose(); arrivals.forEach((move) => move.dispose());
     if (raf) window.cancelAnimationFrame(raf); raf = 0;
     timers.forEach((id) => window.clearTimeout(id)); timers.clear();
     host.removeEventListener("pointermove", onPointerMove);
