@@ -62,11 +62,9 @@ describe("wardrobe store domain", () => {
     ]);
     // Kefla's garments passed the automated visual review, so they are hers to wear without a human sign-off.
     // The kimono hair pieces are the exception: Kefla's spiky hair swallows them (review photos, 2026-12-02).
-    const kimono = ["sakura-pin", "fan-clip", "fox-mask"];
-    expect(keflaItems.map((item) => item.id)).toEqual(sampleItems.map((item) => item.id).filter(id => !kimono.includes(id)));
-    expect(matildaItems.map((item) => item.id)).toEqual(
-      sampleItems.map((item) => item.id),
-    );
+    const kimono = ["sakura-pin", "fan-clip", "fox-mask"], shared = sampleItems.map((item) => item.id).filter((id) => id !== "animal-island");
+    expect(keflaItems.map((item) => item.id)).toEqual(shared.filter(id => !kimono.includes(id)));
+    expect(matildaItems.map((item) => item.id)).toEqual([...shared, "chess-rival"]); // the same body, her own look
     expect(resolveWardrobeTemplateCertification("elli", "ribbon-dress").status).toBe(
       "approved",
     );
