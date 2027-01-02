@@ -6,6 +6,7 @@
 import { COMPANION_MANIFEST } from "../../companion/companions.generated";
 import { COMPANION_CLOSET, LEDGER_ITEMS, type LedgerItem, type RewardRarity } from "../../../../src/shared/itemLedger";
 import { resolvePreparedWardrobePresentation } from "../../lib/wardrobeBodyProfiles";
+import { lookForOutfit } from "../../lib/companionLooks";
 import { WARDROBE_STORE_CATALOG, isWardrobeStoreItemCompatible, type WardrobeStoreItem } from "../../lib/wardrobeStore";
 
 export type ClosetSlot = "clothes" | "head";
@@ -25,8 +26,8 @@ export type ClosetItem = {
   /** Coins to buy it; null when it is never sold (chest-only). */
   price: number | null;
   season?: string;
-  /** A goal item: unlocked by her own work first, then bought. */
-  goal: boolean;
+  /** What unlocks it before it can be bought; absent when nothing has to. */
+  unlockedBy?: "surprise room" | "chest";
   styleTags: readonly string[];
   storeItem: WardrobeStoreItem;
 };
@@ -49,14 +50,14 @@ function toClosetItem(row: LedgerItem, storeItem: WardrobeStoreItem): ClosetItem
     name: row.name,
     icon: row.icon,
     slot: asset.kind === "outfit" ? "clothes" : "head",
-    shape: asset.kind === "outfit" ? OUTFIT_SHAPE[asset.outfitId] ?? "dress" : accessory?.shape ?? null,
+    shape: asset.kind === "outfit" ? lookForOutfit(asset.outfitId) ? null : OUTFIT_SHAPE[asset.outfitId] ?? "dress" : accessory?.shape ?? null,
     colour: asset.kind === "outfit"
       ? (asset.materialVariant.tint.toLowerCase() === "#ffffff" ? UNDYED_COLOUR[asset.outfitId] ?? "#8a7fd6" : asset.materialVariant.tint)
       : accessory?.colour ?? "#ffffff",
     tier: row.rarity,
     price: row.price ?? null,
     ...(row.season ? { season: row.season } : {}),
-    goal: row.goal === true,
+    ...(row.goal ? { unlockedBy: "surprise room" as const } : row.wonFirst ? { unlockedBy: "chest" as const } : {}),
     styleTags: storeItem.styleTags,
     storeItem,
   };
@@ -100,7 +101,9 @@ export function closetShelf(items: readonly ClosetItem[], options: {
   view: "closet" | "store"; slot: ClosetSlot; owned: ReadonlySet<string>; companion: ClosetCompanion; testing?: boolean;
 }): ShelfEntry[] {
   const fitsHer = (item: ClosetItem) => options.testing === true || isWardrobeStoreItemCompatible(item.storeItem, options.companion.modelUrl, options.companion.id);
-  return items.filter((item) => item.slot === options.slot).flatMap((item) => {
+  // The looks made for her stand first: the shelf scrolls, and at its end no one would find them.
+  const made = (item: ClosetItem) => Number(item.storeItem.compatibility.kind === "companion");
+  return items.filter((item) => item.slot === options.slot).sort((a, b) => made(b) - made(a)).flatMap((item) => {
     const owned = options.owned.has(item.id);
     if (options.view === "closet") {
       if (!owned) return [];
@@ -114,11 +117,11 @@ export function closetShelf(items: readonly ClosetItem[], options: {
 
 export type BuyState = "owned" | "buy" | "short" | "locked" | "chest_only";
 
-/** How she gets a store item now. `unlocked` holds ledger reward ids of goal items her own work unlocked. */
+/** How she gets a store item now. `unlocked` holds the ledger reward ids her own work has unlocked. */
 export function buyState(item: ClosetItem, her: { owned: ReadonlySet<string>; unlocked: ReadonlySet<string>; coins: number }): BuyState {
   if (her.owned.has(item.id)) return "owned";
   if (item.price === null) return "chest_only";
-  if (item.goal && !her.unlocked.has(item.rewardId)) return "locked";
+  if (item.unlockedBy && !her.unlocked.has(item.rewardId)) return "locked";
   return her.coins < item.price ? "short" : "buy";
 }
 

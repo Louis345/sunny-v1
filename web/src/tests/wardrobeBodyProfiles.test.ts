@@ -1,3 +1,4 @@
+import { COMPANION_LOOKS } from "../lib/companionLooks";
 import { describe, expect, it } from "vitest";
 import { COMPANION_MANIFEST } from "../companion/companions.generated";
 import {
@@ -11,8 +12,8 @@ import {
 import { WARDROBE_STORE_CATALOG, isWardrobeStoreItemCompatible } from "../lib/wardrobeStore";
 
 // A companion sharing another's model (Hikari is the angel first ingested as Matilda) is classified by that body.
-// Doozy's goblin body has no fitted clothes: she wears only what she came in, and the shop offers her nothing.
-const NO_WARDROBE_IDS = ["doozy"];
+// Doozy (goblin) and the two small winter bodies have no fitted clothes: they wear what they came in, and the shop offers nothing.
+const NO_WARDROBE_IDS = ["doozy", "icequeen", "starangel"];
 const DRESSABLE = COMPANION_MANIFEST.filter((entry) => !NO_WARDROBE_IDS.includes(entry.id));
 const BODY_OWNER_IDS = [...new Set(DRESSABLE.map((entry) => wardrobeBodyOwnerId(entry.id)))].sort();
 
@@ -37,10 +38,10 @@ describe("wardrobe body profiles", () => {
     expect(resolvePreparedWardrobePresentation("unknown")).toBeNull();
   });
 
-  it.each(NO_WARDROBE_IDS)("offers %s no clothes or accessories until some are fitted to that body", (id) => {
+  it.each(NO_WARDROBE_IDS)("offers %s no clothes or accessories until some are fitted to that body, only the look cut from it", (id) => {
     const modelUrl = COMPANION_MANIFEST.find((entry) => entry.id === id)!.vrmUrl;
     expect(resolvePreparedWardrobePresentation(id)).toBeNull();
-    expect(WARDROBE_STORE_CATALOG.filter((item) => isWardrobeStoreItemCompatible(item, modelUrl, id))).toEqual([]);
+    expect(WARDROBE_STORE_CATALOG.filter((item) => isWardrobeStoreItemCompatible(item, modelUrl, id)).map((item) => item.id)).toEqual(COMPANION_LOOKS.filter((look) => look.for === id).map((look) => look.id));
   });
 
   it("keeps unknown or unreviewed models outside approved store profiles", () => {

@@ -23,6 +23,8 @@ const ALLOWED = new Set([
   "web/src/tests/CheckReadAloud.test.tsx",
   // TUTOR-01: `valueReport --tutor-door` reads the bonus record (read-only); removing the bonus removes that one branch.
   "src/scripts/valueReport.ts",
+  // The pretend child (2026-12-30) opens the real tutor doors on an invented record; removing the bonus removes `openRealTutorDoors`.
+  "src/scripts/fixtures/wayBackLab.ts",
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {

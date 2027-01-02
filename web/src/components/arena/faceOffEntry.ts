@@ -6,7 +6,7 @@ import type { Contestant, ShowResult, SideId } from "./contract";
  * call page: the homework app is not mounted there, so nothing else runs behind it.
  */
 export type OfferContestant = { id: string; name: string; body: string; wearing?: ChartWearing | null };
-export type FaceOffOffer = { ok?: boolean; available: boolean; reason?: string; offerId: string | null; current: OfferContestant; challengers: OfferContestant[] };
+export type FaceOffOffer = { ok?: boolean; available: boolean; reason?: string; offerId: string | null; current: OfferContestant; challengers: OfferContestant[]; stagesSeen?: string[] };
 
 const withToken = (search: string, child: string): URLSearchParams => {
   const next = new URLSearchParams({ child }), token = new URLSearchParams(search).get("sunnyKioskToken")?.trim();
@@ -32,15 +32,13 @@ export const hallwayMayAskForFaceOff = (state: { inHallway: boolean; onWay: bool
 /** What the server is told when the show is over: companions by name, never by the side of the stage they stood on. */
 export function verdictBody(who: { offerId: string | null; currentId: string; challengerId: string }, result: ShowResult) {
   const role = (side: SideId) => (side === "L" ? "current" as const : "challenger" as const);
-  return { offerId: who.offerId, challengerId: who.challengerId, winnerId: result.winner === "L" ? who.currentId : who.challengerId, stars: { current: result.stars.L, challenger: result.stars.R }, seconds: result.seconds,
+  return { ...(result.stage && { stage: result.stage }), offerId: who.offerId, challengerId: who.challengerId, winnerId: result.winner === "L" ? who.currentId : who.challengerId, stars: { current: result.stars.L, challenger: result.stars.R }, seconds: result.seconds,
     rounds: result.rounds.map(({ star, ...round }) => ({ ...round, ...(star && { star: role(star) }) })) };
 }
 
 const COLORS = [0xffb347, 0xb08cff, 0xff8fb8, 0x6fe0ff, 0x9be564, 0xffd23f, 0xff7a59, 0x8a63e6, 0x3fb2a4];
-/** Each companion's own dance. One who has none listed celebrates with the victory dance. */
-const DANCES: Record<string, string> = { elli: "silly_dancing", matilda: "salsa_dancing", hikari: "salsa_dancing", melty: "hip_hop_dancing", tene: "hip_hop_dancing_2", yukari: "silly_dancing", towa: "salsa_dancing", princess: "hip_hop_dancing_2", doozy: "hip_hop_dancing" };
 /** How each one celebrates a win. Watch a movement before naming it here: some files are copies under a wrong name, and the breakdance is for trousers. */
 const WINS: Record<string, string> = { elli: "silly_dancing", matilda: "salsa_dancing", yukari: "blow_a_kiss", hikari: "silly_dancing", towa: "hip_hop_dancing", tene: "hip_hop_dancing_2", melty: "hip_hop_dancing_2", princess: "salsa_dancing", doozy: "dance_victory" };
-/** A companion as the Arena needs her: the server says who she is and her body; her stage colour and dance are looks. */
+/** A companion as the Arena needs her: the server says who she is and her body; her stage colour and how she celebrates are looks. */
 export const asContestant = (companion: OfferContestant, index: number): Contestant =>
-  ({ ...companion, color: COLORS[index % COLORS.length], dance: DANCES[companion.id] ?? "salsa_dancing", win: WINS[companion.id] ?? "salsa_dancing" });
+  ({ ...companion, color: COLORS[index % COLORS.length], win: WINS[companion.id] ?? "salsa_dancing" });

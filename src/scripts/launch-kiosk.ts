@@ -22,6 +22,7 @@ import {
 } from "../server/certificationRuntime";
 import { assertHumanAcceptanceAudioEnvironment } from "../server/humanAcceptanceAudio";
 import { localNpmScriptCommand, localTsxCommand } from "./localRuntimeCommand";
+import { startPretendChild } from "./pretendChildLaunch";
 import { installServerLogFile } from "../server/serverLogFile";
 import { KIOSK_MARKER_FILE, enforceStoragePolicy } from "../server/storagePolicy";
 
@@ -382,6 +383,8 @@ async function main() {
     await openVisibleBrowser();
     // One watchdog for the whole run: it reads the debug port, so it keeps working across kiosk reopens.
     watchKioskForeignTabs(process.env, PORT, () => shuttingDown);
+    // A pretend child walks the doors and starts a lesson before the girls do (2026-12-30). In the background; the kiosk never waits for it.
+    startPretendChild({ root, env: process.env });
   } catch (error) {
     console.error(" 🎮 [kiosk] [startup] [failed]", error);
     await shutdown("startup-failed", 1);

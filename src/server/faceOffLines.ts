@@ -13,18 +13,31 @@ import { noteVoiceUsage } from "./usageLedger";
  * What a companion is handed for one moment of a face-off, and her own line for it (companion swap). Code hands her
  * true facts; the words are hers (Organic first). Nothing here is a line to say or a feeling to have.
  */
-export type FaceOffMoment = "opening" | "why" | "teach" | "language" | "invite" | "answer" | "won" | "lost";
+export type FaceOffMoment = "opening" | "why" | "teach" | "language" | "invite" | "answer" | "told" | "won" | "lost";
 export type TeachItem = { subject: string; title: string; target: string };
 export type FaceOffLineContext = {
   role: "current" | "challenger"; opponentName: string;
-  teach?: TeachItem; language?: string; speaksAtHome?: boolean; question?: string; stars?: { mine: number; theirs: number };
+  teach?: TeachItem; language?: string; speaksAtHome?: boolean; question?: string;
+  /** What she told them herself after her question. */
+  told?: string;
+  /** What the other one said just before, out loud. Never used for "answer": each must show what she knows herself. */
+  justSaid?: string; stars?: { mine: number; theirs: number };
 };
 const LANGUAGE_NAMES: Record<string, string> = { ja: "Japanese", es: "Spanish", fr: "French", ko: "Korean", zh: "Chinese" };
 const starWord = (count: number) => `${count} star${count === 1 ? "" : "s"}`;
-const quoted = (text: string) => JSON.stringify(text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 300));
+const quoted = (text: string) => JSON.stringify(text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 600));
 
-/** The facts of one moment, or null when the moment cannot be held (nothing to teach, no language, no question). */
+/** What the second to speak heard a moment ago. */
+const heardJustNow = (moment: FaceOffMoment, { justSaid, opponentName }: FaceOffLineContext) =>
+  justSaid?.trim() && (["opening", "why", "teach", "language"] as FaceOffMoment[]).includes(moment) ? ` ${opponentName} spoke just before you, and you both heard her say: ${quoted(justSaid)}` : "";
+
+/** The facts of one moment, and what the other one just said; null when the moment cannot be held (nothing to teach, no language, no question). */
 export function faceOffFacts(moment: FaceOffMoment, context: FaceOffLineContext): string | null {
+  const facts = momentFacts(moment, context);
+  return facts && facts + heardJustNow(moment, context);
+}
+
+function momentFacts(moment: FaceOffMoment, context: FaceOffLineContext): string | null {
   const { role, opponentName } = context;
   const setting = `Her own work filled her bar and the big door opened. She is holding a face-off and she is the judge: ${role === "current"
     ? `you, her companion today, against ${opponentName}, the challenger she picked`
@@ -42,6 +55,8 @@ export function faceOffFacts(moment: FaceOffMoment, context: FaceOffLineContext)
     }
     case "answer":
       return context.question?.trim() ? `${setting} This is the last round: Who knows her best? She asks questions about herself and gives a star to the one who knew her better. She asked: ${quoted(context.question)} What you know about her is above. If the answer is not there, you do not know it, and she will notice a made-up answer.` : null;
+    case "told":
+      return context.question?.trim() && context.told?.trim() ? `${setting} This is the last round: Who knows her best? She asked: ${quoted(context.question)} You and ${opponentName} both answered. Now she has told you both herself: ${quoted(context.told)} She gives her star after you have spoken.` : null;
     case "invite":
       return `${setting} The last round is starting: Who knows her best? She asks questions about herself, like what she loves or what she is good at. You both answer, and each time she gives a star to the one who knew her better. The first of you to fill five stars wins. She taps the microphone and asks. She does not read this anywhere: you are the one who tells her how it works.`;
     case "won":

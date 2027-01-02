@@ -8,8 +8,8 @@ import type { ChartWearing } from "../../lib/wardrobeWallet";
 
 export type SideId = "L" | "R";
 
-/** A companion as the Arena needs her: who she is, her body and what she wears, her colour on the stage, her own dance and how she celebrates a win. */
-export type Contestant = { id: string; name: string; body: string; wearing?: ChartWearing | null; dance: string; win: string; color: number };
+/** A companion as the Arena needs her: who she is, her body and what she wears, her colour on the stage and how she celebrates a win. Her own dance is a file in dances/. */
+export type Contestant = { id: string; name: string; body: string; wearing?: ChartWearing | null; win: string; color: number };
 
 /** The moments of a round the server can hand a companion facts for (src/server/faceOffLines.ts). */
 export type RoundMoment = "why" | "teach" | "language" | "answer";
@@ -18,25 +18,28 @@ export type RoundMoment = "why" | "teach" | "language" | "answer";
 export type ArenaApi = {
   /** Both companions speak for themselves about the same moment, one after the other. False when neither had anything to say (the round cannot be held). */
   sayBoth(first: SideId, moment: RoundMoment, extra?: { language?: string; question?: string }): Promise<boolean>;
-  /** This companion plays one of her animation clips ("dance" means her own dance). */
+  /** This companion plays one of her animation clips. */
   act(side: SideId, clip: string): void;
   /** The two swim a race she can cheer in; resolves with the winner, or null when it was too close to call. */
   race(): Promise<SideId | null>;
   /** She asks her own question, out loud when the browser can hear her. Empty when she asked nothing. */
   ask(): Promise<string>;
-  wait(seconds: number): Promise<void>;
+  /** The child sends this companion on: resolves when she taps go. */
+  go(side: SideId): Promise<void>;
+  /** This companion dances her own dance, alone in the light, to her own music; resolves when it is over. */
+  dance(side: SideId): Promise<void>;
 };
 
 /**
  * A round. Three kinds, all plain data:
  * - talk: each companion says her own words about a moment (the facts come from the server);
- * - perform: each plays a clip, no words;
+ * - dance: each dances her own dance when the child says go, one after the other, no words;
  * - race: the two swim; the first to the wall gets the star (swimRules.ts).
  * `serves` says what the round is for (Law 11): a learning round and a reward round are never confused.
  */
 export type ArenaEvent =
   | { id: string; kind: "talk"; icon: string; name: string; serves: string; moment: RoundMoment; language?: string; asksHer?: boolean }
-  | { id: string; kind: "perform"; icon: string; name: string; serves: string; clip: string; seconds: number }
+  | { id: string; kind: "dance"; icon: string; name: string; serves: string }
   | { id: string; kind: "race"; icon: string; name: string; serves: string };
 
 /**
@@ -52,12 +55,9 @@ export type ShowSlot = string | { slot: "her" | "mystery"; from: string[] } | { 
  */
 export type ArenaShow = { id: string; name: string; events: ShowSlot[]; finale: string; starsToWin: number; opening: boolean; closing: boolean };
 
-/** A look for the Arena: colours only, so a new theme is a new file. */
-export type ArenaSkin = { id: string; name: string; sky: number; fog: number; floor: number; ring: number; crowd: number; screen: string; bloom: number };
-
 /** One round as it went, for the record: "held: false" is a round nobody could play, or a question she did not ask. */
 export type RoundRecord = { id: string; chosenBy: string; held: boolean; star?: SideId; decidedBy?: "race" | "her"; seconds: number; question?: string };
-export type ShowResult = { winner: SideId; stars: Record<SideId, number>; rounds: RoundRecord[]; seconds: number };
+export type ShowResult = { stage?: string; winner: SideId; stars: Record<SideId, number>; rounds: RoundRecord[]; seconds: number };
 
 /** How a round runs: only through the Arena's api. "skip": the round could not be held, so nobody gets a star. */
 export async function runEvent(event: ArenaEvent, api: ArenaApi, index: number): Promise<SideId | null | "skip"> {
@@ -67,7 +67,7 @@ export async function runEvent(event: ArenaEvent, api: ArenaApi, index: number):
     const held = await api.sayBoth(index % 2 === 0 ? "L" : "R", event.moment, { ...(event.language && { language: event.language }), ...(question && { question }) });
     return held ? null : "skip"; // she judges
   }
-  if (event.kind === "perform") { api.act("L", event.clip); api.act("R", event.clip); await api.wait(event.seconds); api.act("L", "idle_stand"); api.act("R", "idle_stand"); return null; }
+  if (event.kind === "dance") { for (const side of index % 2 === 0 ? ["L", "R"] as const : ["R", "L"] as const) { await api.go(side); await api.dance(side); } return null; }
   return api.race(); // the wall decides, or she does when it is too close to call
 }
 
@@ -90,7 +90,8 @@ export type ShowHooks = {
   api: ArenaApi;
   pick: { her(pool: ArenaEvent[]): Promise<ArenaEvent>; chance(pool: ArenaEvent[]): Promise<ArenaEvent> };
   begin(event: ArenaEvent, chosenBy: string): Promise<void>;
-  judge(): Promise<SideId>;
+  /** She gives her star. After her own question the stage gets it, so she can tell them the real answer first. */
+  judge(question?: string): Promise<SideId>;
   star(winner: SideId, stars: Record<SideId, number>, event: ArenaEvent, decidedBy: "race" | "her"): Promise<void>;
   /** A round is over, held or not: the one place it is reported. */
   ended(round: RoundRecord): void;
@@ -112,7 +113,7 @@ export async function playShow(show: ArenaShow, events: ReadonlyMap<string, Aren
     if (decided === "skip") { ended(false); return false; }
     played += 1;
     if (won()) { ended(true); return true; } // her stars are already full: no star is given that cannot count
-    const winner = decided ?? await stage.judge();
+    const winner = decided ?? await stage.judge(question || undefined);
     stars[winner] += 1;
     await stage.star(winner, { ...stars }, event, decided ? "race" : "her");
     ended(true, { star: winner, decidedBy: decided ? "race" : "her" });
