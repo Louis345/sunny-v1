@@ -14,27 +14,40 @@ const SOUNDS_ALIKE = new Set(("know no knew new night knight right write rode ro
 
 export const key = (word: string) => word.normalize("NFC").trim().toLowerCase();
 
-/** Each word she ever missed: how many later days she has got it right alone, and when it is asked again. */
-export function missedWords(rows: readonly Tried[]) {
+/**
+ * What may be asked again just as it was. Only a subject named here leaves anything out; every other one brings back all she missed.
+ * Spelling says one word aloud, so a phrase or a word that sounds like another cannot be marked. Math comes back by skill (retention.ts).
+ */
+const ASKED_AGAIN: Readonly<Record<string, (id: string) => boolean>> = {
+  spelling: (id) => /^\p{L}{2,24}$/u.test(id) && !SOUNDS_ALIKE.has(id),
+  math: () => false,
+};
+const askedAgain = (id: string, subject: string) => id !== "" && (ASKED_AGAIN[subject]?.(id) ?? true);
+
+/** Each word or question she ever missed: how many later days she has got it right alone, and when it is asked again. */
+export function missedWords(rows: readonly Tried[], subject: string) {
   const byWord = new Map<string, Tried[]>();
   for (const row of [...rows].sort((a, b) => a.at.localeCompare(b.at))) byWord.set(key(row.word), [...(byWord.get(key(row.word)) ?? []), row]);
   return [...byWord].flatMap(([id, all]) => {
     const missed = all.map((row) => row.correct).lastIndexOf(false);
-    if (missed < 0 || SOUNDS_ALIKE.has(id.replace(/[^\p{L}]/gu, "")) || !/^\p{L}{2,24}$/u.test(id)) return [];
+    if (missed < 0 || !askedAgain(id, subject)) return [];
     const from = familyDay(all[missed]!.at), days = [...new Set(all.slice(missed + 1).filter((row) => row.alone).map((row) => familyDay(row.at)))].filter((day) => day > from);
     const { dueOn } = reviewSchedule(all.filter((row) => row.alone || !row.correct).map((row) => ({ day: familyDay(row.at), correct: row.correct })));
     return [{ word: all.at(-1)!.word.trim(), days: days.length, last: familyDay(all.at(-1)!.at), ...(dueOn ? { dueOn } : {}) }];
   });
 }
 
-/** What is due today, still wrong first and then the longest overdue; and what she still had right after a long wait. */
-export function wordsDue(rows: readonly Tried[], today: string): { due: { word: string; dueOn: string }[]; kept: string[]; nextOn?: string } {
-  const all = missedWords(rows), open = all.flatMap((row) => row.dueOn ? [{ ...row, dueOn: row.dueOn }] : []);
+/** What is due today, still wrong first and then the longest overdue; what she still had right after a long wait; and what she missed that cannot be asked again as it was. */
+export function wordsDue(rows: readonly Tried[], today: string, subject: string): { due: { word: string; dueOn: string }[]; kept: string[]; leftOut: string[]; nextOn?: string } {
+  const all = missedWords(rows, subject), open = all.flatMap((row) => row.dueOn ? [{ ...row, dueOn: row.dueOn }] : []);
   return { due: open.filter((row) => row.dueOn <= today).sort((a, b) => Math.sign(a.days) - Math.sign(b.days) || a.dueOn.localeCompare(b.dueOn)).map(({ word, dueOn }) => ({ word, dueOn })),
-    kept: all.filter((row) => !row.dueOn).map((row) => row.word), nextOn: open.map((row) => row.dueOn).filter((day) => day > today).sort()[0] };
+    kept: all.filter((row) => !row.dueOn).map((row) => row.word), leftOut: [...new Set(rows.filter((row) => !row.correct && !askedAgain(key(row.word), subject)).map((row) => row.word.trim()))], nextOn: open.map((row) => row.dueOn).filter((day) => day > today).sort()[0] };
 }
 
 /** The same words for her tutor's list (contract 89). */
-export const wordCalendar = (answers: readonly RecordAnswer[], subject: string, now: Date): CalendarRow[] =>
-  wordsDue(answers.filter((row) => row.subject === subject && row.mark !== "not graded").map((row) => ({ word: row.asked, at: row.at, correct: row.mark === "right", alone: row.help === "alone" })), familyDay(now)).due
-    .map(({ word, dueOn }) => ({ id: `word:${word}`, what: "she missed it once; asked again by the spacing engine", dueOn }));
+export function wordCalendar(answers: readonly RecordAnswer[], subject: string, now: Date): CalendarRow[] {
+  const tries = answers.filter((row) => row.subject === subject && row.mark !== "not graded").map((row) => ({ word: row.asked, at: row.at, correct: row.mark === "right", alone: row.help === "alone" }));
+  const { due, leftOut } = wordsDue(tries, familyDay(now), subject);
+  if (leftOut.length) console.log(` 🎮 [spacing] [left-out] missed, but not asked again as it was: subject=${subject} count=${leftOut.length}`);
+  return due.map(({ word, dueOn }) => ({ id: `word:${word}`, what: "she missed it once; asked again by the spacing engine", dueOn }));
+}

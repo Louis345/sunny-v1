@@ -41,7 +41,7 @@ describe("the wait grows only when she remembers after waiting", () => {
 describe("both doors ask that engine", () => {
   it("spelling: three days in a row is not kept", () => {
     const rows = [1, 2, 3, 4].map((n) => ({ word: "blarp", at: at(n), correct: n > 1, alone: true }));
-    const { kept, nextOn } = wordsDue(rows, day(4)), engine = reviewSchedule([1, 2, 3, 4].map((n) => ({ day: day(n), correct: n > 1 })));
+    const { kept, nextOn } = wordsDue(rows, day(4), "spelling"), engine = reviewSchedule([1, 2, 3, 4].map((n) => ({ day: day(n), correct: n > 1 })));
     expect(kept).toEqual([]); expect(nextOn).toBe(engine.dueOn);
   });
   it("math: a passed skill's reviews get longer waits, and a miss brings it back soon", () => {

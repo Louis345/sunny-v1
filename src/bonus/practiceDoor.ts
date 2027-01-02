@@ -18,7 +18,7 @@ export type Visit = { id: string; kind: "lesson"; lessonId: string; set: CheckSe
 
 const WORDS_A_VISIT = BAR_RIGHT, CHALLENGE_WORDS = 10;
 /** Words for the challenge, none she met today: those she got right on a later day first, the longest ago first. */
-export const challengeWords = (rows: readonly Tried[], today: string): string[] => missedWords(rows).filter((row) => row.last < today)
+export const challengeWords = (rows: readonly Tried[], today: string, subject: string): string[] => missedWords(rows, subject).filter((row) => row.last < today)
   .sort((a, b) => Math.sign(b.days) - Math.sign(a.days) || a.last.localeCompare(b.last)).slice(0, CHALLENGE_WORDS).map((row) => row.word);
 
 type Facts = { chart: readonly ChartEvent[]; events: readonly Row[]; subject: string; today: string };
@@ -67,13 +67,13 @@ export function nextVisit(facts: Facts & { tries: readonly Tried[]; open?: OpenV
   }
   if (meter.earned || meter.wrapped) return undefined;
   if (meter.ready) {
-    const words = challengeWords(facts.tries, today);
+    const words = challengeWords(facts.tries, today, subject);
     if (words.length) return { id: `${subject}-challenge-${challenges(facts).length + 1}`, kind: "challenge", words };
   }
   const opening = openingVisit(facts);
   if (opening) return opening;
   if (stop) return { id: `${subject}-${stop.set.replace(/_/g, "-")}-${treatments(facts.chart, subject).findIndex((row) => row.lessonId === stop.lesson.lessonId) + 1}`, kind: "lesson", lessonId: stop.lesson.lessonId, set: stop.set };
-  const words = wordsDue(facts.tries, today).due.slice(0, WORDS_A_VISIT).map((row) => row.word);
+  const words = wordsDue(facts.tries, today, subject).due.slice(0, WORDS_A_VISIT).map((row) => row.word);
   const sets = new Set(facts.events.filter((row) => row.type === "practice_set_answer" && row.skill === subject).map((row) => row.setId));
   return words.length ? { id: `${subject}-words-${today}-${sets.size + 1}`, kind: "words", words } : undefined;
 }

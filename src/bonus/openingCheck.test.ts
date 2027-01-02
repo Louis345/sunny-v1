@@ -53,6 +53,6 @@ describe("the opening check", () => {
   // A word said alone cannot be told from its twin, so it may be asked only with its sentence, and never comes back without one.
   it("a missed sound-alike word never comes back said alone", () => {
     const twins = CHECK_BANK.find((row) => row.pattern.startsWith("sounds like"))!;
-    for (const [word] of twins.spell) expect(wordsDue([{ word, at: "2027-01-01T15:00:00.000Z", correct: false, alone: true }], "2027-01-09").due).toEqual([]);
+    for (const [word] of twins.spell) expect(wordsDue([{ word, at: "2027-01-01T15:00:00.000Z", correct: false, alone: true }], "2027-01-09", "spelling").due).toEqual([]);
   });
 });
