@@ -93,6 +93,17 @@ export const LEDGER_ITEMS: readonly LedgerItem[] = [
   { id: "outfit:lavender-ribbon-dress", kind: "outfit", name: "Lavender Ribbon Dress", icon: "👗", rarity: "common", wardrobeItemId: "lavender-ribbon-dress", price: 130 },
   { id: "outfit:ruby-ribbon-dress", kind: "outfit", name: "Ruby Ribbon Dress", icon: "👗", rarity: "rare", wardrobeItemId: "ruby-ribbon-dress", price: 140 },
   { id: "outfit:snow-ribbon-dress", kind: "outfit", name: "Snow Ribbon Dress", icon: "👗", rarity: "rare", wardrobeItemId: "snow-ribbon-dress", price: 140 },
+  // The fashion show looks (owner, 2027-01-01: "just charge something to reflect that"): complete outfits, each for the
+  // companion it was made for. Wings, or a cape with a crown, cost 600; the others 500. About a week and a half of boards.
+  { id: "outfit:ice-queen", kind: "outfit", name: "Snow Queen", icon: "👸", rarity: "legendary", wardrobeItemId: "ice-queen", price: 600, slot: "body" },
+  { id: "outfit:midnight-bat", kind: "outfit", name: "Midnight Purple", icon: "🦇", rarity: "legendary", wardrobeItemId: "midnight-bat", price: 600, slot: "body" },
+  { id: "outfit:cloud-wishes", kind: "outfit", name: "Wish Cloud", icon: "🌟", rarity: "legendary", wardrobeItemId: "cloud-wishes", price: 600, slot: "body" },
+  { id: "outfit:animal-island", kind: "outfit", name: "Animal Island", icon: "🦋", rarity: "legendary", wardrobeItemId: "animal-island", price: 600, slot: "body" },
+  { id: "outfit:chess-rival", kind: "outfit", name: "Checkmate", icon: "♟️", rarity: "legendary", wardrobeItemId: "chess-rival", price: 600, slot: "body" },
+  { id: "outfit:strawberry-tower", kind: "outfit", name: "Strawberry Cake", icon: "🍓", rarity: "legendary", wardrobeItemId: "strawberry-tower", price: 500, slot: "body" },
+  { id: "outfit:city-lights", kind: "outfit", name: "City Lights", icon: "🌃", rarity: "legendary", wardrobeItemId: "city-lights", price: 500, slot: "body" },
+  { id: "outfit:endless-scarf", kind: "outfit", name: "The Endless Scarf", icon: "🧣", rarity: "legendary", wardrobeItemId: "endless-scarf", price: 500, slot: "body" },
+  { id: "outfit:museum-of-treasure", kind: "outfit", name: "Everything Is Treasure", icon: "💎", rarity: "legendary", wardrobeItemId: "museum-of-treasure", price: 500, slot: "body" },
 ];
 
 /** Everything she can earn now: the ledger without rows still held back. */

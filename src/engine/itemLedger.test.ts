@@ -40,6 +40,10 @@ describe("item ledger holds today's values", () => {
       "outfit:ruby-ribbon-dress": [140, "rare"], "outfit:snow-ribbon-dress": [140, "rare"],
       "outfit:sakura-kimono": [1500, "legendary"], "outfit:wave-kimono": [1500, "legendary"],
       "outfit:sakura-pin": [500, "epic"], "outfit:fan-clip": [500, "epic"], "outfit:fox-mask": [500, "epic"],
+      // The fashion show looks (owner, 2027-01-01): complete outfits at premium prices.
+      "outfit:ice-queen": [600, "legendary"], "outfit:midnight-bat": [600, "legendary"], "outfit:cloud-wishes": [600, "legendary"],
+      "outfit:animal-island": [600, "legendary"], "outfit:chess-rival": [600, "legendary"], "outfit:strawberry-tower": [500, "legendary"],
+      "outfit:city-lights": [500, "legendary"], "outfit:endless-scarf": [500, "legendary"], "outfit:museum-of-treasure": [500, "legendary"],
     });
   });
 

@@ -158,7 +158,7 @@ describe("closet and store on her real coins", () => {
     openStore();
     const closet = screen.getByTestId("closet-store");
     expect(closet.parentElement).toBe(document.body);
-    expect(closet.textContent ?? "").toMatch(/^[\d\s/]*$/);
+    expect(closet.textContent ?? "").not.toMatch(/\p{L}/u); // pictures and numbers only
     expect(closet.textContent).toContain("240");
   });
 

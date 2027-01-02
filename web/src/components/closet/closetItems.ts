@@ -6,6 +6,7 @@
 import { COMPANION_MANIFEST } from "../../companion/companions.generated";
 import { COMPANION_CLOSET, LEDGER_ITEMS, type LedgerItem, type RewardRarity } from "../../../../src/shared/itemLedger";
 import { resolvePreparedWardrobePresentation } from "../../lib/wardrobeBodyProfiles";
+import { lookForOutfit } from "../../lib/companionLooks";
 import { WARDROBE_STORE_CATALOG, isWardrobeStoreItemCompatible, type WardrobeStoreItem } from "../../lib/wardrobeStore";
 
 export type ClosetSlot = "clothes" | "head";
@@ -49,7 +50,7 @@ function toClosetItem(row: LedgerItem, storeItem: WardrobeStoreItem): ClosetItem
     name: row.name,
     icon: row.icon,
     slot: asset.kind === "outfit" ? "clothes" : "head",
-    shape: asset.kind === "outfit" ? OUTFIT_SHAPE[asset.outfitId] ?? "dress" : accessory?.shape ?? null,
+    shape: asset.kind === "outfit" ? lookForOutfit(asset.outfitId) ? null : OUTFIT_SHAPE[asset.outfitId] ?? "dress" : accessory?.shape ?? null,
     colour: asset.kind === "outfit"
       ? (asset.materialVariant.tint.toLowerCase() === "#ffffff" ? UNDYED_COLOUR[asset.outfitId] ?? "#8a7fd6" : asset.materialVariant.tint)
       : accessory?.colour ?? "#ffffff",
@@ -100,7 +101,9 @@ export function closetShelf(items: readonly ClosetItem[], options: {
   view: "closet" | "store"; slot: ClosetSlot; owned: ReadonlySet<string>; companion: ClosetCompanion; testing?: boolean;
 }): ShelfEntry[] {
   const fitsHer = (item: ClosetItem) => options.testing === true || isWardrobeStoreItemCompatible(item.storeItem, options.companion.modelUrl, options.companion.id);
-  return items.filter((item) => item.slot === options.slot).flatMap((item) => {
+  // The looks made for her stand first: the shelf scrolls, and at its end no one would find them.
+  const made = (item: ClosetItem) => Number(item.storeItem.compatibility.kind === "companion");
+  return items.filter((item) => item.slot === options.slot).sort((a, b) => made(b) - made(a)).flatMap((item) => {
     const owned = options.owned.has(item.id);
     if (options.view === "closet") {
       if (!owned) return [];

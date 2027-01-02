@@ -58,6 +58,7 @@ describe("wardrobe store domain", () => {
       "santa-hat", "elf-hat", "earmuffs", "pompom-beanie", "candy-cane-bow", "jingle-bell-bow", "mistletoe-headband",
       "gingerbread-clip", "reindeer-antlers", "holly-crown", "star-topper", "snowflake-tiara",
       "sakura-pin", "fan-clip", "fox-mask",
+      "animal-island", // her own fashion show look
     ]);
     // Kefla's garments passed the automated visual review, so they are hers to wear without a human sign-off.
     // The kimono hair pieces are the exception: Kefla's spiky hair swallows them (review photos, 2026-12-02).
@@ -79,7 +80,7 @@ describe("wardrobe store domain", () => {
 
   it("keeps every clothing candidate backed by skinned XWear", () => {
     const outfits = WARDROBE_STORE_CATALOG.filter(
-      (item) => item.asset.kind === "outfit",
+      (item) => item.asset.kind === "outfit" && item.compatibility.kind !== "companion", // the looks: storeLooks.test.ts
     );
 
     expect(outfits.map((item) => item.name)).toEqual([

@@ -76,6 +76,8 @@ import {
 } from "../lib/wardrobeStore";
 import { postChartWearing, type ServerWallet } from "../lib/wardrobeWallet";
 import { callCompanionLook, createSelfLookGuard, noteTryOn, portraitSnapshot, type PortraitSnapshot } from "../lib/callSelfLook";
+import { lookForOutfit } from "../lib/companionLooks";
+import { wearLook } from "../lib/wearLook";
 import { fittedCallLook, loadCallStartLook } from "../lib/callStartLook";
 import { callCompanionIndex, callPortraitLook } from "../utils/callCompanion";
 import { useCallOnChart } from "../utils/callOnChart";
@@ -688,11 +690,14 @@ export function dressingRoomLook(args: { testing: boolean; outfitId: WardrobeOut
 export function resolveSlotWardrobeOutfit(args: {
   outfitId: WardrobeOutfitId;
   modelUrl: string;
+  companionId?: string;
   qaMode?: "enforced" | "candidate_preview";
   dressFailed?: boolean;
 }): WardrobeOutfitId {
   if (args.outfitId === "none" || args.dressFailed) return "none";
   if (args.qaMode === "candidate_preview") return args.outfitId;
+  const look = lookForOutfit(args.outfitId);
+  if (look) return look.for === args.companionId ? args.outfitId : "none";
   const definition = getXwearOutfitDefinition(args.outfitId);
   return definition && isXwearOutfitApprovedForAvatar(definition, args.modelUrl) ? args.outfitId : "none";
 }
@@ -2245,6 +2250,7 @@ function CompanionSlot({
   const wardrobeOutfitId = resolveSlotWardrobeOutfit({
     outfitId: requestedWardrobeOutfitId,
     modelUrl: slotModelUrl,
+    companionId: entry.id,
     qaMode: wardrobeQaMode,
     dressFailed: dressFailedKey === dressRequestKey,
   });
@@ -2558,6 +2564,12 @@ function CompanionSlot({
             return;
           }
           captureXwearAvatarBindPose(vrm.scene);
+          // A look is fitted before the motor poses her; a failed one settles as failed and she is drawn in her own clothes.
+          const look = lookForOutfit(wardrobeOutfitIdRef.current);
+          if (look) {
+            try { wardrobeOutfitPartsRef.current = wearLook(vrm, look, { hat: wardrobeAccessoryIdRef.current !== "none" }); }
+            catch (error: unknown) { console.error(` 🎮 [showroom] [look] [failed] look=${look.id}`, error); settleLoad("failed"); }
+          }
           const size = readMountSize();
           motor.attachVrm(vrm, scene, size.w, size.h, showroomCompanionConfig);
           powerUpRef.current?.setBody(vrm);
@@ -2648,7 +2660,7 @@ function CompanionSlot({
                 );
               });
           }
-          if (wardrobeOutfitIdRef.current !== "none" && wardrobeQaMode !== "candidate_preview" && !isXwearOutfitApprovedForAvatar(getXwearOutfitDefinition(wardrobeOutfitIdRef.current)!, showroomCompanionConfig.vrmUrl)) settleLoad("failed");
+          if (wardrobeOutfitIdRef.current !== "none" && !look && wardrobeQaMode !== "candidate_preview" && !isXwearOutfitApprovedForAvatar(getXwearOutfitDefinition(wardrobeOutfitIdRef.current)!, showroomCompanionConfig.vrmUrl)) settleLoad("failed");
           motor.setCameraAngle(previewCameraAngle, 0);
           syncRendererToMount();
           requestAnimationFrame(syncRendererToMount);

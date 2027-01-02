@@ -37,10 +37,10 @@ describe("wardrobe body profiles", () => {
     expect(resolvePreparedWardrobePresentation("unknown")).toBeNull();
   });
 
-  it.each(NO_WARDROBE_IDS)("offers %s no clothes or accessories until some are fitted to that body", (id) => {
+  it.each(NO_WARDROBE_IDS)("offers %s no clothes or accessories until some are fitted to that body, only the look cut from it", (id) => {
     const modelUrl = COMPANION_MANIFEST.find((entry) => entry.id === id)!.vrmUrl;
     expect(resolvePreparedWardrobePresentation(id)).toBeNull();
-    expect(WARDROBE_STORE_CATALOG.filter((item) => isWardrobeStoreItemCompatible(item, modelUrl, id))).toEqual([]);
+    expect(WARDROBE_STORE_CATALOG.filter((item) => isWardrobeStoreItemCompatible(item, modelUrl, id)).map((item) => item.id)).toEqual(["museum-of-treasure"]);
   });
 
   it("keeps unknown or unreviewed models outside approved store profiles", () => {

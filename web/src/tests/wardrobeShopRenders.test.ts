@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { COMPANION_MANIFEST } from "../companion/companions.generated";
+import { lookForOutfit } from "../lib/companionLooks";
 import { resolvePreparedWardrobePresentation } from "../lib/wardrobeBodyProfiles";
 import { WARDROBE_STORE_CATALOG, getCompatibleWardrobeItems } from "../lib/wardrobeStore";
 import { getXwearOutfitDefinition, isXwearOutfitApprovedForAvatar } from "../lib/xwearDress";
@@ -18,6 +19,8 @@ const models = COMPANION_MANIFEST.flatMap(entry => {
 it.each(models)("every garment the shop offers %s on %s renders there", (companionId, model) => {
   for (const item of getCompatibleWardrobeItems(WARDROBE_STORE_CATALOG, model, companionId)) {
     if (item.asset.kind !== "outfit") continue;
+    const look = lookForOutfit(item.asset.outfitId);
+    if (look) { expect(look.for, `${item.id} is cut from ${look.for}'s own body`).toBe(companionId); continue; }
     const outfit = getXwearOutfitDefinition(item.asset.outfitId);
     expect(outfit && isXwearOutfitApprovedForAvatar(outfit, model), `${companionId} ${item.id} on ${model}`).toBe(true);
   }

@@ -7,21 +7,11 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { loadBody, type Body } from "./bodies";
+import { loadDressedBody, type Body } from "./bodies";
 import { bakeDance, playDanceBeat, type Dance, type DanceMove } from "./dances";
-import { wearLook, type Look } from "./looks";
+import { COMPANION_LOOKS as LOOKS, type Look } from "../../lib/companionLooks";
+import { ledgerItemForWardrobe } from "../../../../src/shared/itemLedger";
 
-const LOOKS: Look[] = [
-  { id: "ice-queen", for: "princess", name: "Snow Queen", why: "the royal party theme she keeps changing, as one grand entrance", cloth: [0x4a5fd0, 0xe8f4ff], fabric: "stars", pieces: [{ kind: "cape", color: 0x9fd4ff, second: 0xffffff }, { kind: "crown", color: 0xffe08a, second: 0x8fe3ff }] },
-  { id: "midnight-bat", for: "towa", name: "Midnight Purple", why: "Kage the bat, and the room she is redoing", cloth: [0x3a1466, 0xff4fa8], fabric: "stripes", pieces: [{ kind: "bat-wings", color: 0x54209a, second: 0xff4fa8, size: 1.1 }, { kind: "orbs", color: 0xffa640, second: 0xff4fa8 }] },
-  { id: "cloud-wishes", for: "hikari", name: "Wish Cloud", why: "the wishes she has not granted yet, circling her", cloth: [0xfff1c4, 0xffb52e], fabric: "stars", pieces: [{ kind: "angel-wings", color: 0xffffff, second: 0xffe7a8, size: 1.15 }, { kind: "orbs", color: 0xffd23f, second: 0xfff3c4 }] },
-  { id: "strawberry-tower", for: "melty", name: "Strawberry Cake", why: "the strawberry tower that fell down, worn proudly", cloth: [0xff8fb8, 0xffffff], fabric: "dots", pieces: [{ kind: "ruffle", color: 0xd9c4cf, second: 0xff5f8f }, { kind: "bow", color: 0xff3b6b, second: 0xffffff }] },
-  { id: "city-lights", for: "tene", name: "City Lights", why: "the walks under city lights that she writes songs about", cloth: [0x10254d, 0x6ff3ff], fabric: "galaxy", pieces: [{ kind: "cape", color: 0x143a7a, second: 0x6ff3ff }, { kind: "orbs", color: 0x6ff3ff, second: 0xffe08a }] },
-  { id: "endless-scarf", for: "yukari", name: "The Endless Scarf", why: "the scarf that is longer than she is", cloth: [0x7c5cc4, 0xf3dcff], fabric: "checks", pieces: [{ kind: "scarf", color: 0xffa9c6, second: 0xff7fa8, size: 1.05 }, { kind: "petals", color: 0xffc0d9, second: 0xd9b8ff }] },
-  { id: "animal-island", for: "elli", name: "Animal Island", why: "the island she is designing, where butterflies carry the post", cloth: [0x2fb673, 0xfff07a], fabric: "hearts", pieces: [{ kind: "butterfly-wings", color: 0xff9f2e, second: 0x36d6ff, size: 1.05 }, { kind: "bow", color: 0xffd23f, second: 0xff7a59 }] },
-  { id: "chess-rival", for: "matilda", name: "Checkmate", why: "the chess openings she is teaching herself", cloth: [0x23232b, 0xf4f1e6], fabric: "checks", pieces: [{ kind: "cape", color: 0xb3122f, second: 0xf4f1e6 }, { kind: "crown", color: 0xf4f1e6, second: 0xb3122f }] },
-  { id: "museum-of-treasure", for: "doozy", name: "Everything Is Treasure", why: "every find from her belt pouch, all at once", cloth: [0x2244aa, 0xffd23f], fabric: "plain", pieces: [{ kind: "cape", color: 0xe0a21a, second: 0xff5a36 }, { kind: "orbs", color: 0xffd23f, second: 0xff5ac8 }] },
-];
 const STEP = 0.3, WALK_BEATS = 8, SHOW_BEATS = 24, BPM = 112;
 /** The walk, then a twirl and three poses, as one movement: the floor moves her while she walks. */
 const walk: DanceMove[] = [];
@@ -53,17 +43,17 @@ for (let i = 0; i < 26; i++) { const lamp = new THREE.Mesh(new THREE.SphereGeome
 const crowd = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.2, 0.42, 4, 10), new THREE.MeshStandardMaterial({ color: 0x4b2d8f }), 72), place = new THREE.Object3D(), seats = Array.from({ length: 72 }, (_, i) => ({ x: (i % 2 ? 1 : -1) * (2.1 + Math.floor(i / 2) % 3 * 0.62), z: -6 + Math.floor(i / 6) * 0.78, p: i * 1.7 })); scene.add(crowd);
 const flashes = Array.from({ length: 6 }, () => { const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 })); scene.add(mesh); return mesh; });
 
-type Model = { body: Body; mixer: THREE.AnimationMixer; move: (t: number) => void; leg: number; tall: number; look: Look };
+type Model = { body: Body; mixer: THREE.AnimationMixer; leg: number; tall: number; look: Look };
 const ready = new Map<string, Promise<Model>>(); let on: Model | null = null, from = 0, asked = 0, stop = () => {}, all = false;
-const prepare = (look: Look) => ready.get(look.for) ?? ready.set(look.for, loadBody(people.get(look.for)!, []).then((body) => {
+const prepare = (look: Look) => ready.get(look.for) ?? ready.set(look.for, loadDressedBody({ ...people.get(look.for)!, wearing: { outfitItemId: look.id } }, [], "fashion-lab").then((body) => {
   const { vrm } = body; vrm.scene.rotation.y = body.v0 ? Math.PI : 0; vrm.scene.updateMatrixWorld(true); const tall = new THREE.Box3().setFromObject(vrm.scene).max.y, joint = (name: string) => vrm.humanoid!.getNormalizedBoneNode(name as never)!.position.length();
-  const move = wearLook(vrm, look), mixer = new THREE.AnimationMixer(vrm.scene), clip = bakeDance(catwalk, vrm); if (clip) { const action = mixer.clipAction(clip); action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
-  return { body, mixer, move, leg: joint("leftLowerLeg") + joint("leftFoot"), tall, look };
+  const mixer = new THREE.AnimationMixer(vrm.scene), clip = bakeDance(catwalk, vrm); if (clip) { const action = mixer.clipAction(clip); action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+  return { body, mixer, leg: joint("leftLowerLeg") + joint("leftFoot"), tall, look };
 })).get(look.for)!;
 async function show(id: string, sound: boolean) {
   const turn = ++asked, look = LOOKS.find((one) => one.for === id)!; for (const button of bar.children) button.classList.toggle("on", (button as HTMLElement).dataset.id === id || (all && !(button as HTMLElement).dataset.id));
   const model = await prepare(look); if (turn !== asked) return; stop(); if (on) scene.remove(on.body.vrm.scene); on = model; scene.add(model.body.vrm.scene); model.mixer.stopAllAction(); for (const clip of [model.mixer.clipAction(bakeDance(catwalk, model.body.vrm)!)]) { clip.setLoop(THREE.LoopOnce, 1); clip.clampWhenFinished = true; clip.reset().play(); }
-  from = performance.now(); sign.textContent = look.name; const who = document.createElement("small"); who.textContent = `${people.get(id)!.name}: ${look.why}`; sign.append(who); stop = sound ? playDanceBeat(catwalk) : () => {};
+  from = performance.now(); sign.textContent = ledgerItemForWardrobe(look.id)!.name; const who = document.createElement("small"); who.textContent = `${people.get(id)!.name}: ${look.why}`; sign.append(who); stop = sound ? playDanceBeat(catwalk) : () => {};
   const next = LOOKS[(LOOKS.indexOf(look) + 1) % LOOKS.length]; if (!still) void prepare(next).catch(failed);
 }
 function draw(t: number, dt: number) {
@@ -72,7 +62,7 @@ function draw(t: number, dt: number) {
   lamps.forEach((lamp, i) => lamp.material.color.setScalar(0.35 + 0.65 * Math.max(0, Math.sin(t * 5 - i * 0.6)))); void edges;
   flashes.forEach((flash) => { const m = flash.material as THREE.MeshBasicMaterial; m.opacity = Math.max(0, m.opacity - dt * 7); if (Math.random() < dt * 0.9) { const seat = seats[Math.floor(Math.random() * seats.length)]; flash.position.set(seat.x * 0.95, 0.75, seat.z); m.opacity = 1; } });
   if (on) {
-    const beat = (t * BPM) / 60, going = Math.min(WALK_BEATS, beat), z = (going - WALK_BEATS) * 2 * STEP * on.leg + 0.9, k = on.tall / 1.5; on.body.vrm.scene.position.z = z; on.mixer.setTime(Math.min(t, (SHOW_BEATS * 60) / BPM - 0.01)); on.move(t);
+    const beat = (t * BPM) / 60, going = Math.min(WALK_BEATS, beat), z = (going - WALK_BEATS) * 2 * STEP * on.leg + 0.9, k = on.tall / 1.5; on.body.vrm.scene.position.z = z; on.mixer.setTime(Math.min(t, (SHOW_BEATS * 60) / BPM - 0.01));
     on.body.vrm.expressionManager?.setValue("happy", 0.55); on.body.vrm.update(Math.max(dt, 1 / 120));
     const close = Math.min(1, Math.max(0, (beat - 7) / 2)), around = beat > 12 ? Math.sin(Math.min(1, (beat - 12) / 10) * Math.PI) * 0.32 : 0, far = (4.1 - close * 0.4) * k;
     camera.position.set(Math.sin(around + 0.12) * far, (0.75 + 0.35 * close) * k, z + Math.cos(around) * far); camera.lookAt(0, 0.8 * k, z);

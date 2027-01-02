@@ -1,20 +1,16 @@
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
 
-/**
- * Looks for the fashion show (demo, owner 2027-01-01). A look is data: two colours, a fabric, and big pieces made here
- * (cape, wings, crown...). Code knows how each piece is cut, hangs and moves; which ones, in which colours, and why, is
- * hers, so a companion can show a new look every time.
- */
-const FABRICS = ["plain", "stars", "stripes", "checks", "dots", "galaxy", "hearts"] as const;
-type Fabric = (typeof FABRICS)[number];
-type PieceKind = "cape" | "angel-wings" | "butterfly-wings" | "bat-wings" | "crown" | "halo" | "bow" | "scarf" | "orbs" | "ruffle" | "petals";
-export type LookPiece = { kind: PieceKind; color: number; second?: number; size?: number };
-export type Look = { id: string; for: string; name: string; why: string; cloth: readonly [number, number]; fabric: Fabric; pieces: readonly LookPiece[] };
+import type { Look, LookFabric, LookPiece } from "./companionLooks";
+import { characterForward } from "./wardrobeAccessory";
 
+/**
+ * Puts a look on a companion: her own clothes in new cloth, and big pieces made here (cape, wings, crown...). Code knows
+ * how each piece is cut, hangs and moves; which ones, in which colours, and why, is the look's own (companionLooks.ts).
+ */
 const hex = (color: number) => `#${color.toString(16).padStart(6, "0")}`;
 /** One repeat of a fabric, drawn over the cloth's own folds. */
-function pattern(g: CanvasRenderingContext2D, fabric: Fabric, color: string, w: number, h: number) {
+function pattern(g: CanvasRenderingContext2D, fabric: LookFabric, color: string, w: number, h: number) {
   const step = w / 14; g.fillStyle = g.strokeStyle = color;
   const star = (x: number, y: number, r: number) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = (i * Math.PI) / 5 - Math.PI / 2, k = i % 2 ? r * 0.45 : r; g.lineTo(x + Math.cos(a) * k, y + Math.sin(a) * k); } g.fill(); };
   const heart = (x: number, y: number, r: number) => { g.beginPath(); g.moveTo(x, y + r); g.bezierCurveTo(x - r * 2, y - r * 0.4, x - r * 0.8, y - r * 1.5, x, y - r * 0.4); g.bezierCurveTo(x + r * 0.8, y - r * 1.5, x + r * 2, y - r * 0.4, x, y + r); g.fill(); };
@@ -88,18 +84,31 @@ function cut(piece: LookPiece, m: number): Made {
   }
 }
 
-/** Dresses her in a look. She must be standing in her rest pose, facing the child. Returns what moves it, each frame. */
-export function wearLook(vrm: VRM, look: Look): (seconds: number) => void {
-  dye(vrm, look); vrm.scene.updateMatrixWorld(true);
-  const bone = (name: string) => vrm.humanoid!.getRawBoneNode(name as never), at = (name: string) => bone(name)!.getWorldPosition(new THREE.Vector3());
-  const m = at("head").y - at("hips").y, top = new THREE.Box3().setFromObject(vrm.scene).max.y, chest = bone("upperChest") ? "upperChest" : "chest", moves: Array<(t: number) => void> = [];
-  for (const piece of look.pieces) {
-    const made = cut(piece, Math.min(0.5, Math.max(0.42, m))), name = made.bone === "upperChest" ? chest : made.bone, host = bone(name)!, place = at(name);
-    if (made.bone === "upperChest") { const shoulders = at("leftUpperArm").add(at("rightUpperArm")).multiplyScalar(0.5); place.set(shoulders.x, shoulders.y, shoulders.z); }
-    if (made.bone === "head") place.y = piece.kind === "halo" ? top + 0.09 : piece.kind === "bow" ? top - 0.05 : top - 0.045;
-    // Placed in the world facing the child, then handed to the bone, which carries it from there.
-    const holder = new THREE.Group(); holder.add(made.object); holder.position.copy(place);
-    holder.updateMatrixWorld(true); host.updateWorldMatrix(true, false); host.attach(holder); if (made.move) { made.move(0); moves.push(made.move); }
-  }
-  return (t) => { for (const move of moves) move(t); };
+/**
+ * Dresses her in a look, before she is posed. Returns the pieces added to her. They move by themselves whenever a room
+ * draws her, so no room needs code for them. With a hat on, the look's own headpiece stays off.
+ */
+export function wearLook(vrm: VRM, look: Look, options: { hat?: boolean } = {}): THREE.Object3D[] {
+  const bone = (name: string) => vrm.humanoid?.getRawBoneNode(name as never) ?? null, left = bone("leftUpperArm"), right = bone("rightUpperArm"), chest = bone("upperChest") ?? bone("chest"), head = bone("head"), hips = bone("hips");
+  if (!left || !right || !chest || !head || !hips) throw new Error("wear_look_bones_missing");
+  dye(vrm, look);
+  // Measured and fitted with her at the middle of the world facing the child, then put back where the room has her.
+  const scene = vrm.scene, parent = scene.parent, was = { position: scene.position.clone(), turn: scene.quaternion.clone(), scale: scene.scale.clone() }, worn: THREE.Object3D[] = [];
+  scene.removeFromParent(); scene.position.set(0, 0, 0); scene.quaternion.identity(); scene.scale.setScalar(1); scene.updateMatrixWorld(true);
+  const forward = characterForward(left, right); scene.rotation.y = -Math.atan2(forward.x, forward.z); scene.updateMatrixWorld(true);
+  try {
+    const at = (node: THREE.Object3D) => node.getWorldPosition(new THREE.Vector3()), tall = at(head).y - at(hips).y, top = new THREE.Box3().setFromObject(scene).max.y, start = performance.now();
+    for (const piece of look.pieces) {
+      const made = cut(piece, Math.min(0.5, Math.max(0.42, tall))); if (made.bone === "head" && options.hat) continue;
+      const host = made.bone === "head" ? head : made.bone === "hips" ? hips : chest, holder = new THREE.Group(); holder.add(made.object);
+      holder.position.copy(made.bone === "upperChest" ? at(left).add(at(right)).multiplyScalar(0.5) : at(host));
+      if (made.bone === "head") holder.position.y = piece.kind === "halo" ? top + 0.09 : piece.kind === "bow" ? top - 0.05 : top - 0.045;
+      holder.updateMatrixWorld(true); host.attach(holder); worn.push(holder);
+      const { move } = made; if (!move) continue;
+      let clock: THREE.Mesh | undefined, last = start; move(0); holder.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) clock ??= mesh; });
+      // Drawing her first mesh is the clock. Shadows and glow draw a frame several times; it moves once.
+      if (clock) { clock.frustumCulled = false; clock.onBeforeRender = () => { const now = performance.now(); if (now - last < 8) return; last = now; move((now - start) / 1000); }; }
+    }
+  } finally { scene.position.copy(was.position); scene.quaternion.copy(was.turn); scene.scale.copy(was.scale); parent?.add(scene); scene.updateMatrixWorld(true); }
+  return worn;
 }

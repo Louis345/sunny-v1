@@ -1,3 +1,4 @@
+import { lookForOutfit } from "../lib/companionLooks";
 import { describe, expect, it } from "vitest";
 import { COMPANION_MANIFEST } from "../companion/companions.generated";
 import {
@@ -54,8 +55,10 @@ describe("Hikari's wardrobe is the angel body's wardrobe", () => {
 
   it("fits exactly the items that fit the angel as Matilda", () => {
     const model = presentation!.bodyModelUrl;
-    const forHikari = getCompatibleWardrobeItems(WARDROBE_STORE_CATALOG, model, "hikari").map(i => i.id);
-    const forMatilda = getCompatibleWardrobeItems(WARDROBE_STORE_CATALOG, model, "matilda").map(i => i.id);
+    // A fashion show look belongs to a companion, not to a body (2027-01-01).
+    const fitted = (item: (typeof WARDROBE_STORE_CATALOG)[number]) => item.asset.kind !== "outfit" || !lookForOutfit(item.asset.outfitId);
+    const forHikari = getCompatibleWardrobeItems(WARDROBE_STORE_CATALOG, model, "hikari").filter(fitted).map(i => i.id);
+    const forMatilda = getCompatibleWardrobeItems(WARDROBE_STORE_CATALOG, model, "matilda").filter(fitted).map(i => i.id);
     expect(forMatilda.length).toBeGreaterThan(0);
     expect(forHikari).toEqual(forMatilda);
     // "matilda" here is the body asset id, not Matilda the companion (who now wears the starter body).

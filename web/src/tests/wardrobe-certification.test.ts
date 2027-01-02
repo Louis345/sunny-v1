@@ -23,7 +23,7 @@ describe('versioned wardrobe certification', () => {
           body.modelUrl,
           body.companionId,
         )
-          .filter(item => item.asset.kind === 'outfit')
+          .filter(item => item.asset.kind === 'outfit' && item.asset.fit === 'skinned_xwear')
           .map(item => item.templateId),
       );
 
