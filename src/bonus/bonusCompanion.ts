@@ -32,7 +32,7 @@ export function handleBonusGameEvent(s: { bonusMomentsNoticed?: Set<string>; cha
     console.warn(` 🎮 [bonus] [companion] [skipped] child=${child} moment=${String(event.moment ?? "none").slice(0, 20)}`);
     return null;
   }
-  const key = `${event.door === "spelling" ? "spelling:" : ""}${String(event.moment)}:${String(event.moment === "round" ? event.id : event.filled)}`;
+  const key = `${event.door === "spelling" || event.door === "japanese" ? `${event.door}:` : ""}${String(event.moment)}:${String(event.moment === "round" ? event.id : event.filled)}`;
   const noticed = (s.bonusMomentsNoticed ??= new Set<string>());
   if (noticed.has(key)) return null;
   noticed.add(key);
@@ -45,6 +45,7 @@ export function handleBonusGameEvent(s: { bonusMomentsNoticed?: Set<string>; cha
 /** Which of her tutor doors it is, as a fact (contract 85): the first one keeps its plain name. */
 export function bonusBoardEventText(event: Record<string, unknown>): string | null {
   const text = event.moment === "round" ? roundText(event) : momentText(event);
+  if (event.door === "japanese" && text) return text.replace(/tutor door/g, "Japanese tutor door").replace(/ on the skill(?: her tutor (?:taught|is teaching))?/g, " on Japanese letters and words");
   return event.door === "spelling" && text ? text.replace(/tutor door/g, "spelling tutor door").replace(/ on the skill her tutor taught/g, " on words she had missed before").replace(/ on the skill(?: her tutor is teaching)?/g, " on words she had missed before") : text;
 }
 

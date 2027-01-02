@@ -205,7 +205,10 @@ export const withLessonsSetAside = (bonuses: BonusRecord[], at: string): BonusRe
 
 /** The tutor door's prizes in the order they are won, one for each skill she passes; a new one here opens the door again (TUTOR-04). */
 export const PRIZES = ["game:chess", "game:sea-battle", "game:air-hockey", "game:space-invaders-3d"] as const;
-export type PrizeId = (typeof PRIZES)[number];
+/** A track's own prizes: she picks which one she plays for (owner, 2027-01-01). No other door offers them. */
+export const TRACK_PRIZES = { japanese: ["game:ninja-neko", "game:kingyo-sukui"] } as const;
+export type PrizeId = (typeof PRIZES)[number] | (typeof TRACK_PRIZES)[keyof typeof TRACK_PRIZES][number];
+export const trackPrizes = (subject: string): readonly PrizeId[] => (TRACK_PRIZES as Record<string, readonly PrizeId[]>)[subject] ?? [];
 
 /** The prize she plays for now: the first she does not own, or the last one once she owns them all. */
 export const nextPrize = (state: Pick<BonusState, "prizes" | "doorPrizes">): PrizeId => PRIZES.find((id) => !state.prizes?.[id] && !heldPrize(state, id)) ?? [...PRIZES].reverse().find((id) => state.prizes?.[id] && !heldPrize(state, id)) ?? PRIZES[PRIZES.length - 1]!;
@@ -213,7 +216,7 @@ export const nextPrize = (state: Pick<BonusState, "prizes" | "doorPrizes">): Pri
 const heldPrize = (state: Pick<BonusState, "doorPrizes">, id: PrizeId): boolean => Object.values(state.doorPrizes ?? {}).includes(id);
 /** The prize a subject's own door plays for: the one it holds, else the first that is neither won nor played for here. Null = none left. */
 export const doorPrize = (state: Pick<BonusState, "prizes" | "doorPrizes">, subject: string): PrizeId | null =>
-  state.doorPrizes?.[subject] ?? PRIZES.find((id) => !state.prizes?.[id] && !heldPrize(state, id) && id !== nextPrize(state)) ?? null;
+  state.doorPrizes?.[subject] ?? (trackPrizes(subject).length ? trackPrizes(subject).find((id) => !state.prizes?.[id]) ?? trackPrizes(subject).at(-1)! : undefined) ?? PRIZES.find((id) => !state.prizes?.[id] && !heldPrize(state, id) && id !== nextPrize(state)) ?? null;
 
 /** She has won every prize and there is no next one: no practice, no new skill, until there is (owner, 2026-12-20). An urgent focus still opens. */
 export const prizeLocked = (state: BonusState): boolean => !state.focus && PRIZES.every((id) => state.prizes?.[id] || heldPrize(state, id));

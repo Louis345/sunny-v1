@@ -13,7 +13,7 @@ const noiseFor = (context: BaseAudioContext) => {
   return noise;
 };
 /** Water: a puff of noise whose brightness falls as it dies away. */
-function water(context: BaseAudioContext, out: AudioNode, at: number, length: number, peak: number, from: number, to: number) {
+export function puff(context: BaseAudioContext, out: AudioNode, at: number, length: number, peak: number, from: number, to: number) {
   const source = context.createBufferSource(), band = context.createBiquadFilter(), gain = context.createGain(), start = context.currentTime + at;
   source.buffer = noiseFor(context); band.type = "bandpass"; band.Q.value = 0.7;
   band.frequency.setValueAtTime(from, start); band.frequency.exponentialRampToValueAtTime(to, start + length);
@@ -30,14 +30,14 @@ function whistle(context: BaseAudioContext, out: AudioNode, at: number, length: 
 }
 export function poolCue(context: BaseAudioContext, out: AudioNode, cue: PoolCue, at = 0): void {
   const live = context as AudioContext;
-  if (cue === "stroke") water(context, out, at, 0.34, 0.2, 1900, 500);
-  if (cue === "burst") { water(context, out, at, 0.6, 0.45, 3200, 600); tone(live, out, 240, at, 0.3, 0.12, "sine", 620); }
-  if (cue === "splash") { water(context, out, at, 1.1, 0.8, 2600, 260); water(context, out, at + 0.12, 0.8, 0.4, 5000, 900); }
+  if (cue === "stroke") puff(context, out, at, 0.34, 0.2, 1900, 500);
+  if (cue === "burst") { puff(context, out, at, 0.6, 0.45, 3200, 600); tone(live, out, 240, at, 0.3, 0.12, "sine", 620); }
+  if (cue === "splash") { puff(context, out, at, 1.1, 0.8, 2600, 260); puff(context, out, at + 0.12, 0.8, 0.4, 5000, 900); }
   if (cue === "touch") tone(live, out, 90, at, 0.25, 0.5, "sine", 50);
   if (cue === "ready") tone(live, out, 440, at, 0.22, 0.25, "triangle");
   if (cue === "go") { tone(live, out, 880, at, 0.55, 0.3, "triangle"); whistle(context, out, at, 0.7); }
   if (cue === "whistle") { whistle(context, out, at, 0.22); whistle(context, out, at + 0.3, 0.22); whistle(context, out, at + 0.6, 0.9); }
-  if (cue === "drum") { tone(live, out, 130, at, 0.2, 0.38, "sine", 48); water(context, out, at, 0.07, 0.1, 2200, 1200); }
+  if (cue === "drum") { tone(live, out, 130, at, 0.2, 0.38, "sine", 48); puff(context, out, at, 0.07, 0.1, 2200, 1200); }
   if (cue === "cheer") { tone(live, out, 392, at, 0.12, 0.1, "square"); tone(live, out, 523, at + 0.1, 0.2, 0.1, "square"); }
 }
 export const CROWD = { loop: "/a3d/sfx/crowd-loop.mp3", cheer: "/a3d/sfx/crowd-cheer.mp3" };

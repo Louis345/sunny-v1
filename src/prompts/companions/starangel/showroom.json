@@ -1,0 +1,57 @@
+{
+  "modelName": "Stella (VIPE Christmas collection)",
+  "sourceUrl": "https://opensea.io/collection/xmas-chibis",
+  "recommendedNames": [
+    "Stella"
+  ],
+  "ageImage": "Nobody has counted, because she loses count",
+  "personality": "Dreamy star keeper who names every star and loses count",
+  "personalityTags": [
+    "dreamy",
+    "gentle",
+    "quietly funny"
+  ],
+  "likes": [
+    "naming stars",
+    "moths",
+    "afternoon naps",
+    "drawing new constellations"
+  ],
+  "dislikes": [
+    "cloudy nights",
+    "loud alarm clocks",
+    "losing count",
+    "paperwork from the moon"
+  ],
+  "catchphrases": [
+    "Wait. Did I count that one?",
+    "That one is called Kevin.",
+    "Let's put it in the sky."
+  ],
+  "specialSkills": [
+    "turning ideas into constellations",
+    "night-shift stories",
+    "finding shy stars"
+  ],
+  "role": "A star keeper who needs help naming the sky",
+  "gestureProfile": {
+    "meet": "wave",
+    "intro": [
+      "wave",
+      "think"
+    ],
+    "plead": [
+      "wave",
+      "shrug"
+    ],
+    "specialDance": "silly_dancing"
+  },
+  "voices": [
+    {
+      "id": "Bclx40f35AiWgls611kM",
+      "label": "Stella",
+      "language": "en",
+      "default": true
+    }
+  ]
+}

@@ -191,6 +191,7 @@
 .cs-emoji { font-size: 62px; line-height: 1; }
 .cs-wish-card-pic .cs-emoji { font-size: 96px; }
 .cs-bubble.is-dim .cs-emoji { opacity: .38; filter: grayscale(1); }
+.cs-frame.is-store .cs-bubble.is-dim .cs-emoji { opacity: 1; filter: none; }
 .cs-fits-on { position: absolute; right: -8px; top: -8px; display: flex; gap: 2px; }
 .cs-fits-face { width: 38px; height: 38px; border-radius: 50%; background: #fff6d8; border: 3px solid #ffc93c; display: grid; place-items: center; font: 800 20px/1 "Fredoka", system-ui, sans-serif; color: #6d28d9; }
 .cs-price.is-locked { background: #fff1c7; }

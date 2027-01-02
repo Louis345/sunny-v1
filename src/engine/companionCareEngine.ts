@@ -18,7 +18,7 @@ import type {
 } from "../shared/companionCareTypes";
 import type { TamagotchiState } from "../shared/vrrTypes";
 import { REWARD_GAMES } from "../shared/gameRegistry.generated";
-import { ARCADE_RULES, COMPANION_STORE_ITEMS, eligibleDrops } from "../shared/rewardCatalog";
+import { ARCADE_RULES, COMPANION_STORE_ITEMS, eligibleDrops, needsUnlock } from "../shared/rewardCatalog";
 import { CALL_TIME_LOOT, CHEST_RARITY_ODDS, CHEST_TABLE, ITEM_SHARE, PRICE_LIST, REWARD_CATALOG } from "../shared/itemLedger";
 
 type CareEffect = Partial<
@@ -317,8 +317,8 @@ export function grantNodeChest(
   const bonusChance = Math.min(1, table.bonusChance + PITY_STEP * misses);
   const lucky = roll() < bonusChance;
   // A bonus is a collection item she does not own yet (no rarer than the chest); pity counts chests without one.
-  const owned = plan.inventory.rewards ?? [];
-  const pool = lucky ? eligibleDrops(rarity, owned, input.nowIso) : [];
+  const owned = plan.inventory.rewards ?? [], unlocked = plan.economy.unlockedItemIds ?? [];
+  const pool = lucky ? eligibleDrops(rarity, [...owned, ...unlocked], input.nowIso) : [];
   const item = pool.length && roll() < ITEM_SHARE ? pool[Math.min(pool.length - 1, Math.floor(roll() * pool.length))] : undefined;
   const bonus: NodeChest["bonus"] = item ? { kind: "item", itemId: item.id } : undefined;
   // Call time is small rolled loot on every chest (owner, 2026-11-10), rolled last from its one table.
@@ -338,8 +338,9 @@ export function grantNodeChest(
         coins: Math.max(0, Math.floor(plan.economy.coins)) + chest.coins,
         chestsSinceBonus: bonus ? 0 : misses + 1,
         nodeChests: [...chests, chest],
+        ...(item?.wonFirst ? { unlockedItemIds: [...unlocked, item.id] } : {}),
       },
-      inventory: { ...plan.inventory, ...(item ? { rewards: [...owned, item.id] } : {}) },
+      inventory: { ...plan.inventory, ...(item && !item.wonFirst ? { rewards: [...owned, item.id] } : {}) },
       updatedAt: input.nowIso,
     },
   };
@@ -375,8 +376,8 @@ export function purchaseWithCoins(
   } else {
     if (item?.kind !== "outfit" || item.price === undefined) return { ok: false, reason: "unknown_offer" };
     if (owned.includes(item.id)) return { ok: false, reason: "already_owned" };
-    // A goal item is bought only after she unlocks it by her own work (reward-goals model, 2026-12-02).
-    if (item.goal && !(plan.economy.unlockedItemIds ?? []).includes(item.id)) return { ok: false, reason: "locked", price: item.price };
+    // Bought only after her own work unlocked it: in the surprise room, or from a chest.
+    if (needsUnlock(item) && !(plan.economy.unlockedItemIds ?? []).includes(item.id)) return { ok: false, reason: "locked", price: item.price };
     price = item.price;
   }
   const balance = Math.max(0, Math.floor(plan.economy.coins));

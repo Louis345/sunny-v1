@@ -6,7 +6,7 @@ import { playLootSfx as play } from "../utils/gameSfx";
 /** The chest's colour says what she earned before she opens it; a mystery chest hides it until the lid lifts. */
 export type ChestRarity = "common" | "rare" | "epic" | "legendary";
 export type ChestKind = ChestRarity | "mystery";
-export type ChestLoot = { coins: number; callSeconds?: number; rarity?: ChestRarity; item?: { name: string; rarity: ChestRarity; icon?: string; kind?: "outfit" | "game" | "minutes"; season?: string } };
+export type ChestLoot = { coins: number; callSeconds?: number; rarity?: ChestRarity; item?: { name: string; rarity: ChestRarity; icon?: string; kind?: "outfit" | "game" | "minutes"; season?: string; buyFor?: number } };
 /** The chest the server rolled and saved, as the completion route returns it. */
 export type ServerNodeChest = { homeworkId?: string; nodeId?: string; kind: ChestKind; rarity: ChestRarity; coins: number; bonusChance: number;
   bonus?: { kind: "call_minutes"; minutes: number } | { kind: "item"; itemId: string }; callSeconds?: number };
@@ -15,7 +15,7 @@ export type ServerNodeChest = { homeworkId?: string; nodeId?: string; kind: Ches
 function bonusItem(bonus: NonNullable<ServerNodeChest["bonus"]>, rarity: ChestRarity): NonNullable<ChestLoot["item"]> {
   if (bonus.kind === "call_minutes") return { name: `${bonus.minutes} call minutes`, rarity, icon: "🎥", kind: "minutes" };
   const item = REWARD_CATALOG.find(row => row.id === bonus.itemId);
-  return item ? { name: item.name, rarity: item.rarity, icon: item.icon, kind: item.kind, ...(item.season ? { season: item.season } : {}) } : { name: "A new treasure", rarity, icon: "✦" };
+  return item ? { name: item.name, rarity: item.rarity, icon: item.icon, kind: item.kind, ...(item.season ? { season: item.season } : {}), ...(item.wonFirst ? { buyFor: item.price } : {}) } : { name: "A new treasure", rarity, icon: "✦" };
 }
 
 export function chestFromServer(chest: ServerNodeChest): { rarity: ChestKind; bonusChance: number; loot: ChestLoot } {
@@ -93,7 +93,8 @@ export function NodeTreasureChest({ rarity, loot, bonusChance, compact = false, 
             <span className="node-chest__item-icon" aria-hidden="true">{loot.item.icon ?? "✦"}</span>
             <span className="node-chest__item-rarity">{RARITY_NAME[loot.item.rarity]}</span>
             <span className="node-chest__item-name">{loot.item.name}</span>
-            {loot.item.kind === "outfit" ? <span className="node-chest__item-note">{`A new look for ${companionName}! Try it on in your call.`}</span> : null}
+            {loot.item.buyFor ? <span className="node-chest__item-note" data-testid="won-first" aria-label={`Unlocked in the store for ${loot.item.buyFor} coins`}>{`🔓 🏪 ${loot.item.buyFor} 🪙`}</span>
+              : loot.item.kind === "outfit" ? <span className="node-chest__item-note">{`A new look for ${companionName}! Try it on in your call.`}</span> : null}
           </div>
         ) : null}
       </div>

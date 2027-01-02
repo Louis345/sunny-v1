@@ -8,6 +8,7 @@
  * All motion is time-based (wall clock), so a slow frame never drags the swing or the trip (doorTrip.ts).
  */
 import * as THREE from "three";
+import { dressDoor, paintFace } from "./japaneseDoor";
 import { VRMUtils, type VRM } from "@pixiv/three-vrm";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -19,7 +20,7 @@ import { doorState } from "../../../../src/shared/subjectDoor";
 import { loadCompanionVrm } from "../../utils/loadCompanionVrm";
 import { loadMixamoFbxRoot, retargetMixamoClipToVrm } from "../../utils/mixamoRetarget";
 import { PRICE_LIST } from "../../../../src/shared/itemLedger";
-import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind, type HallDoor } from "./subjectDoorArt";
+import { DOOR_LOOK, doorArt, type DoorDomain, type DoorKind, type HallDoor, type DoorPlaces } from "./subjectDoorArt";
 import type { BoardPortraitLook } from "../../lib/boardPortraitLook";
 import { captureXwearAvatarBindPose, dressCompanionVrm, dressWithin } from "../../lib/dressCompanion";
 import { HallwaySfx } from "./hallwaySfx";
@@ -61,6 +62,8 @@ export type HallwaySceneOptions = {
   onLinksDropped?: () => void;
   /** She tapped the locked grand door. */
   onGrandTap?: () => void;
+  /** Where each door stands on her screen, told again when the screen changes size. */
+  onDoorPlaces?: (places: DoorPlaces) => void;
 };
 
 const V3 = THREE.Vector3;
@@ -392,6 +395,7 @@ export class SubjectHallwayScene {
   private doorFaceTex(domain: DoorDomain, img: HTMLImageElement | null, lw: number, lh: number): THREE.Texture {
     const d = DOOR_LOOK[domain], W = 512, H = Math.round(512 * lh / lw), [c, x] = cnv(W, H), col = new THREE.Color(d.color);
     x.fillStyle = d.color; x.fillRect(0, 0, W, H);
+    if (domain === "japanese") { paintFace(x, W, H); const t = this.tex(c); t.repeat.set(1 / lw, 1 / lh); t.offset.set(0.5, 0); return t; }
     for (let i = 0; i < 6; i++) { x.fillStyle = i % 2 ? "rgba(255,255,255,.05)" : "rgba(0,0,0,.035)"; x.fillRect(i * W / 6, 0, W / 6, H); }
     const light = `#${col.clone().lerp(new THREE.Color(0xffffff), 0.3).getHexString()}`;
     const yTop = (yw: number) => H * (1 - yw / lh), px = W / lw;
@@ -437,7 +441,7 @@ export class SubjectHallwayScene {
       sp.position.set(rand(-0.5, 0.5), rand(0.4, 2), ZB - rand(0.3, 1.6)); sp.scale.setScalar(rand(0.07, 0.15)); g.add(sp);
       return { sp, ph: i * 1.3, y: sp.position.y, z: sp.position.z, out: 0, speed: rand(0.5, 1.3) };
     });
-    const jambMat = std(WOOD.clone(), { roughness: 0.6 });
+    const jambMat = std(door.domain === "japanese" ? 0x5b3a26 : WOOD.clone(), { roughness: 0.6 });
     const jamb = shadowy(new THREE.Mesh(ext(frameShape(look.kind, w, h, JT), 0.24, 0.03, 3, 40), jambMat)); jamb.position.z = ZB - 0.03; g.add(jamb);
     g.add(shadowy(new THREE.Mesh(ext(frameShape(look.kind, w + 2 * JT, h + JT, 0.05), 0.05, 0.015, 2, 40), std(0xb97c52))));
     // leaf hinged on the FRONT face: it swings OUT toward her (110°) and folds back over the jamb, leaving the doorway clear
@@ -480,6 +484,7 @@ export class SubjectHallwayScene {
       .then(() => {
         if (this.disposed) return;
         faceMat.map = this.doorFaceTex(door.domain, img, lw, lh); faceMat.needsUpdate = true;
+        if (door.domain === "japanese") { faceMat.emissiveMap = faceMat.map; faceMat.emissive.set(0xffffff); faceMat.emissiveIntensity = 0.04; lever.visible = rose.visible = false; }
       })
       .catch((error: unknown) => console.warn(` 🎮 [subject-door] [art] [decode-failed] domain=${door.domain}`, error));
   }
@@ -513,7 +518,9 @@ export class SubjectHallwayScene {
       const f = new THREE.Mesh(new THREE.PlaneGeometry(size * 0.92, size * 0.92), new THREE.MeshStandardMaterial({ map: this.glyphTex(ch, `#${new THREE.Color(color).getHexString()}`), transparent: true, roughness: 0.5 }));
       f.position.z = size * 0.15 + 0.012; grp.add(f); this.scene.add(grp); return grp;
     };
-    if (door.domain === "math") {
+    if (door.domain === "japanese") {
+      dressDoor({ scene: this.scene, g: door.g, tex: (c) => this.tex(c), bob: (o, a, s, p) => this.bob(o, a, s, p), x: door.x, w: door.w, h: door.h, out: outward });
+    } else if (door.domain === "math") {
       ([["1", 0x4d9de0, 1.65], ["2", 0xff6b6b, 1.15], ["3", 0xffb020, 0.65]] as const).forEach(([c, col, y], i) => { const t = tile(c, col); t.position.set(left + (i % 2 ? 0.12 : -0.08), y, 0.35); t.rotation.z = (i - 1) * 0.12; this.bob(t, 0.05, 1.6, i, 1.1); });
       const sph = shadowy(new THREE.Mesh(new THREE.SphereGeometry(0.13, 32, 20), std(0x4d9de0, { roughness: 0.35 }))); sph.position.set(left - 0.05, 0.2, 0.85); this.scene.add(sph); this.bob(sph, 0.06, 1.3, 2);
       const pyr = shadowy(new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.26, 4), std(0xffc83d, { roughness: 0.4 }))); pyr.position.set(left + 0.05, 2.1, 0.5); this.scene.add(pyr); this.bob(pyr, 0.05, 1.5, 3, 0.8);
@@ -715,6 +722,7 @@ export class SubjectHallwayScene {
     const d = Math.max(halfWidth / (t * this.camera.aspect), 2.7 / t);
     this.camHome.pos.set(0, 1.95, d); this.camHome.look.set(0, 2.05, 0);
     this.camera.updateProjectionMatrix();
+    this.opts.onDoorPlaces?.(Object.fromEntries(this.doors.map((door) => [door.domain, Math.round(500 + 500 * door.x / (d * t * this.camera.aspect)) / 10])));
     this.placeCompanionSpot();
   }
 

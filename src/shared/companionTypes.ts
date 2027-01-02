@@ -32,6 +32,8 @@ export interface CompanionConfig {
   faceCamera: CompanionFaceCamera;
   /** Optional visual framing multiplier for unusually authored VRMs. Does not mutate bones or poses. */
   displayScale?: number;
+  /** Her head is about as tall as the rest of her, so cameras made for human shapes would cut it off. */
+  bigHead?: boolean;
   dopamineGames: string[];
   sensitivity: CompanionSensitivity;
   idleFrequency_ms: number;

@@ -27,6 +27,8 @@ const FULL_SCREENS: Record<string, string> = {
   "components/KioskIdleRest.tsx": "way-back",
   "components/SubjectDoors/SubjectDoorsGate.tsx": "way-back",
   "components/PetFarmOverlay.tsx": "way-back",
+  "components/JapaneseMystery.tsx": "way-back",
+  "bonus/PrizePick.tsx": "BonusLayer draws the way back over it",
   "FaceOffPage.tsx": "BoardHomeButton while loading and picking; the show has its own house in the same corner",
   "components/CompanionShowroom.tsx": "BoardHomeButton on the call page and in a call; the closet has its own back in the same corner",
   "components/CompanionVideoCallOverlay.tsx": "inside CompanionShowroom",
@@ -96,7 +98,7 @@ describe("no screen without a way back", () => {
   it("every screen the kiosk reports is walked: a new kind fails to compile here", () => {
     const up: Record<KioskScreenReport["screen"], string> = {
       hallway: "who is playing", board: "her doors", waiting: "her doors", activity: "her map", evaluation: "her doors",
-      tutor: "her doors", loading: "her doors, or who is playing", unavailable: "who is playing", resting: "who is playing", farm: "where she opened it: her doors or her map", session: "not on the kiosk",
+      tutor: "her doors", loading: "her doors, or who is playing", unavailable: "who is playing", resting: "who is playing", farm: "where she opened it: her doors or her map", session: "not on the kiosk", japanese_mystery: "her doors",
     };
     expect(Object.values(up).every(Boolean)).toBe(true);
   });

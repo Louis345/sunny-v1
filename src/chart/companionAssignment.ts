@@ -16,6 +16,8 @@ export type CompanionAssignment = Payloads['companion.assigned'];
 export type FaceOffRecord = Payloads['companion.face_off'];
 /** One round of it: who got its star, and her own question when she asked one. */
 export type FaceOffRound = NonNullable<FaceOffRecord['rounds']>[number];
+/** The stage of every battle held before stages were recorded. */
+export const FIRST_STAGE = 'neon-night';
 /** The owner opened one face-off for her early. */
 export type FaceOffGrant = Payloads['companion.face_off_granted'];
 type RowType = 'companion.assigned' | 'companion.face_off' | 'companion.face_off_granted';

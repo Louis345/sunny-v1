@@ -158,7 +158,7 @@ describe("the tutor door in her hallway", () => {
   it("the App draws the bonus beside her hallway, not on her board (the star no longer drops onto boards)", () => {
     const app = readFileSync(resolve(process.cwd(), "src/App.tsx"), "utf8");
     const lines = app.split("\n").filter((row) => row.includes("<BonusLayer "));
-    expect(lines).toHaveLength(2); // her first tutor door, and spelling's own (contract 85)
+    expect(lines).toHaveLength(3); // her first tutor door, and spelling's own (contract 85)
     for (const line of lines) { expect(line).toContain("inHallway={subjectHallway.shown}"); expect(line).toContain("doorClaim={doorClaim}"); expect(line).not.toContain("locallyCompletedPlannerNodeIds"); }
   });
 });

@@ -157,7 +157,8 @@ export function kioskForeignTabPlan(targets: DebugTarget[], sunnyPort: number): 
   return { closeIds: foreign.map((page) => page.id), closeOrigins: foreign.map((page) => page.origin), sunnyId };
 }
 
-/** One watchdog check over the local debug port. Returns how many tabs were closed; an unreachable port is 0. */
+/** One watchdog check over the local debug port. Returns how many tabs were closed; an unreachable port is 0.
+ * It never activates Sunny: that un-minimizes a window the family put away (owner 2027-01-01). */
 export async function closeKioskForeignTabs(debugPort: string, sunnyPort: number, fetchImpl: typeof fetch = fetch): Promise<number> {
   const base = `http://127.0.0.1:${debugPort}/json`;
   let targets: DebugTarget[];
@@ -179,14 +180,6 @@ export async function closeKioskForeignTabs(debugPort: string, sunnyPort: number
       console.warn(` 🎮 [kiosk] [foreign-tab] [closed] origin=${plan.closeOrigins[index]}`);
     } catch (error) {
       console.warn(` 🎮 [kiosk] [foreign-tab] [close-failed] origin=${plan.closeOrigins[index]} ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  if (closed > 0 && plan.sunnyId) {
-    try {
-      await fetchImpl(`${base}/activate/${encodeURIComponent(plan.sunnyId)}`, { signal: AbortSignal.timeout(2000) });
-      console.log(" 🎮 [kiosk] [foreign-tab] [sunny-activated]");
-    } catch (error) {
-      console.warn(` 🎮 [kiosk] [foreign-tab] [activate-failed] ${error instanceof Error ? error.message : String(error)}`);
     }
   }
   return closed;

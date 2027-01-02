@@ -15,6 +15,7 @@ const ALLOWED = new Set([
   "web/src/tests/BonusWayOut.test.tsx",
   "web/src/tests/TutorDoor.test.tsx",
   "web/src/tests/SpellingTutorDoor.test.tsx",
+  "web/src/tests/japaneseDoor.test.tsx",
   "web/src/tests/PracticeLoop.test.tsx",
   "web/src/tests/ClassroomDoorLesson.test.tsx",
   "web/src/tests/tutorScreenReport.test.tsx",
@@ -23,6 +24,10 @@ const ALLOWED = new Set([
   "web/src/tests/CheckReadAloud.test.tsx",
   // TUTOR-01: `valueReport --tutor-door` reads the bonus record (read-only); removing the bonus removes that one branch.
   "src/scripts/valueReport.ts",
+  // The Japanese test lab plays the track with a pretend child; it is never part of the kiosk.
+  "src/scripts/japaneseLabWalk.ts",
+  // The pretend child (2026-12-30) opens the real tutor doors on an invented record; removing the bonus removes `openRealTutorDoors`.
+  "src/scripts/fixtures/wayBackLab.ts",
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {

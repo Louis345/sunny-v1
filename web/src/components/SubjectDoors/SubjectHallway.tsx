@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { barFull, barLog, doorState, type BarSection } from "../../../../src/shared/subjectDoor";
-import { DOOR_LOOK, doorArtUrl, prefersReducedMotion, type DoorDomain, type HallDoor } from "./subjectDoorArt";
+import { DOOR_LOOK, doorArtUrl, prefersReducedMotion, type DoorDomain, type DoorPlaces, type HallDoor } from "./subjectDoorArt";
 import type { SubjectHallwayScene } from "./subjectHallwayScene";
 import type { DoorChain } from "./doorChains";
 import { placePortal } from "./DoorPortal";
@@ -41,6 +41,8 @@ export type SubjectHallwayProps = {
   onSettled?: () => void;
   /** The links she earned have fallen from the grand door (at once when none were owed, or none are drawn). */
   onLinksDropped?: () => void;
+  /** Where each door stands on her screen (the small tutor doors line up under them). */
+  onDoorPlaces?: (places: DoorPlaces) => void;
   /** She tapped the grand door, locked or open. */
   onGrandTap?: () => void;
   /** A door that stayed shut (its board is still being built). */
@@ -185,6 +187,7 @@ function Hallway3D(props: SubjectHallwayProps & { onSlow: (fps: number, level: n
           onSettled: () => latest.current.onSettled?.(),
           onLinksDropped: () => latest.current.onLinksDropped?.(),
           onGrandTap: () => latest.current.onGrandTap?.(),
+          onDoorPlaces: (places) => latest.current.onDoorPlaces?.(places),
           arriveAt: () => latest.current.arriveAt ?? LAND_S,
           tripReady: () => latest.current.tripReady ?? true,
           placeView: (x, y, size) => placePortal(latest.current.portal?.current ?? null, x, y, size),
@@ -258,6 +261,12 @@ function FlatHallway(props: SubjectHallwayProps) {
   const hall = useRef<HTMLDivElement | null>(null);
   const wentTo = useRef<DoorDomain | null>(null);
   useEffect(() => { latest.current.onReady?.(); }, []);
+  useEffect(() => {
+    const tell = () => latest.current.onDoorPlaces?.(Object.fromEntries([...(hall.current?.querySelectorAll<HTMLElement>("[data-door]") ?? [])].map((door) => { const box = door.getBoundingClientRect(); return [door.dataset.door, Math.round(1000 * (box.left + box.width / 2) / (window.innerWidth || 1)) / 10]; })));
+    tell();
+    window.addEventListener("resize", tell);
+    return () => window.removeEventListener("resize", tell);
+  }, []);
   // Back at her doors, from a board or from a trip that failed: the wall eases back, the door shuts, and all is still.
   const back = opening ? null : returningFrom ?? wentTo.current;
   useEffect(() => {
@@ -323,6 +332,7 @@ function FlatHallway(props: SubjectHallwayProps) {
         key={door.domain}
         type="button"
         aria-label={`${door.domain} door`}
+        data-door={door.domain}
         data-state={state}
         className={`sd-door sd-${look.kind}${isOpening ? " sd-open" : ""}${pressed === door.domain ? " sd-press" : ""}`}
         onPointerDown={() => onDoorPress?.(door.domain)}

@@ -40,6 +40,10 @@ describe("item ledger holds today's values", () => {
       "outfit:ruby-ribbon-dress": [140, "rare"], "outfit:snow-ribbon-dress": [140, "rare"],
       "outfit:sakura-kimono": [1500, "legendary"], "outfit:wave-kimono": [1500, "legendary"],
       "outfit:sakura-pin": [500, "epic"], "outfit:fan-clip": [500, "epic"], "outfit:fox-mask": [500, "epic"],
+      // The fashion show looks (owner, 2027-01-01): complete outfits at premium prices.
+      "outfit:ice-queen": [600, "epic"], "outfit:midnight-bat": [600, "epic"], "outfit:cloud-wishes": [600, "epic"],
+      "outfit:animal-island": [600, "epic"], "outfit:chess-rival": [600, "epic"], "outfit:strawberry-tower": [500, "epic"],
+      "outfit:city-lights": [500, "epic"], "outfit:endless-scarf": [500, "epic"], "outfit:museum-of-treasure": [500, "epic"],
     });
   });
 
@@ -68,6 +72,7 @@ describe("item ledger holds today's values", () => {
     const nowIso = "2026-12-07T12:00:00.000Z";
     for (const item of REWARD_CATALOG.filter(row => row.kind === "outfit" && row.price !== undefined && !row.goal)) {
       const start = createStarterCompanionCarePlan({ childId: "ledger-test", companionId: "elli", nowIso, coinBalance: 5000 });
+      if (item.wonFirst) start.economy.unlockedItemIds = [item.id]; // won from a chest, so it can be bought
       const bought = purchaseWithCoins(start, { receiptId: `r-${item.id}`, offer: { kind: "outfit", itemId: item.id }, nowIso });
       expect(bought, item.id).toMatchObject({ ok: true, price: ledgerItemForWardrobe(item.wardrobeItemId!)!.price });
     }

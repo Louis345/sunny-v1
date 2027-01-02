@@ -62,6 +62,8 @@ export const GAME_META: Record<string, GameMetaEntry> = {
   "sea-battle": { type: "reward", voiceEnabled: true },
   "air-hockey": { type: "reward", voiceEnabled: true },
   "space-invaders-3d": { type: "reward", voiceEnabled: true },
+  "ninja-neko": { type: "reward", voiceEnabled: true },
+  "kingyo-sukui": { type: "reward", voiceEnabled: true },
   "pet-farm": { enabled: false, type: "reward", voiceEnabled: false }, // Her own farm screen (PetFarmOverlay), never a homework game.
   asteroid: {
     type: "reward",

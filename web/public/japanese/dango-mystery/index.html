@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>Dango mystery</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#27305e;color:#2b2440;font:500 16px/1.55 "Zen Maru Gothic","Hiragino Maru Gothic ProN",sans-serif;overflow-x:clip}
+main{max-width:1000px;margin:auto;height:100vh;display:flex;flex-direction:column}
+#scene{display:block;width:100%;height:49vh}
+.a{transition:transform 1.1s cubic-bezier(.4,0,.3,1)}
+.room{cursor:default}.pick .room{cursor:pointer}
+.pick .glow{opacity:1;animation:p 1.4s ease-in-out infinite}.glow{opacity:0;pointer-events:all}
+.room:focus{outline:none}.pick .room:focus-visible .glow{stroke:#fff;stroke-width:12}
+@keyframes p{50%{opacity:.35}}
+#panel{position:relative;background:#fff6e3;border-radius:28px 28px 0 0;flex:1;padding:10px 24px 14px;overflow:auto;text-align:center}
+#panel.off{background:#ffd9c7}
+#top{display:flex;align-items:center;justify-content:space-between;gap:12px;height:48px}
+#sk{width:190px;height:44px}
+#clue{font-size:clamp(22px,4.6vh,36px);font-weight:700;line-height:1.5;margin:-34px 200px 0;text-wrap:balance;word-break:keep-all}
+#ask{font-size:clamp(18px,3.2vh,25px);font-weight:700;margin:0 0 8px;color:#a33b20;word-break:keep-all}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+button:focus-visible{outline:4px solid #27305e;outline-offset:3px}
+#help{width:56px;height:56px;border-radius:50%;background:#27305e;color:#fff;font-size:30px;font-weight:900;line-height:1}
+#ch{margin:auto;display:flex;flex-wrap:wrap;gap:14px;justify-content:center}
+#ch button{background:#fff;border-radius:20px;min-width:104px;min-height:76px;padding:8px 20px;font-size:32px;font-weight:900;box-shadow:0 5px 0 #e2c894}
+#ch button:active{transform:translateY(4px);box-shadow:0 1px 0 #e2c894}
+#ch button.go{background:#d9482b;color:#fff;box-shadow:0 5px 0 #98301b;font-size:26px}
+#ch button svg{display:block;width:84px;height:84px;margin:auto}
+#ch button.no{opacity:.35;pointer-events:none}
+#slots{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;margin:0 0 16px}#slots:empty{display:none}
+#slots span{display:grid;place-items:center;min-width:76px;height:76px;padding:0 12px;border:4px dashed #c9a86a;border-radius:18px;font-size:38px;font-weight:900}#slots span svg{width:60px;height:60px}
+#slots button{height:60px;border-radius:18px;padding:0 22px;font-size:22px;font-weight:900;background:#eadfc6;color:#7a6b4a}#slots .ready{background:#d9482b;color:#fff}#slots .back{padding:0 18px;color:#2b2440}
+#ch button.key{min-width:62px;min-height:62px;padding:4px 10px;font-size:30px}#ch button.ear{min-width:84px;padding:8px}#ch button.ear svg{width:44px;height:44px}
+#ch button.pic svg{width:64px;height:64px}#ch button.card{font-size:19px;font-weight:700;min-height:60px;flex:1 1 260px}#ch button.on{outline:5px solid #d9482b}#ch button.used{opacity:.3}
+#hint{display:flex;gap:18px;justify-content:center;align-items:end;margin:4px 0 12px}
+#hint:empty{display:none}#hint figure{margin:0;font-weight:700}#hint svg{display:block;width:64px;height:64px;margin:auto}
+.shake{animation:s .35s}@keyframes s{25%{transform:translateX(-9px)}75%{transform:translateX(9px)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* A clue and everything she needs to answer it are on one screen: she never has to scroll (seen on the first walk, 2027-01-01). */
+#slots span{min-width:64px;height:64px;font-size:32px}#slots{margin-bottom:10px}#ch{gap:10px}#ch button{min-height:60px}#ch button.pic svg,#hint svg{width:52px;height:52px}#hint{margin:0 0 6px}#ch button.card{min-height:46px;padding:4px 14px}#ch button.key{min-width:60px;min-height:60px}
+.tip{box-shadow:0 0 0 5px #ffd45e,0 4px 0 #e0c98a!important}
+</style></head><body>
+<main>
+<svg id="scene" viewBox="0 0 960 540" role="group" aria-label="おにわ、だいどころ、おふろ"></svg>
+<section id="panel" aria-live="polite">
+<div id="top"><svg id="sk" viewBox="0 0 190 44" role="img"></svg><button id="help" aria-label="よんで">？</button></div>
+<div id="clue"></div><div id="ask"></div><div id="hint"></div><div id="slots"></div><div id="ch"></div>
+</section>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i);
+const eye=(x,y)=>`<ellipse cx="${x}" cy="${y}" rx="4.5" ry="6" fill="#2b2440"/><circle cx="${x+1.5}" cy="${y-2}" r="1.6" fill="#fff"/>`;
+const face=`${eye(-15,-82)}${eye(15,-82)}<ellipse cx="0" cy="-73" rx="4" ry="3" fill="#2b2440"/><path d="M-8-67Q-4-61 0-67Q4-61 8-67" fill="none" stroke="#2b2440" stroke-width="2.5" stroke-linecap="round"/><g fill="#f0866a" opacity=".55"><ellipse cx="-25" cy="-70" rx="7" ry="4.5"/><ellipse cx="25" cy="-70" rx="7" ry="4.5"/></g>`;
+const body=(c,d,l)=>`<ellipse cx="0" cy="1" rx="36" ry="6" fill="#171d40" opacity=".3"/><path d="M-27 0Q-32-50 0-52Q32-50 27 0Z" fill="${c}"/><path d="M8-51Q32-46 27 0H12Q20-26 8-51Z" fill="${d}"/><ellipse cx="0" cy="-17" rx="15" ry="18" fill="${l}"/><ellipse cx="-14" cy="-2" rx="12" ry="6" fill="${l}"/><ellipse cx="14" cy="-2" rx="12" ry="6" fill="${l}"/>`;
+const A={
+cat:`<path d="M24-10Q58-12 46-46" fill="none" stroke="#e08a2c" stroke-width="11" stroke-linecap="round"/>${body('#f2a63f','#dc8628','#fff1d6')}<path d="M-36-92L-33-128L-8-110ZM36-92L33-128L8-110Z" fill="#f2a63f"/><path d="M-30-102L-29-118L-17-109ZM30-102L29-118L17-109Z" fill="#f3b3a0"/><ellipse cx="0" cy="-81" rx="40" ry="33" fill="#f2a63f"/><path d="M-7-113L0-98L7-113ZM-40-84L-28-81L-39-76ZM40-84L28-81L39-76Z" fill="#c9721d"/><ellipse cx="0" cy="-69" rx="18" ry="12" fill="#fff1d6"/>${face}`,
+dog:`<path d="M24-26Q52-36 44-56Q34-66 30-52" fill="none" stroke="#b9743f" stroke-width="12" stroke-linecap="round"/>${body('#cd8a52','#b06c38','#fff1d6')}<path d="M-36-88L-38-122L-12-110ZM36-88L38-122L12-110Z" fill="#a9652f"/><ellipse cx="0" cy="-81" rx="40" ry="33" fill="#cd8a52"/><path d="M-37-72Q-20-84 0-76Q20-84 37-72Q28-48 0-48Q-28-48-37-72Z" fill="#fff1d6"/><path d="M-22-50Q0-40 22-50L18-42Q0-34-18-42Z" fill="#d9482b"/>${face}`,
+rabbit:`${body('#fbf4f4','#e6d3dc','#fff')}<path d="M-26-104Q-34-160-18-162Q-4-160-8-106ZM26-104Q34-160 18-162Q4-160 8-106Z" fill="#fbf4f4"/><path d="M-20-110Q-25-150-18-152Q-10-150-13-110ZM20-110Q25-150 18-152Q10-150 13-110Z" fill="#f3b3c0"/><ellipse cx="0" cy="-80" rx="38" ry="32" fill="#fbf4f4"/>${face}`};
+const sk=(x,y,s=1)=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M0-52V34" stroke="#b98a4e" stroke-width="4" stroke-linecap="round"/><circle cy="-34" r="13" fill="#f4a3b5"/><circle cy="-10" r="13" fill="#fffdf4"/><circle cy="14" r="13" fill="#9cc069"/></g>`;
+const paw=(x,y,r=0)=>`<g transform="translate(${x} ${y}) rotate(${r})" fill="#6b4226"><ellipse rx="9" ry="7"/><circle cx="-9" cy="-9" r="3.6"/><circle cx="-3" cy="-13" r="3.6"/><circle cx="4" cy="-13" r="3.6"/><circle cx="10" cy="-9" r="3.6"/></g>`;
+const ic=(b,v='-50 -50 100 100')=>`<svg viewBox="${v}" aria-hidden="true">${b}</svg>`;
+const flower='<path d="M0 45V5" stroke="#5f8f4a" stroke-width="6"/><g fill="#f08a9c"><circle cy="-32" r="14"/><circle cx="19" cy="-17" r="14"/><circle cx="12" cy="5" r="14"/><circle cx="-12" cy="5" r="14"/><circle cx="-19" cy="-17" r="14"/></g><circle cy="-12" r="10" fill="#ffd45e"/>';
+const I={eight:ic([0,1,2,3,4,5,6,7].map(k=>`<circle cx="${-30+k%4*20}" cy="${k<4?-10:12}" r="8" fill="#d9482b"/>`).join('')),cat:ic(A.cat,'-65 -170 130 180'),dog:ic(A.dog,'-65 -170 130 180'),rabbit:ic(A.rabbit,'-65 -170 130 180'),paws:ic(paw(-20,24,-10)+paw(18,2,10)+paw(-14,-20,-10)),
+umb:ic('<path d="M-42 0Q-38-42 0-42Q38-42 42 0Q28-10 14 0Q0-10-14 0Q-28-10-42 0Z" fill="#d9482b"/><path d="M0-4V32Q0 42 10 38" fill="none" stroke="#6b4226" stroke-width="5" stroke-linecap="round"/>'),
+hat:ic('<path d="M-24 14Q-26-32 0-32Q26-32 24 14Z" fill="#f2c14e"/><path d="M-25 4H25V15H-25Z" fill="#27305e"/><ellipse cy="18" rx="44" ry="9" fill="#dca52d"/>'),
+garden:ic(flower),house:ic('<path d="M-44-4L0-42L44-4Z" fill="#27305e"/><path d="M-32-4H32V38H-32Z" fill="#f2c98a"/><path d="M-10 10H10V38H-10Z" fill="#a9652f"/>'),pot:ic('<path d="M-32-8H32L26 32H-26Z" fill="#4a5568"/><path d="M-38-14H38V-4H-38Z" fill="#2d3748"/><circle cy="-20" r="6" fill="#2d3748"/>'),dango:ic(sk(0,10))};
+
+/* The case. Every answer is made, not picked from three: who+where, a typed number, a built word, a suspect with proof. */
+const Q=[
+{id:'dog',skill:'Reading: who and where',clue:'いぬは おにわに いた。',ask:'だれ？ どこ？',kind:'pair',a:'dog,12',mv:['dog',150,400],hint:[['dog','いぬ'],['garden','おにわ']],
+ d:{id:'d-dog',clue:'いぬが 2ひき。',ask:'あしは ぜんぶで なんぼん？',kind:'num',pic:'dog',n:2,a:'8'}},
+{id:'rabbit',skill:'Math: 3 × 8',clue:'うさぎは 3×8 ばんの おへやに いた。',ask:'なんばん？',kind:'num',a:'24',mv:['rabbit',735,400],hint:[['eight','8'],['eight','8'],['eight','8']],
+ d:{id:'d-rabbit',clue:'うさぎが 3びき。',ask:'おみみは ぜんぶで いくつ？',kind:'num',pic:'rabbit',n:3,a:'6'}},
+{id:'feet',skill:'Hearing a word, building it',clue:'だいどころに ○○○○が あった。',ask:'きいて、もじを ならべてね。',kind:'word',a:'あしあと',tiles:['お','し','あ','め','と','ち','あ'],hint:[['paws','あ○○○']],
+ d:{id:'d-feet',clue:'ねこが 3びき。',ask:'あしは ぜんぶで なんぼん？',kind:'num',pic:'cat',n:3,a:'12'}},
+{id:'dango',skill:'Math: 4 × 3',clue:'くしが 4ほん。1ぽんに おだんごが 3こ。',ask:'ぜんぶで なんこ？',kind:'num',a:'12',hint:[['dango','3'],['dango','3'],['dango','3'],['dango','3']],
+ d:{id:'d-dango',clue:'くしが 2ほん。1ぽんに おだんごが 3こ。',ask:'ぜんぶで なんこ？',kind:'num',pic:'dango',n:2,a:'6'}},
+{id:'who',skill:'Solving it, with proof',clue:'ひとつの おへやに ひとりだけ。',ask:'たべたのは だれ？ しょうこを 3まい えらんでね。',kind:'proof',a:'cat',
+ cards:[['おだんごは ぜんぶで 12こ。',0],['いぬは おにわに いた。',1],['だいどころに あしあとが あった。',1],['おだんごは おいしい。',0],['うさぎは おふろに いた。',1]],hint:[['dog','12'],['rabbit','24'],['paws','18']]}];
+const FAST=2500; /* quicker than this from seeing the clue to answering: flagged, never scored as learned. My guess, to tune. */
+
+let s={i:-1,det:false,miss:[],detours:[],help:[],fast:[],done:[],at:{}};
+const start={dog:[300,522],cat:[480,522],rabbit:[660,522]};
+const room=(n,x,w,name,inner)=>`<g class="room" role="button" tabindex="-1" data-n="${n}" aria-label="${n} ばん"><clipPath id="c${n}"><rect x="${x}" y="130" width="${w}" height="270"/></clipPath><g clip-path="url(#c${n})">${inner}</g><rect class="glow" x="${x+5}" y="135" width="${w-10}" height="260" rx="10" fill="none" stroke="#ffd45e" stroke-width="9"/><rect x="${x+w/2-44}" y="146" width="88" height="54" rx="12" fill="#fff6e3"/><text x="${x+w/2}" y="187" text-anchor="middle" font-size="40" font-weight="900" fill="#2b2440">${n}</text></g>`;
+$('scene').innerHTML=`<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#27305e"/><stop offset="1" stop-color="#8a5b8c"/></linearGradient></defs>
+<path d="M0 0H960V540H0Z" fill="url(#sky)"/><circle cx="120" cy="66" r="36" fill="#ffe9ad"/><g fill="#ffe9ad"><circle cx="230" cy="40" r="3"/><circle cx="40" cy="120" r="2.5"/><circle cx="300" cy="88" r="2.5"/><circle cx="900" cy="36" r="3"/><circle cx="460" cy="24" r="2.5"/></g>
+<path d="M0 330Q160 240 330 320T660 300T960 320V420H0Z" fill="#584a7c"/>
+${room(12,14,306,'',`<path d="M14 400V345Q90 320 170 342T320 335V400Z" fill="#4f7d4b"/><path d="M14 400V380Q160 362 320 384V400Z" fill="#3c6641"/><path d="M70 372Q64 320 84 268" fill="none" stroke="#5b3b2c" stroke-width="13"/><g fill="#2f6650"><ellipse cx="64" cy="292" rx="46" ry="20"/><ellipse cx="98" cy="262" rx="44" ry="20"/><ellipse cx="68" cy="238" rx="34" ry="17"/></g><g fill="#478466"><ellipse cx="54" cy="286" rx="30" ry="9"/><ellipse cx="88" cy="256" rx="28" ry="9"/></g><g transform="translate(262 376)"><path d="M-9 0H9V-44H-9Z" fill="#9a95a6"/><path d="M-26-44H26V-52H-26ZM-18-52H18V-82H-18Z" fill="#b5b0bf"/><path d="M-9-56H9V-78H-9Z" fill="#ffd45e"/><path d="M-36-82Q0-96 36-82L16-102H-16Z" fill="#85809a"/></g>`)}
+${room(18,338,284,'',`<path d="M338 130H622V400H338Z" fill="#f7d596"/><path d="M338 330H622V400H338Z" fill="#b97e48"/><path d="M356 214H434V296H356Z" fill="#fff6e3"/><path d="M382 214V296M408 214V296M356 241H434M356 268H434" stroke="#8d5a33" stroke-width="3"/><path d="M532 216H610V224H532Z" fill="#8d5a33"/><path d="M540 190H562V216H540ZM574 196H600V216H574Z" fill="#4c7d8d"/><path d="M506 318H612V330H506Z" fill="#7c4b2a"/><path d="M516 330H526V384H516ZM592 330H602V384H592Z" fill="#673c20"/><ellipse cx="559" cy="315" rx="40" ry="8" fill="#fff"/><ellipse cx="559" cy="313" rx="28" ry="4" fill="#dce5ea"/><g id="skew">${sk(540,278,.7)}${sk(560,276,.7)}${sk(580,278,.7)}${sk(600,276,.7)}</g><g id="paws" opacity="0">${paw(480,386,80)}${paw(510,372,70)}${paw(542,388,80)}</g>`)}
+${room(24,640,306,'',`<path d="M640 130H946V400H640Z" fill="#a9d6d6"/><path d="M640 210H946M640 270H946M700 130V340M780 130V340M860 130V340" stroke="#c9e8e6" stroke-width="3"/><path d="M640 340H946V400H640Z" fill="#6fa3a8"/><path d="M800 300H930L920 384H810Z" fill="#b97e48"/><path d="M886 300H930L920 384H890Z" fill="#9b6334"/><path d="M803 324H927V332H803ZM807 358H923V366H807Z" fill="#673c20"/><ellipse cx="865" cy="300" rx="65" ry="12" fill="#d9f3f4"/><g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".8"><path d="M835 280Q825 262 837 248T835 220M868 276Q858 258 870 244T868 216"/></g>`)}
+<path d="M622 130H640V400H622ZM320 130H338V400H320ZM946 130H960V400H946Z" fill="#5b3b2c"/><path d="M296 130Q340 118 372 66H914Q940 112 960 124V138H296Z" fill="#34406f"/><path d="M372 66H914L921 80H362Z" fill="#4d5b91"/><path d="M296 128H960V140H296Z" fill="#232b54"/>
+<path d="M0 400H960V540H0Z" fill="#3a3560"/><path d="M0 400H960V412H0Z" fill="#2a2649"/><path d="M0 470Q240 440 480 462T960 452V540H0Z" fill="#4a4377"/>
+${['dog','cat','rabbit'].map(k=>`<g class="a" id="a-${k}">${A[k]}</g>`).join('')}`;
+
+let au;const say=(n,from='audio/')=>{au&&au.pause();au=new Audio(`${from}${n}.mp3`);return au.play().catch(e=>console.warn(' 🎮 [mystery] [voice] [not played]',n,e.message))};
+/* Every clue is read aloud by itself: a child who cannot read yet can still play. It waits for the line before it. Not counted as help. */
+const tell=()=>{const go=()=>{if(s.i<0)return say('story');const q=cur();if(!q)return;say(q.id).then(()=>{if(q.kind=='word'){const line=au;line.onended=()=>{if(au===line)say('word')}}})};if(au&&!au.ended&&!au.paused)au.onended=go;else go()};
+const place=()=>{for(const k in start){const[x,y]=s.at[k]||start[k];$('a-'+k).style.transform=`translate(${x}px,${y}px)`}$('paws').setAttribute('opacity',s.done.includes('feet')?1:0);$('skew').setAttribute('opacity',s.i<0?1:0)};
+const cur=()=>s.det?Q[s.i].d:Q[s.i];
+let pick={},t0=0,tries=0,busy=false;
+const hint=q=>{$('hint').innerHTML=q.hint.map(([k,t])=>`<figure>${I[k]}${t}</figure>`).join('')};
+function draw(){
+ if(s.i>0&&s.i<Q.length)parent.postMessage({type:'track_game_place',state:{...s,det:false}},'*');/* never from the start screen: that would wipe the place she left */place();pick={};tries=0;t0=performance.now();
+ const n=s.done.length;$('sk').setAttribute('aria-label',`${n} / 5`);
+ $('sk').innerHTML='<path d="M4 22H186" stroke="#b98a4e" stroke-width="5" stroke-linecap="round"/>'+Q.map((q,i)=>`<circle cx="${28+i*34}" cy="22" r="15" stroke="#b98a4e" stroke-width="2.5" fill="${i<n?['#f4a3b5','#fffdf4','#9cc069','#f4a3b5','#ffd45e'][i]:'#eadfc6'}"/>`).join('');
+ for(const k of['hint','ch','slots'])$(k).innerHTML='';$('ask').textContent='';$('help').hidden=false;$('scene').classList.remove('pick');$('panel').classList.toggle('off',s.det);
+ document.querySelectorAll('.room').forEach(r=>r.tabIndex=-1);
+ if(s.i<0){$('clue').textContent='だいどころに おいしい おだんごが ありました。';$('ask').textContent='でも、いまは ない！ だれが たべた？';btn('さがす','go',()=>{s.i=0;draw()});tell();return}
+ if(s.i>=Q.length){$('clue').textContent='ねこ：「ごめんなさい！ おなかが すいて いたの。」';$('ask').textContent='なぞが とけた！ すごい！';$('help').hidden=true;btn('もういちど','go',()=>{s={i:-1,det:false,miss:[],help:[],fast:[],done:[],at:{}};draw()});return}
+ const q=cur();$('clue').textContent=(s.det?'まわりみち：':'')+q.clue;$('ask').textContent=q.ask;
+ if(s.det)$('hint').innerHTML=Array(q.n).fill(`<figure>${I[q.pic]}</figure>`).join('');else if((s.miss[s.i]||0)>1)hint(q);
+ const who=()=>['dog','cat','rabbit'].forEach(k=>btn(I[k],'pic',()=>{pick.who=k;show()},k));
+ if(q.kind=='pair'){$('scene').classList.add('pick');document.querySelectorAll('.room').forEach(r=>r.tabIndex=0);who()}
+ $('ch').style.maxWidth=q.kind=='num'?'860px':'';if(q.kind=='num'){pick.v='';'1234567890'.split('').forEach(d=>btn(d,'key',()=>{if(pick.v.length<3)pick.v+=d;show()},d))}
+ if(q.kind=='word'){pick.t=[];btn('<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 15H13L23 6V34L13 25H6Z" fill="#fff"/><path d="M28 13Q33 20 28 27M32 8Q40 20 32 32" fill="none" stroke="#fff" stroke-width="3"/></svg>','go ear',()=>say('word'),'きく');q.tiles.forEach((k,i)=>btn(k,'key',()=>{if(pick.t.length<4&&!pick.t.includes(i))pick.t.push(i);show()},'t'+i))}
+ if((s.miss[s.i]||0)>2&&!s.help.includes(q.id)&&!s.det)s.help.push(q.id);
+ if(q.kind=='proof'){pick.c=[];who();q.cards.forEach(([t],i)=>btn(t,'card',()=>{const at=pick.c.indexOf(i);at<0?pick.c.length<3&&pick.c.push(i):pick.c.splice(at,1);show()},'c'+i))}
+ show();tell()}
+/* After three misses on one clue the right choices glow: nobody stays stuck. It is kept as helped. */
+const tip=(q,v)=>!s.det&&(s.miss[s.i]||0)>2&&(q.kind=='pair'?q.a.split(',').includes(v):q.kind=='num'?q.a.includes(v):q.kind=='word'?v[0]=='t'&&q.a.includes(q.tiles[+v.slice(1)]):v==q.a||v[0]=='c'&&v!='cat'&&!!q.cards[+v.slice(1)]?.[1]);
+function show(){
+ const q=cur(),S=$('slots'),b=h=>`<span>${h||''}</span>`;let full=false;
+ if(q.kind=='pair'){S.innerHTML=b(pick.who&&I[pick.who])+b(pick.room);full=pick.who&&pick.room}
+ if(q.kind=='num'){S.innerHTML=b(pick.v);full=pick.v}
+ if(q.kind=='word'){S.innerHTML=[0,1,2,3].map(i=>b(q.tiles[pick.t[i]])).join('');full=pick.t.length==4}
+ if(q.kind=='proof'){S.innerHTML='';full=pick.who&&pick.c.length==3}
+ document.querySelectorAll('#ch button').forEach(e=>{const v=e.dataset.v||'',on=v==pick.who||pick.c?.includes(+v.slice(1))&&v[0]=='c'&&v!='cat';e.classList.toggle('on',!!on);e.classList.toggle('tip',v!=''&&tip(q,v));if(v[0]=='t')e.classList.toggle('used',pick.t.includes(+v.slice(1)))});
+ if(pick.v||pick.t?.length){const e=document.createElement('button');e.className='back';e.textContent='←';e.setAttribute('aria-label','けす');e.onclick=()=>{pick.v!=null?pick.v=pick.v.slice(0,-1):pick.t.pop();show()};S.append(e)}
+ const ok=document.createElement('button');ok.id='ok';ok.textContent='できた！';ok.className=full?'ready':'';ok.onclick=()=>full?check(q):($('slots').classList.remove('shake'),void S.offsetWidth,S.classList.add('shake'));S.append(ok)}
+function btn(h,c,f,v){const b=document.createElement('button');b.className=c;b.innerHTML=h;if(v){b.dataset.v=v;if(c=='pic')b.setAttribute('aria-label',{dog:'いぬ',cat:'ねこ',rabbit:'うさぎ'}[v]);if(v=='きく')b.setAttribute('aria-label',v)}b.onclick=()=>f(b);$('ch').append(b)}
+/* Solved: the kiosk keeps how each clue went. It proves no learning; her tutor asks about the words some days later. */
+const solved=()=>parent.postMessage({type:'track_game_done',game:'dango-mystery',clues:Q.map((q,i)=>({id:q.id,firstTry:!s.miss[i],helped:s.help.includes(q.id),fast:s.fast.includes(q.id)}))},'*');
+function check(q){
+ if(busy)return;
+ const gave=q.kind=='pair'?pick.who+','+pick.room:q.kind=='num'?pick.v:q.kind=='word'?pick.t.map(i=>q.tiles[i]).join(''):pick.who+(pick.c.every(i=>q.cards[i][1])?'':' wrong proof');
+ const ok=gave===q.a,ms=Math.round(performance.now()-t0);
+ if(!s.det&&ms<FAST&&!s.fast.includes(q.id))s.fast.push(q.id);
+ console.log(` 🎮 [mystery] [answer] [${ok?'right':'wrong'}] clue=${q.id} gave=${gave} ms=${ms}`);
+ if(!ok){
+  if(s.det){tries++;say('again');if(pick.v!=null)pick.v='';if(tries>2)$('ask').textContent=q.ask+' → '+q.a;show();return}
+  s.miss[s.i]=(s.miss[s.i]||0)+1;
+  if(!q.d){say('again');draw();return}
+  say('detour');busy=true;setTimeout(()=>{busy=false;s.det=true;draw()},1100);return}
+ say('yes');busy=true;
+ if(s.det){setTimeout(()=>{busy=false;s.det=false;draw()},1000);return}
+ s.done.push(q.id);if(q.mv)s.at[q.mv[0]]=[q.mv[1],q.mv[2]];if(q.kind=='proof')s.at.cat=[440,400];place();$('scene').classList.remove('pick');
+ setTimeout(()=>{busy=false;s.i++;draw();if(s.i==Q.length){solved();say('306d-3053','../voice/').then(()=>{au.onended=()=>say('sorry').then(()=>{au.onended=()=>say('solved')})})}},1500)}
+document.querySelectorAll('.room').forEach(r=>{const f=()=>{if(!busy&&s.i>=0&&s.i<Q.length&&cur().kind=='pair'){pick.room=r.dataset.n;show()}};r.onclick=f;r.onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();f()}}});
+addEventListener('message',e=>{if(e.source!==parent||e.data?.type!='track_game_place')return;const was=e.data.state;if(was&&s.i<0&&was.i>0&&was.i<Q.length&&Array.isArray(was.done)&&was.done.length==was.i){s={...s,...was,det:false};au&&au.pause();draw()}});
+$('help').onclick=()=>{if(s.i<0)return say('story');const q=cur();say(q.id);if(!s.det){if(!s.help.includes(q.id))s.help.push(q.id);else hint(q)}};
+draw();parent.postMessage({type:'track_game_ready'},'*');
+}
+</script></body></html>
