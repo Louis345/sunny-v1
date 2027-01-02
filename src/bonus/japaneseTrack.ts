@@ -11,7 +11,7 @@ export const learnsJapanese = (childId: string, env: Partial<Record<string, stri
   (env.SUNNY_JAPANESE ?? "").split(",").map((id) => id.trim().toLowerCase()).filter(Boolean).includes(childId.trim().toLowerCase());
 
 /** Hiragana in the order it is taught, a row at a time; then words; then the same sounds in katakana. を, ぢ and づ sound like another letter, so they cannot be marked by ear. */
-const HIRAGANA = ["あいうえお", "かきくけこ", "さしすせそ", "たちつてと", "なにぬねの", "はひふへほ", "まみむめも", "やゆよ", "らりるれろ", "わん"];
+export const HIRAGANA = ["あいうえお", "かきくけこ", "さしすせそ", "たちつてと", "なにぬねの", "はひふへほ", "まみむめも", "やゆよ", "らりるれろ", "わん"];
 const MARKED = ["がぎぐげご", "ざじずぜぞ", "だでど", "ばびぶべぼ", "ぱぴぷぺぽ"];
 const WORDS = [["はな", "さかな", "やま", "そら", "ゆき"], ["みず", "くるま", "たまご", "てがみ", "ともだち"]];
 export const toKatakana = (text: string): string => text.replace(/[\u3041-\u3096]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0x60));
@@ -29,18 +29,19 @@ export const JAPANESE_SYLLABUS: readonly (readonly string[])[] = [...HIRAGANA.ma
 const LOOK_ALIKE = ["あおめぬ", "いりこに", "うらつ", "えんそ", "かがや", "きさちらぎ", "くへし", "けはほ", "すむ", "せさ", "たなに", "てとそ", "ねれわ", "のめぬ", "はほまけ", "ひい", "ふい", "まもほ", "みゆ", "るろ", "よま", "ばぱは", "びぴひ", "ぶぷふ", "べぺへ", "ぼぽほ", "ざさぜ", "じしぐ", "ずす", "ぞそ", "だた", "でて", "どと", "ごこ", "げけ", "ぐく",
   "アマヤ", "イト", "ウワフクラ", "エユコ", "カヤ", "キモ", "ケク", "サセ", "シツミ", "ソンリノ", "スヌフ", "タクケ", "チテ", "ナメ", "ニミ", "ネホ", "ハヘ", "ヒセ", "ムマ", "ルレ", "ロコ", "ヨユ"];
 const hash = (text: string) => { let h = 2166136261; for (const ch of text) { h ^= ch.codePointAt(0)!; h = Math.imul(h, 16777619) >>> 0; } return h; };
-const mixed = (rows: readonly string[], seed: string) => [...rows].map((row, i) => [row, hash(`${seed}|${i}|${row}`)] as const).sort((a, b) => a[1] - b[1]).map(([row]) => row);
+export const mixed = (rows: readonly string[], seed: string) => [...rows].map((row, i) => [row, hash(`${seed}|${i}|${row}`)] as const).sort((a, b) => a[1] - b[1]).map(([row]) => row);
+export const lookAlikes = (letter: string): string[] => LOOK_ALIKE.filter((row) => row.includes(letter)).flatMap((row) => [...row]);
 const isLetter = (word: string) => [...word].length === 1;
 
 /** The tiles for one item: its own letters and wrong ones. Mixed anew each visit, so she learns the letter and not its place; the same when she comes back to that visit. A word is never already laid out, and there are never two ways to build it. */
-export function tilesFor(word: string, visit = ""): string[] {
+export function tilesFor(word: string, visit = "", never: (letter: string) => boolean = () => false): string[] {
   const mine = [...word], katakana = /^[\u30a0-\u30ff]/.test(word), all = [...HIRAGANA, ...(katakana ? [] : MARKED)].flatMap((row) => [...(katakana ? toKatakana(row) : row)]);
-  const like = mixed([...new Set(mine.flatMap((letter) => LOOK_ALIKE.filter((row) => row.includes(letter)).flatMap((row) => [...row])))], word), others = mixed(all, word);
-  const wrong = [...new Set([...like, ...others])].filter((letter) => !mine.includes(letter) && all.includes(letter)).slice(0, isLetter(word) ? 5 : 4);
+  const like = mixed([...new Set(mine.flatMap(lookAlikes))], word), others = mixed(all, word);
+  const wrong = [...new Set([...like, ...others])].filter((letter) => !mine.includes(letter) && all.includes(letter) && !never(letter)).slice(0, isLetter(word) ? 5 : 4);
   for (let turn = 0; ; turn++) { const tiles = mixed([...mine, ...wrong], `${visit}${word}${turn}`); if (isLetter(word) || tiles.slice(0, mine.length).join("") !== word || turn > 9) return tiles; }
 }
 /** One question as the page asks it. */
-export const askedOf = (word: string, visit = "") => ({ id: word, word, kind: "tiles" as const, tiles: tilesFor(word, visit), say: word });
+export const askedOf = (word: string, visit = "", never?: (letter: string) => boolean) => ({ id: word, word, kind: "tiles" as const, tiles: tilesFor(word, visit, never), say: word });
 
 const CHECK_LETTERS: readonly [string, readonly string[]][] = [["hiragana, first rows", ["あ", "き", "し"]], ["hiragana, middle rows", ["ぬ", "ほ", "も"]], ["hiragana, last rows and marks", ["る", "が", "ぷ"]], ["katakana", ["ア", "シ"]]];
 /** The level check: easy letters to hard, then the twelve words, each game word beside its partner, short ones first. */
@@ -68,11 +69,12 @@ export function heldWords(events: readonly Row[], today: string): Set<string> {
 }
 
 /** The next row she has not met. Another one the same day only while today's new ones go well. */
-export function newItems(tries: readonly Tried[], today: string, held: ReadonlySet<string>): string[] {
+export function newItems(tries: readonly Tried[], today: string, held: Pick<ReadonlySet<string>, "has">, /** Taught before the rows, five at most a day. */ ahead: readonly string[] = []): string[] {
   const met = new Map<string, Tried>();
   for (const row of tries) { const was = met.get(key(row.word)); if (!was || row.at < was.at) met.set(key(row.word), row); }
   if ([...met.values()].filter((row) => familyDay(row.at) === today && !row.correct).length >= NEW_MISSES) return [];
-  return JAPANESE_SYLLABUS.map((row) => row.filter((word) => !met.has(key(word)) && !held.has(word))).find((row) => row.length) ?? [];
+  const now = ahead.filter((word) => !met.has(key(word)) && !held.has(word)).slice(0, 5);
+  return now.length ? now : JAPANESE_SYLLABUS.map((row) => row.filter((word) => !met.has(key(word)) && !held.has(word))).find((row) => row.length) ?? [];
 }
 
 /** The twelve words, once, a few days after she finished the mystery. */

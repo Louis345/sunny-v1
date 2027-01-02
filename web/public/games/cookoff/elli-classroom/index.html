@@ -78,6 +78,11 @@ body:not(.debug) #ticker,body:not(.debug) #tag{display:none}
 #tiles{position:fixed;left:50%;top:54%;transform:translate(-50%,-50%);z-index:7;display:none;flex-direction:column;align-items:center;gap:3.2vh;font-family:"Hiragino Maru Gothic ProN","Zen Maru Gothic","Hiragino Sans",sans-serif;transition:opacity .2s}
 #tiles.on{display:flex}#tiles .slots,#tiles .keys,#tiles .row{display:flex;gap:16px;justify-content:center}#tiles .keys{flex-wrap:wrap;max-width:min(760px,88vw)}
 #tiles button{width:96px;height:96px;border:none;border-radius:22px;background:#ffffff24;color:#fff;font-family:inherit;font-size:52px;font-weight:800;line-height:1;cursor:pointer}#tiles button:active{transform:scale(.94)}#tiles button:disabled{opacity:.22;cursor:default}
+/* One letter and four sounds: she taps a speaker to hear it, and that one is hers until she taps another. */
+#sounds{position:fixed;left:50%;top:54%;transform:translate(-50%,-50%);z-index:7;display:none;flex-direction:column;align-items:center;gap:4vh;color:#fff}#sounds.on{display:flex}
+#sounds .seen{min-width:190px;padding:1.6vh 34px;border-radius:30px;background:#fff;color:#241332;text-align:center;font:800 min(120px,17vh)/1.15 "Hiragino Maru Gothic ProN","Zen Maru Gothic","Hiragino Sans",sans-serif}
+#sounds .keys,#sounds .row{display:flex;gap:22px;justify-content:center}#sounds button{width:112px;height:112px;border:5px solid transparent;border-radius:28px;background:#ffffff24;color:#fff;font-size:50px;line-height:1;cursor:pointer}
+#sounds button:active{transform:scale(.94)}#sounds button.mine{border-color:#ffd84d;background:#ffffff45}#sounds button:disabled{opacity:.22;cursor:default}#sounds .row button{width:92px;height:92px;font-weight:900}#sounds .ok{background:#b6ff3b;color:#1b0b33}
 #tiles .ear{width:84px;height:84px;border-radius:50%;border:3px solid #ffffffb3;font-size:36px}#tiles .ok{background:#b6ff3b;color:#1b0b33}
 #tiles .slots span{width:104px;height:112px;border-radius:22px;background:#fff;color:#241332;display:grid;place-items:center;font-size:64px;font-weight:800;border:6px solid transparent}
 #tiles.right .slots span{border-color:#b6ff3b}#tiles.wrong .slots span{border-color:#ff6b6b}
@@ -124,6 +129,7 @@ body.sheet #pad{flex-direction:column;gap:22px}body.sheet #pad .shown{width:260p
 <button id="replay" aria-label="Play again">↻</button>
 <div id="pad"><div class="shown"></div><div class="keys"></div></div>
 <div id="letters"><div class="top"><button class="ear" data-key="ear" aria-label="hear it again">🔊</button><div class="shown"></div><button data-key="back" aria-label="erase">⌫</button><button class="ok" data-key="ok" aria-label="done">✓</button></div></div>
+<div id="sounds" lang="ja"><div class="seen"></div><div class="keys"></div><div class="row"><button data-key="unsure" aria-label="I do not know">❓</button><button class="ok" data-key="ok" aria-label="done">✓</button></div></div>
 <div id="tiles" lang="ja"><button class="ear" data-key="ear" aria-label="hear it again">🔊</button><div class="slots"></div><div class="keys"></div><div class="row"><button data-key="back" aria-label="erase">⌫</button><button class="ok" data-key="ok" aria-label="done">✓</button></div></div>
 <div id="clip"></div>
 <button id="report">📋 her answers</button>
@@ -809,7 +815,7 @@ const tools = {
   /** Contract 82: one new question on her own. The page is never given the answer; Sunny marks what she sends. */
   async check(q) {
     if (door.skip.has(q.id)) return; state.checking = q.id;
-    try { await ifHeard(async () => { const given = q.kind === 'tiles' ? await tools.askTiles(q, null) : q.kind === 'word' ? await tools.askWord(q.word, q.sentence, null) : q.kind === 'number' ? await tools.askNumber(q.ask, null) : q.kind === 'read' ? await tools.ask('🔊', q.choices, null, `Find the word ${q.word}.`) : await tools.ask(q.ask, q.choices, null); await sendCheck(q.id, String(given.choice), q.wait === true); dot('done'); }); }
+    try { await ifHeard(async () => { const given = q.kind === 'sound' ? await tools.askSound(q) : q.kind === 'tiles' ? await tools.askTiles(q, null) : q.kind === 'word' ? await tools.askWord(q.word, q.sentence, null) : q.kind === 'number' ? await tools.askNumber(q.ask, null) : q.kind === 'read' ? await tools.ask('🔊', q.choices, null, `Find the word ${q.word}.`) : await tools.ask(q.ask, q.choices, null); await sendCheck(q.id, String(given.choice), q.wait === true); dot('done'); }); }
     finally { state.checking = null; }
   },
   /** Contract 85: a word she once missed. Her first try is the one Sunny marks; after a miss she sees it, it goes, and she writes it once more. */
@@ -864,6 +870,19 @@ const tools = {
     if (correct !== null && !QUIET) { box.classList.add(correct ? 'right' : 'wrong'); await wait(.9); } else await wait(.55);
     [...box.querySelectorAll('button')].forEach(b => { b.disabled = false; }); box.classList.remove('on'); B.live--; await wait(.3);
     return { choice: given, correct: correct !== false };
+  },
+  /** She sees a letter and finds its sound: nothing is said until she taps. ❓ = she does not know, which is an answer. A speaker that cannot play ends the question with nothing saved. */
+  async askSound(q) {
+    const box = $('sounds'), keys = box.querySelector('.keys'), ok = box.querySelector('[data-key=ok]'), t0 = performance.now(); let mine = null, busy = false, done, fail;
+    const result = new Promise((res, rej) => { done = res; fail = rej; }), heard = new Set();
+    box.querySelector('.seen').textContent = q.word; ok.disabled = true; keys.innerHTML = '';
+    for (const sound of q.sounds) { const b = document.createElement('button'); b.textContent = '🔊'; b.dataset.sound = sound; b.setAttribute('aria-label', 'sound ' + (keys.children.length + 1));
+      b.onclick = async () => { if (busy) return; busy = true; try { for (const part of sound) await hearIt(part); heard.add(sound); mine = sound; for (const each of keys.children) each.classList.toggle('mine', each === b); ok.disabled = false; } catch (e) { fail(e); } finally { busy = false; } }; keys.append(b); }
+    ok.onclick = () => { if (mine && !busy) done(mine); }; box.querySelector('[data-key=unsure]').onclick = () => { if (!busy) done('?'); };
+    box.classList.add('on'); B.live++; state.waiting = true; const stopWait = waitTime();
+    let given; try { given = await result; } finally { stopWait(); state.waiting = false; }
+    record('sound', 'a letter she sees', q.sounds, null, given, null, t0); log('[sound] [picked] after hearing ' + heard.size + ' of ' + q.sounds.length);
+    await wait(.3); box.classList.remove('on'); B.live--; await wait(.3); return { choice: given, correct: true };
   },
   /** A column sum (takes the whole board): a over b lined up by place, a line, and an empty answer row. op is '+' or '-'. */
   async showColumns(a, op, b) {
@@ -1025,7 +1044,7 @@ async function hearIt(line) {
   throw new Unheard(line);
 }
 /** Runs one question; one she could not hear closes its box and goes on. */
-async function ifHeard(ask) { try { await ask(); } catch (e) { if (!(e instanceof Unheard)) throw e; for (const id of ['letters', 'tiles']) $(id).classList.remove('on', 'listening'); bubble.classList.remove('on'); B.live = Math.max(0, B.live - 1); if (door.over) await new Promise(() => {}); } }
+async function ifHeard(ask) { try { await ask(); } catch (e) { if (!(e instanceof Unheard)) throw e; for (const id of ['letters', 'tiles', 'sounds']) $(id).classList.remove('on', 'listening'); bubble.classList.remove('on'); B.live = Math.max(0, B.live - 1); if (door.over) await new Promise(() => {}); } }
 /** Wait time: if she is still thinking after 10 s, Elli leans in with a warm face, no words (and again at 25 s). */
 function waitTime() {
   const timers = [10, 25].map(sec => setTimeout(() => { if (!state.waiting) return; log('[wait] [lean-in] after=' + sec + 's'); setMood('gentle');

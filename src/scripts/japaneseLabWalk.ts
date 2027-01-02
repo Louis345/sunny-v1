@@ -68,17 +68,37 @@ export async function walkJapaneseLab(lab: Lab): Promise<void> {
   must(lab.events().some((row) => row.type === "track_game_done"), "solving the mystery was saved");
   await page.getByRole("button", { name: "Back to my doors" }).click();
 
-  // The next day: what she had right comes back too, and the game's words stay out.
-  lab.later(1); await enter(); await door().click(); frame = await lesson(); await page.waitForTimeout(1200);
-  // A new letter is shown beside its tiles, where she can see it.
-  await frame.waitForSelector("#tiles.on:not(.listening)"); const card = (await frame.locator("#sheet .word").boundingBox())!, tray = (await frame.locator("#tiles .slots").boundingBox())!;
-  must(Boolean((await frame.locator("#sheet .word").textContent())?.trim()) && card.x + card.width <= tray.x, "the new letter is in view beside its tiles"); await shot("8-new-letter");
-  const next = await answer(frame, () => true, { 3: "8-practice" });
-  must(next.some((word) => first.includes(word)), `words she had right came back the next day (${next.join(" ")})`); must(!next.some((word) => word.length > 1), "the mystery's words stayed out of practice");
-  // Three days after the mystery.
-  lab.later(2); await enter(); await door().click(); frame = await lesson(); await page.waitForTimeout(1200);
-  const late = await answer(frame, (word) => (GAME_WORDS as readonly string[]).includes(word));
+  /** One reading sitting: a letter, four speakers. She picks by ear when she knows it, and taps the question mark when she does not. */
+  const read = async (knows: (word: string) => boolean, picture?: string) => {
+    await enter(); await door().click(); const sheet = await lesson(), seen: string[] = [];
+    for (let n = 0; n < 30; n++) {
+      if (!await sheet.waitForSelector("#sounds.on", { timeout: 15_000 }).catch(() => null)) break;
+      const word = String(await sheet.locator("#sounds .seen").textContent()); seen.push(word);
+      if (n === 0) must(await sheet.locator("#sounds [data-key=ok]").isDisabled(), "she cannot answer before she has heard a sound");
+      if (knows(word)) { await sheet.locator(`#sounds [data-sound="${word}"]`).click(); await sheet.waitForSelector("#sounds [data-key=ok]:not([disabled])", { timeout: 15_000 }); if (n === 0 && picture) await shot(picture); await sheet.locator("#sounds [data-key=ok]").click(); }
+      else { if (n === 0 && picture) await shot(picture); await sheet.locator("#sounds [data-key=unsure]").click(); }
+      await sheet.waitForSelector("#sounds.on", { state: "detached", timeout: 1 }).catch(() => {}); await sheet.waitForFunction(() => !(globalThis as any).document.querySelector("#sounds.on"), undefined, { timeout: 10_000 }).catch(() => {});
+      if (!(await page.$('iframe[title="Bonus"]'))) break;
+    }
+    await page.waitForTimeout(1500); return seen;
+  };
+  // Two days of reading checks before anything is taught.
+  lab.later(1); const one = await read((word) => word === "あ", "8-reading-check"); must(one.length === 20, `first reading check asked ${one.length} letters`);
+  lab.later(1); const two = await read(() => false); const groups = lab.events().find((row) => row.type === "reading_groups") as { first: string[]; waiting: string[] } | undefined;
+  must(groups?.first.length === 8 && groups.waiting.length === 8 && !two.includes("あ"), `chance split her letters: first ${groups?.first.join("")} waiting ${groups?.waiting.join("")}`);
+  // Three days after the mystery: what the game left behind.
+  lab.later(1); await enter(); await door().click(); let frame2 = await lesson(); await page.waitForTimeout(1200);
+  const late = await answer(frame2, (word) => (GAME_WORDS as readonly string[]).includes(word));
   must(new Set(late).size === 12, `all twelve words were asked three days later (${late.length})`);
+  // Practice: new letters are shown beside their tiles, one half is taught, the other stays out of sight.
+  lab.later(1); await enter(); await door().click(); frame2 = await lesson(); await page.waitForTimeout(1200);
+  await frame2.waitForSelector("#tiles.on:not(.listening)"); const card = (await frame2.locator("#sheet .word").boundingBox())!, tray = (await frame2.locator("#tiles .slots").boundingBox())!;
+  must(Boolean((await frame2.locator("#sheet .word").textContent())?.trim()) && card.x + card.width <= tray.x, "a new letter is in view beside its tiles"); await shot("8-new-letter");
+  const next = await answer(frame2, () => true, { 3: "8-practice" }), practised = lab.events().filter((row) => row.type === "practice_set_answer" && String(row.setId).startsWith("japanese-words")).map((row) => String(row.itemId));
+  must(practised.some((word) => groups!.first.includes(word)) && !next.some((word) => groups!.waiting.includes(word)), `practice taught the first half only (${next.join(" ")})`);
+  // Two weeks on: both halves, two days.
+  lab.later(10); await read((word) => groups!.first.includes([...word][0]!)); lab.later(1); const pairs = await read((word) => groups!.first.includes([...word][0]!)); must(pairs.some((word) => word.length === 2), "the second day asked new pairs of letters");
+  const proof = lab.events().find((row) => row.type === "reading_proof_graded") as Record<string, any> | undefined; must(proof?.verdict === "ahead" && proof.first.read === 8 && proof.waiting.read === 0, `Sunny kept the result itself: ${proof?.verdict} ${proof?.first?.read} against ${proof?.waiting?.read}`);
   const recall = lab.results().recall; must(recall?.enough === false && recall?.partnerWords?.after?.right === 0, `compared only words asked both times: game ${recall?.gameWords?.after?.right} of ${recall?.gameWords?.after?.asked}, enough=${recall?.enough}`);
   await page.goto(`${lab.url}lab`); await shot("9-did-it-teach");
   // Both prizes open and draw.

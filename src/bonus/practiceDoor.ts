@@ -4,6 +4,7 @@ import { key, missedWords, wordsDue, type Tried } from "../engine/wordsDue";
 import { familyDay } from "../utils/familyCalendar";
 import { BAR_RIGHT, doorStars, type DoorStars, type Earned } from "./doorStars";
 import { heldWords, newItems, recallDue } from "./japaneseTrack";
+import { heldLetters, readFirst, readingPending, readingVisit, touches } from "./readingProof";
 import { checkLeft, openingFrom, openingItems, type OpeningItem } from "./openingCheck";
 
 /**
@@ -14,10 +15,10 @@ import { checkLeft, openingFrom, openingItems, type OpeningItem } from "./openin
 export const DOOR_SUBJECTS = ["spelling", "japanese"] as const;
 export type DoorSubject = (typeof DOOR_SUBJECTS)[number];
 type Row = Record<string, unknown>;
-export type OpenVisit = { id: string; kind: "words" | "challenge" | "check" | /** Japanese: what a game left behind, a few days later. */ "recall"; /** check: the ids of its questions. */ words: string[]; on: string };
-export type Visit = { id: string; kind: "lesson"; lessonId: string; set: CheckSet } | { id: string; kind: "words" | "challenge" | "recall"; words: string[] } | { id: string; kind: "check"; items: OpeningItem[]; left: OpeningItem[] };
+export type OpenVisit = { id: string; kind: "words" | "challenge" | "check" | /** Japanese: what a game left behind, a few days later. */ "recall" | /** Japanese: she sees a letter and picks its sound. */ "read"; /** check: the ids of its questions. */ words: string[]; on: string };
+export type Visit = { id: string; kind: "lesson"; lessonId: string; set: CheckSet } | { id: string; kind: "words" | "challenge" | "recall" | "read"; words: string[] } | { id: string; kind: "check"; items: OpeningItem[]; left: OpeningItem[] };
 
-const WORDS_A_VISIT = BAR_RIGHT, CHALLENGE_WORDS = 10;
+const WORDS_A_VISIT = BAR_RIGHT, NEW_A_VISIT = 3, CHALLENGE_WORDS = 10;
 /** Words for the challenge, none she met today: those she got right on a later day first, the longest ago first. */
 export const challengeWords = (rows: readonly Tried[], today: string, subject: string): string[] => missedWords(rows, subject).filter((row) => row.last < today)
   .sort((a, b) => Math.sign(b.days) - Math.sign(a.days) || a.last.localeCompare(b.last)).slice(0, CHALLENGE_WORDS).map((row) => row.word);
@@ -31,7 +32,7 @@ const ONE_A_DAY_FROM = "2026-12-24T19:00:00.000Z";
 /** Her stars since her last challenge: seven words she got right, or every new question of one lesson's test. earned: today's star is lit, so the door's light is off. */
 export function doorMeter(facts: Facts): DoorStars {
   const since = String(challenges(facts).at(-1)?.at ?? ""), credits: Earned[] = [];
-  for (const row of facts.events) if (row.type === "practice_set_answer" && row.skill === facts.subject && row.correct === true && row.challenge !== true) credits.push({ at: String(row.at), credit: 1 / BAR_RIGHT });
+  for (const row of facts.events) if ((row.type === "practice_set_answer" || row.type === "reading_check_answer") && row.skill === facts.subject && row.correct === true && row.challenge !== true) credits.push({ at: String(row.at), credit: 1 / BAR_RIGHT });
   const lessons = new Map(treatments(facts.chart, facts.subject).map((row) => [row.lessonId, row])), done = new Map<string, number>();
   for (const event of facts.chart) {
     if (event.type !== "fix_it.answered") continue;
@@ -61,9 +62,9 @@ export const checkIsFresh = ({ events, subject, today }: Facts): boolean => open
 
 /** What a tap on the door opens now, or nothing once today's star is lit: a challenge she left, her challenge, her opening check, the waiting lesson or its later check, words she left, the words that are due. */
 export function nextVisit(given: Facts & { tries: readonly Tried[]; open?: OpenVisit }): Visit | undefined {
-  const japanese = given.subject === "japanese", held = japanese ? heldWords(given.events, given.today) : new Set<string>();
-  const facts = held.size ? { ...given, tries: given.tries.filter((row) => !held.has(row.word)) } : given, { open, today, subject } = facts, meter = doorMeter(facts), stop = nextStop(treatments(facts.chart, subject), today);
-  if (open && open.kind !== "check" && open.kind !== "recall" && (open.kind === "challenge" || open.on === today)) {
+  const japanese = given.subject === "japanese", kept = japanese ? heldWords(given.events, given.today) : new Set<string>(), letters = japanese ? heldLetters(given.events, given.today) : new Set<string>(), held = { has: (word: string) => kept.has(word) || touches(word, letters) };
+  const facts = japanese ? { ...given, tries: given.tries.filter((row) => !held.has(row.word)) } : given, { open, today, subject } = facts, meter = doorMeter(facts), stop = nextStop(treatments(facts.chart, subject), today);
+  if (open && open.kind !== "check" && open.kind !== "recall" && open.kind !== "read" && (open.kind === "challenge" || open.on === today)) {
     const answered = new Set(facts.events.filter((row) => row.setId === open.id).map((row) => row.itemId)), words = open.words.filter((word) => !answered.has(word));
     if (words.length && (open.kind === "challenge" || (!meter.earned && (meter.ready || !stop)))) return { id: open.id, kind: open.kind, words };
   }
@@ -77,9 +78,15 @@ export function nextVisit(given: Facts & { tries: readonly Tried[]; open?: OpenV
   }
   if (opening) return opening;
   if (stop) return { id: `${subject}-${stop.set.replace(/_/g, "-")}-${treatments(facts.chart, subject).findIndex((row) => row.lessonId === stop.lesson.lessonId) + 1}`, kind: "lesson", lessonId: stop.lesson.lessonId, set: stop.set };
+  // Her reading, before anything is taught and again two and four weeks later. Until the first is done there is nothing to practise.
+  const read = japanese ? readingVisit(facts.events, today) : undefined;
+  if (read) { const left = open?.id === read.id ? open.words.filter((word) => !facts.events.some((row) => row.setId === read.id && row.itemId === word)) : read.words; if (left.length) return { id: read.id, kind: "read", words: left }; }
+  if (japanese && readingPending(facts.events)) return undefined;
   const recall = japanese ? recallDue(facts.events, today) : undefined;
   if (recall) { const said = new Set(facts.events.filter((row) => row.setId === recall.id).map((row) => row.itemId)); return { id: recall.id, kind: "recall", words: recall.words.filter((word) => !said.has(word)) }; }
-  const words = [...wordsDue(facts.tries, today, subject).due.map((row) => row.word), ...(japanese && !checkIsFresh(facts) ? newItems(given.tries, today, held) : [])].slice(0, WORDS_A_VISIT);
+  // The letters chance gave her first always have room: words that come back once filled every place, and the half being measured was never taught (2027-01-02).
+  const ahead = readFirst(facts.events, today), news = japanese && !checkIsFresh(facts) ? newItems(given.tries, today, held, ahead) : [], lead = news.filter((word) => ahead.includes(word)).slice(0, NEW_A_VISIT);
+  const words = [...new Set([...lead, ...wordsDue(facts.tries, today, subject).due.map((row) => row.word), ...news])].slice(0, WORDS_A_VISIT);
   const sets = new Set(facts.events.filter((row) => row.type === "practice_set_answer" && row.skill === subject).map((row) => row.setId));
   return words.length ? { id: `${subject}-words-${today}-${sets.size + 1}`, kind: "words", words } : undefined;
 }

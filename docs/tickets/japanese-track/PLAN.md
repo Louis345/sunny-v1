@@ -27,5 +27,8 @@ Six words are in the mystery. Six partners of the same length are not. All twelv
 - **Only fun:** both rose the same, or neither did.
 - Six words and two children show a direction, not a proof. Repeat it with every game.
 
+## Does Sunny teach her to read?
+Behind the same tutor door: she sees a letter, no sound, and picks its sound. Two sittings before teaching, a split by chance, both halves asked again after about two weeks. The rules are in contract 95. Starting choices, to tune: 20 letters a sitting, 8 pairs, 12 to 16 days.
+
 ## In 30 days
-Worked: she reads at least 20 letters or words alone, after a wait of a week or more, that she missed or was never asked at the start. Stop and rethink: fewer than 5, or she leaves the door without an answer on most visits.
+Worked: she builds at least 20 letters or words from their sound alone, after a wait of a week or more, that she missed or was never asked at the start. Stop and rethink: fewer than 5, or she leaves the door without an answer on most visits.
