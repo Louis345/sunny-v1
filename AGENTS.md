@@ -32,6 +32,17 @@ Ask this before any fix (owner, 2026-12-30; StrongDM's software factory asks "Wh
 
 A human still decides what cannot be undone, what costs money, and what the children are taught.
 
+## Sunny measures itself (owner, 2027-01-02)
+
+The goal is the top of Dan Shapiro's scale, the dark factory: a goal goes in, a proven result comes out, and nobody stands in the middle. For Sunny that means a learning system that teaches, measures, finds its own mistakes and corrects itself.
+
+- **Everything is measured inside the app.** No plan, test or check may need a parent to quiz, tick, listen, watch or read a log.
+- **Writing "a parent does X" is the warning sign.** Stop, name what Sunny cannot see or hear yet, and build that instead.
+- **What Sunny cannot measure yet is "not known".** It is not handed to the family, and it is never claimed.
+- **School tests stay the outside truth.** They happen anyway; Sunny reads the marked paper by itself and checks its own predictions against it.
+
+Why it is written here: an agent was asked how to prove the children's Japanese improves, and planned for a parent to test them on paper. Four AI models had suggested it and none was told this rule.
+
 # Sunny: six rules for AI agents
 
 Sunny is a voice-first learning companion for two girls, Reina and Ila, running as a kiosk on the family Mac (Saori). Elli is their AI companion. Sunny works like a hospital: the chart is the record, the Planner is the doctor, and everyone else is a nurse who carries out the orders. Old law numbers are kept in brackets because other files refer to them; the longer text these rules replaced is in [`docs/PLANNER_CANVAS_RULES.md`](./docs/PLANNER_CANVAS_RULES.md) and [`docs/PRODUCT_RULES.md`](./docs/PRODUCT_RULES.md).
