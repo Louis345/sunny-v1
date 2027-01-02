@@ -51,6 +51,10 @@ export type BonusView = {
   everyVisit?: boolean;
   /** Contract 85: the visit that is ready is her challenge, which wins the prize. */
   challenge?: boolean;
+  /** A track with its own prizes: she picks one of these two before her road begins. */
+  choose?: NonNullable<BonusView["prize"]>[];
+  /** Her Japanese door: open once her level check is done. */
+  bigDoor?: { open: boolean };
 };
 
 /** What she has already had this session (TUTOR-02): at most one check or test and one tutor lesson; the rest is practice. */

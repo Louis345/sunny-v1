@@ -22,6 +22,8 @@ const ASKED_AGAIN: Readonly<Record<string, (id: string) => boolean>> = {
   spelling: (id) => /^\p{L}{2,24}$/u.test(id) && !SOUNDS_ALIKE.has(id),
   math: () => false,
 };
+/** Subjects where a right first answer is asked again too (owner, 2027-01-01: every Japanese word is spaced). Elsewhere a word comes back once she has missed it. */
+const EVERY_ITEM: ReadonlySet<string> = new Set(["japanese"]);
 const askedAgain = (id: string, subject: string) => id !== "" && (ASKED_AGAIN[subject]?.(id) ?? true);
 
 /** Each word or question she ever missed: how many later days she has got it right alone, and when it is asked again. */
@@ -30,8 +32,8 @@ export function missedWords(rows: readonly Tried[], subject: string) {
   for (const row of [...rows].sort((a, b) => a.at.localeCompare(b.at))) byWord.set(key(row.word), [...(byWord.get(key(row.word)) ?? []), row]);
   return [...byWord].flatMap(([id, all]) => {
     const missed = all.map((row) => row.correct).lastIndexOf(false);
-    if (missed < 0 || !askedAgain(id, subject)) return [];
-    const from = familyDay(all[missed]!.at), days = [...new Set(all.slice(missed + 1).filter((row) => row.alone).map((row) => familyDay(row.at)))].filter((day) => day > from);
+    if ((missed < 0 && !EVERY_ITEM.has(subject)) || !askedAgain(id, subject)) return [];
+    const from = missed < 0 ? "" : familyDay(all[missed]!.at), days = [...new Set(all.slice(missed + 1).filter((row) => row.alone).map((row) => familyDay(row.at)))].filter((day) => day > from);
     const { dueOn } = reviewSchedule(all.filter((row) => row.alone || !row.correct).map((row) => ({ day: familyDay(row.at), correct: row.correct })));
     return [{ word: all.at(-1)!.word.trim(), days: days.length, last: familyDay(all.at(-1)!.at), ...(dueOn ? { dueOn } : {}) }];
   });

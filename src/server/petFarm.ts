@@ -14,7 +14,7 @@ import { enterFarm, farmClosedBy, insideFarm } from "./farmGate";
  */
 
 /** Work behind a tutor door is one book a day from each door, so a long run of easy sets cannot buy a pet. Never blocks her lesson. */
-export function recordTutorWorkForFarm(childId: string, door: "math" | "spelling", now: Date = new Date()): void {
+export function recordTutorWorkForFarm(childId: string, door: "math" | "spelling" | "japanese", now: Date = new Date()): void {
   try {
     const workId = `tutor:${door}:${familyDay(now)}`;
     let added = false;

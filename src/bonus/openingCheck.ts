@@ -1,4 +1,5 @@
 import { key } from "../engine/wordsDue";
+import { japaneseCheck } from "./japaneseTrack";
 
 /**
  * The check a tutor door starts with (contract 90, owner 2026-12-28): what can she not do yet, before anything is taught?
@@ -23,13 +24,14 @@ export const CHECK_BANK: readonly Band[] = [
     read: [["contagious", "courteous", "continuous", "conscious"], ["enthusiasm", "enormous", "enthusiast", "euphemism"]] },
 ];
 
-export type OpeningItem = { id: string; kind: "word" | "read"; pattern: string; word: string; sentence?: string; choices?: string[] };
+export type OpeningItem = { id: string; kind: "word" | "read" | /** Japanese: one letter, or a word, built from tiles. */ "letter" | "built"; pattern: string; word: string; sentence?: string; choices?: string[] };
 export type OpeningAnswer = { id: string; correct: boolean };
 /** Starting choices: enough misses to know this part has become too hard for now, few enough that it does not wear her out. */
-const MISSES = { word: 5, read: 2 } as const;
+const MISSES = { word: 5, read: 2, letter: 4, built: 4 } as const;
 
 /** Her check: words she has not met, easy patterns first. */
-export function openingItems(met: readonly string[]): OpeningItem[] {
+export function openingItems(met: readonly string[], subject: string): OpeningItem[] {
+  if (subject === "japanese") return japaneseCheck();
   const seen = new Set(met.map(key));
   return CHECK_BANK.flatMap(({ pattern, ask, spell, read = [] }) => [
     ...spell.filter(([word]) => !seen.has(word)).slice(0, ask).map(([word, sentence]): OpeningItem => ({ id: word, kind: "word", pattern, word, sentence })),
@@ -37,7 +39,8 @@ export function openingItems(met: readonly string[]): OpeningItem[] {
   ]);
 }
 /** The same check again, from the ids that were saved. */
-export const openingFrom = (ids: readonly string[]): OpeningItem[] => {
+export const openingFrom = (ids: readonly string[], subject: string): OpeningItem[] => {
+  if (subject === "japanese") return japaneseCheck().filter((row) => ids.includes(row.id));
   const all = new Map(CHECK_BANK.flatMap(({ pattern, spell, read = [] }) => [...spell.map(([word, sentence]): OpeningItem => ({ id: word, kind: "word", pattern, word, sentence })), ...read.map((choices): OpeningItem => ({ id: `read:${choices[0]}`, kind: "read", pattern, word: choices[0]!, choices: [...choices].sort() }))]).map((row) => [row.id, row]));
   return ids.flatMap((id) => all.get(id) ?? []);
 };

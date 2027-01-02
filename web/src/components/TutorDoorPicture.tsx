@@ -22,6 +22,7 @@ function DoorSpots({ spots }: { spots: Spots }) {
  */
 export function TutorDoorPicture({ subject, state, challenge = false, spots, won = false }: { subject?: string; state: DoorLook; challenge?: boolean; spots?: Spots; won?: boolean }) {
   const glowing = state === "glowing", making = state === "making", counted = glowing && spots;
+  if (subject === "japanese") return <JapaneseTutorDoor state={state} challenge={challenge} spots={spots} won={won} />;
   const paint = subject ? { frame: "#b83f2a", door: "#ff7a59" } : { frame: "#5a3399", door: "#7b4fd6" };
   return (
     <svg viewBox="0 0 100 160" width="100%" height="100%" aria-hidden="true">
@@ -50,12 +51,33 @@ export function TutorDoorPicture({ subject, state, challenge = false, spots, won
   );
 }
 
+/** Her Japanese tutor door (approved mock, 2027-01-01): a paper-screen door with \u3042 on it, lit, asleep and counted like the others. */
+function JapaneseTutorDoor({ state, challenge, spots, won }: { state: DoorLook; challenge: boolean; spots?: Spots; won: boolean }) {
+  const glowing = state === "glowing", making = state === "making", font = "'Hiragino Maru Gothic ProN','Zen Maru Gothic',sans-serif";
+  return (
+    <svg viewBox="0 0 100 160" width="100%" height="100%" aria-hidden="true">
+      <g style={{ filter: glowing ? "drop-shadow(0 0 2.4vmin rgba(255,214,90,.95))" : making ? "grayscale(1)" : "saturate(.35) brightness(.7)" }}>
+        <path d="M6 158 V14 H94 V158Z" fill="#3f2617" /><path d="M14 158 V22 H86 V158Z" fill={glowing ? "#ffd77a" : "#6b5a8a"} /><path d="M20 158 V28 H80 V158Z" fill="#f6dca6" />
+        <path d="M0 16 L8 4 H92 L100 16Z" fill="#3b4a63" /><path d="M35 28V158M50 28V158M65 28V158M20 52H80M20 76H80" stroke="#5b3a26" strokeWidth="1.6" /><path d="M20 76H80V158H20Z" fill="#8a5a38" />
+        {glowing && spots ? <DoorSpots spots={spots} /> : null}
+        <g data-emblem="japanese" transform="translate(50 132)"><rect x="-24" y="-17" width="48" height="32" rx="6" fill={glowing ? "#fff" : "#c9c2d6"} stroke="#3f2617" strokeWidth="3" /><text y="6" textAnchor="middle" fontSize="13.5" fontWeight="900" fontFamily={font} fill="#3f2617">{"\u3042\u3044\u3046"}</text></g>
+        {glowing ? <g className="tutor-door-star" data-invite={challenge ? "challenge" : "japanese"}><circle cx="50" cy="48" r="21" fill={challenge ? "#5b1f52" : "#fffaf0"} stroke={challenge ? "#ff5fb8" : "#d9432f"} strokeWidth="4" />
+          {challenge ? <><rect x="38" y="34" width="24" height="29" rx="3" fill="#fff" />{[0, 1, 2].map((i) => <path key={i} d={`M42 ${41 + i * 8} l3 3 l6 -6`} stroke="#ff5fb8" strokeWidth="2.6" fill="none" />)}</>
+            : <text x="50" y="58" textAnchor="middle" fontSize="27" fontWeight="900" fontFamily={font} fill="#26418f">{"\u3042"}</text>}</g> : null}
+      </g>
+      {making ? <image data-testid="tutor-door-making" href={WAITING_SIGN} x="22" y="34" width="56" height="56" /> : null}
+      {state === "sleeping" && won ? <polygon data-won-star="" points={STAR} transform="translate(0 12)" fill="#ffd04a" stroke="#fff1c4" strokeWidth="2" strokeLinejoin="round" /> : null}
+      {state === "sleeping" ? <path data-testid="tutor-door-moon" transform={won ? undefined : "translate(-22 -54) scale(1.35)"} d="M50 72 A14 14 0 1 0 62 95 A15 15 0 0 1 50 72Z" fill="#f4e7a1" /> : null}
+    </svg>
+  );
+}
+
 /**
  * All done for today (contract 91): her tutor doors, asleep and ticked, hung on the hallway wall. Only when every door she
  * has is done until another day, and never while homework waits: then her homework doors are what is next. Not a button.
  */
-export function TutorDoorsDone({ math, spelling, homeworkDone }: { math: DoorLightNow; spelling: DoorLightNow; homeworkDone: boolean }) {
-  const doors = [{ subject: "spelling", light: spelling }, { subject: undefined, light: math }].filter((door) => door.light !== "none");
+export function TutorDoorsDone({ math, spelling, japanese = "none", homeworkDone }: { math: DoorLightNow; spelling: DoorLightNow; japanese?: DoorLightNow; homeworkDone: boolean }) {
+  const doors = [{ subject: "spelling", light: spelling }, { subject: undefined, light: math }, { subject: "japanese", light: japanese }].filter((door) => door.light !== "none");
   if (!homeworkDone || !doors.length || doors.some((door) => door.light !== "won" && door.light !== "rest")) return null;
   return (
     <div role="img" aria-label="all done for today" style={{ position: "fixed", left: "50%", top: "13vh", translate: "-50% 0", zIndex: 34, display: "flex", gap: "3vmin", padding: "2vmin 3vmin", borderRadius: "2vmin", background: "#fffdf4", border: ".8vmin solid #b98552", boxShadow: "0 .8vmin 2vmin rgba(60,40,20,.3)", pointerEvents: "none" }}>

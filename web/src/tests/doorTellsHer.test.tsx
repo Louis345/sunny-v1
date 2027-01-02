@@ -216,6 +216,6 @@ describe("all done for today", () => {
     expect(shown("none", "none")).toBeNull(); expect(shown("won", "won", false)).toBeNull();
   });
   it("hangs in her hallway, told the truth about both doors and her homework", () => {
-    const app = readFileSync(resolve(__dirname, "../App.tsx"), "utf8"); expect(app).toMatch(/subjectHallway\.shown && !onDoorTrip[^\n]*\n(?:[^\n]*\n){0,4}[^\n]*<TutorDoorsDone math=\{mathLight\} spelling=\{spellingLight\} homeworkDone=\{homeworkAllLocked\(/);
+    const app = readFileSync(resolve(__dirname, "../App.tsx"), "utf8"); expect(app).toMatch(/subjectHallway\.shown && !onDoorTrip[^\n]*\n(?:[^\n]*\n){0,4}[^\n]*<TutorDoorsDone math=\{mathLight\} spelling=\{spellingLight\} japanese=\{japaneseLight\} homeworkDone=\{homeworkAllLocked\(/);
   });
 });

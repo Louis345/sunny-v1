@@ -98,6 +98,7 @@
     "sunny:homework:spelling": "npm run sunny:run -- --subject homework --homework-domain spelling",
     "sunny:spelling": "npm run sunny:homework:spelling",
     "sunny:math": "npm run sunny:run -- --subject homework --homework-domain math",
+    "sunny:japanese:lab": "cd web && MATSURI_GAME=ninja-neko npx vite build -c vite.matsuri.config.ts && MATSURI_GAME=kingyo-sukui npx vite build -c vite.matsuri.config.ts && cd .. && npx tsx src/scripts/japaneseLab.ts",
     "sunny:preview": "npm run sunny:run -- --subject homework --preview free --node-access inspect-all",
     "sunny:diag": "npm run sunny:run -- --subject diag --session-mode diag --preview free --node-access inspect-all --child creator",
     "sunny:adventure": "npm run sunny:run -- --subject review",

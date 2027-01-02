@@ -32,6 +32,8 @@ import { buildNodeLaunchAction } from "../../src/shared/homeworkNodeRouting";
 import { RewardBreakPicker } from "./components/RewardBreakPicker";
 import { BonusLayer } from "./bonus/BonusLayer";
 import type { DoorLightNow } from "./utils/kioskScreenReport";
+import { JapaneseMystery } from "./components/JapaneseMystery";
+import type { DoorDomain, DoorPlaces } from "./components/SubjectDoors/subjectDoorArt";
 import { TutorDoorsDone } from "./components/TutorDoorPicture";
 import { CompanionMutedButton } from "./components/CompanionMutedButton";
 import { CompanionRestingButton } from "./components/CompanionRestingButton";
@@ -793,14 +795,14 @@ function App() {
   const creatureSessionLive = creatureBoardReady && state.phase === "active";
   const creatureSessionStartedRef = useRef<string | null>(null);
   // Contract 55: read again whenever a door's light changes. Her farm waits for her lit tutor doors, never for one she cannot open: dark for this session, or no hallway to reach it from.
-  const [mathLight, setMathLight] = useState<DoorLightNow>("off"), [spellingLight, setSpellingLight] = useState<DoorLightNow>("off"), [farmCalls, setFarmCalls] = useState(0);
+  const [mathLight, setMathLight] = useState<DoorLightNow>("off"), [spellingLight, setSpellingLight] = useState<DoorLightNow>("off"), [japaneseLight, setJapaneseLight] = useState<DoorLightNow>("none"), [farmCalls, setFarmCalls] = useState(0);
   const noDoors = !hasHallwayDoors(plannerBoardPacket?.subjects ?? []);
   const refreshCreatures = useCallback(() => {
     if (!adventureChildId) return;
-    fetchCreatures(adventureChildId, [...(noDoors || mathLight === "dark" ? ["math"] : []), ...(noDoors || spellingLight === "dark" ? ["spelling"] : [])])
+    fetchCreatures(adventureChildId, [...(noDoors || mathLight === "dark" ? ["math"] : []), ...(noDoors || spellingLight === "dark" ? ["spelling"] : []), ...(noDoors || japaneseLight === "dark" ? ["japanese"] : [])])
       .then((snapshot) => { if (snapshot) setCreatureSnapshot(snapshot); })
       .catch((error: unknown) => console.error(" 🎮 [creatures] [snapshot] [failed]", error));
-  }, [adventureChildId, noDoors, mathLight, spellingLight]);
+  }, [adventureChildId, noDoors, mathLight, spellingLight, japaneseLight]);
   const farmClosedTap = useCallback(() => { setFarmCalls((calls) => calls + 1); refreshCreatures(); }, [refreshCreatures]);
   useEffect(() => {
     if (!adventureChildId || !creatureBoardReady) return;
@@ -929,7 +931,12 @@ function App() {
   const [onDoorTrip, setOnDoorTrip] = useState(false);
   const doorClaim = useRef<DoorClaim>(null);
   const [firstTutorScreen, setTutorScreen] = useState<TutorScreen | null>(null), [spellingTutorScreen, setSpellingTutorScreen] = useState<TutorScreen | null>(null);
-  const tutorScreen = bothTutorScreens(firstTutorScreen, spellingTutorScreen);
+  // Her Japanese door (docs/tickets/japanese-track/PLAN.md): null for a child who does not learn it, and then nothing here changes.
+  const [japaneseTutorScreen, setJapaneseTutorScreen] = useState<TutorScreen | null>(null), [japaneseDoor, setJapaneseDoor] = useState<{ open: boolean } | null>(null);
+  const [mysteryOpen, setMysteryOpen] = useState(false), [japaneseCalls, setJapaneseCalls] = useState(0);
+  const japaneseGate = useMemo(() => japaneseDoor && { open: japaneseDoor.open, onTap: () => japaneseDoor.open ? setMysteryOpen(true) : setJapaneseCalls((calls) => calls + 1) }, [japaneseDoor]);
+  const [doorPlaces, setDoorPlaces] = useState<DoorPlaces>({}), tutorPlace = (domain: DoorDomain) => japaneseDoor ? doorPlaces[domain] : undefined;
+  const tutorScreen = bothTutorScreens(firstTutorScreen, spellingTutorScreen, japaneseTutorScreen);
   const subjectDoorState = subjectDoorFlags({
     subjects: plannerBoardPacket?.subjects ?? [], launch: plannerBoardLaunch, postActivity: postActivityEngagement, finished: homeworkSessionFinished,
     directDiscovery: directDiscoveryMode, preparationScreen: preparation.screen != null, boardHeld: targetedBoardHeldForPreparation,
@@ -975,6 +982,7 @@ function App() {
     companionLook,
     hallway: subjectHallway.shown,
     farm: petFarmOpen && !homeworkSessionFinished,
+    mystery: mysteryOpen && !homeworkSessionFinished,
     homeDoor: subjectHomeDoorShown,
     tutor: tutorScreen,
     homeworkBoard: homeworkBoardMode,
@@ -2338,6 +2346,8 @@ function App() {
           sendEvent={sendSubjectDoorEvent}
           onSwitchChild={switchChild}
           homeAsked={homeAsked}
+          japanese={japaneseGate}
+          onDoorPlaces={setDoorPlaces}
           onHallwayChange={handleSubjectHallwayChange}
           getMouthLevel={subjectHallwayMouthLevel}
           surpriseRoom={plannerBoardPacket.surpriseRoom ?? null}
@@ -2346,9 +2356,11 @@ function App() {
           {surface}
         </SubjectDoorsGate>
         {/* The bonus's one web hook (TUTOR-01): her tutor door, drawn in her hallway only; off unless the server enables it. */}
-        <BonusLayer childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setTutorScreen} onLight={setMathLight} farmCalls={farmCalls} />
+        <BonusLayer childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setTutorScreen} onLight={setMathLight} farmCalls={farmCalls} centre={tutorPlace("math")} />
         {/* Contract 85: spelling's own tutor door, on the other side. */}
-        <BonusLayer subject="spelling" childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setSpellingTutorScreen} onLight={setSpellingLight} farmCalls={farmCalls} />
+        <BonusLayer subject="spelling" childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setSpellingTutorScreen} onLight={setSpellingLight} farmCalls={farmCalls} centre={tutorPlace("spelling")} />
+        <BonusLayer subject="japanese" childId={adventureChildId} childName={childNameFromId(adventureChildId)} companionName={plannerBoardPacket.childChart.companion.displayName} sessionId={state.voiceSessionId} inHallway={subjectHallway.shown} doorAway={onDoorTrip} doorClaim={doorClaim} homeworkLocked={homeworkAllLocked(plannerBoardPacket.subjects ?? [])} onCompanion={onBonusCompanion} onScreen={setJapaneseTutorScreen} onLight={setJapaneseLight} farmCalls={farmCalls + japaneseCalls} centre={tutorPlace("japanese")} onBigDoor={setJapaneseDoor} />
+        {mysteryOpen ? <JapaneseMystery childId={adventureChildId} onClose={() => setMysteryOpen(false)} /> : null}
         </>
       );
       main = subjectDoors(directDiscoveryMode ? (
@@ -2687,7 +2699,7 @@ function App() {
       {subjectHallway.shown && !onDoorTrip && !homeworkSessionFinished && !petFarmOpen && (!tutorScreen || tutorScreen.stage === "door") ? (
         <>
         <FarmButton place="doors" farm={creatureSnapshot?.farm} closedBy={creatureSnapshot?.farmClosedBy} onClosedTap={farmClosedTap} onOpen={() => setPetFarmOpen(true)} />
-        <TutorDoorsDone math={mathLight} spelling={spellingLight} homeworkDone={homeworkAllLocked(plannerBoardPacket?.subjects ?? [])} />
+        <TutorDoorsDone math={mathLight} spelling={spellingLight} japanese={japaneseLight} homeworkDone={homeworkAllLocked(plannerBoardPacket?.subjects ?? [])} />
         </>
       ) : null}
       {petFarmOpen && adventureChildId && !homeworkSessionFinished ? (

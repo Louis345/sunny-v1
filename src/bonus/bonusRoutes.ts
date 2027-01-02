@@ -15,7 +15,7 @@ import { localDay, mathStars, answerSet, openSet, practiceOpen, prizeMeter, setV
 import { lightOff, starSpots, stillMaking } from "./doorStars";
 import { settleRetentionCheck, retentionCalendar } from "./retention";
 import { raiseParentAlert } from "../engine/sunnyHealth";
-import { nextPrize, PRIZES, type PrizeId, prizeLocked, rescueDue, setLightsBar, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
+import { nextPrize, PRIZES, TRACK_PRIZES, type PrizeId, prizeLocked, rescueDue, setLightsBar, bonusEnabledFor, bonusPhase, bonusSkills, FIRST_EXPERIMENT_SKILLS, openLesson, runCheckpoint, runId, type BonusState, type CheckRecord } from "./bonusPhase";
 import { appendBonusEvent, bonusDir, lessonPath, readBonusEvents, readBonusState, readClassroomScript, writeBonusState, writeClassroomScript, writeLesson } from "./bonusStore";
 import { sitDown, type TutorDesk } from "../engine/tutorMind";
 import { tutorSubject } from "../engine/tutorSubjects";
@@ -31,6 +31,8 @@ import { getChildChart } from "../profiles/childChart";
 import { fixItSince, makeFixIt } from "../engine/fixIt";
 import { tutorDoorsLitBy } from "../server/farmGate";
 import { recordTutorWorkForFarm } from "../server/petFarm";
+import { learnsJapanese } from "./japaneseTrack";
+import { isJapanese, japaneseRecording } from "./japaneseVoice";
 import { registerPracticeDoorRoutes } from "./practiceDoorRoutes";
 import { getLearningCycle } from "../engine/learningCycleRepository";
 
@@ -65,7 +67,7 @@ export type BonusRouteDeps = {
   /** When the lesson being made for that door now was begun; undefined = none is. */
   lessonBeingMade?: (childId: string, subject: string) => number | undefined;
   /** She finished work behind a tutor door (a lesson, a practice set, a visit): her pet farm counts it. Missing = not counted. */
-  workFinished?: (childId: string, door: "math" | "spelling", now: Date) => void;
+  workFinished?: (childId: string, door: "math" | "spelling" | "japanese", now: Date) => void;
 };
 
 const MAX_SAY_CHARS = 600;
@@ -76,9 +78,11 @@ const PRIZE_SHOW: Record<PrizeId, { name: string; icon: string; clip: string }> 
   "game:sea-battle": { name: "Sea Battle", icon: "\u2693\uFE0E", clip: "sea-battle" },
   "game:air-hockey": { name: "Air Hockey", icon: "\u25C9\uFE0E", clip: "air-hockey" },
   "game:space-invaders-3d": { name: "Space Invaders 3D", icon: "\u2604\uFE0E", clip: "space-invaders-3d" },
+  "game:ninja-neko": { name: "Ninja Neko", icon: "\u2605\uFE0E", clip: "ninja-neko" },
+  "game:kingyo-sukui": { name: "Kingyo Sukui", icon: "\u25D0\uFE0E", clip: "kingyo-sukui" },
 };
 const prizeShow = (id: PrizeId) => ({ id, name: PRIZE_SHOW[id].name, icon: PRIZE_SHOW[id].icon, previewVideo: `/bonus/curtain/prize/${PRIZE_SHOW[id].clip}-demo.webm`, poster: `/bonus/curtain/prize/${PRIZE_SHOW[id].clip}-poster.jpg` });
-const isPrize = (id: string | undefined): id is PrizeId => (PRIZES as readonly string[]).includes(id ?? "");
+const isPrize = (id: string | undefined): id is PrizeId => [...PRIZES, ...Object.values(TRACK_PRIZES).flat()].some((row) => row === id);
 /** What a build ends with: the tutor's delivery, or a ready lesson (no forecast: the tutor did not write it). */
 type MadeLesson = Omit<TutorDelivery, "bet"> & { bet?: TutorDelivery["bet"] };
 const MAX_BUILD_ATTEMPTS = 2; // the tutor's page plus one repair round (Law 2: bounded)
@@ -1016,7 +1020,7 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     catch (error) { console.error(` 🎮 [bonus] [place] [failed] child=${childId} bonus=${bonusId}`, error); res.status(500).json({ error: "bonus_place_failed" }); }
   });
 
-  const doors = registerPracticeDoorRoutes(app, { root, now: deps.now, enabled, prizeShow, settlePrize, nextLesson: deps.nextLesson, lessonBeingMade: deps.lessonBeingMade, workFinished: deps.workFinished });
+  const doors = registerPracticeDoorRoutes(app, { root, now: deps.now, enabled, learns: (childId, subject) => subject !== "japanese" || learnsJapanese(childId, deps.env ?? process.env), prizeShow, settlePrize, nextLesson: deps.nextLesson, lessonBeingMade: deps.lessonBeingMade, workFinished: deps.workFinished });
   // Contract 55: her pet farm is closed while any of these is lit. A door whose lesson is being made is not (contract 91).
   tutorDoorsLitBy((childId) => enabled(childId) ? [...(view(childId, true).door.state === "glowing" ? ["math"] : []), ...doors.lit(childId)] : []);
 
@@ -1097,6 +1101,12 @@ export function registerBonusRoutes(app: Express, deps: BonusRouteDeps = default
     if (!childId || !enabled(childId)) return res.status(404).json({ error: "bonus_off" });
     const text = String((req.body ?? {}).text ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_SAY_CHARS);
     if (!text) return res.status(400).json({ error: "bonus_say_empty" });
+    // Japanese is only ever said by a recording that was checked: the English narrator gives a word the wrong melody.
+    if (isJapanese(text)) {
+      const recorded = japaneseRecording(text);
+      if (!recorded) { console.error(` 🎮 [bonus] [say] [no-japanese-recording] child=${childId} text=${text}`); return res.status(502).json({ error: "japanese_recording_missing" }); }
+      return res.type("audio/mpeg").send(fs.readFileSync(recorded));
+    }
     if (!deps.speak) return res.status(503).json({ error: "bonus_voice_unavailable" });
     // A lesson's lines were recorded when it was made (contract 82): play those, so she never waits in silence for one.
     const name = speechFileName(text), made = path.join(bonusDir(childId, root), "..", "fix-it", "voice", `fix-it-${name}`);

@@ -7,7 +7,7 @@ import { BoardArrivalContext, ENTRANCE_MS, type BoardArrival } from "../boardArr
 import { barLog, barSections, barFull, doorState, type SubjectDoor, type SurpriseRoom } from "../../../../src/shared/subjectDoor";
 import { REWARD_CATALOG } from "../../../../src/shared/itemLedger";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "../NodeTreasureChest";
-import { FACETIME_DOOR, prefersReducedMotion, type DoorDomain } from "./subjectDoorArt";
+import { hallOrder, prefersReducedMotion, type DoorDomain, type DoorPlaces } from "./subjectDoorArt";
 import { FaceTimeCard } from "./FaceTimeCard";
 import { facetimeDoorUrl } from "../../utils/callCompanion";
 import { faceOffUrl, hallwayMayAskForFaceOff, type FaceOffOffer } from "../arena/faceOffEntry";
@@ -118,6 +118,9 @@ type Props = {
   onSurpriseChestOpened?: (chest: ServerNodeChest) => void;
   /** One level up from her doors: "who is playing?". The kiosk always gives it (wayBackBrowser.test.ts). */
   onSwitchChild?: () => void;
+  /** Her Japanese door, when she learns it: open once her level check is done. A tap on it while shut goes to its tutor door. */
+  japanese?: { open: boolean; onTap: () => void } | null;
+  onDoorPlaces?: (places: DoorPlaces) => void;
   /** Counts up when a first check, which covers her doors, is left: she goes home the usual way. */
   homeAsked?: number;
   children: ReactNode;
@@ -147,11 +150,12 @@ async function pictureDrawable(board: AdventureBoardJson | null): Promise<boolea
 /**
  * Her subject doors (owner, 2026-12-01): the hallway first, then the board she picks, with the FaceTime door beside them. The server alone decides whether a door opens.
  */
-export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, loadPacket, arrivalKind, board = null, onTrip, atTutor = false, doorClaim, sendEvent, onHallwayChange, getMouthLevel, surpriseRoom, onSurpriseChestOpened, onSwitchChild, homeAsked = 0, children }: Props) {
+export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, completedStops, companion, loadPacket, arrivalKind, board = null, onTrip, atTutor = false, doorClaim, sendEvent, onHallwayChange, getMouthLevel, surpriseRoom, onSurpriseChestOpened, onSwitchChild, japanese = null, onDoorPlaces, homeAsked = 0, children }: Props) {
   const doors = useMemo(() => hallwayDoors(subjects), [subjects]);
   // Her one bar to the tests (REPS-01): the big door and its gems follow it, never today's goals.
   const sections = useMemo(() => barSections(doors), [doors]);
-  const hallDoors = useMemo(() => [FACETIME_DOOR, ...doors], [doors]);
+  const japaneseOpen = japanese ? japanese.open : null;
+  const hallDoors = useMemo(() => hallOrder(doors, japaneseOpen), [doors, japaneseOpen]);
   const hasHallway = hasHallwayDoors(subjects);
   const [view, setView] = useState<"hallway" | "board">(hasHallway ? "hallway" : "board");
   const [opening, setOpening] = useState<Opening | null>(null);
@@ -458,6 +462,15 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
     console.log(` 🎮 [facetime-door] [tap] [price-asked] child=${childId}`);
     setPricing(true);
   }, [childId, claim]);
+  /** Her Japanese door is no homework subject either: the server already said whether it is open, and its game opens over the hallway. */
+  const tapJapanese = useCallback(() => {
+    if (busy.current || trip.current || calling.current || claim.current === "tutor") { setPressed(null); return; }
+    latched.current = null;
+    console.log(` 🎮 [japanese-door] [tap] [${japanese?.open ? "opens" : "check-first"}] child=${childId}`);
+    setPressed(null);
+    if (japanese?.open) sound.open(); else setRefused({ domain: "japanese", nonce: Date.now() });
+    japanese?.onTap();
+  }, [childId, claim, japanese, sound]);
   const leavePrice = useCallback(() => { setPricing(false); setPressed(null); }, []);
   const startCall = useCallback(() => {
     if (callStarted.current) return;
@@ -602,7 +615,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
         <div className="sd-hallway" data-waiting={String(boardStays)} data-leaving={String(leaving !== null)}>
           <style>{HALLWAY_CSS}</style>
           <SubjectHallway
-            key={`${visit}${redrawn ? ":battle" : ""}`}
+            key={`${visit}${redrawn ? ":battle" : ""}${japaneseOpen === null ? "" : `:ja-${japaneseOpen}`}`}
             doors={hallDoors}
             grand={sections.length || battle ? { gems: sections.map((section) => section.domain), full: sections.filter((section) => section.full).map((section) => section.domain), open: room.open || (flat && battle === "opening"), finale: room.finale || (battle === "opening" && !room.open), ready: battle !== null && !room.open, chains: battle ? [] : chains } : null}
             companion={companion}
@@ -614,7 +627,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
             refused={refused}
             returningFrom={redrawn ? null : returningFrom}
             onDoorPress={pressDoor}
-            onDoorTap={(domain) => { if (domain === "facetime") tapFaceTime(); else tapDoor(domain); }}
+            onDoorTap={(domain) => { if (domain === "facetime") tapFaceTime(); else if (domain === "japanese") tapJapanese(); else tapDoor(domain); }}
             onFly={() => sound.fly()}
             onOpened={(domain) => { if (domain === "facetime") startCall(); else land(); }}
             onReady={hallwayReady}
@@ -622,6 +635,7 @@ export function SubjectDoorsGate({ childId, subjects, inGame, waiting = false, c
             onSettled={settled}
             onLinksDropped={() => linksFell(!flat)}
             onGrandTap={tapGrand}
+            onDoorPlaces={onDoorPlaces}
             onRenderer={(drawn, fps, level) => { if (drawn === "flat") setFlat(true); sendRef.current({ action: "renderer", renderer: drawn, fps, level }); }}
             getMouthLevel={getMouthLevel}
           />

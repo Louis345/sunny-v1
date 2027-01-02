@@ -3,17 +3,19 @@
  * It is checked against the server's current board; anything unconfirmed is reported as unknown or
  * updating, never guessed.
  */
-export type ScreenKind = "loading" | "unavailable" | "evaluation" | "waiting" | "board" | "activity" | "resting" | "hallway" | "tutor" | "farm" | "session";
+export type ScreenKind = "loading" | "unavailable" | "evaluation" | "waiting" | "board" | "activity" | "resting" | "hallway" | "tutor" | "farm" | "session" | "japanese_mystery";
 /**
  * The tutor door's visible stage (12/19 lab invariant): a check carries only its progress, never questions or answers.
  * A practice set (TUTOR-02) is not a check: it carries the question on her screen, never its answer.
  */
-export type TutorStage = "door" | "curtain" | "check" | "score_sheet" | "waiting" | "lesson" | "practice" | "prize";
+export type TutorStage = "door" | "curtain" | /** She is choosing which of two prizes to play for. */ "pick" | "check" | "score_sheet" | "waiting" | "lesson" | "practice" | "prize";
 export type TutorScreen = { stage: TutorStage; door?: DoorLook; answered?: number; total?: number; question?: string;
   /** The road to her prize on the stage (TUTOR-04): her stars, and where her marker stands. */
   road?: TutorRoad;
   /** Contract 85: the visit is behind her spelling tutor door; and that door's look in her hallway, beside the first one. */
-  subject?: "spelling"; spellingDoor?: DoorLook;
+  subject?: "spelling" | "japanese"; spellingDoor?: DoorLook;
+  /** The same for her Japanese tutor door, when she has one. */
+  japaneseDoor?: DoorLook; japaneseSpots?: Spots; japaneseLight?: "earned" | "nothing-new";
   /** Contract 91: how many right answers her next star holds, of how many it takes; and the same behind her spelling door. */
   spots?: Spots; spellingSpots?: Spots;
   /** Why that door's light is off while it still opens (today's star is lit, or nothing new waits), and that what is open is her last lesson again. */
@@ -40,14 +42,14 @@ export type ScreenReport = {
   moment?: { text: string; at: string };
 };
 
-const KINDS = new Set<ScreenKind>(["loading", "unavailable", "evaluation", "waiting", "board", "activity", "resting", "hallway", "tutor", "farm", "session"]);
-const TUTOR_STAGES = new Set<TutorStage>(["door", "curtain", "check", "score_sheet", "waiting", "lesson", "practice", "prize"]);
+const KINDS = new Set<ScreenKind>(["loading", "unavailable", "evaluation", "waiting", "board", "activity", "resting", "hallway", "tutor", "farm", "session", "japanese_mystery"]);
+const TUTOR_STAGES = new Set<TutorStage>(["door", "curtain", "pick", "check", "score_sheet", "waiting", "lesson", "practice", "prize"]);
 const DOOR_LOOKS = new Set(["glowing", "sleeping", "making"]);
 const ROAD_PLACES = new Set(["stars", "moon", "challenge", "prize"]);
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 160) : undefined);
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined);
 
-const spotsOf = (name: "spots" | "spellingSpots", raw: unknown) => { const { right, of } = (raw ?? {}) as Record<string, unknown>; return typeof right === "number" && right >= 0 && count(of) ? { [name]: { right: Math.min(right, count(of)!), of: count(of)! } } : {}; };
+const spotsOf = (name: "spots" | "spellingSpots" | "japaneseSpots", raw: unknown) => { const { right, of } = (raw ?? {}) as Record<string, unknown>; return typeof right === "number" && right >= 0 && count(of) ? { [name]: { right: Math.min(right, count(of)!), of: count(of)! } } : {}; };
 
 export function normalizeScreenReport(raw: unknown): ScreenReport | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -73,12 +75,14 @@ export function normalizeScreenReport(raw: unknown): ScreenReport | null {
     // Allowlisted fields only: whatever else a check sends (its questions, her answers, the sheet) is dropped here.
     ...(stage ? { tutor: { stage, ...(road ? { road } : {}),
       ...(stage === "door" && DOOR_LOOKS.has(String(tutor!.door)) ? { door: tutor!.door as DoorLook } : {}),
+      ...(stage === "door" && DOOR_LOOKS.has(String(tutor!.japaneseDoor)) ? { japaneseDoor: tutor!.japaneseDoor as DoorLook, ...spotsOf("japaneseSpots", tutor!.japaneseSpots),
+        ...(tutor!.japaneseLight === "earned" || tutor!.japaneseLight === "nothing-new" ? { japaneseLight: tutor!.japaneseLight } : {}) } : {}),
       ...(stage === "door" && DOOR_LOOKS.has(String(tutor!.spellingDoor)) ? { spellingDoor: tutor!.spellingDoor as DoorLook } : {}),
       ...(stage === "door" || stage === "curtain" ? { ...spotsOf("spots", tutor!.spots), ...spotsOf("spellingSpots", tutor!.spellingSpots) } : {}),
       ...(stage === "door" && tutor!.light === "earned" ? { light: "earned" as const } : {}),
       ...(stage === "door" && (tutor!.spellingLight === "earned" || tutor!.spellingLight === "nothing-new") ? { spellingLight: tutor!.spellingLight } : {}),
       ...((stage === "lesson" || stage === "practice") && tutor!.again === true ? { again: true as const } : {}),
-      ...(tutor!.subject === "spelling" ? { subject: "spelling" as const } : {}),
+      ...(tutor!.subject === "spelling" || tutor!.subject === "japanese" ? { subject: tutor!.subject } : {}),
       ...((stage === "practice" || stage === "lesson") && typeof tutor!.question === "string" && name(tutor!.question) ? { question: tutor!.question.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) } : {}),
       ...((stage === "check" || stage === "practice") && count(tutor!.answered) !== undefined && count(tutor!.total) ? { answered: count(tutor!.answered), total: count(tutor!.total) } : {}) } } : {}),
   };
@@ -186,7 +190,8 @@ Tutor mode is quiet: it finds out what she really knows on her own. Answer only 
 /** What each tutor-door stage shows, as facts (no lines to say). A check's questions and answers are never here. */
 const TUTOR_FACTS: Record<TutorStage, (tutor?: TutorScreen) => string> = {
   door: () => "Her tutor door is showing.",
-  curtain: tutor => ["The tutor door's stage is showing over her hallway.", tutor?.road && roadFacts(tutor.road, tutor.subject === "spelling"), spotFacts(tutor?.spots), PROCTOR].filter(Boolean).join("\n"),
+  curtain: tutor => ["The tutor door's stage is showing over her hallway.", tutor?.road && roadFacts(tutor.road, Boolean(tutor.subject)), spotFacts(tutor?.spots), PROCTOR].filter(Boolean).join("\n"),
+  pick: () => "She is choosing which of two prizes to play for, from two pictures. The choice is hers; do not steer it.",
   check: tutor => `The tutor door's check is open over her hallway${tutor?.total ? ` (${tutor.answered ?? 0} of ${tutor.total} answered)` : ""}. She answers it on her own; its questions and her answers are not shown to you.`,
   score_sheet: () => "Her tutor check has ended and her score sheet is showing each question with her answer marked right or wrong. Its contents are not shown to you.",
   waiting: () => "Her next lesson is still being made; a big turning hourglass is showing over her hallway. It opens by itself when it is ready, and she can go back to her doors.",
@@ -215,9 +220,11 @@ function describeScreen(input: {
     case "resting": return `${header}\nThe session has ended and the kiosk is resting.`;
     case "hallway": return [header, "Her subject doors are showing, one picture door per subject. No board is open.",
       report.tutor?.door && `Her tutor door is there too: ${doorFacts(report.tutor.door, "glowing, a tutor visit is ready", report.tutor.light)}.${spotFacts(report.tutor.spots)}`,
-      report.tutor?.spellingDoor && `Her spelling tutor door is there: ${doorFacts(report.tutor.spellingDoor, "its light is on, so there is a star to earn now", report.tutor.spellingLight)}.${spotFacts(report.tutor.spellingSpots)} ${SPELLING_STARS}`].filter(Boolean).join("\n");
-    case "tutor": return `${header}\n${TUTOR_FACTS[report.tutor?.stage ?? "door"](report.tutor)}${report.tutor?.subject ? " This is behind her spelling tutor door." : ""} No board is open.`;
+      report.tutor?.spellingDoor && `Her spelling tutor door is there: ${doorFacts(report.tutor.spellingDoor, "its light is on, so there is a star to earn now", report.tutor.spellingLight)}.${spotFacts(report.tutor.spellingSpots)} ${SPELLING_STARS}`,
+      report.tutor?.japaneseDoor && `Her Japanese tutor door is there: ${doorFacts(report.tutor.japaneseDoor, "its light is on, so there is a star to earn now", report.tutor.japaneseLight)}.${spotFacts(report.tutor.japaneseSpots)} ${SPELLING_STARS}`].filter(Boolean).join("\n");
+    case "tutor": return `${header}\n${TUTOR_FACTS[report.tutor?.stage ?? "door"](report.tutor)}${report.tutor?.subject ? ` This is behind her ${report.tutor.subject === "japanese" ? "Japanese" : "spelling"} tutor door.` : ""} No board is open.`;
     case "farm": return `${header}\nHer pet farm is open, full screen: her pets on their island, their food, and the pet shop. No board is open. How the farm works and how a pet is won: look up pets.`;
+    case "japanese_mystery": return `${header}\nThe mystery behind her Japanese door is open, full screen: who ate the dango? She reads short clues in hiragana, works out small sums and finds who did it. Its question mark reads a clue to her. No board is open.`;
     case "session": return [header, "Her talk session screen is showing (no homework board).", input.activityContext].filter(Boolean).join("\n\n");
     case "waiting": {
       const progress = report.waiting?.total ? `${report.waiting.ready ?? 0} of ${report.waiting.total} activities ready.` : undefined;

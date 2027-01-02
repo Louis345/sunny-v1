@@ -150,6 +150,16 @@ export const REWARD_GAMES: Record<string, GameDefinition> = {
     "defaultConfig": {},
     "voiceEnabled": true
   },
+  "kingyo-sukui": {
+    "url": "/games/kingyo-sukui.html",
+    "defaultConfig": {},
+    "voiceEnabled": true
+  },
+  "ninja-neko": {
+    "url": "/games/ninja-neko.html",
+    "defaultConfig": {},
+    "voiceEnabled": true
+  },
   "sea-battle": {
     "url": "/games/sea-battle.html",
     "defaultConfig": {},

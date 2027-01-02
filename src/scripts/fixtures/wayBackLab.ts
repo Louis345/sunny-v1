@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import express from "express";
+import express, { type Express } from "express";
 import { WebSocketServer } from "ws";
 import { chromium, type Page } from "playwright";
 
@@ -18,7 +18,7 @@ const WORDS = ["lantern", "pebble", "meadow"];
 
 const theme = { background: { type: "solid", value: "#16324f" }, palette: { path: "#ffffff", completed: "#34d399", available: "#38bdf8", locked: "#64748b", current: "#facc15", preview: "#a78bfa", text: "#ffffff", panel: "#0f172a" } };
 
-function packet(childId: string, board: LabBoard, domain: string, answered: string[]) {
+function packet(childId: string, board: LabBoard, domain: string, answered: string[], subjects: readonly string[]) {
   const homeworkId = `hw-${childId}-${domain}`, check = board === "first-check" && domain === "spelling";
   const stops = [
     { id: "radar", type: "word-radar", title: "Word stop", targets: WORDS, wordRadarConfig: { recallMode: "visible_read", inputMode: "keyboard", showTimer: false } },
@@ -26,7 +26,7 @@ function packet(childId: string, board: LabBoard, domain: string, answered: stri
   ];
   const nodePlan = stops.map((stop) => ({ ...stop, activityId: stop.type, difficulty: 1, source: "chart_planner" }));
   return {
-    subjects: board === "no-doors" ? [] : ["spelling", "reading"].map((name) => ({ domain: name, ready: !(board === "waiting" && name === "spelling"), building: board === "waiting" && name === "spelling", testDate: null, current: name === domain })),
+    subjects: board === "no-doors" ? [] : subjects.map((name) => ({ domain: name, ready: !(board === "waiting" && name === "spelling"), building: board === "waiting" && name === "spelling", testDate: null, current: name === domain })),
     childChart: {
       childId, identity: { displayName: childId, ttsName: childId },
       companion: { id: "elli", displayName: "Elli", config: { companionId: "elli" } },
@@ -46,19 +46,21 @@ function packet(childId: string, board: LabBoard, domain: string, answered: stri
   };
 }
 
-export async function openWayBackLab(options: { board?: LabBoard; sessionEndMs?: number; draws3D?: boolean; fatal?: { retryable: boolean } } = {}) {
+export async function openWayBackLab(options: { board?: LabBoard; sessionEndMs?: number; draws3D?: boolean; fatal?: { retryable: boolean };
+  /** Her doors. */ subjects?: readonly string[]; /** Real routes, asked before the recorded ones. */ routes?: (app: Express) => void; port?: number; /** Hosts the page may load from besides this machine. */ allow?: readonly string[] } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-way-back-"));
   const state = { board: options.board ?? "board" as LabBoard, fatal: options.fatal ?? null, sessionEndMs: options.sessionEndMs ?? 50 };
   const messages: LabMessage[] = [], posts: Array<{ url: string; body: unknown }> = [], open = new Set<number>(), domains: Record<string, string> = {}, answered: Record<string, string[]> = {};
   const app = express();
   app.use(express.json({ limit: "5mb" }));
   app.use((req, _res, next) => { if (req.method === "POST") posts.push({ url: req.url, body: req.body }); next(); });
+  options.routes?.(app);
   app.get("/api/companions", (_req, res) => res.json(LAB_CHILDREN.map((childName, i) => ({ childName, companionName: i ? "Matilda" : "Elli", accentColor: "#222222", accentBg: "#ffffff" }))));
   app.get("/api/profile/:child", (_req, res) => res.json({}));
   app.get("/api/child-experience/:child", (req, res) => {
     if (state.board === "never-loads") return; // the kiosk waits
     const child = req.params.child;
-    const full = packet(child, state.board, domains[child] ?? "spelling", answered[child] ?? []);
+    const full = packet(child, state.board, domains[child] ?? "spelling", answered[child] ?? [], options.subjects ?? ["spelling", "reading"]);
     res.json(state.board === "missing" ? { ...full, activeSessionPlan: null } : full);
   });
   app.post("/api/child-experience/:child/subject", (req, res) => { domains[req.params.child] = req.body.domain; res.json({ ok: true, domain: req.body.domain, switched: true }); });
@@ -78,7 +80,7 @@ export async function openWayBackLab(options: { board?: LabBoard; sessionEndMs?:
     res.json({ ok: true });
   });
   app.use("/api", (_req, res) => { res.status(404).json({ error: "not_in_the_lab" }); });
-  const server = app.listen(0, "127.0.0.1");
+  const server = app.listen(options.port ?? 0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const { port } = server.address() as { port: number };
   const ws = new WebSocketServer({ server, path: "/ws" });
@@ -123,7 +125,7 @@ export async function openWayBackLab(options: { board?: LabBoard; sessionEndMs?:
     page.on("pageerror", (error) => { if (options.draws3D || !/WebGL/.test(error.message)) errors.push(error.message); }); // no 3D here, so a figure that cannot be drawn is expected
     page.on("console", (line) => logs.push(line.text()));
     // Nothing leaves this machine.
-    await page.route((target) => !["127.0.0.1", "localhost"].includes(target.hostname), (route) => route.abort());
+    await page.route((target) => !["127.0.0.1", "localhost", ...(options.allow ?? [])].includes(target.hostname), (route) => route.abort());
     return page;
   };
   const close = async () => {

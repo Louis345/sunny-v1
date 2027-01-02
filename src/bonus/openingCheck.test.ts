@@ -12,7 +12,7 @@ const run = (items: ReturnType<typeof openingItems>, right: (id: string) => bool
 
 describe("the opening check", () => {
   it("asks twenty at most, some to spell and some to read, easy patterns first, every spelled word in a sentence", () => {
-    const items = openingItems([]);
+    const items = openingItems([], "spelling");
     expect(items.length).toBe(20);
     expect(items.filter((row) => row.kind === "read").length).toBeGreaterThanOrEqual(3);
     const order = items.filter((row) => row.kind === "word").map((row) => CHECK_BANK.findIndex((band) => band.pattern === row.pattern));
@@ -21,13 +21,13 @@ describe("the opening check", () => {
   });
 
   it("never asks a word she has met, whatever its capitals, and still covers every pattern", () => {
-    const first = openingItems([]), met = first.map((row) => row.word.toUpperCase()), next = openingItems(met);
+    const first = openingItems([], "spelling"), met = first.map((row) => row.word.toUpperCase()), next = openingItems(met, "spelling");
     expect(next.filter((row) => first.some((old) => old.word === row.word))).toEqual([]);
     expect(new Set(next.map((row) => row.pattern))).toEqual(new Set(first.map((row) => row.pattern)));
   });
 
   it("stops spelling after five misses and reading after two, and one never stops the other", () => {
-    const items = openingItems([]), poor = run(items, () => false);
+    const items = openingItems([], "spelling"), poor = run(items, () => false);
     expect(poor.filter((row) => !row.id.startsWith("read:"))).toHaveLength(5);
     expect(poor.filter((row) => row.id.startsWith("read:"))).toHaveLength(2);
     expect(run(items, () => true)).toHaveLength(items.length);
@@ -35,7 +35,7 @@ describe("the opening check", () => {
   });
 
   it("says what she can do by pattern, and says nothing about a pattern she was never asked", () => {
-    const items = openingItems([]), answers = run(items, () => false), rows = openingResult(items, answers);
+    const items = openingItems([], "spelling"), answers = run(items, () => false), rows = openingResult(items, answers);
     expect(rows[0]).toMatchObject({ pattern: CHECK_BANK[0]!.pattern, right: 0 });
     expect(rows.every((row) => row.of > 0)).toBe(true);
     expect(rows.some((row) => row.pattern === CHECK_BANK.at(-1)!.pattern && row.kind === "word")).toBe(false);
@@ -43,7 +43,7 @@ describe("the opening check", () => {
 
   it("has no word twice, and reading cards that differ and do not always hold the answer in one place", () => {
     expect(new Set(all).size).toBe(all.length);
-    const places = openingItems([]).flatMap((row) => row.choices ? [row.choices.indexOf(row.word)] : []);
+    const places = openingItems([], "spelling").flatMap((row) => row.choices ? [row.choices.indexOf(row.word)] : []);
     expect(places.every((at) => at >= 0)).toBe(true);
     for (const band of CHECK_BANK) for (const choices of band.read ?? []) expect(new Set(choices).size).toBe(4);
     const everywhere = CHECK_BANK.flatMap((band) => (band.read ?? []).map((choices) => [...choices].sort().indexOf(choices[0]!)));
