@@ -8,7 +8,7 @@ export type Line = { text: string; audio: string };
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Her line, or null when the moment cannot be held for her (nothing to teach, the line could not be made). Never throws. */
-export async function faceOffLine(childId: string, body: { companionId: string; opponentId: string; moment: string; language?: string; question?: string; stars?: { mine: number; theirs: number } }): Promise<Line | null> {
+export async function faceOffLine(childId: string, body: { companionId: string; opponentId: string; moment: string; language?: string; question?: string; told?: string; justSaid?: string; stars?: { mine: number; theirs: number } }): Promise<Line | null> {
   try {
     const response = await fetch(`/api/child-experience/${encodeURIComponent(childId)}/face-off/line`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });

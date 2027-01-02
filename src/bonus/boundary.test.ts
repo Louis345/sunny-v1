@@ -26,6 +26,8 @@ const ALLOWED = new Set([
   "src/scripts/valueReport.ts",
   // The Japanese test lab plays the track with a pretend child; it is never part of the kiosk.
   "src/scripts/japaneseLabWalk.ts",
+  // The pretend child (2026-12-30) opens the real tutor doors on an invented record; removing the bonus removes `openRealTutorDoors`.
+  "src/scripts/fixtures/wayBackLab.ts",
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {

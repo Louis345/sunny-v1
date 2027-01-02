@@ -1589,9 +1589,9 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
       const line = await faceOffLine({ childId, companionId, moment, context: {
         role: me.id === offer.current.id ? "current" : "challenger", opponentName: opponent.name,
         ...(fromChart.teach && { teach: fromChart.teach }), ...(language && { language, speaksAtHome: fromChart.languages.includes(language) }),
-        ...(typeof body.question === "string" && { question: body.question }),
+        ...(typeof body.question === "string" && { question: body.question }), ...(typeof body.told === "string" && { told: body.told }), ...(typeof body.justSaid === "string" && { justSaid: body.justSaid }),
         ...(stars && { stars: { mine: Number(stars.mine) || 0, theirs: Number(stars.theirs) || 0 } }) } });
-      keepFaceOffLine({ childId, companionId, offerId: offer.offerId ?? "none", moment, text: line.text, ...(typeof body.question === "string" && { question: body.question.slice(0, 300) }) });
+      keepFaceOffLine({ childId, companionId, offerId: offer.offerId ?? "none", moment, text: line.text, ...(typeof body.question === "string" && { question: body.question.slice(0, 300) }), ...(typeof body.told === "string" && { told: body.told.slice(0, 300) }) });
       return res.json({ ok: true, text: line.text, audio: line.audio.toString("base64") });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1618,7 +1618,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
     try {
       const before = faceOffOffer(childId);
       const result = recordFaceOff(childId, { offerId: String(body.offerId ?? ""), challengerId: String(body.challengerId ?? ""), winnerId: String(body.winnerId ?? ""),
-        stars: { current: Number(stars.current) || 0, challenger: Number(stars.challenger) || 0 }, rounds: faceOffRounds(body.rounds), seconds: Number(body.seconds) || 0 });
+        stars: { current: Number(stars.current) || 0, challenger: Number(stars.challenger) || 0 }, rounds: faceOffRounds(body.rounds), seconds: Number(body.seconds) || 0, ...(typeof body.stage === "string" && { stage: body.stage }) });
       console.log(` 🎮 [face-off] [result] child=${childId} ok=${result.ok} ${result.ok ? `changed=${result.changed} companion=${result.companionId}` : `reason=${result.reason}`}`);
       // Only the first time it is recorded: both companions sum up the show, as after a call.
       if (result.ok && before.available && before.offerId === body.offerId) void summarizeFaceOffForBoth(childId, [before.current.id, String(body.challengerId).trim().toLowerCase()], maybeCompactCompanionInteractionMemory);

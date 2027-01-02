@@ -15,6 +15,7 @@ import { CHRISTMAS_ACCESSORY_IDS, type ChristmasAccessoryId } from "./christmasA
 import type { KimonoAccessoryId } from "./kimonoAccessories";
 import { accessoryFitId } from "./wardrobeAccessoryFit";
 import { KIMONO_OUTFIT_FITS } from "./kimonoGarment";
+import { COMPANION_LOOKS, lookForOutfit, type LookOutfitId } from "./companionLooks";
 import { LEDGER_ITEMS, REWARD_CATALOG, ledgerItemForWardrobe } from "../../../src/shared/itemLedger";
 
 /** A store item's coin price, read from the item ledger (the one price list); 0 means chest-only, never sold. */
@@ -25,7 +26,8 @@ export type WardrobeOutfitId =
   | "none"
   | "sleeveless-dress"
   | "comet-hoodie"
-  | "constellation-blazer";
+  | "constellation-blazer"
+  | LookOutfitId;
 
 export type WardrobeSelection = {
   accessoryId: WardrobeAccessoryId;
@@ -45,7 +47,7 @@ type WardrobeAsset =
   | {
       kind: "outfit";
       outfitId: Exclude<WardrobeOutfitId, "none">;
-      fit: "skinned_xwear";
+      fit: "skinned_xwear" | "look";
       materialVariant: {
         id: string;
         tint: string;
@@ -55,6 +57,7 @@ type WardrobeAsset =
 
 type WardrobeCompatibility =
   | { kind: "universal" }
+  | { kind: "companion"; companionId: string }
   | { kind: "approved_body_profiles"; bodyProfileIds: readonly string[] };
 
 export type WardrobeStoreItem = {
@@ -288,6 +291,13 @@ const STORE_ITEMS: readonly Omit<WardrobeStoreItem, "price">[] = [
     asset: { kind: "accessory" as const, accessoryId: piece.id },
     compatibility: { kind: "approved_body_profiles" as const, bodyProfileIds: fitsOn },
   })),
+  // The fashion show looks (owner, 2027-01-01): complete outfits, each made for one companion.
+  ...COMPANION_LOOKS.map(look => ({
+    id: look.id, name: ledgerItemForWardrobe(look.id)?.name ?? look.id, icon: ledgerItemForWardrobe(look.id)?.icon ?? "👗", styleTags: look.tags,
+    asset: { kind: "outfit" as const, outfitId: `look:${look.id}` as const, fit: "look" as const,
+      materialVariant: { id: look.id, tint: `#${look.cloth[0].toString(16).padStart(6, "0")}` } },
+    compatibility: { kind: "companion" as const, companionId: look.for },
+  })),
 ] as const;
 
 /** Every store item with its coin price read from the item ledger, so the price shown is the price charged. */
@@ -353,6 +363,8 @@ export function isWardrobeStoreItemCompatible(
   companionModelUrl: string,
   companionId: string,
 ) {
+  // A look is cut from her own body when she puts it on, so it fits the companion it was made for and no one else.
+  if (item.compatibility.kind === "companion") return item.compatibility.companionId === companionId;
   const bodyProfileId = resolveWardrobeBodyProfileId(companionModelUrl);
   const bodyCompatible =
     item.compatibility.kind === "universal" ||
@@ -376,6 +388,7 @@ export function wardrobeItemEvidence(item: WardrobeStoreItem, companionModelUrl:
     const base = WARDROBE_STORE_CATALOG.find(row => row.asset.kind === "accessory" && row.asset.accessoryId === fitId);
     return base ? wardrobeItemEvidence(base, companionModelUrl, companionId, records) : "none";
   }
+  if (item.asset.kind === "outfit" && lookForOutfit(item.asset.outfitId)) return "automated";
   const templateId = item.templateId ?? (item.asset.kind === "accessory" ? item.id : null);
   if (!templateId) return "none";
   if (resolveWardrobeTemplateCertification(companionId, templateId, companionModelUrl).status === "approved") return "human";

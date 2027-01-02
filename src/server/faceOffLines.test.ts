@@ -41,6 +41,25 @@ describe("the facts a companion is handed in a face-off", () => {
     expect(text).toMatch(/do not know it/i);
   });
 
+  // 2027-01-01: two kiosk battles were read back. Both companions taught the same word with the same joke, because each
+  // one wrote her line without knowing what the other had just said out loud in front of the child.
+  it("the second to speak knows what the first one just said", () => {
+    for (const [moment, extra] of [["opening", {}], ["why", {}], ["teach", { teach: { subject: "spelling", title: "Week 12 words", target: "garden" } }], ["language", { language: "ja" }]] as const) {
+      expect(facts(moment, { ...extra, justSaid: 'A garden is a "guard" for flowers.' }), moment).toContain(JSON.stringify('A garden is a "guard" for flowers.'));
+      expect(facts(moment, extra), moment).not.toMatch(/just before you/i);
+    }
+  });
+
+  it("answer: a companion never gets the other one's answer, or the round would not show who knows her", () => {
+    expect(facts("answer", { question: "What do I love?", justSaid: "You love kites." })).not.toContain("kites");
+  });
+
+  it("told: she gave the real answer herself, in her own words, and it is not a guess", () => {
+    const text = facts("told", { question: "What color is my kite?", told: "It is green" });
+    expect(text).toContain('"What color is my kite?"'); expect(text).toContain('"It is green"');
+    expect(faceOffFacts("told", { ...base, question: "What color is my kite?" })).toBeNull(); // she told nothing: nobody reacts
+  });
+
   it("invite: she is told how the last round works, so a child who does not read knows what to do", () => {
     expect(facts("invite")).toMatch(/questions about herself/i);
     expect(facts("invite")).toMatch(/five stars/i);

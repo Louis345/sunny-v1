@@ -194,7 +194,7 @@ describe("kiosk shows only Sunny (2026-11-28: a child opened poki.com in a new t
     const many = Array.from({ length: 25 }, (_, i) => ({ id: `ad${i}`, type: "page", url: `https://ad${i}.example.com/` }));
     expect(kioskForeignTabPlan([sunny, ...many], 3001).closeIds).toHaveLength(KIOSK_FOREIGN_TAB_CLOSE_GUARD);
   });
-  it("closes the planned tabs over the debug port, brings Sunny forward, and degrades quietly when the port is down", async () => {
+  it("closes the planned tabs over the debug port and degrades quietly when the port is down", async () => {
     const { closeKioskForeignTabs } = await import("./kioskBrowserLaunch");
     const calls: string[] = [];
     const fetchOk = (async (url: string) => {
@@ -206,7 +206,6 @@ describe("kiosk shows only Sunny (2026-11-28: a child opened poki.com in a new t
       "http://127.0.0.1:9222/json/list",
       "http://127.0.0.1:9222/json/close/poki",
       "http://127.0.0.1:9222/json/close/other-port",
-      "http://127.0.0.1:9222/json/activate/sunny",
     ]);
     const fetchDown = (async () => { throw new Error("ECONNREFUSED"); }) as unknown as typeof fetch;
     expect(await closeKioskForeignTabs("9222", 3001, fetchDown)).toBe(0);
@@ -229,6 +228,17 @@ describe("a minimized kiosk is not a closed kiosk", () => {
     expect(parseMacWindowCount(JSON.stringify({ onScreen: 0, offScreen: 0 }))).toBe(0);
     expect(parseMacWindowCount("nonsense")).toBeNull();
     expect(nextEmptyWindowChecks(1, parseMacWindowCount(JSON.stringify({ onScreen: 0, offScreen: 1 })))).toBe(0);
+  });
+  // Owner 2027-01-01 ("when we minimize it, it pops back up"): with Sunny minimized, a page opened in the kiosk's Chrome was closed
+  // and Sunny was then "activated", which un-minimizes it. The log did show it ([foreign-tab] [closed], then [sunny-activated]) but
+  // read as success. The lab missed it because it only checked that the call was made, never what it did to a minimized window.
+  it("closing another page never touches Sunny's own window", async () => {
+    const { closeKioskForeignTabs } = await import("./kioskBrowserLaunch");
+    const calls: string[] = [];
+    const pages = [{ id: "sunny", type: "page", url: "http://localhost:3001/" }, { id: "tv", type: "page", url: "https://tv.example.com/" }];
+    await closeKioskForeignTabs("9222", 3001, (async (url: string) => { calls.push(url); return { ok: true, json: async () => pages } as Response; }) as unknown as typeof fetch);
+    expect(calls.filter((url) => url.includes("/close/"))).toHaveLength(1);
+    expect(calls.filter((url) => url.includes("/activate/") || url.includes("sunny"))).toEqual([]);
   });
   it("asks macOS for every window, not on-screen windows only", () => {
     expect(MAC_WINDOW_COUNT_JXA).toContain("CGWindowListCopyWindowInfo(0 | 16, 0)");

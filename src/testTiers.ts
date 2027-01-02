@@ -22,6 +22,7 @@ export const PREDEPLOY_TESTS = [
   "src/engine/journeyCaptureTruth.test.ts",
   "src/scripts/spellingWorker.test.ts",
   "src/scripts/chartKioskAcceptance.test.ts",
+  "src/scripts/pretendChildWalk.test.ts",
 ] as const;
 
 export type TestTier = "everyday" | "predeploy" | "all";

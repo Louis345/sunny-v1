@@ -6,12 +6,14 @@
  */
 import type * as THREE from "three";
 import { VRMUtils, type VRM } from "@pixiv/three-vrm";
+import { lookForOutfit } from "./companionLooks";
+import { wearLook } from "./wearLook";
 import { fittedCallLook } from "./callStartLook";
 import { attachWardrobeAccessory } from "./wardrobeAccessory";
 import { retainIntrinsicAccessories } from "./wardrobeAccessoryFit";
 import { resolvePreparedWardrobePresentation } from "./wardrobeBodyProfiles";
 import { attachWardrobeHairCollisions } from "./wardrobeHairCollision";
-import { createInitialWardrobeStoreState, resolveEquippedWardrobeSelection, type WardrobeSelection } from "./wardrobeStore";
+import { createInitialWardrobeStoreState, isWardrobeOutfitCompatible, resolveEquippedWardrobeSelection, type WardrobeSelection } from "./wardrobeStore";
 import type { ChartWearing } from "./wardrobeWallet";
 import { attachXwearOutfit, captureXwearAvatarBindPose, getXwearOutfitDefinition, isXwearOutfitApprovedForAvatar, setVrmBaseClothingVisible } from "./xwearDress";
 
@@ -27,8 +29,10 @@ const OWN_CLOTHES: WardrobeSelection = { accessoryId: "none", outfitId: "none" }
  */
 export function planCompanionLook(card: { companionId: string; vrmUrl: string; wearing?: ChartWearing | null }): PlannedCompanionLook {
   const plain = { modelUrl: card.vrmUrl, look: OWN_CLOTHES };
-  const body = resolvePreparedWardrobePresentation(card.companionId)?.bodyModelUrl;
+  let body = resolvePreparedWardrobePresentation(card.companionId)?.bodyModelUrl;
   const wearing = card.wearing;
+  // A companion with no dressable body can still wear a look: it is cut from whatever body she has.
+  if (!body && wearing?.outfitItemId && isWardrobeOutfitCompatible(`look:${wearing.outfitItemId}`, card.vrmUrl, card.companionId) && lookForOutfit(`look:${wearing.outfitItemId}`)) body = card.vrmUrl;
   if (!body || !wearing || (!wearing.outfitItemId && !wearing.accessoryItemId)) return plain;
   const equipped = {
     ...(wearing.outfitItemId ? { outfitItemId: wearing.outfitItemId } : {}),
@@ -54,6 +58,12 @@ export async function dressCompanionVrm(
   isCancelled: () => boolean = () => false,
   room = "companion",
 ): Promise<void> {
+  const made = lookForOutfit(look.outfitId);
+  let worn = "none";
+  if (made) {
+    try { wearLook(vrm, made, { hat: look.accessoryId !== "none" }); worn = look.outfitId; }
+    catch (error: unknown) { console.error(` 🎮 [${room}] [outfit] [failed] outfit=${look.outfitId} model=${modelUrl}`, error); }
+  }
   const head = vrm.humanoid?.getRawBoneNode("head") ?? null;
   const intrinsic = retainIntrinsicAccessories(vrm.scene, look.accessoryId);
   if (head && look.accessoryId !== "none" && !intrinsic) {
@@ -65,7 +75,7 @@ export async function dressCompanionVrm(
   }
   const outfit = look.outfitId === "none" ? null : getXwearOutfitDefinition(look.outfitId);
   if (!outfit || !isXwearOutfitApprovedForAvatar(outfit, modelUrl)) {
-    console.log(` 🎮 [${room}] [look] [wearing] outfit=none accessory=${look.accessoryId} model=${modelUrl}`);
+    console.log(` 🎮 [${room}] [look] [wearing] outfit=${worn} accessory=${look.accessoryId} model=${modelUrl}`);
     return;
   }
   try {
