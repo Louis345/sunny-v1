@@ -19,6 +19,18 @@ Required learning authority: read [`LEARNING_FEEDBACK_LOOP.md`](./LEARNING_FEEDB
 
 When a change fights this vision, stop and ask. Tests catch drift after the fact; this page is what keeps an agent from drifting in the first place.
 
+## Two tracks (owner, 2027-01-02)
+
+| | Learning track: the big doors | Testing track: the tutor doors below them |
+|---|---|---|
+| For | Learning while having fun | Finding what is missing, teaching that gap, and proving it lasts |
+| Feels like | Generated lessons and games, 3D, companions, surprises | A test center (Pearson VUE): quiet, no games, nothing that distracts |
+| Her companion | Takes part | A proctor: explains how it works when asked, never hints |
+| Who decides | The Planner | A separate AI, the tutor, who reads her answers and never the Planner's theories |
+| Counts as proof | Only a check she does alone, never play or practice | What she does alone, marked by code, asked again on later days |
+
+A new subject gets both. Never bring fun from the left into a check on the right, and never take a game score on the left as proof. How the right side works is contract 85 in [`LEARNING_FEEDBACK_LOOP.md`](./LEARNING_FEEDBACK_LOOP.md).
+
 # When a human notices a problem: why did the AI need them?
 
 Ask this before any fix (owner, 2026-12-30; StrongDM's software factory asks "Why am I doing this?"). The goal is that Sunny notices, explains, fixes and proves on its own.
