@@ -129,6 +129,32 @@ export function macShutdownBrowserTargets(browserPid: number | undefined, table:
 /** The kiosk browser cache stays bounded on any machine (BUGS.md S39): 500 MB. */
 export const KIOSK_DISK_CACHE_ARG = "--disk-cache-size=524288000";
 
+/** Owner 2027-01-02: Chrome showed its "unsupported command-line flag" bar over every screen, because of the flag that
+ * lets Sunny use the microphone and camera unasked. The kiosk's own profile now says yes for Sunny's page instead.
+ * Call it while the kiosk's Chrome is closed (Chrome writes this file when it quits). If the profile cannot be read or
+ * saved, the flag comes back: a bar is better than a companion who cannot hear.
+ */
+const MEDIA_FLAG = "--use-fake-ui-for-media-stream";
+export function kioskMediaArgs(profileDir: string, sunnyPort: number): string[] {
+  const file = path.join(profileDir, "Default", "Preferences"), page = `http://localhost:${sunnyPort},*`;
+  try {
+    const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+    const exceptions = ((saved.profile ??= {}).content_settings ??= {}).exceptions ??= {};
+    const missing = ["media_stream_mic", "media_stream_camera"].filter((kind) => exceptions[kind]?.[page]?.setting !== 1);
+    for (const kind of missing) exceptions[kind] = { ...exceptions[kind], [page]: { ...exceptions[kind]?.[page], setting: 1 } };
+    if (missing.length) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(`${file}.sunny`, JSON.stringify(saved), { mode: 0o600 });
+      fs.renameSync(`${file}.sunny`, file);
+    }
+    console.log(` 🎮 [kiosk] [microphone-camera] [${missing.length ? "allowed" : "already-allowed"}] page=http://localhost:${sunnyPort}`);
+    return [];
+  } catch (error) {
+    console.warn(` 🎮 [kiosk] [microphone-camera] [profile-failed] using the flag, so Chrome shows its bar: ${error instanceof Error ? error.message : String(error)}`);
+    return [MEDIA_FLAG];
+  }
+}
+
 /** Opt-in console access for the operator (owner 2026-11-09): a debugging port on this Mac only, never the network. */
 export function kioskDebugArgs(env: Partial<Record<string, string | undefined>>): string[] {
   const port = env.SUNNY_KIOSK_DEBUG_PORT?.trim();

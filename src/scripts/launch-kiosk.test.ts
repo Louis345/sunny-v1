@@ -63,7 +63,7 @@ describe("Sunny kiosk port handoff", () => {
     // permission UI. The old readiness check proved only that Chrome opened.
     const source = fs.readFileSync(path.join(process.cwd(), "src/scripts/launch-kiosk.ts"), "utf8");
 
-    expect(source).toContain('"--use-fake-ui-for-media-stream"');
+    expect(source).toContain("...kioskMediaArgs(BROWSER_PROFILE_DIR, PORT)");
     expect(source).not.toContain('"--use-fake-device-for-media-stream"');
   });
 
