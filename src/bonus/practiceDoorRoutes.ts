@@ -58,7 +58,7 @@ export function registerPracticeDoorRoutes(app: Express, deps: PracticeDoorDeps)
   function look(childId: string, subject: DoorSubject) {
     const chart = withLedgerChart(childId, "practice-door", exportEvents) ?? [], events = readBonusEvents(childId, root), today = familyDay(deps.now()), door = readDoor(childId, subject);
     const tries = triesOf(childId, subject, chart, events), facts = { chart, events, subject, today };
-    return { chart, door, meter: doorMeter(facts), fresh: checkIsFresh(facts), visit: nextVisit({ ...facts, tries, open: door.open }), words: wordsDue(tries, today), any: tries.some((row) => !row.correct) || treatments(chart, subject).length > 0 };
+    return { chart, door, meter: doorMeter(facts), fresh: checkIsFresh(facts), visit: nextVisit({ ...facts, tries, open: door.open }), words: wordsDue(tries, today, subject), any: tries.some((row) => !row.correct) || treatments(chart, subject).length > 0 };
   }
 
   /** With the light off: her last lesson, or her last words when she has had none, to play again for no star and no mark. */

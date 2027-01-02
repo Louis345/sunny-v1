@@ -1,3 +1,9 @@
+## 2027-01-01 — A rules test fails on main (open; found while fixing the spacing of missed answers)
+
+`src/engine/humanCaughtBugReview.test.ts` looks for the sentence "Every human-caught child-session bug ..." near the top of
+AGENTS.md. Pull request 157 rewrote that page and the sentence is gone, so the test fails on an unchanged main (9f8c349f).
+Decide whether the new wording is enough and point the test at it, or put the sentence back.
+
 ## 2026-12-28 — Found while giving calls and games one list of companions (open; none fixed in that branch)
 
 Logged per Law 3; each is its own change.
