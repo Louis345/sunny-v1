@@ -25,6 +25,7 @@ When a change fights this vision, stop and ask. Tests catch drift after the fact
 |---|---|---|
 | For | Learning while having fun | Finding what is missing, teaching that gap, and proving it lasts |
 | Feels like | Generated lessons and games, 3D, companions, surprises | A test center (Pearson VUE): quiet, no games, nothing that distracts |
+| Reward | Along the way, inside the fun | One prize to work toward. When she taps the door she sees what she is playing for and how far she is. It waits outside the questions and the lesson, and pays for honest work, never for speed or taps |
 | Her companion | Takes part | A proctor: explains how it works when asked, never hints |
 | Who decides | The Planner | A separate AI, the tutor, who reads her answers and never the Planner's theories |
 | Counts as proof | Only a check she does alone, never play or practice | What she does alone, marked by code, asked again on later days |
