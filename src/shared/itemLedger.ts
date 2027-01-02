@@ -29,6 +29,9 @@ export type RewardItem = {
   /** A goal item (owner, 2026-12-02, reward-goals model): she sees it from the start, unlocks it by her own work
    * (the surprise room), then saves up and buys it. Never dropped by a chest. */
   goal?: true;
+  /** A complete outfit (owner, 2027-01-01): a chest wins her the right to buy it, then she buys it. She can always see
+   * it and try it on. */
+  wonFirst?: true;
   /** A bonus-round prize (CHESS-01, owner 2026-12-12): only the bonus tutor's unlock grants it. Never dropped by a
    * chest, never offered before she owns it. */
   prize?: true;
@@ -95,15 +98,16 @@ export const LEDGER_ITEMS: readonly LedgerItem[] = [
   { id: "outfit:snow-ribbon-dress", kind: "outfit", name: "Snow Ribbon Dress", icon: "👗", rarity: "rare", wardrobeItemId: "snow-ribbon-dress", price: 140 },
   // The fashion show looks (owner, 2027-01-01: "just charge something to reflect that"): complete outfits, each for the
   // companion it was made for. Wings, or a cape with a crown, cost 600; the others 500. About a week and a half of boards.
-  { id: "outfit:ice-queen", kind: "outfit", name: "Snow Queen", icon: "👸", rarity: "legendary", wardrobeItemId: "ice-queen", price: 600, slot: "body" },
-  { id: "outfit:midnight-bat", kind: "outfit", name: "Midnight Purple", icon: "🦇", rarity: "legendary", wardrobeItemId: "midnight-bat", price: 600, slot: "body" },
-  { id: "outfit:cloud-wishes", kind: "outfit", name: "Wish Cloud", icon: "🌟", rarity: "legendary", wardrobeItemId: "cloud-wishes", price: 600, slot: "body" },
-  { id: "outfit:animal-island", kind: "outfit", name: "Animal Island", icon: "🦋", rarity: "legendary", wardrobeItemId: "animal-island", price: 600, slot: "body" },
-  { id: "outfit:chess-rival", kind: "outfit", name: "Checkmate", icon: "♟️", rarity: "legendary", wardrobeItemId: "chess-rival", price: 600, slot: "body" },
-  { id: "outfit:strawberry-tower", kind: "outfit", name: "Strawberry Cake", icon: "🍓", rarity: "legendary", wardrobeItemId: "strawberry-tower", price: 500, slot: "body" },
-  { id: "outfit:city-lights", kind: "outfit", name: "City Lights", icon: "🌃", rarity: "legendary", wardrobeItemId: "city-lights", price: 500, slot: "body" },
-  { id: "outfit:endless-scarf", kind: "outfit", name: "The Endless Scarf", icon: "🧣", rarity: "legendary", wardrobeItemId: "endless-scarf", price: 500, slot: "body" },
-  { id: "outfit:museum-of-treasure", kind: "outfit", name: "Everything Is Treasure", icon: "💎", rarity: "legendary", wardrobeItemId: "museum-of-treasure", price: 500, slot: "body" },
+  // Won from a chest first, then bought. Epic, because ordinary play almost never gives a legendary chest.
+  { id: "outfit:ice-queen", kind: "outfit", name: "Snow Queen", icon: "👸", rarity: "epic", wardrobeItemId: "ice-queen", price: 600, slot: "body", wonFirst: true },
+  { id: "outfit:midnight-bat", kind: "outfit", name: "Midnight Purple", icon: "🦇", rarity: "epic", wardrobeItemId: "midnight-bat", price: 600, slot: "body", wonFirst: true },
+  { id: "outfit:cloud-wishes", kind: "outfit", name: "Wish Cloud", icon: "🌟", rarity: "epic", wardrobeItemId: "cloud-wishes", price: 600, slot: "body", wonFirst: true },
+  { id: "outfit:animal-island", kind: "outfit", name: "Animal Island", icon: "🦋", rarity: "epic", wardrobeItemId: "animal-island", price: 600, slot: "body", wonFirst: true },
+  { id: "outfit:chess-rival", kind: "outfit", name: "Checkmate", icon: "♟️", rarity: "epic", wardrobeItemId: "chess-rival", price: 600, slot: "body", wonFirst: true },
+  { id: "outfit:strawberry-tower", kind: "outfit", name: "Strawberry Cake", icon: "🍓", rarity: "epic", wardrobeItemId: "strawberry-tower", price: 500, slot: "body", wonFirst: true },
+  { id: "outfit:city-lights", kind: "outfit", name: "City Lights", icon: "🌃", rarity: "epic", wardrobeItemId: "city-lights", price: 500, slot: "body", wonFirst: true },
+  { id: "outfit:endless-scarf", kind: "outfit", name: "The Endless Scarf", icon: "🧣", rarity: "epic", wardrobeItemId: "endless-scarf", price: 500, slot: "body", wonFirst: true },
+  { id: "outfit:museum-of-treasure", kind: "outfit", name: "Everything Is Treasure", icon: "💎", rarity: "epic", wardrobeItemId: "museum-of-treasure", price: 500, slot: "body", wonFirst: true },
 ];
 
 /** Everything she can earn now: the ledger without rows still held back. */

@@ -216,7 +216,7 @@ export function ClosetStore({
       items: items.map((item) => ({
         name: item.name, slot: item.slot, colour: item.colour, tier: item.tier, price: item.price, owned: owned.has(item.id),
         styleTags: [...item.styleTags], ...(item.season ? { season: item.season } : {}),
-        ...(item.goal && !owned.has(item.id) && !unlocked.has(item.rewardId) ? { locked: true } : {}),
+        ...(item.unlockedBy && !owned.has(item.id) && !unlocked.has(item.rewardId) ? { locked: true } : {}),
       })),
     };
   }, [view, coins, wearing, trials, taste, wish, items, owned, unlocked, byId]);
@@ -308,7 +308,7 @@ export function ClosetStore({
     const how = buyState(item, { owned, unlocked, coins });
     log("closet", "tried-on", "ok", `companion=${companion.id} item=${item.id} how=${how}`);
     tell(
-      how === "locked" ? `The child is trying the ${item.name} on you. It is a goal item, still locked: the child unlocks it by her own work, then it costs ${item.price} coins.`
+      how === "locked" ? `The child is trying the ${item.name} on you. It is still locked: ${item.unlockedBy === "chest" ? "she wins it from a treasure chest on her board" : "she unlocks it by her own work in the surprise room"} first, then it costs ${item.price} coins.`
         : how === "chest_only" ? `The child is trying the ${item.name} on you. It is never sold; it can only drop from a treasure chest on the child's board.`
           : `The child is trying the ${item.name} on you. It is not owned yet; it costs ${item.price} coins and the child has ${coins}.`,
       { type: "try_on_started", itemId: item.id },

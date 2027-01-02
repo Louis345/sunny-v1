@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { VRM } from "@pixiv/three-vrm";
 import prepared from "../lib/wardrobePrepared.generated.json";
 import { LEDGER_ITEMS, ledgerItemForWardrobe } from "../../../src/shared/itemLedger";
-import { closetItems, closetShelf, whoCanWear } from "../components/closet/closetItems";
+import { buyState, closetItems, closetShelf, whoCanWear } from "../components/closet/closetItems";
 import { dressingRoomLook, resolveSlotWardrobeOutfit } from "../components/CompanionShowroom";
 import { companionLookNames } from "../lib/boardPortraitLook";
 import { COMPANION_LOOKS, lookForOutfit } from "../lib/companionLooks";
@@ -25,7 +25,7 @@ describe("the looks in the store", () => {
     const dress = Math.max(...LEDGER_ITEMS.filter((row) => row.kind === "outfit" && !row.goal && !lookForOutfit(`look:${row.wardrobeItemId}`)).map((row) => row.price ?? 0));
     for (const look of COMPANION_LOOKS) {
       const row = ledgerItemForWardrobe(look.id);
-      expect(row, look.id).toMatchObject({ kind: "outfit", rarity: "legendary", slot: "body" });
+      expect(row, look.id).toMatchObject({ kind: "outfit", rarity: "epic", slot: "body", wonFirst: true });
       expect(row!.goal, look.id).toBeUndefined();
       expect(row!.price!, look.id).toBeGreaterThan(dress);
       expect(row!.price!, look.id).toBeLessThan(ledgerItemForWardrobe("sakura-kimono")!.price!);
@@ -79,6 +79,16 @@ function figure() {
   return { vrm: { scene, humanoid: { getRawBoneNode: (name: string) => bones[name] ?? null } } as unknown as VRM, bones, scene };
 }
 const meshes = (root: THREE.Object3D) => { const found: THREE.Mesh[] = []; root.traverse((o) => { if ((o as THREE.Mesh).isMesh) found.push(o as THREE.Mesh); }); return found; };
+
+describe("won first, then bought (owner, 2027-01-01)", () => {
+  it("is locked in the store until a chest wins it, whatever she has saved, and then sells", () => {
+    for (const look of COMPANION_LOOKS) {
+      const item = items.find((row) => row.id === look.id)!, her = { owned: new Set<string>(), coins: 5000 };
+      expect(buyState(item, { ...her, unlocked: new Set() }), look.id).toBe("locked");
+      expect(buyState(item, { ...her, unlocked: new Set([item.rewardId]) }), look.id).toBe("buy");
+    }
+  });
+});
 
 describe("wearing a look", () => {
   const island = COMPANION_LOOKS.find((look) => look.id === "animal-island")!;
