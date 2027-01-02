@@ -21,8 +21,9 @@ import { mirrorCompanionCareToLearningProfile, saveCompanionCarePlan } from "../
 import type { CompanionCarePlan, GiftQuestion, PendingCreatureEncounter } from "../shared/companionCareTypes";
 import { CREATURE_CATALOG } from "../shared/capturedMonsterCatalog";
 import type { PetBody } from "../shared/petFarmRules";
+import { PET_PERSONALITY } from "../shared/petPersonality";
 import { farmClosedBy, farmGateFact, farmGateNewSession } from "./farmGate";
-import { canRecall, denRoster, MAX_BOND, type DenFoodId } from "../shared/creatureDenRules";
+import { canRecall, denRoster, MAX_BOND, RECALL_BOND, type DenFoodId } from "../shared/creatureDenRules";
 import type { CreatureScene } from "../shared/creatureEncounters";
 import { kioskSkyClockInput, seasonOf, skyMoodForTime } from "../shared/skyClock";
 import { familyDay } from "../utils/familyCalendar";
@@ -271,7 +272,7 @@ export function petFacts(childId: string, opts: { chart?: Pick<ReturnType<typeof
     return ["[Her pets on her Sunny pet farm: they are hers and she cares for them]",
       ...roster.map((row) => `- ${unnamed.has(row)
         ? `A ${row.species.speciesName} she has not named yet, ${caught(row)}; it is called "${row.species.defaultNickname}" only because that is its kind's starting name.`
-        : `"${row.creature.nickname || row.species.defaultNickname}", her name for her ${row.species.speciesName}, ${caught(row)}.`} Bond ${row.creature.bond} of ${MAX_BOND}.${row.isSidekick ? " Out with her now." : ""}${bodyFact(farm.bodies[row.species.id])}`),
+        : `"${row.creature.nickname || row.species.defaultNickname}", her name for her ${row.species.speciesName}, ${caught(row)}.`} Bond ${row.creature.bond} of ${MAX_BOND}.${row.isSidekick ? " Out with her now." : ""}${bodyFact(farm.bodies[row.species.id])}${opts.petTool || opts.farm ? ` ${PET_PERSONALITY[row.species.id]?.nature ?? ""}${canRecall(row.creature) ? "" : ` It cannot come out until its bond is ${RECALL_BOND}; feeding it on her farm grows it.`}` : ""}`),
       ...(opts.farm || gate.closed ? [gate.line] : []), // open is the ordinary case, so a turn does not carry it
       ...(opts.farm ? farmFacts(plan) : []),
       ...(opts.petTool && unnamed.size ? ["When she says a name for an unnamed pet, save it with your pet tool: action name, newName = her name for it."] : []),

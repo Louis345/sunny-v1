@@ -434,68 +434,12 @@
   50% { margin-left: 34px; }
 }
 
-/* ---------- Sidekick riding with Elli ---------- */
-.sidekick-buddy {
-  --common: #d8c3a5;
-  --rare: #4fa3ff;
-  --epic: #b46bff;
-  --legendary: #ffc93c;
-  --tier: var(--common);
-  background: none;
-  border: 0;
-  cursor: pointer;
-  display: grid;
-  justify-items: center;
-  padding: 0;
-  position: relative;
-  width: 124px;
-}
-
-/* Her pet floats on the kiosk's very top layer on every screen (above the 13000 level path), beside Elli's
-   portrait when one shows. The wrapper drifts and never takes taps; only the pet itself does. */
-.sidekick-float {
-  animation: sidekickDrift 7s ease-in-out infinite;
-  pointer-events: none;
-  position: fixed;
-  z-index: 20000;
-}
-.sidekick-float .sidekick-buddy { pointer-events: auto; }
-@keyframes sidekickDrift {
-  0%, 100% { transform: translate(0, 0); }
-  25% { transform: translate(-10px, -8px); }
-  50% { transform: translate(-4px, -16px); }
-  75% { transform: translate(6px, -6px); }
-}
-.sidekick-buddy[data-rarity="rare"] { --tier: var(--rare); }
-.sidekick-buddy[data-rarity="epic"] { --tier: var(--epic); }
-.sidekick-buddy[data-rarity="legendary"] { --tier: var(--legendary); }
-.sidekick-buddy__art { animation: creatureIdleBob 1.6s ease-in-out infinite; filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.7)) drop-shadow(0 8px 12px rgba(0, 0, 0, 0.4)); height: 116px; object-fit: contain; width: 116px; }
-.sidekick-buddy[data-mood="cheer"] .sidekick-buddy__art { animation: sidekickCheer 0.6s ease-out 2; }
-.sidekick-buddy[data-mood="sleep"] .sidekick-buddy__art { animation: sidekickSleep 3s ease-in-out infinite; opacity: 0.85; }
-.sidekick-buddy__name { background: rgba(15, 23, 42, 0.85); border: 2px solid var(--tier); border-radius: 999px; color: #fff; font: 900 12px Lexend, system-ui, sans-serif; margin-top: -6px; padding: 2px 10px; }
-.sidekick-buddy__sparkles { animation: denFloatUp 1.1s ease-out forwards; color: #ffd84d; font-size: 18px; position: absolute; top: -8px; }
-.sidekick-buddy__zzz { animation: sidekickZzz 2.4s ease-in-out infinite; color: #c7d2ff; font: 900 14px Lexend, system-ui, sans-serif; position: absolute; right: 2px; top: -4px; }
-
-@keyframes sidekickCheer {
-  0%, 100% { translate: 0 0; rotate: 0deg; }
-  40% { translate: 0 -26px; rotate: -8deg; }
-  70% { translate: 0 2px; rotate: 6deg; }
-}
-@keyframes sidekickSleep {
-  0%, 100% { scale: 1 1; }
-  50% { scale: 1.04 0.96; }
-}
-@keyframes sidekickZzz {
-  0% { opacity: 0; translate: 0 6px; }
-  50% { opacity: 1; }
-  100% { opacity: 0; translate: 8px -14px; }
-}
 @keyframes denFloatUp {
   from { opacity: 1; translate: 0 0; }
   to { opacity: 0; translate: 0 -36px; }
 }
 
-/* ---------- Creature idle life (orb scene, den, sidekick) ---------- */
+/* ---------- Creature idle life (orb scene, den) ---------- */
 /* Squash at the bottom of the bob, stretch on the way up. Uses the scale property so it
    layers on top of the transform-based bob and fidgets. */
 @keyframes creatureBreathe {
@@ -533,21 +477,15 @@
   60%, 78% { translate: 12px 0; rotate: 5deg; }
 }
 
-/* Den creature and sidekick use the same idle life as the orb scene. */
+/* Den creatures use the same idle life as the orb scene. */
 .creature-den__wild[data-idle-life="breathing"] .creature-den__art { animation: creatureIdleBob 1.8s ease-in-out infinite, creatureBreathe 1.8s ease-in-out infinite; }
 .creature-den__wild[data-idle-fidget="hop"] .creature-den__art { animation: creatureBreathe 1.8s ease-in-out infinite, creatureFidgetHop 0.9s cubic-bezier(0.3, 0.7, 0.4, 1); }
 .creature-den__wild[data-idle-fidget="tilt"] .creature-den__art { animation: creatureIdleBob 1.8s ease-in-out infinite, creatureBreathe 1.8s ease-in-out infinite, creatureFidgetTilt 0.9s ease-in-out; }
 .creature-den__wild[data-idle-fidget="wiggle"] .creature-den__art { animation: creatureIdleBob 1.8s ease-in-out infinite, creatureBreathe 1.8s ease-in-out infinite, creatureFidgetWiggle 0.9s ease-in-out; }
 .creature-den__wild[data-idle-fidget="look"] .creature-den__art { animation: creatureBreathe 1.8s ease-in-out infinite, creatureFidgetLook 0.9s ease-in-out; }
 
-.sidekick-buddy[data-idle-life="breathing"] .sidekick-buddy__art { animation: creatureIdleBob 1.6s ease-in-out infinite, creatureBreathe 1.6s ease-in-out infinite; }
-.sidekick-buddy[data-idle-fidget="hop"] .sidekick-buddy__art { animation: creatureBreathe 1.6s ease-in-out infinite, creatureFidgetHop 0.9s cubic-bezier(0.3, 0.7, 0.4, 1); }
-.sidekick-buddy[data-idle-fidget="tilt"] .sidekick-buddy__art { animation: creatureIdleBob 1.6s ease-in-out infinite, creatureBreathe 1.6s ease-in-out infinite, creatureFidgetTilt 0.9s ease-in-out; }
-.sidekick-buddy[data-idle-fidget="wiggle"] .sidekick-buddy__art { animation: creatureIdleBob 1.6s ease-in-out infinite, creatureBreathe 1.6s ease-in-out infinite, creatureFidgetWiggle 0.9s ease-in-out; }
-.sidekick-buddy[data-idle-fidget="look"] .sidekick-buddy__art { animation: creatureBreathe 1.6s ease-in-out infinite, creatureFidgetLook 0.9s ease-in-out; }
 
 @media (prefers-reduced-motion: reduce) {
   .creature-den__wild,
-  .creature-den__art,
-  .sidekick-buddy__art { animation: none !important; }
+  .creature-den__art { animation: none !important; }
 }

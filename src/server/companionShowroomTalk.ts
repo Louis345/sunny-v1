@@ -14,6 +14,7 @@ import {
   type ShowroomVoiceOption,
 } from "./companionShowroomVoice";
 import { REWARD_CATALOG } from "../shared/itemLedger";
+import { summonPetForChild } from "./creatureCare";
 import type { CompanionCareMemory } from "../shared/companionCareTypes";
 import {
   COMPANION_ACTIVITY_IDS,
@@ -67,14 +68,11 @@ const SHOWROOM_ACTIVITY_REACTION_EVENTS = new Set([
   "companion_move",
   "round_complete",
 ]);
-// The call screen draws no pet yet, so a call companion is not offered the pet tool (2026-11-22: it would say a pet
-// came out that she cannot see). Homework sessions have it.
-const SHOWROOM_ONLY_OFF = new Set(["pet"]);
 const SHOWROOM_COMPANION_ACT_CAPABILITIES = [
   ...COMPANION_CAPABILITIES.keys(),
-].filter((type) => !SHOWROOM_ONLY_OFF.has(type)) as string[];
+] as string[];
 /** The registry's strict payload shapes, so the call companion reads exactly what the validator accepts. */
-const SHOWROOM_COMPANION_ACT_PAYLOADS = [...COMPANION_CAPABILITIES.values()].filter((def) => !SHOWROOM_ONLY_OFF.has(def.type)).map((def) => {
+const SHOWROOM_COMPANION_ACT_PAYLOADS = [...COMPANION_CAPABILITIES.values()].map((def) => {
   const { $schema: _schema, ...shape } = z.toJSONSchema(def.payloadSchema, { io: "input" });
   return shape;
 });
@@ -372,6 +370,19 @@ export function createShowroomCompanionActCommand(input: {
     source: "claude",
     now: input.now,
   });
+}
+
+/**
+ * One companionAct on a call, done. Her pet is the one act the server decides (her den's own rules, as on the board), so
+ * a pet that cannot come reaches the companion as the reason and never the screen.
+ */
+export function runShowroomCompanionAct(input: { childId: string; rawInput: unknown }): { command: CompanionCommand | null; result: Record<string, unknown> } {
+  const command = createShowroomCompanionActCommand(input);
+  if (!command) return { command, result: { ok: false, error: "invalid_or_unknown_companion_command" } };
+  if (command.type !== "pet") return { command, result: { ok: true } };
+  if (input.childId === "showroom") return { command: null, result: { ok: false, reason: "no_pets_yet", pets: [] } }; // the grown-ups' stage has no child's den
+  const result = summonPetForChild(input.childId, command.payload as Parameters<typeof summonPetForChild>[1]);
+  return { command: result.ok ? command : null, result };
 }
 
 export function createShowroomCompanionActivityRequest(input: {

@@ -70,9 +70,10 @@ it("homework turns and calls both know her named pets", async () => {
   expect(await callPrompt("lab-wren")).toContain("Pickle Moon");
 });
 
-it("only the board, where the pet tool exists, is told to save a name with it", async () => {
+// 2027-01-02: her calls have the pet tool too, so both are told.
+it("the board and her calls, where the pet tool exists, are told to save a name with it", async () => {
   expect(await homeworkTurn("lab-wren")).toMatch(/pet tool/);
-  expect(await callPrompt("lab-wren")).not.toMatch(/pet tool/);
+  expect(await callPrompt("lab-wren")).toMatch(/pet tool/);
 });
 
 it("a homework turn carries one pet block, not two", async () => {

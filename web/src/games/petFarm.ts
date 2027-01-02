@@ -8,6 +8,8 @@ import * as T from 'three';
 import {getGameSfxSensory,getSharedAudioContext,setGameSfxSensory,sfxOutput} from '../utils/gameSfx';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {PET_PERSONALITY} from '../../../src/shared/petPersonality';
+import {growFur,limbs,PET_LOOK,petSurface,petVoice,rot,tone} from './petBody';
 import {MeshSurfaceSampler} from 'three/addons/math/MeshSurfaceSampler.js';
 
 const $=s=>document.querySelector(s), {sin,cos,PI,hypot,atan2,exp,min,max,abs,random}=Math;
@@ -62,27 +64,7 @@ const sky=new T.Mesh(new T.SphereGeometry(180,40,24),skyMat);sky.frustumCulled=f
 {const s=new T.Scene();s.add(new T.Mesh(new T.SphereGeometry(50,24,16),skyMat));const p=new T.PMREMGenerator(R);scene.environment=p.fromScene(s,.03).texture;scene.environmentIntensity=.35}
 
 /* ---------- materials: Blender names a surface, this decides how it shines ---------- */
-function std(o,{rim=0,glow=0,wind=0}={}){const m=new T.MeshStandardMaterial({vertexColors:true,...o});
-  m.onBeforeCompile=s=>{Object.assign(s.uniforms,{uT:U.time,uRim:U.rim,uGlow:U.glow});
-    if(wind)s.vertexShader='uniform float uT;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-      transformed.x+=sin(uT*1.4+position.x*.7+position.y)*.0;`);
-    let f='uniform vec3 uRim;uniform float uGlow;\n'+s.fragmentShader;
-    if(glow)f=f.replace('#include <emissivemap_fragment>',`totalEmissiveRadiance+=vColor.rgb*uGlow*${glow.toFixed(2)};`);
-    if(rim)f=f.replace('#include <opaque_fragment>',`outgoingLight+=(uRim+vColor.rgb*.5)*${rim.toFixed(2)}*pow(1.-saturate(dot(normalize(vViewPosition),normal)),2.6);\n#include <opaque_fragment>`);
-    s.fragmentShader=f};m.customProgramCacheKey=()=>[rim,glow,wind].join();return m}
-const MK=()=>({ground:std({roughness:1}),matte:std({roughness:.85}),glow:std({roughness:.35,side:T.DoubleSide},{glow:1}),glowsoft:std({roughness:.7,side:T.DoubleSide},{glow:.6,rim:.2}),
-  fur:std({roughness:.95},{rim:.45}),skin:std({roughness:.6},{rim:.4}),gloss:std({roughness:.28},{rim:.45}),eye:std({roughness:.08}),leaf:std({roughness:.7,side:T.DoubleSide},{rim:.2}),
-  cloud:std({roughness:1},{glow:.5})});const M=MK();
-const SHELLS=small?10:14;
-function newFur(){const furMat=new T.MeshStandardMaterial({vertexColors:true,roughness:1});
-furMat.onBeforeCompile=s=>{Object.assign(s.uniforms,{uRim:U.rim,uT:U.time});
-  s.vertexShader='attribute float aS,aL;varying float vS;varying vec3 vP;uniform float uT;\n'+s.vertexShader.replace('#include <begin_vertex>',
-  `vS=aS;vP=position;vec3 transformed=position+normal*aS*aL+vec3(sin(uT*1.7+position.y*5.)*.012,-.35*aL,0.)*aS*aS;`);
-  s.fragmentShader='varying float vS;varying vec3 vP;uniform vec3 uRim;\nvec3 h3(vec3 p){return fract(sin(vec3(dot(p,vec3(127.1,311.7,74.7)),dot(p,vec3(269.5,183.3,246.1)),dot(p,vec3(113.5,271.9,124.6))))*43758.5453);}\n'+
-  s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-   vec3 q=vP*46.;vec3 c0=floor(q);vec3 r3=h3(c0);float d=length(fract(q)-.5-(r3-.5)*.5);
-   if(d>.66*(1.-vS*vS)*(.55+.6*r3.x))discard;diffuseColor.rgb*=mix(.62,1.14,vS)*(.9+.2*r3.y);`)
-  .replace('#include <opaque_fragment>','outgoingLight+=(uRim+vColor.rgb*.5)*.5*vS*pow(1.-saturate(dot(normalize(vViewPosition),normal)),2.);\n#include <opaque_fragment>')};furMat.customProgramCacheKey=()=>'fur';return furMat}
+const SHELLS=small?10:14, {std,MK,newFur}=petSurface(U,SHELLS), M=MK();
 
 /* ---------- load ---------- */
 async function bytes(u){const r=await fetch(u);if(!r.ok)throw Error(u+' '+r.status);const rd=r.body.getReader(),a=[];let n=0;for(;;){const {done,value}=await rd.read();if(done)break;a.push(value);n+=value.length;$('#bar').style.width=min(96,n/97700)+'%'}
@@ -178,26 +160,23 @@ async function act(action,body={},hold=false){try{const a=await ask('/act',{acti
 
 /* ---------- pets ---------- */
 const INFO={
- frostkit:{home:[6.2,-3.6,2.6],gait:'trot',c:'#6fb7ec',shape:'shard',cs:['#e6fbff','#8fdcff','#fff'],fur:.085,eat:'#8fdcff'},
- dewbun:{home:[1.2,2.0,3.2],gait:'hop',c:'#8fe0b4',shape:'leaf',cs:['#ff9cc6','#fff0c0','#ffd0e0'],fur:.095},
- starwhal:{home:[-7,4.5,2.3],gait:'swim',c:'#6a66e0',shape:'star',cs:['#ffe98a','#ff9df0','#9fe6ff'],fur:0},
- emberleaf:{home:[8.6,3.0,2.6],gait:'waddle',c:'#9ccf62',shape:'leaf',cs:['#ff6a2a','#ffd24a','#ff3f2e'],fur:0},
- glowmoth:{home:[-9.4,-1.6,2.6],gait:'fly',c:'#a78bea',shape:'ring',cs:['#fff2b0','#d9a8ff','#8fd8ff'],fur:.09},
- lumipuff:{home:[-2.2,1.2,2.8],gait:'hop',c:'#d99bf0',shape:'star',cs:['#ffe08a','#f7b0ff','#fff'],fur:.1,steps:4,luck:1},
- pumpkit:{home:[3.8,-3.2,2.6],gait:'waddle',c:'#ffa04a',shape:'leaf',cs:['#ffb52e','#8a63f0','#ff7a2a'],fur:.07,steps:6,luck:1},
- prismane:{home:[1.5,3.6,3.2],gait:'trot',c:'#d9b8ff',shape:'star',cs:['#ff9cd6','#9fe6ff','#ffe58a','#b79bff'],fur:.05,steps:10,luck:1}};
+ frostkit:{home:[6.2,-3.6,2.6]},
+ dewbun:{home:[1.2,2.0,3.2]},
+ starwhal:{home:[-7,4.5,2.3]},
+ emberleaf:{home:[8.6,3.0,2.6]},
+ glowmoth:{home:[-9.4,-1.6,2.6]},
+ lumipuff:{home:[-2.2,1.2,2.8],steps:4,luck:1},
+ pumpkit:{home:[3.8,-3.2,2.6],steps:6,luck:1},
+ prismane:{home:[1.5,3.6,3.2],steps:10,luck:1}};
 /* fading ("kieru"): a forgotten pet goes pale and see-through */
 function ghost(m,p){const old=m.onBeforeCompile,key=m.customProgramCacheKey?.()||'';m.onBeforeCompile=q=>{old(q);q.uniforms.uFade=p.fadeU;q.fragmentShader='uniform float uFade;\n'+q.fragmentShader.replace('#include <dithering_fragment>',`#include <dithering_fragment>
   if(uFade>.001){ivec2 b=ivec2(gl_FragCoord.xy)&3;float d=float(((b.x^b.y)&1)*8+(b.y&1)*4+(((b.x^b.y)>>1)&1)*2+((b.y>>1)&1))/16.;if(d<uFade*.78)discard;gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(dot(gl_FragColor.rgb,vec3(.3,.6,.1)))*.45+vec3(.5,.56,.62),uFade*.85);}`)};m.customProgramCacheKey=()=>key+'g';return m}
-const pets=petRoots.map((n,i)=>{const o=node['pet_'+n],p={n,i,o,...INFO[n],part:{},stack:0,grow:{s2:0,s3:0},love:.4,state:'idle',t:rnd(0,2),x:0,z:0,y:0,ry:rnd(-1,1),sp:0,ph:rnd(0,9),jump:0,blink:rnd(1,4),sq:0,hurt:0,dizzy:0,size:1,lean:0,owned:false,done:0,name:'',along:false,canCome:false,round:0,thin:0,sugar:0,zoom:0,shape0:0,fadeU:{value:0},lift:0};
+const pets=petRoots.map((n,i)=>{const o=node['pet_'+n],p={n,i,o,...PET_LOOK[n],gait:PET_PERSONALITY[n].gait,...INFO[n],part:{},stack:0,grow:{s2:0,s3:0},love:.4,state:'idle',t:rnd(0,2),x:0,z:0,y:0,ry:rnd(-1,1),sp:0,ph:rnd(0,9),jump:0,blink:rnd(1,4),sq:0,hurt:0,dizzy:0,size:1,lean:0,owned:false,done:0,name:'',along:false,canCome:false,round:0,thin:0,sugar:0,zoom:0,shape0:0,fadeU:{value:0},lift:0};
   const mats=MK();for(const k in mats)ghost(mats[k],p);const furMat=ghost(newFur(),p);
-  [p.x,p.z]=p.home;const eyes=[];
-  o.traverse(m=>{if(!m.name.startsWith(n+'_'))return;const k=m.name.slice(n.length+1);p.part[k]=m;if(m.isMesh)m.material=mats[m.userData.m]||mats.matte;m.userData.r=m.rotation.clone();if(/^eye/.test(k)||k==='mouth')eyes.push([m,k]);if(/^s[23]_/.test(k)){m.scale.setScalar(.001);m.visible=false}});
+  [p.x,p.z]=p.home;
+  o.traverse(m=>{if(!m.name.startsWith(n+'_'))return;const k=m.name.slice(n.length+1);p.part[k]=m;if(m.isMesh)m.material=mats[m.userData.m]||mats.matte;m.userData.r=m.rotation.clone();if(/^s[23]_/.test(k)){m.scale.setScalar(.001);m.visible=false}});
   o.updateMatrixWorld(true);
-  const E=eyes.map(([m,k])=>[m.getWorldPosition(V()),k==='mouth'?.16:.2]);
-  if(p.fur)for(const k in p.part){const m=p.part[k];if(m.userData.m!=='fur')continue;const g=m.geometry.clone(),ps=g.attributes.position,L=new Float32Array(ps.count),w=V(),len=p.fur*(k==='ruff'||k==='tail'?1.5:/ear/.test(k)?.55:/leg/.test(k)?.6:1);
-    for(let j=0;j<ps.count;j++){w.fromBufferAttribute(ps,j).applyMatrix4(m.matrixWorld);let f=1;for(const [e,r] of E)f=min(f,S(r*.75,r*1.7,w.distanceTo(e)));L[j]=len*(k==='head'||(k==='body'&&!p.part.head)?.06+.94*f:1)}
-    g.setAttribute('position',m.geometry.attributes.position);g.setAttribute('aL',new T.BufferAttribute(L,1));const im=new T.InstancedMesh(g,furMat,SHELLS),a=new Float32Array(SHELLS);for(let j=0;j<SHELLS;j++){a[j]=(j+1)/SHELLS;im.setMatrixAt(j,new T.Matrix4())}g.setAttribute('aS',new T.InstancedBufferAttribute(a,1));im.receiveShadow=true;im.frustumCulled=false;m.add(im)}
+  if(p.fur)growFur(p.part,p.fur,furMat,SHELLS);
   p.orbs=[0,1,2].map(j=>{const s=new T.Mesh(new T.OctahedronGeometry(.13),new T.MeshBasicMaterial({color:p.cs[j%3],toneMapped:false}));s.visible=false;scene.add(s);return s});
   p.halo=new T.Mesh(new T.RingGeometry(.86,1,48).rotateX(-PI/2),new T.MeshBasicMaterial({color:p.cs[0],transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,toneMapped:false}));scene.add(p.halo);
   p.food=1;p.care=1;p.droop=0;
@@ -240,7 +219,6 @@ function think(p,dt){p.t-=dt;
   if(r<.3){p.state='play';p.t=2;return}
   if(r<.45&&p.gait!=='swim'){p.state='graze';p.t=2.6;return}
   p.state='walk';p.goal=goal(p);p.t=7}
-const rot=(p,k,x=0,y=0,z=0)=>{const m=p.part[k];if(m)m.rotation.set(x,y,z)};
 function pose(p,dt,t){const P=p.part,b=P.body,mv=min(1,p.sp/1.2),run=p.sp/2.4;p.ph+=dt*(5+p.sp*4.2);const f=p.ph,br=sin(t*2.2+p.i);
   if(p.jump>0){p.jump=max(0,p.jump-dt*1.7)}const J=sin((1-p.jump)*PI)*(p.jump>0?1:0);
   let y=0,sq=br*.012,pitch=0,roll=0,yaw=0;const zz=p.state==='sleep',play=p.state==='play',eat=p.state==='eat'||p.state==='graze',atk=p.atk||0;
@@ -249,11 +227,8 @@ function pose(p,dt,t){const P=p.part,b=P.body,mv=min(1,p.sp/1.2),run=p.sp/2.4;p.
   const dr=p.droop,rum=dr*max(0,sin(t*1.6+p.i))**8*sin(t*34)*.03;sq+=rum-.03*dr;
   const hx=.26*dr+(eat?.45+.12*sin(t*13):0)+(zz?.35:0)+br*.02, hy=p.look||0;
   const base=p.gait==='swim'&&!p.arena?0:H(p.x,p.z);
-  if(p.gait==='trot'){const a=.65*mv+run*.25;rot(p,'legFL',sin(f)*a);rot(p,'legBR',sin(f)*a);rot(p,'legFR',-sin(f)*a);rot(p,'legBL',-sin(f)*a);y=abs(sin(f))*.07*mv;rot(p,'tail',.12*sin(t*2),.35*sin(t*(play?9:2.6)));rot(p,'earL',0,0,-.06*br);rot(p,'earR',0,0,.06*br);if(zz){y=-.22;for(const k of ['FL','FR'])rot(p,'leg'+k,-1.2);for(const k of ['BL','BR'])rot(p,'leg'+k,1.2);rot(p,'tail',-.5,1)}}
-  if(p.gait==='hop'){const h=abs(sin(f*.62));y=h*.42*mv;sq+=(h-.4)*.14*mv;pitch=-cos(f*1.24)*.1*mv;const e=(.5-h)*.5*mv+.05*br;rot(p,'earL',e,0,-e-.05);rot(p,'earR',e,0,e+.05);rot(p,'legBL',h*.9*mv);rot(p,'legBR',h*.9*mv);rot(p,'legFL',eat?-.5+.2*sin(t*13):-.3*h*mv);rot(p,'legFR',eat?-.5+.2*sin(t*13):-.3*h*mv);rot(p,'sprout',.12*sin(t*3+y*5),0,.12*sin(t*2.3));if(zz)sq-=.12}
-  if(p.gait==='waddle'){roll+=sin(f)*.12*mv;yaw=sin(f)*.1*mv;y=abs(sin(f))*.05*mv;rot(p,'legBL',sin(f)*.6*mv);rot(p,'legBR',-sin(f)*.6*mv);rot(p,'legFL',-sin(f)*.5*mv-(play?1.6+.4*sin(t*12):0));rot(p,'legFR',sin(f)*.5*mv-(play?1.6-.4*sin(t*12):0));rot(p,'tail',0,.35*sin(t*(play?8:2.4))-sin(f)*.2*mv);rot(p,'earL',.1*br,0,-.08*br);rot(p,'earR',.1*br,0,.08*br);rot(p,'flame',.12*sin(t*2.3),0,.18*sin(t*(play?9:2.9)));if(zz){sq-=.14;pitch=.12}}
-  if(p.gait==='fly'){const w=zz?.15*sin(t*1.5)-.9:sin(t*(play||mv>.3?15:9))*.62;rot(p,'wingL',0,-w,0);rot(p,'wingR',0,w,0);rot(p,'wing2L',0,-w*.8,.08*br);rot(p,'wing2R',0,w*.8,-.08*br);y=zz?-.12:.55+.16*sin(t*2)+abs(w)*.05;rot(p,'earL',.12*sin(t*3),0,-.08*br);rot(p,'earR',.12*sin(t*3),0,.08*br);pitch=.25*mv}
-  if(p.gait==='swim'){rot(p,'finL',0,.25*sin(t*3),.45*sin(t*3.2)-.1);rot(p,'finR',0,-.25*sin(t*3),-.45*sin(t*3.2)+.1);rot(p,'tail',.4*sin(t*4+mv*2));y=p.arena?.25+.12*sin(t*2):-.82+.07*sin(t*1.8)+(zz?-.1:0);
+  {const L=limbs(p,{t,f,br,mv,run,play,eat,zz});y+=L.y;sq+=L.sq;pitch+=L.pitch;roll+=L.roll;yaw+=L.yaw}
+  if(p.gait==='swim'){y=p.arena?.25+.12*sin(t*2):-.82+.07*sin(t*1.8)+(zz?-.1:0);
     if(p.state==='leap'){const was=p.leap;p.leap+=dt/1.4;const u=min(1,p.leap);y+=sin(u*PI)*3.3;pitch=-cos(u*PI)*1.05;p.x+=sin(p.ry)*dt*1.3*(hypot(p.x+7+sin(p.ry),p.z-4.5+cos(p.ry))<2.8?1:0);p.z+=cos(p.ry)*dt*1.3*(hypot(p.x+7+sin(p.ry),p.z-4.5+cos(p.ry))<2.8?1:0);if(u>.2&&u<.8&&random()<.4)spit('star',{pos:V(p.x+rnd(-.5,.5),base+y+.6,p.z+rnd(-.5,.5)),v:V(0,-.3,0),g:-1,s:.1,c:pick(p.cs)});for(const e of [.1,.9])if(was<e&&p.leap>=e)burst('drop',V(p.x,WY+.1,p.z),26,['#fff','#c8f3ff','#8fe0f5'],{sp:3,up:4.2,g:-9,s:.11,life:.9})}}
   if(play&&p.gait!=='swim'&&p.gait!=='fly'){y+=abs(sin(t*7))*.32;yaw+=sin(t*3.5)*.5}
   if(play&&p.gait==='fly')yaw+=sin(t*4)*.8;
@@ -307,24 +282,9 @@ try{setGameSfxSensory(JSON.parse(new URLSearchParams(location.search).get('sound
 function audio(ctx){const g=ctx.createGain(),c=ctx.createDynamicsCompressor(),d=ctx.createDelay(1),f=ctx.createGain(),w=ctx.createGain();g.gain.value=.5;d.delayTime.value=.17;f.gain.value=.3;w.gain.value=.22;g.connect(c);g.connect(d);d.connect(f);f.connect(d);d.connect(w);w.connect(c);c.connect(sfxOutput(ctx));return g}
 function wakeAudio(){if(!AC){try{if(!getGameSfxSensory().soundEnabled)return;AC=getSharedAudioContext();if(!AC)return;OUT=audio(AC)}catch{return}}if(AC.state==='suspended')AC.resume()}
 addEventListener('pointerdown',wakeAudio,true);
-function tone(C,O,t,{type='sine',f=[440],d=.3,v=.3,vib=0,vr=6,am=0,ar=20,bp=null,q=4,a=.02}){const o=C.createOscillator(),g=C.createGain();o.type=type;o.frequency.setValueAtTime(f[0],t);f.forEach((x,i)=>i&&o.frequency.exponentialRampToValueAtTime(x,t+d*i/(f.length-1)));
-  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+a);g.gain.setValueAtTime(v,t+d*.6);g.gain.exponentialRampToValueAtTime(.0001,t+d);let e=o;
-  if(vib){const l=C.createOscillator(),h=C.createGain();l.frequency.value=vr;h.gain.value=vib;l.connect(h);h.connect(o.detune);l.start(t);l.stop(t+d)}
-  if(bp){const b=C.createBiquadFilter();b.type='bandpass';b.Q.value=q;b.frequency.setValueAtTime(bp[0],t);bp.forEach((x,i)=>i&&b.frequency.linearRampToValueAtTime(x,t+d*i/(bp.length-1)));e.connect(b);e=b}
-  if(am){const m=C.createGain(),l=C.createOscillator(),h=C.createGain();m.gain.value=.55;l.frequency.value=ar;h.gain.value=am;l.connect(h);h.connect(m.gain);l.start(t);l.stop(t+d);e.connect(m);e=m}
-  e.connect(g);g.connect(O);o.start(t);o.stop(t+d+.05)}
-const VOICE={ // k: pitch and speed for the mood
- frostkit:(C,O,t,k)=>{tone(C,O,t,{type:'sawtooth',f:[560*k,860*k,520*k],d:.42/k,v:.55,bp:[900,2100,1100],q:3,vib:18});if(k>1)tone(C,O,t+.45,{type:'sawtooth',f:[760,1080,820],d:.22,v:.45,bp:[1200,2400,1400],q:3})},
- dewbun:(C,O,t,k)=>{for(let i=0;i<(k>1?4:2);i++)tone(C,O,t+i*.13/k,{f:[(1150+i*130)*k,(1620+i*130)*k,(1300+i*100)*k],d:.1/k,v:.32,a:.008})},
- starwhal:(C,O,t,k)=>{tone(C,O,t,{f:[210*k,470*k,330*k,560*k],d:1.25/k,v:.4,vib:28,vr:5});tone(C,O,t+.1,{f:[420*k,940*k,660*k,1120*k],d:1.1/k,v:.09,vib:28});if(k>1)[1568,2093,2637].forEach((f,i)=>tone(C,O,t+.8+i*.09,{f:[f],d:.35,v:.08}))},
- emberleaf:(C,O,t,k)=>{tone(C,O,t,{type:'sawtooth',f:[150*k,255*k,140*k],d:.5/k,v:.75,am:.45,ar:31,bp:[500,1150,420],q:1.4});tone(C,O,t+.08,{type:'square',f:[300*k,480*k,260*k],d:.3/k,v:.10,bp:[900,1400],q:2})},
- glowmoth:(C,O,t,k)=>{tone(C,O,t,{type:'triangle',f:[820*k,1240*k,980*k],d:.7/k,v:.28,am:.5,ar:19*k});[1318,1760,2217].forEach((f,i)=>tone(C,O,t+.15+i*.12,{f:[f*k],d:.4,v:.09}))},
- lumipuff:(C,O,t,k)=>{[0,4,7,12,7].slice(0,k>1?5:3).forEach((n,i)=>{const f=784*k*2**(n/12);tone(C,O,t+i*.095,{f:[f*.97,f],d:.24,v:.26,a:.006});tone(C,O,t+i*.095,{f:[f*3],d:.1,v:.05,a:.004})})},
- pumpkit:(C,O,t,k)=>{tone(C,O,t,{type:'triangle',f:[300*k,390*k,330*k],d:.26/k,v:.5});tone(C,O,t+.3/k,{type:'triangle',f:[390*k,520*k,360*k],d:.4/k,v:.5,vib:22});tone(C,O,t+.72/k,{type:'sawtooth',f:[88],d:.5,v:.4,am:.5,ar:25,bp:[320],q:1})},
- prismane:(C,O,t,k)=>{[0,2,4,7,9,12].forEach((n,i)=>tone(C,O,t+i*.07,{type:'triangle',f:[587*2**(n/12)],d:.55,v:.16,a:.005}));tone(C,O,t+.42,{type:'triangle',f:[640*k,900*k,720*k],d:.42,v:.3,vib:40,vr:9})}};
 const SFX={munch:(C,O,t)=>{for(let i=0;i<3;i++)tone(C,O,t+i*.13,{type:'square',f:[170+rnd(0,40),80],d:.07,v:.3,bp:[900],q:1})},coin:(C,O,t)=>{tone(C,O,t,{f:[988],d:.09,v:.25,a:.004});tone(C,O,t+.08,{f:[1319],d:.35,v:.25,a:.004})},step:(C,O,t)=>[523,659,784].forEach((f,i)=>tone(C,O,t+i*.08,{type:'triangle',f:[f],d:.25,v:.25,a:.005})),win:(C,O,t)=>[523,659,784,1047,1319,1568].forEach((f,i)=>tone(C,O,t+i*.11,{type:'triangle',f:[f],d:.7,v:.24,a:.006})),boom:(C,O,t)=>{tone(C,O,t,{f:[210,48],d:.35,v:.8,a:.004});tone(C,O,t,{type:'sawtooth',f:[900,120],d:.18,v:.2})},up:(C,O,t)=>tone(C,O,t,{type:'triangle',f:[260,1300],d:.65,v:.3,vib:30})};
 const play=f=>{if(AC&&!mute&&AC.state==='running')f(AC,OUT,AC.currentTime+.01)};
-function voice(p,m){if(p.vt&&performance.now()-p.vt<500)return;p.vt=performance.now();play((C,O,t)=>VOICE[p.n](C,O,t,m==='sad'?.72:m==='atk'?1.25:1.1))}
+function voice(p,m){if(p.vt&&performance.now()-p.vt<500)return;p.vt=performance.now();play((C,O,t)=>petVoice(p.n)(C,O,t,m==='sad'?.72:m==='atk'?1.25:1.1))}
 const sfx=k=>play(SFX[k]);
 
 /* ---------- pet shop: look, fall in love, then earn ---------- */
