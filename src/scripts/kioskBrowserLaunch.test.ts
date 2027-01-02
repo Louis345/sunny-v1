@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { KIOSK_BROWSER_REOPEN_GUARD, KIOSK_DOUBLE_CLOSE_MS, kioskBrowserCommand, kioskBrowserExitAction, kioskWindowWatchAction, macKioskBrowserPid, nextEmptyWindowChecks, MAC_WINDOW_COUNT_JXA, parseMacWindowCount } from "./kioskBrowserLaunch";
+import { KIOSK_BROWSER_REOPEN_GUARD, KIOSK_DOUBLE_CLOSE_MS, kioskBrowserCommand, kioskBrowserExitAction, kioskMediaArgs, kioskWindowWatchAction, macKioskBrowserPid, nextEmptyWindowChecks, MAC_WINDOW_COUNT_JXA, parseMacWindowCount } from "./kioskBrowserLaunch";
 
 const browser = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const args = ["--kiosk", "--user-data-dir=/tmp/sunny-profile", "--app=http://localhost:3001/?sunnyKioskToken=owned"];
@@ -242,5 +243,43 @@ describe("a minimized kiosk is not a closed kiosk", () => {
   });
   it("asks macOS for every window, not on-screen windows only", () => {
     expect(MAC_WINDOW_COUNT_JXA).toContain("CGWindowListCopyWindowInfo(0 | 16, 0)");
+  });
+});
+
+// Owner, 2027-01-02: a yellow bar on the kiosk said Chrome was using an unsupported flag. Why the human caught it: it
+// sits on top of every screen. Why logs missed it: Chrome writes nothing about it. Why the lab missed it: no test looked
+// at the kiosk's own window. The flag only let Sunny use the microphone and camera unasked; her profile now says so.
+describe("Sunny hears and sees without Chrome's warning bar", () => {
+  const ALLOWED = { "http://localhost:3001,*": { setting: 1 } };
+  const inProfile = (text: string | null) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sunny-kiosk-media-")), file = path.join(dir, "Default/Preferences");
+    if (text !== null) { fs.mkdirSync(path.dirname(file)); fs.writeFileSync(file, text); }
+    return { dir, file, read: () => JSON.parse(fs.readFileSync(file, "utf8")) };
+  };
+  it("a new profile starts with the microphone and camera allowed for Sunny's page only, and no flag", () => {
+    const profile = inProfile(null);
+    expect(kioskMediaArgs(profile.dir, 3001)).toEqual([]);
+    expect(profile.read().profile.content_settings.exceptions).toEqual({ media_stream_mic: ALLOWED, media_stream_camera: ALLOWED });
+  });
+  it("keeps everything else the profile holds, and a yes already there is left alone", () => {
+    const other = { "https://other.example,*": { setting: 2 } };
+    const profile = inProfile(JSON.stringify({ browser: { zoom: 1 }, profile: { name: "x", content_settings: { exceptions: { media_stream_mic: other, sound: other } } } }));
+    expect(kioskMediaArgs(profile.dir, 3001)).toEqual([]);
+    const saved = profile.read();
+    expect(saved.browser).toEqual({ zoom: 1 }); expect(saved.profile.name).toBe("x");
+    expect(saved.profile.content_settings.exceptions).toEqual({ media_stream_mic: { ...other, ...ALLOWED }, media_stream_camera: ALLOWED, sound: other });
+    const before = fs.statSync(profile.file).mtimeMs;
+    expect(kioskMediaArgs(profile.dir, 3001)).toEqual([]);
+    expect(fs.statSync(profile.file).mtimeMs).toBe(before);
+  });
+  it("a profile it cannot read is not touched, and the flag comes back: a bar is better than a deaf companion", () => {
+    const profile = inProfile("{ half a file");
+    expect(kioskMediaArgs(profile.dir, 3001)).toEqual(["--use-fake-ui-for-media-stream"]);
+    expect(fs.readFileSync(profile.file, "utf8")).toBe("{ half a file");
+  });
+  it("the kiosk starts with these and never with the flag written in", () => {
+    const launcher = fs.readFileSync("src/scripts/launch-kiosk.ts", "utf8");
+    expect(launcher).toContain("...kioskMediaArgs(BROWSER_PROFILE_DIR, PORT)");
+    expect(launcher).not.toContain("--use-fake-ui-for-media-stream");
   });
 });

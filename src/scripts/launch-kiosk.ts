@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { runningBuilds, waitForBuildsBeforeQuit } from "./kioskBuildWait";
 import { resolveContextRoot } from "../utils/contextRoot";
-import { acceptVisibleMacKiosk, bringKioskToFront, countMacWindows, kioskBrowserCommand, kioskBrowserExitAction, kioskWindowWatchAction, macShutdownBrowserTargets, kioskDebugArgs, KIOSK_DISK_CACHE_ARG, nextEmptyWindowChecks, offerKioskGraphics, watchKioskForeignTabs } from "./kioskBrowserLaunch";
+import { acceptVisibleMacKiosk, bringKioskToFront, countMacWindows, kioskBrowserCommand, kioskBrowserExitAction, kioskWindowWatchAction, macShutdownBrowserTargets, kioskDebugArgs, kioskMediaArgs, KIOSK_DISK_CACHE_ARG, nextEmptyWindowChecks, offerKioskGraphics, watchKioskForeignTabs } from "./kioskBrowserLaunch";
 import { writeCanvasCapabilities } from "../utils/generateCanvasCapabilities";
 writeCanvasCapabilities();
 
@@ -285,7 +285,7 @@ async function main() {
           "--disable-sync",
           "--password-store=basic",
           "--use-mock-keychain",
-          "--use-fake-ui-for-media-stream",
+          ...kioskMediaArgs(BROWSER_PROFILE_DIR, PORT),
           "--noerrdialogs",
           "--disable-infobars",
           "--disable-session-crashed-bubble",
