@@ -16,7 +16,7 @@ describe("closet and store shelves", () => {
   it("reads every price from the ledger; chest-only items have no price", () => {
     expect(byId("plum-ribbon-dress").price).toBe(150);
     expect(byId("santa-hat").price).toBeNull();
-    expect(byId("sakura-kimono")).toMatchObject({ price: 1500, goal: true, tier: "legendary", slot: "clothes" });
+    expect(byId("sakura-kimono")).toMatchObject({ price: 1500, unlockedBy: "surprise room", tier: "legendary", slot: "clothes" });
     expect(byId("cat-ears")).toMatchObject({ slot: "head", shape: "cat" });
   });
 

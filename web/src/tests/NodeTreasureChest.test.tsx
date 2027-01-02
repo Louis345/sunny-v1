@@ -106,3 +106,13 @@ it("shows the call time a chest paid", async () => {
   expect(callTimeLabel(15)).toBe("15 seconds");
   expect(callTimeLabel(60)).toBe("1 minute");
 });
+
+// Owner, 2027-01-01: a complete outfit is won first, then bought. The chest must not say it is hers already.
+it("shows a won outfit with the store and its price, not as hers", () => {
+  const chest = chestFromServer({ kind: "epic", rarity: "epic", coins: 30, bonusChance: 1, bonus: { kind: "item", itemId: "outfit:animal-island" } });
+  render(<NodeTreasureChest {...chest} onCollect={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Tap to open" }));
+  act(() => { vi.advanceTimersByTime(CHEST_OPEN_MS + 10); });
+  expect(screen.getByTestId("won-first").textContent).toContain("600");
+  expect(screen.queryByText(/A new look for/)).toBeNull();
+});

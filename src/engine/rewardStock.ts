@@ -16,7 +16,7 @@ export const DRY_RUN = 8;
 export type RewardStock = { state: "ok" | "low" | "empty" | "stuck"; left: RewardItem[]; dry: number; /** For the parent; absent when all is well. */ text?: string };
 
 export function rewardStock(plan: CompanionCarePlan, now = new Date()): RewardStock {
-  const owned = plan.inventory.rewards ?? [], at = now.toISOString(), dry = plan.economy.chestsSinceBonus ?? 0;
+  const owned = [...(plan.inventory.rewards ?? []), ...(plan.economy.unlockedItemIds ?? [])], at = now.toISOString(), dry = plan.economy.chestsSinceBonus ?? 0;
   const left = eligibleDrops(USUAL_CHEST, owned, at), rarer = eligibleDrops("legendary", owned, at).length - left.length;
   // The latest chests that held no item although this kind of chest had one to give that day (seasons open and close).
   const unlucky = [...(plan.economy.nodeChests ?? [])].reverse().findIndex(chest => chest.bonus?.kind === "item" || !eligibleDrops(chest.rarity, owned, chest.droppedAt).length);

@@ -26,8 +26,8 @@ export type ClosetItem = {
   /** Coins to buy it; null when it is never sold (chest-only). */
   price: number | null;
   season?: string;
-  /** A goal item: unlocked by her own work first, then bought. */
-  goal: boolean;
+  /** What unlocks it before it can be bought; absent when nothing has to. */
+  unlockedBy?: "surprise room" | "chest";
   styleTags: readonly string[];
   storeItem: WardrobeStoreItem;
 };
@@ -57,7 +57,7 @@ function toClosetItem(row: LedgerItem, storeItem: WardrobeStoreItem): ClosetItem
     tier: row.rarity,
     price: row.price ?? null,
     ...(row.season ? { season: row.season } : {}),
-    goal: row.goal === true,
+    ...(row.goal ? { unlockedBy: "surprise room" as const } : row.wonFirst ? { unlockedBy: "chest" as const } : {}),
     styleTags: storeItem.styleTags,
     storeItem,
   };
@@ -117,11 +117,11 @@ export function closetShelf(items: readonly ClosetItem[], options: {
 
 export type BuyState = "owned" | "buy" | "short" | "locked" | "chest_only";
 
-/** How she gets a store item now. `unlocked` holds ledger reward ids of goal items her own work unlocked. */
+/** How she gets a store item now. `unlocked` holds the ledger reward ids her own work has unlocked. */
 export function buyState(item: ClosetItem, her: { owned: ReadonlySet<string>; unlocked: ReadonlySet<string>; coins: number }): BuyState {
   if (her.owned.has(item.id)) return "owned";
   if (item.price === null) return "chest_only";
-  if (item.goal && !her.unlocked.has(item.rewardId)) return "locked";
+  if (item.unlockedBy && !her.unlocked.has(item.rewardId)) return "locked";
   return her.coins < item.price ? "short" : "buy";
 }
 

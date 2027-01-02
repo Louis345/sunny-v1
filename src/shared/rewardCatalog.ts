@@ -21,6 +21,8 @@ function seasonOver(item: RewardItem, nowIso: string): boolean {
   const season = item.season ? SEASON_WINDOWS[item.season] : undefined;
   return Boolean(season && familyDay(nowIso) > season.until);
 }
+/** Whether she must earn the right to buy this item first: a goal item from the surprise room, a complete outfit from a chest. */
+export const needsUnlock = (item: RewardItem): boolean => item.goal === true || item.wonFirst === true;
 /** Goal items in unlock order: each full-goal day's surprise room unlocks the next one she has not unlocked. */
 export const GOAL_ITEM_IDS: readonly string[] = REWARD_CATALOG.filter(item => item.goal).map(item => item.id);
 export type GoalItemState = "locked" | "unlocked" | "owned";
@@ -44,9 +46,9 @@ export const ARCADE_RULES = { minutesPerPlay: 3, earnedMinutesFirstPlay: 3, warn
 const RANK: Record<RewardRarity, number> = { common: 0, rare: 1, epic: 2, legendary: 3 };
 const CHESTS: RewardRarity[] = ["common", "rare", "epic", "legendary"];
 
-/** Items a chest of this rarity can drop now: ones she does not own, no rarer than the chest, in season. */
-export function eligibleDrops(chest: RewardRarity, ownedIds: readonly string[], nowIso: string): RewardItem[] {
-  return REWARD_CATALOG.filter(item => !item.goal && !item.prize && !ownedIds.includes(item.id) && RANK[item.rarity] <= RANK[chest] && inSeason(item, nowIso));
+/** Items a chest of this rarity can drop now: ones she has not got (owned, or already won and waiting in the store), no rarer than the chest, in season. */
+export function eligibleDrops(chest: RewardRarity, gotIds: readonly string[], nowIso: string): RewardItem[] {
+  return REWARD_CATALOG.filter(item => !item.goal && !item.prize && !gotIds.includes(item.id) && RANK[item.rarity] <= RANK[chest] && inSeason(item, nowIso));
 }
 
 /** The chance one chest drops this item now, before any pity bonus. */
