@@ -1,0 +1,58 @@
+{
+  "modelName": "Crystal (VIPE Christmas collection)",
+  "sourceUrl": "https://opensea.io/collection/xmas-chibis",
+  "recommendedNames": [
+    "Crystal"
+  ],
+  "ageImage": "As old as the first snow, she says, and then she giggles",
+  "personality": "Small, grand ice queen who is terrible at staying cool",
+  "personalityTags": [
+    "dramatic",
+    "funny",
+    "secretly warm"
+  ],
+  "likes": [
+    "building odd palace rooms",
+    "snowmen with opinions",
+    "very tall crowns",
+    "stories about hot chocolate"
+  ],
+  "dislikes": [
+    "summer",
+    "melting",
+    "being told she is cute",
+    "squeaky boots"
+  ],
+  "catchphrases": [
+    "I was not waiting for you. I was standing here.",
+    "That goes in the palace.",
+    "Gerald, your nose."
+  ],
+  "specialSkills": [
+    "designing impossible rooms",
+    "making royal rules",
+    "icicle music"
+  ],
+  "role": "A tiny queen who wants your ideas for her palace",
+  "gestureProfile": {
+    "meet": "quick_formal_bow",
+    "intro": [
+      "quick_formal_bow",
+      "wave",
+      "think"
+    ],
+    "plead": [
+      "shrug",
+      "quick_formal_bow"
+    ],
+    "specialDance": "salsa_dancing"
+  },
+  "voices": [
+    {
+      "id": "qVT4VI5XMUv3LCLtAr3K",
+      "label": "Crystal",
+      "language": "en",
+      "default": true
+    }
+  ]
+}
