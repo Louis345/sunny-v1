@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { runningBuilds, waitForBuildsBeforeQuit } from "./kioskBuildWait";
 import { resolveContextRoot } from "../utils/contextRoot";
-import { acceptVisibleMacKiosk, bringKioskToFront, countMacWindows, kioskBrowserCommand, kioskBrowserExitAction, kioskWindowWatchAction, macShutdownBrowserTargets, kioskDebugArgs, KIOSK_DISK_CACHE_ARG, nextEmptyWindowChecks, watchKioskForeignTabs } from "./kioskBrowserLaunch";
+import { acceptVisibleMacKiosk, bringKioskToFront, countMacWindows, kioskBrowserCommand, kioskBrowserExitAction, kioskWindowWatchAction, macShutdownBrowserTargets, kioskDebugArgs, KIOSK_DISK_CACHE_ARG, nextEmptyWindowChecks, offerKioskGraphics, watchKioskForeignTabs } from "./kioskBrowserLaunch";
 import { writeCanvasCapabilities } from "../utils/generateCanvasCapabilities";
 writeCanvasCapabilities();
 
@@ -254,6 +254,10 @@ async function main() {
     }
 
     fs.mkdirSync(BROWSER_PROFILE_DIR, { recursive: true });
+    if (process.platform === "darwin" && mayReplaceExistingPortOwner(process.env)) { // never in a certification run
+      await stopStaleSunnyKiosks(BROWSER_PROFILE_DIR);
+      await offerKioskGraphics(BROWSER_PROFILE_DIR);
+    }
     const browserExitTimes: number[] = [];
     // The server keeps the first launch's visible-identity proof, so a reopened window
     // is accepted by its matched profile and kiosk URL rather than a fresh page handshake.

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { execFile } from "child_process";
 import { findStaleSunnyKioskPids } from "../server/certificationRuntime";
 
@@ -203,4 +205,32 @@ export function watchKioskForeignTabs(env: Partial<Record<string, string | undef
       .finally(() => { checking = false; });
   }, KIOSK_FOREIGN_TAB_POLL_MS);
   timer.unref();
+}
+
+/** 3D off is the owner's choice, for mirroring the screen (2027-01-01), so a start may only ask. "No" is the default and the answer when nobody is there. */
+export const kioskGraphicsQuestion = { seconds: 20, script: `display dialog "3D is off on this screen. The characters and games need it.
+
+Keep it off if you are mirroring the screen." with title "Sunny" buttons {"Keep it off", "Turn on 3D"} default button "Keep it off" giving up after 20` };
+function askForKioskGraphics(): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    execFile("/usr/bin/osascript", ["-e", "activate", "-e", kioskGraphicsQuestion.script], { timeout: (kioskGraphicsQuestion.seconds + 5) * 1000 }, (error, stdout) => error ? reject(error) : resolve(stdout.includes("button returned:Turn on 3D")));
+  });
+}
+/** Call it once a start, while that Chrome is closed: Chrome keeps the setting in its profile and writes the file when it quits. */
+export async function offerKioskGraphics(profileDir: string, ask: () => Promise<boolean> = askForKioskGraphics): Promise<"already-on" | "switched-on" | "kept-off"> {
+  const file = path.join(profileDir, "Local State");
+  if (!fs.existsSync(file)) return "already-on"; // a new profile starts with it on
+  try {
+    const state = JSON.parse(fs.readFileSync(file, "utf8")) as { hardware_acceleration_mode?: { enabled?: boolean } };
+    if (state.hardware_acceleration_mode?.enabled !== false) return "already-on";
+    console.log(" 🎮 [kiosk] [graphics] [asking] 3D is off");
+    if (!await ask()) { console.log(" 🎮 [kiosk] [graphics] [kept-off] answered no, or nobody answered"); return "kept-off"; }
+    fs.writeFileSync(`${file}.sunny`, JSON.stringify({ ...state, hardware_acceleration_mode: { ...state.hardware_acceleration_mode, enabled: true } }), { mode: 0o600 });
+    fs.renameSync(`${file}.sunny`, file);
+    console.log(" 🎮 [kiosk] [graphics] [switched-on] somebody said yes");
+    return "switched-on";
+  } catch (error) {
+    console.error(" 🎮 [kiosk] [graphics] [kept-off] could not ask or change it", error);
+    return "kept-off";
+  }
 }
