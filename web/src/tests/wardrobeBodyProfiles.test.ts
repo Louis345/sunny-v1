@@ -1,3 +1,4 @@
+import { COMPANION_LOOKS } from "../lib/companionLooks";
 import { describe, expect, it } from "vitest";
 import { COMPANION_MANIFEST } from "../companion/companions.generated";
 import {
@@ -40,7 +41,7 @@ describe("wardrobe body profiles", () => {
   it.each(NO_WARDROBE_IDS)("offers %s no clothes or accessories until some are fitted to that body, only the look cut from it", (id) => {
     const modelUrl = COMPANION_MANIFEST.find((entry) => entry.id === id)!.vrmUrl;
     expect(resolvePreparedWardrobePresentation(id)).toBeNull();
-    expect(WARDROBE_STORE_CATALOG.filter((item) => isWardrobeStoreItemCompatible(item, modelUrl, id)).map((item) => item.id)).toEqual(["museum-of-treasure"]);
+    expect(WARDROBE_STORE_CATALOG.filter((item) => isWardrobeStoreItemCompatible(item, modelUrl, id)).map((item) => item.id)).toEqual(COMPANION_LOOKS.filter((look) => look.for === id).map((look) => look.id));
   });
 
   it("keeps unknown or unreviewed models outside approved store profiles", () => {
