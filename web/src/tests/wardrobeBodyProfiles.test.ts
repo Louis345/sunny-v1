@@ -11,8 +11,8 @@ import {
 import { WARDROBE_STORE_CATALOG, isWardrobeStoreItemCompatible } from "../lib/wardrobeStore";
 
 // A companion sharing another's model (Hikari is the angel first ingested as Matilda) is classified by that body.
-// Doozy's goblin body has no fitted clothes: she wears only what she came in, and the shop offers her nothing.
-const NO_WARDROBE_IDS = ["doozy"];
+// Doozy (goblin) and the two small winter bodies have no fitted clothes: they wear what they came in, and the shop offers nothing.
+const NO_WARDROBE_IDS = ["doozy", "icequeen", "starangel"];
 const DRESSABLE = COMPANION_MANIFEST.filter((entry) => !NO_WARDROBE_IDS.includes(entry.id));
 const BODY_OWNER_IDS = [...new Set(DRESSABLE.map((entry) => wardrobeBodyOwnerId(entry.id)))].sort();
 

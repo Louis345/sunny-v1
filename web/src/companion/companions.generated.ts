@@ -413,6 +413,118 @@ export const COMPANION_MANIFEST: CompanionManifestEntry[] = [
     }
   },
   {
+    "id": "icequeen",
+    "name": "Crystal",
+    "vrmUrl": "/companions/icequeen.vrm",
+    "personality": [
+      "dramatic",
+      "funny",
+      "secretly warm"
+    ],
+    "unlockCost": 750,
+    "voiceAvailable": true,
+    "voices": [
+      {
+        "id": "qVT4VI5XMUv3LCLtAr3K",
+        "label": "Crystal",
+        "language": "en",
+        "default": true
+      }
+    ],
+    "companionConfig": {
+      "companionId": "icequeen",
+      "vrmUrl": "/companions/icequeen.vrm",
+      "expressions": {
+        "idle": "neutral",
+        "happy": "happy",
+        "thinking": "lookDown",
+        "celebrating": "happy",
+        "concerned": "sad",
+        "winking": "blinkLeft",
+        "surprised": "surprised",
+        "angry": "angry",
+        "blink": "blink"
+      },
+      "faceCamera": {
+        "position": [
+          0,
+          1.4,
+          0.8
+        ],
+        "target": [
+          0,
+          1.4,
+          0
+        ]
+      },
+      "displayScale": 1,
+      "dopamineGames": [
+        "space-invaders",
+        "asteroid",
+        "space-frogger"
+      ],
+      "sensitivity": {
+        "session_start": 0.8,
+        "correct_answer": 0.9,
+        "wrong_answer": 0.6,
+        "mastery_unlock": 1,
+        "session_complete": 0.85,
+        "session_end": 0.7,
+        "idle_too_long": 0.5
+      },
+      "idleFrequency_ms": 8000,
+      "randomMomentProbability": 0.3,
+      "toggledOff": false,
+      "bigHead": true
+    },
+    "privateModel": true,
+    "showroom": {
+      "modelName": "Crystal (VIPE Christmas collection)",
+      "sourceUrl": "https://opensea.io/collection/xmas-chibis",
+      "recommendedNames": [
+        "Crystal"
+      ],
+      "ageImage": "As old as the first snow, she says, and then she giggles",
+      "personality": "Small, grand ice queen who is terrible at staying cool",
+      "likes": [
+        "building odd palace rooms",
+        "snowmen with opinions",
+        "very tall crowns",
+        "stories about hot chocolate"
+      ],
+      "dislikes": [
+        "summer",
+        "melting",
+        "being told she is cute",
+        "squeaky boots"
+      ],
+      "catchphrases": [
+        "I was not waiting for you. I was standing here.",
+        "That goes in the palace.",
+        "Gerald, your nose."
+      ],
+      "specialSkills": [
+        "designing impossible rooms",
+        "making royal rules",
+        "icicle music"
+      ],
+      "role": "A tiny queen who wants your ideas for her palace",
+      "gestureProfile": {
+        "meet": "quick_formal_bow",
+        "intro": [
+          "quick_formal_bow",
+          "wave",
+          "think"
+        ],
+        "plead": [
+          "shrug",
+          "quick_formal_bow"
+        ],
+        "specialDance": "salsa_dancing"
+      }
+    }
+  },
+  {
     "id": "kefla",
     "name": "Kefla",
     "vrmUrl": "/companions/Kefla.vrm",
@@ -959,6 +1071,117 @@ export const COMPANION_MANIFEST: CompanionManifestEntry[] = [
           "quick_formal_bow"
         ],
         "specialDance": "salsa_dancing"
+      }
+    }
+  },
+  {
+    "id": "starangel",
+    "name": "Stella",
+    "vrmUrl": "/companions/starangel.vrm",
+    "personality": [
+      "dreamy",
+      "gentle",
+      "quietly funny"
+    ],
+    "unlockCost": 750,
+    "voiceAvailable": true,
+    "voices": [
+      {
+        "id": "Bclx40f35AiWgls611kM",
+        "label": "Stella",
+        "language": "en",
+        "default": true
+      }
+    ],
+    "companionConfig": {
+      "companionId": "starangel",
+      "vrmUrl": "/companions/starangel.vrm",
+      "expressions": {
+        "idle": "neutral",
+        "happy": "happy",
+        "thinking": "lookDown",
+        "celebrating": "happy",
+        "concerned": "sad",
+        "winking": "blinkLeft",
+        "surprised": "surprised",
+        "angry": "angry",
+        "blink": "blink"
+      },
+      "faceCamera": {
+        "position": [
+          0,
+          1.4,
+          0.8
+        ],
+        "target": [
+          0,
+          1.4,
+          0
+        ]
+      },
+      "displayScale": 1,
+      "dopamineGames": [
+        "space-invaders",
+        "asteroid",
+        "space-frogger"
+      ],
+      "sensitivity": {
+        "session_start": 0.8,
+        "correct_answer": 0.9,
+        "wrong_answer": 0.6,
+        "mastery_unlock": 1,
+        "session_complete": 0.85,
+        "session_end": 0.7,
+        "idle_too_long": 0.5
+      },
+      "idleFrequency_ms": 8000,
+      "randomMomentProbability": 0.3,
+      "toggledOff": false,
+      "bigHead": true
+    },
+    "privateModel": true,
+    "showroom": {
+      "modelName": "Stella (VIPE Christmas collection)",
+      "sourceUrl": "https://opensea.io/collection/xmas-chibis",
+      "recommendedNames": [
+        "Stella"
+      ],
+      "ageImage": "Nobody has counted, because she loses count",
+      "personality": "Dreamy star keeper who names every star and loses count",
+      "likes": [
+        "naming stars",
+        "moths",
+        "afternoon naps",
+        "drawing new constellations"
+      ],
+      "dislikes": [
+        "cloudy nights",
+        "loud alarm clocks",
+        "losing count",
+        "paperwork from the moon"
+      ],
+      "catchphrases": [
+        "Wait. Did I count that one?",
+        "That one is called Kevin.",
+        "Let's put it in the sky."
+      ],
+      "specialSkills": [
+        "turning ideas into constellations",
+        "night-shift stories",
+        "finding shy stars"
+      ],
+      "role": "A star keeper who needs help naming the sky",
+      "gestureProfile": {
+        "meet": "wave",
+        "intro": [
+          "wave",
+          "think"
+        ],
+        "plead": [
+          "wave",
+          "shrug"
+        ],
+        "specialDance": "silly_dancing"
       }
     }
   },

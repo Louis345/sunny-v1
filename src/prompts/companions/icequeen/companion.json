@@ -1,0 +1,14 @@
+{
+  "name": "Crystal",
+  "voiceId": "qVT4VI5XMUv3LCLtAr3K",
+  "voiceModelId": "eleven_multilingual_v2",
+  "ttsName": "KRIS-tul",
+  "unlockCost": 750,
+  "vrmPath": "/companions/icequeen.vrm",
+  "privateModel": true,
+  "bigHead": true,
+  "languageVoices": {
+    "ja": "6KjeF79VZF00h2NU8wKp"
+  },
+  "faceOff": true
+}
