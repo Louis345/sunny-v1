@@ -14,12 +14,12 @@ export interface PetPersonality {
 }
 
 export const PET_PERSONALITY: Readonly<Record<string, PetPersonality>> = {
-  lumipuff: { gait: "hop", tap: "cuddle", energy: 0.5, nature: "A cuddler: when she taps it, it leans in to be petted." },
-  dewbun: { gait: "hop", tap: "hide", energy: 0.3, nature: "Shy: when she taps it, it ducks out of sight and then peeks out again." },
-  glowmoth: { gait: "fly", tap: "doze", energy: 0.15, nature: "A sleepyhead: when she taps it, it yawns, curls up and drifts off." },
-  emberleaf: { gait: "waddle", tap: "bounce", energy: 0.7, nature: "A bouncer: when she taps it, it jumps up and down for more." },
-  frostkit: { gait: "trot", tap: "race", energy: 0.9, nature: "Brave and fast: when she taps it, it races off and back to show her." },
-  pumpkit: { gait: "waddle", tap: "boo", energy: 0.6, nature: "A joker: when she taps it, it vanishes and pops back to surprise her." },
-  starwhal: { gait: "swim", tap: "loop", energy: 0.4, nature: "Calm and grand: when she taps it, it swims one slow loop in the air." },
-  prismane: { gait: "trot", tap: "twirl", energy: 0.35, nature: "Graceful: when she taps it, it bows and twirls." },
+  lumipuff: { gait: "hop", tap: "cuddle", energy: 0.5, nature: "Cuddly." },
+  dewbun: { gait: "hop", tap: "hide", energy: 0.3, nature: "Shy, hides." },
+  glowmoth: { gait: "fly", tap: "doze", energy: 0.15, nature: "Sleepy." },
+  emberleaf: { gait: "waddle", tap: "bounce", energy: 0.7, nature: "Bouncy." },
+  frostkit: { gait: "trot", tap: "race", energy: 0.9, nature: "Fast, brave." },
+  pumpkit: { gait: "waddle", tap: "boo", energy: 0.6, nature: "A joker." },
+  starwhal: { gait: "swim", tap: "loop", energy: 0.4, nature: "Calm." },
+  prismane: { gait: "trot", tap: "twirl", energy: 0.35, nature: "Graceful." },
 };
