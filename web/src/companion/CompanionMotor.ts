@@ -3,6 +3,7 @@
  * All `vrm.*` and companion root transforms go through this class.
  */
 
+import type { Dance } from "../components/arena/dances";
 import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
 import type { CompanionCommand } from "../../../src/shared/companions/companionContract";
@@ -77,6 +78,11 @@ export interface CompanionMotorTickContext {
   activeNodeScreen: { x: number; y: number } | null;
   analyser: AnalyserNode | null;
 }
+
+const PET_WHISTLE: Dance = {
+  id: "pet-whistle", for: "everyone", style: "whistle", why: "she calls a pet", bpm: 60, beat: { kick: "-", clap: "-", hat: "-", notes: ["-"] },
+  moves: [{ at: 0 }, { at: 0.35, rightHand: [0.27, 0.07, 0.42], fists: 0.75, head: [2, -8, 0] }, { at: 1.5, chest: [-6, 0, 0] }, { at: 2.1, rightHand: [-0.15, -0.95, 0.08], fists: 0, head: [0, -25, 0], chest: [0, -10, 0] }, { at: 3, head: [0, 0, 0], chest: [0, 0, 0] }],
+};
 
 export class CompanionMotor {
   private vrm: VRM | null = null;
@@ -528,6 +534,8 @@ export class CompanionMotor {
         const spd =
           typeof cmd.payload.speed === "string" ? cmd.payload.speed : undefined;
         this.moveLerp = moveSpeedToLerpPerFrame(spd);
+      } else if (cmd.type === "pet" && cmd.payload.action === "bring") {
+        void this.whistleForPet().catch((error: unknown) => console.warn("🎮 [CompanionMotor] [whistle] [failed]", error));
       }
     }
   }
@@ -748,6 +756,23 @@ export class CompanionMotor {
     console.log(
       `🎮 [CompanionMotor] [animate] [play] "${name}" tracks=${clip.tracks.length} loop=${loop}`,
     );
+    this.playClip(clip, loop);
+  }
+
+  /** Hand to her lips, for the whistle that calls a pet (the sound is the pet layer's). Baked for her own body, like her dances. */
+  private async whistleForPet(): Promise<void> {
+    const requestId = ++this.animationRequestId, { bakeDance } = await import("../components/arena/dances");
+    if (!this.vrm || !this.animationMixer || requestId !== this.animationRequestId) return;
+    const clip = bakeDance(PET_WHISTLE, this.vrm);
+    if (!clip) return;
+    this.currentAnimationName = null;
+    this.currentAnimationLoop = false;
+    console.log("🎮 [CompanionMotor] [whistle] [play]");
+    this.playClip(clip, false);
+  }
+
+  private playClip(clip: THREE.AnimationClip, loop: boolean): void {
+    if (!this.animationMixer) return;
     const previousAction = this.currentAnimationAction;
     const action = this.animationMixer.clipAction(clip);
     action.setLoop(

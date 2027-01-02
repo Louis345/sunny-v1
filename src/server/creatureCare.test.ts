@@ -19,6 +19,7 @@ vi.mock("../profiles/companionCarePlan", () => ({
 }));
 import { awardBirthdayGiftOnCompletion, awardCreatureEncounterOnCompletion, countBoardForCreatures, summonPetForChild, petFacts } from "./creatureCare";
 import { COMPANION_CAPABILITIES } from "../shared/companions/registry";
+import { PET_PERSONALITY } from "../shared/petPersonality";
 import { setupRoutes } from "./routes";
 
 const servers: ReturnType<ReturnType<typeof express>["listen"]>[] = [];
@@ -243,12 +244,32 @@ describe("her companion brings out or sends home her pet by voice", () => {
   });
 });
 
-describe("the call companion is not offered a pet it cannot show", () => {
-  it("leaves pet out of the FaceTime tool, keeps it for homework sessions", async () => {
+describe("a pet can be called on FaceTime too (2027-01-02)", () => {
+  async function caught() {
+    const encounter = awardCreatureEncounterOnCompletion(cycle(true), "hw:n1")!;
+    await call("POST", "/api/creatures/encounter", { childId: "demo-pashley", encounterId: encounter.encounterId, outcome: "caught" });
+  }
+  it("the call companion has the pet action, inside the tool she already had", async () => {
     const { getShowroomCompanionActTools } = await import("./companionShowroomTalk");
-    const tool = getShowroomCompanionActTools()[0] as { input_schema: { properties: { type: { enum: string[] } } } };
-    expect(tool.input_schema.properties.type.enum).not.toContain("pet");
-    expect(COMPANION_CAPABILITIES.has("pet")).toBe(true);
+    const tools = getShowroomCompanionActTools();
+    expect((tools[0] as unknown as { input_schema: { properties: { type: { enum: string[] } } } }).input_schema.properties.type.enum).toContain("pet");
+  });
+  it("her den's rules decide; a refusal reaches the companion and never the screen", async () => {
+    const { runShowroomCompanionAct } = await import("./companionShowroomTalk");
+    const bring = () => runShowroomCompanionAct({ childId: "demo-pashley", rawInput: { type: "pet", payload: { action: "bring", name: "Lumipuff" } } });
+    expect(bring()).toMatchObject({ command: null, result: { ok: false, reason: "no_pets_yet" } });
+    await caught();
+    expect(bring()).toMatchObject({ command: { type: "pet" }, result: { ok: true } });
+    expect(denStateOf(saved.at(-1)!).sidekickId).toBe("lumipuff");
+    expect(runShowroomCompanionAct({ childId: "demo-pashley", rawInput: { type: "emote", payload: { emote: "happy" } } })).toMatchObject({ command: { type: "emote" }, result: { ok: true } });
+    expect(runShowroomCompanionAct({ childId: "demo-pashley", rawInput: { type: "nonsense" } })).toMatchObject({ command: null, result: { ok: false } });
+  });
+  it("she knows each pet's nature, and which pet cannot come yet and why", async () => {
+    await caught();
+    expect(petFacts("demo-pashley", { petTool: true })).toContain(PET_PERSONALITY.lumipuff.nature);
+    expect(petFacts("demo-pashley", { petTool: true })).not.toContain("cannot come out");
+    const plan = structuredClone(saved.at(-1)!); denStateOf(plan).creatures[0].bond = 10; (plan as any).creatures.den.creatures[0].bond = 10; saved.push(plan);
+    expect(petFacts("demo-pashley", { petTool: true })).toMatch(/cannot come out until its bond is 30/);
   });
 });
 

@@ -1,4 +1,6 @@
 import {attachWardrobeHairCollisions} from '../lib/wardrobeHairCollision';
+import { CallPet } from "./petOnTop/CallPet";
+import { newestPetCommand } from "../lib/petCommand";
 import { answerRingingCall } from "../lib/videoCallRing";
 import { applyWardrobeInspection, type WardrobeInspection } from "../lib/wardrobeInspection";
 import {
@@ -1819,6 +1821,7 @@ export function getShowroomVoiceErrorRecovery(args: {
 }
 
 /** Her companion chose to mute herself in this reply. */
+function latestPetCall(commands: readonly CompanionCommand[] | undefined): { at: number; bring: boolean } | null { return newestPetCommand(commands ?? [], 0); }
 function mutedHerself(commands: readonly CompanionCommand[] | undefined): boolean {
   return commands?.some((command) => command.type === "mute") === true;
 }
@@ -3422,6 +3425,7 @@ export function CompanionShowroom({
       },
     };
   }, [videoCallContext]);
+  const [petCall, setPetCall] = useState<{ at: number; bring: boolean } | null>(null);
   const talkChildId = useMemo(
     () =>
       resolveShowroomTalkChildId(
@@ -4971,6 +4975,7 @@ export function CompanionShowroom({
               console.log(` 🎮 [self-look] [requested] companion=${current.id} afterMs=${Math.round(performance.now() - talkStartMs)}`);
             }
             const companionCommands = (data.companionCommands ?? []) as CompanionCommand[];
+            if (latestPetCall(companionCommands)) setPetCall(latestPetCall(companionCommands));
             if (mutedHerself(companionCommands)) return setCallMuteRef.current(true, "companion");
             const activityRequests = (data.activityRequests ??
               []) as ShowroomCompanionActivityRequest[];
@@ -5182,6 +5187,7 @@ export function CompanionShowroom({
             },
           });
         }
+        if (latestPetCall(data.companionCommands)) setPetCall(latestPetCall(data.companionCommands));
         if (talkMode === "video_call" && mutedHerself(data.companionCommands)) return setCallMuteRef.current(true, "companion");
         setShowroomTalkResponse(responseText);
         if (talkMode === "video_call" && data.visualSummary?.trim()) {
@@ -7864,6 +7870,9 @@ export function CompanionShowroom({
 	          }}
 	        />
 	      )}
+	      {talkChildId !== "showroom" && showroomVideoChatOpen && !wardrobeStoreOpen && (showroomVideoCallPhase === "answered" || showroomVideoCallPhase === "live") ? (
+	        <CallPet childId={talkChildId} petCall={petCall} calm={Boolean(callGames.playing || generatedBonusUrl || ActiveCompanionActivity)} />
+	      ) : null}
 	      <CompanionVideoCallOverlay
 	        open={showroomVideoChatOpen && !wardrobeStoreOpen}
 	        companionName={current.name}

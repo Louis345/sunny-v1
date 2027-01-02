@@ -1,0 +1,16 @@
+/* Her pet on the very top layer. The layer never takes a tap; only the pet, its little house and the whistle do. */
+.pet-on-top { inset: 0; overflow: hidden; pointer-events: none; position: fixed; z-index: 20000; }
+.pet-on-top button { border: 0; cursor: pointer; font: inherit; padding: 0; pointer-events: auto; }
+.pet-on-top__spot { height: 0; left: 0; position: absolute; top: 0; width: 0; will-change: transform; }
+.pet-on-top__shadow { background: radial-gradient(closest-side, rgba(10, 20, 30, 0.42), transparent); bottom: -9px; height: 18px; left: -44px; position: absolute; width: 88px; }
+.pet-on-top__art { bottom: calc(-1 * var(--under)); height: 240px; left: -120px; position: absolute; transform-origin: 50% calc(100% - var(--under)); width: 240px; }
+.pet-on-top__canvas { display: block; height: 240px; width: 240px; }
+.pet-on-top__art img { bottom: var(--under); height: 124px; left: 58px; object-fit: contain; position: absolute; user-select: none; width: 124px; }
+.pet-on-top__tap { background: none; border-radius: 50%; bottom: var(--under); height: 120px; left: 62px; position: absolute; width: 116px; }
+.pet-on-top__house { background: #fff; border-radius: 50%; bottom: 112px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); display: grid; font-size: 28px !important; height: 54px; left: 44px; place-items: center; position: absolute; width: 54px; }
+.pet-on-top__sparks i { animation: petSpark 1.3s ease-out both; animation-delay: calc(var(--i) * 70ms); bottom: 90px; color: #ff6b9f; font: 900 26px Lexend, system-ui, sans-serif; left: calc((var(--i) - 2) * 24px - 8px); position: absolute; text-shadow: 0 0 6px #fff; }
+@keyframes petSpark { from { opacity: 0; transform: translateY(10px) scale(0.4); } 25% { opacity: 1; } to { opacity: 0; transform: translateY(-64px) scale(1.1); } }
+.pet-whistle { bottom: 16px; display: flex; flex-direction: column; gap: 10px; left: 16px; position: absolute; }
+.pet-whistle button { background: rgba(255, 255, 255, 0.94); border-radius: 50%; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); height: 64px; position: relative; width: 64px; }
+.pet-whistle img { height: 100%; object-fit: contain; width: 100%; }
+.pet-whistle span { background: #ffd84f; border-radius: 50%; display: grid; font-size: 16px; height: 28px; place-items: center; position: absolute; right: -6px; top: -6px; width: 28px; }

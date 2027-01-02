@@ -104,7 +104,7 @@ describe("the kiosk wires her creatures in", () => {
     expect(app).toContain("if (!creatureSessionLive || creatureSessionStartedRef.current === adventureChildId) {");
     expect(app).toContain("<FarmButton");
     expect(app).toContain("<PetFarmOverlay");
-    expect(app).toContain("<SidekickBuddy");
+    expect(app).toContain("<PetOnTop");
   });
 });
 

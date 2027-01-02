@@ -85,7 +85,7 @@ export function buildCompanionCallContext(
   opts: { rootDir?: string } = {},
 ): string | undefined {
   const parts = [
-    buildCompanionWhoSheIsContext(input, opts),
+    buildCompanionWhoSheIsContext(input, { ...opts, petTool: true }),
     // Her own side-conversation clock, when she set one (owner 2026-11-15). Homework adds it to each turn itself.
     sideTalkLine(sideTalkKey(input.childId, input.companionId)),
     callScreenLines(input),
@@ -104,7 +104,7 @@ export function buildCompanionWhoSheIsContext(
     /** Her chart when the caller already read it this turn (one chart read per homework turn). */
     chart?: ReturnType<typeof getChildChart>;
     shapeMemory?: (memory: CompanionCareMemory | undefined) => CompanionCareMemory | undefined;
-    /** The surface offers the pet tool (the board), so the pet block says how to save a name she gives. */
+    /** The surface offers the pet tool (the board and her calls), so the pet block says how to save a name she gives. */
     petTool?: boolean;
   } = {},
 ): string | undefined {

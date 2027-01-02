@@ -130,10 +130,10 @@ import { BossDropReveal } from "./components/BossDropReveal";
 import { NodeTreasureChest, chestFromServer, type ServerNodeChest } from "./components/NodeTreasureChest";
 import { ChestThenCreature } from "./components/LiveCreatureEncounter";
 import { FarmButton, PetFarmOverlay } from "./components/PetFarmOverlay";
-import { SidekickBuddy } from "./components/SidekickBuddy";
-import { newestPetCommandAt } from "./lib/petCommand";
+import { PetOnTop } from "./components/PetOnTop";
+import { petMayShow } from "./components/petOnTop/petPlaces";
+import { newestPetCommand } from "./lib/petCommand";
 import { fetchCreatures, sendDenAction, startCreatureSession, type CreatureSnapshot } from "./utils/creatureApi";
-import { CREATURE_CATALOG } from "../../src/shared/capturedMonsterCatalog";
 import type { PendingCreatureEncounter } from "../../src/shared/companionCareTypes";
 import { pronunciationBoardCompletion } from "./utils/pronunciationBoardCompletion";
 import type { PostActivityAction } from "../../src/engine/choiceEvents";
@@ -642,11 +642,11 @@ function App() {
   // Beating the Boss drops loot: the saved server roll, shown once per completion reply.
   const [bossDrop, setBossDrop] = useState<{ tier: "common" | "rare" | "epic" | "legendary"; coins: number } | null>(null);
   const [nodeChest, setNodeChest] = useState<ServerNodeChest | null>(null);
-  // Her creatures (owner, 2026-11-08): an encounter the Planner placed, her den, and the sidekick by Elli.
+  // Her creatures (owner, 2026-11-08): an encounter the Planner placed, her den, and the pet out with her.
   const [creatureEncounter, setCreatureEncounter] = useState<PendingCreatureEncounter | null>(null);
   const [creatureSnapshot, setCreatureSnapshot] = useState<CreatureSnapshot | null>(null);
   const [petFarmOpen, setPetFarmOpen] = useState(false);
-  const [sidekickCheer, setSidekickCheer] = useState(0);
+  const [petCheer, setPetCheer] = useState(0);
   const [postActivityEngagement, setPostActivityEngagement] = useState<{
     node: NodeConfig;
     outcome: PostActivityOutcome;
@@ -814,10 +814,10 @@ function App() {
       .catch((error: unknown) => console.error(" 🎮 [creatures] [session-start] [failed]", error))
       .finally(refreshCreatures);
   }, [adventureChildId, creatureBoardReady, creatureSessionLive, refreshCreatures]);
-  // The sidekick cheers each time her correct streak grows.
+  // Her pet cheers each time her correct streak grows.
   const lastCorrectStreakRef = useRef(0);
   useEffect(() => {
-    if (state.correctStreak > lastCorrectStreakRef.current) setSidekickCheer((count) => count + 1);
+    if (state.correctStreak > lastCorrectStreakRef.current) setPetCheer((count) => count + 1);
     lastCorrectStreakRef.current = state.correctStreak;
   }, [state.correctStreak]);
   const homeworkVoiceStart = useMemo(
@@ -2044,12 +2044,17 @@ function App() {
 
   // Her pet by voice (2026-11-22): the server already saved the den change; re-read her creatures so it shows or leaves.
   const handledPetCommandRef = useRef(0);
+  const [petWhistledAt, setPetWhistledAt] = useState(0);
+  const petAct = (action: Parameters<typeof sendDenAction>[1]) => {
+    if (adventureChildId) void sendDenAction(adventureChildId, action).then(refreshCreatures).catch((error: unknown) => console.error(" 🎮 [pet-on-top] [act-failed]", error));
+  };
   useEffect(() => {
-    const newest = newestPetCommandAt(mergedCompanionCommands, handledPetCommandRef.current);
+    const newest = newestPetCommand(mergedCompanionCommands, handledPetCommandRef.current);
     if (newest === null) return;
-    handledPetCommandRef.current = newest;
+    handledPetCommandRef.current = newest.at;
+    if (newest.bring) setPetWhistledAt(newest.at);
     refreshCreatures();
-    console.log(` 🎮 [pet] [kiosk] [refreshed] at=${newest}`);
+    console.log(` 🎮 [pet] [kiosk] [refreshed] at=${newest.at} bring=${newest.bring}`);
   }, [mergedCompanionCommands, refreshCreatures]);
 
   useEffect(() => {
@@ -2524,10 +2529,6 @@ function App() {
   const companionSummonedNow = boardMapCompanionCompact
     ? state.companionPresence === "summoned"
     : plannerBoardLaunch == null || state.companionPresence === "summoned";
-  const sidekickEntry = creatureSnapshot?.den.sidekickId
-    ? creatureSnapshot.den.creatures.find((creature) => creature.creatureId === creatureSnapshot.den.sidekickId)
-    : undefined;
-  const sidekickSpecies = sidekickEntry ? CREATURE_CATALOG.find((species) => species.id === sidekickEntry.creatureId) : undefined;
   const companionPortraitMode =
     preparationScreenActive ||
     boardMapCompanionCompact ||
@@ -2693,18 +2694,16 @@ function App() {
       {petFarmOpen && adventureChildId && !homeworkSessionFinished ? (
         <PetFarmOverlay childId={adventureChildId} onClose={() => { setPetFarmOpen(false); refreshCreatures(); }} />
       ) : null}
-      {sidekickEntry && sidekickSpecies && !homeworkSessionFinished && !petFarmOpen && !subjectHallway.shown ? (
-        <SidekickBuddy
-          creature={sidekickSpecies}
-          nickname={sidekickEntry.nickname}
-          cheerKey={sidekickCheer}
+      {creatureSnapshot && petMayShow({ tutorStage: tutorScreen?.stage, hallway: subjectHallway.shown, farm: petFarmOpen, finished: homeworkSessionFinished }) ? (
+        <PetOnTop
+          pets={creatureSnapshot.farm?.pets ?? []}
+          out={creatureSnapshot.den.sidekickId}
+          whistledAt={petWhistledAt}
+          calm={plannerBoardLaunch != null || preparationScreenActive}
+          cheerKey={petCheer}
           companionSize={companionPortraitMode && effectiveCompanion ? (companionSummonedNow ? 188 : 68) : 0}
-          onDismiss={() => {
-            if (!adventureChildId) return;
-            void sendDenAction(adventureChildId, { action: "dismiss" })
-              .then(refreshCreatures)
-              .catch((error: unknown) => console.error(" 🎮 [creatures] [sidekick] [dismiss-failed]", error));
-          }}
+          onCall={(creatureId) => petAct({ action: "recall", creatureId })}
+          onHome={() => petAct({ action: "dismiss" })}
         />
       ) : null}
       {isRewardDiagEnabled() ? (

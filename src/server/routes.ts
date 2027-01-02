@@ -312,7 +312,7 @@ import {
   type CompanionCallSource,
   type CompanionRelationshipState,
   createShowroomCompanionActivityRequest,
-  createShowroomCompanionActCommand,
+  runShowroomCompanionAct,
   createShowroomTalkCompletedEvent,
   createShowroomTalkPhaseCommand,
   SELF_LOOK_SNAPSHOT_REASON,
@@ -2440,14 +2440,11 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
             block.type === "tool_use" && block.name === "openCompanionActivity",
         )
         .slice(0, 2);
-      const commandByToolUseId = new Map<string, ReturnType<typeof createShowroomCompanionActCommand>>();
+      const actByToolUseId = new Map<string, ReturnType<typeof runShowroomCompanionAct>>();
       for (const block of companionActToolUseBlocks) {
-        const command = createShowroomCompanionActCommand({
-          childId: talk.childId,
-          rawInput: block.input,
-        });
-        commandByToolUseId.set(block.id, command);
-        if (!command) {
+        const act = runShowroomCompanionAct({ childId: talk.childId, rawInput: block.input });
+        actByToolUseId.set(block.id, act);
+        if (act.result.error) {
           console.warn(
             ` 🎮 [showroom-talk] companion_tool_rejected tool=companionAct companion=${talk.companionId}`,
           );
@@ -2491,7 +2488,7 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
           });
         }
       }
-      const companionCommands = [...commandByToolUseId.values()].filter(
+      const companionCommands = [...actByToolUseId.values()].map((act) => act.command).filter(
         (command): command is NonNullable<typeof command> => Boolean(command),
       );
       const activityRequests = [...activityByToolUseId.values()].filter(
@@ -2523,12 +2520,13 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
         claimCallFollowup(followupGuard);
         const companionToolResults: Anthropic.ToolResultBlockParam[] =
           companionActToolUseBlocks.map((block) => {
-            const command = commandByToolUseId.get(block.id);
+            const act = actByToolUseId.get(block.id), command = act?.command;
             return {
               type: "tool_result",
               tool_use_id: block.id,
               is_error: !command,
               content: JSON.stringify({
+                ...act?.result,
                 type: "showroom_companion_act_result",
                 accepted: Boolean(command),
                 commandType: command?.type ?? null,
@@ -3055,13 +3053,9 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
               block.type === "tool_use" && block.name === "openCompanionActivity",
           )
           .slice(0, 2);
-        const companionCommands = companionActToolUseBlocks
-          .map((block) =>
-            createShowroomCompanionActCommand({
-              childId: talk.childId,
-              rawInput: block.input,
-            }),
-          )
+        const actByToolUseId = new Map(companionActToolUseBlocks.map((block) => [block.id, runShowroomCompanionAct({ childId: talk.childId, rawInput: block.input })]));
+        const companionCommands = [...actByToolUseId.values()]
+          .map((act) => act.command)
           .filter((command): command is NonNullable<typeof command> => Boolean(command));
         const activityRequests = activityToolUseBlocks
           .map((block) =>
@@ -3101,8 +3095,9 @@ export function setupRoutes(app: Express, runtime: SunnyRouteRuntime = {}): void
               type: "tool_result" as const,
               tool_use_id: block.id,
               content: JSON.stringify({
+                ...actByToolUseId.get(block.id)?.result,
                 type: "showroom_companion_tool_result",
-                accepted: true,
+                accepted: actByToolUseId.get(block.id)?.result.ok !== false,
                 instruction:
                   "Answer with the exact short words the companion should say aloud. Do not include stage directions.",
               }),
