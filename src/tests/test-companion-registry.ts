@@ -3,7 +3,7 @@ import { CompanionRegistry } from "../prompts/companions/registry";
 
 describe("CompanionRegistry", () => {
   it("discovers all prompt companions (elli, matilda, hikari, showroom chars)", () => {
-    expect(CompanionRegistry.getAll().length).toBe(9);
+    expect(CompanionRegistry.getAll().length).toBe(11);
   });
 
   it("getById returns elli", () => {

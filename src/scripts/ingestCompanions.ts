@@ -19,6 +19,7 @@ type PromptCompanionConfig = {
   unlockCost?: unknown;
   vrmPath?: unknown;
   displayScale?: unknown;
+  bigHead?: unknown;
   showInShowroom?: unknown;
   defaultFor?: unknown;
   /** When true, excluded from CompanionRegistry; still listed in intro showroom manifest. */
@@ -252,6 +253,7 @@ export function buildManifestCompanionConfig(
     companionId,
     vrmUrl: showroomVrmUrl,
     ...(displayScale === undefined ? {} : { displayScale }),
+    ...(config.bigHead === true ? { bigHead: true } : {}),
   });
 }
 

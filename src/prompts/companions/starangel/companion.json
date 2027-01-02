@@ -1,0 +1,14 @@
+{
+  "name": "Stella",
+  "voiceId": "Bclx40f35AiWgls611kM",
+  "voiceModelId": "eleven_multilingual_v2",
+  "ttsName": "STEL-uh",
+  "unlockCost": 750,
+  "vrmPath": "/companions/starangel.vrm",
+  "privateModel": true,
+  "bigHead": true,
+  "languageVoices": {
+    "ja": "dhGvgIx0X6G3xzSWqOye"
+  },
+  "faceOff": true
+}

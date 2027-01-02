@@ -297,6 +297,9 @@ export class CompanionMotor {
       // Minimal / degenerate meshes can throw inside SkinnedMesh bbox.
     }
 
+    // Bones stop at the neck end of a big head, so measuring them would call most of it a stray part.
+    if (this.expressionCompanionHint?.bigHead && !meshBox.isEmpty()) return meshBox;
+
     const humanoidBox = this.resolveHumanoidBounds(vrm);
     if (humanoidBox.isEmpty()) return meshBox;
     if (meshBox.isEmpty()) return humanoidBox;

@@ -46,6 +46,8 @@ export type CompanionVideoCallOverlayProps = {
   activityTrayGame?: boolean;
   layout?: CompanionVideoCallLayout;
   companionView?: CompanionVideoCompanionView;
+  /** Portrait zooms on the face: a big head already fills most of the picture, so it needs less. */
+  bigHead?: boolean;
   handsFree?: boolean;
   traceLink?: string | null;
   traceCopyStatus?: string | null;
@@ -120,6 +122,7 @@ export function CompanionVideoCallOverlay({
   activityTrayGame = false,
   layout,
   companionView,
+  bigHead = false,
   handsFree = false,
   traceLink,
   traceCopyStatus,
@@ -531,7 +534,7 @@ export function CompanionVideoCallOverlay({
               style={{
                 width: "100%",
                 height: "100%",
-                transform: isPortraitCompanionView ? "scale(1.7) translateY(18%)" : "none",
+                transform: !isPortraitCompanionView ? "none" : bigHead ? "scale(1.45) translateY(-13%)" : "scale(1.7) translateY(18%)",
                 transformOrigin: "50% 20%",
               }}
             >

@@ -723,6 +723,7 @@ export function getShowroomVideoChatLatencyBudget(): ShowroomVideoChatLatencyBud
 export function resolveShowroomContainedSlotFraming(args: {
   contained: boolean;
   displayScale: number;
+  bigHead?: boolean;
 }): ShowroomContainedSlotFraming {
   const displayScale =
     typeof args.displayScale === "number" && Number.isFinite(args.displayScale)
@@ -746,7 +747,7 @@ export function resolveShowroomContainedSlotFraming(args: {
   }
   return {
     cameraAngle: "mid-shot",
-    cssScale: 1.38,
+    cssScale: args.bigHead ? 1 : 1.38,
     motorDisplayScale: 1,
     transformOrigin: "50% 58%",
   };
@@ -2291,8 +2292,8 @@ function CompanionSlot({
       ? Math.min(Math.max(requestedDisplayScale, SHOWROOM_MIN_DISPLAY_SCALE), 4)
       : 1;
   const containedFraming = useMemo(
-    () => resolveShowroomContainedSlotFraming({ contained, displayScale }),
-    [contained, displayScale],
+    () => resolveShowroomContainedSlotFraming({ contained, displayScale, bigHead: companionConfig.bigHead }),
+    [companionConfig.bigHead, contained, displayScale],
   );
   const previewCameraAngle = cameraAngleOverride ?? containedFraming.cameraAngle;
   const motorDisplayScale = contained
@@ -7876,6 +7877,7 @@ export function CompanionShowroom({
 	        primaryBackground={activeTheme.primaryBackground}
 	        layout={videoCallLayout}
 	        companionView={videoCallCompanionView}
+	        bigHead={callLook.entry.companionConfig?.bigHead}
 	        handsFree={videoCallStt.supported && videoCallStt.status !== "error"}
 	        traceLink={showroomVideoTraceLink}
 	        traceCopyStatus={showroomVideoTraceCopyStatus}
