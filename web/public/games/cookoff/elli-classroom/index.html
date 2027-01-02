@@ -97,6 +97,8 @@ body.sheet #bubble,body.sheet #bubble.on{left:50%!important;top:19vh!important;w
 body.sheet #bubble::after{display:none}body.sheet #bubble b{color:inherit}
 body.sheet #letters,body.sheet #pad{background:none;box-shadow:none;bottom:7vh;transition:opacity .2s}
 body.sheet .listening{opacity:.3;pointer-events:none}
+/* A new letter stays in view beside its tiles, never behind them (seen on a walk, 2027-01-02). */
+body.meeting #sheet .word{left:3vw;right:auto;top:24vh;width:25vw;padding:2.4vh 0;border-radius:28px;background:#ffd45e;color:#241332;letter-spacing:0;font-family:"Hiragino Maru Gothic ProN","Zen Maru Gothic","Hiragino Sans",sans-serif;font-size:min(72px,5.6vw)}
 body.sheet #letters .top{display:grid;grid-template-columns:auto auto auto;gap:14px;margin-bottom:22px;position:relative}
 body.sheet #letters .ear{grid-column:1/-1;justify-self:center;width:84px;height:84px;border-radius:50%;margin-bottom:14px;border:3px solid #ffffffb3}
 body.sheet #letters button,body.sheet #pad button{background:#ffffff24;color:#fff;box-shadow:none}
@@ -149,7 +151,7 @@ const $ = id => document.getElementById(id);
 // The lesson arrives inside the page. No lesson (or one that cannot be read) = nothing plays: there is no built-in one.
 const LESSON = (() => { try { return JSON.parse(document.getElementById('classroom-lesson')?.textContent || 'null'); } catch (e) { console.error(' 🎮 [elli-classroom] [lesson] [unreadable]', e?.message); return null; } })();
 const DOOR = LESSON?.door === true;               // opened from the tutor door: voice, answers and the finish go to the door's frame
-const SAY_WAIT_MS = 30000, BEAT_MS = 4000;
+const SAY_WAIT_MS = 30000, HEAR_WAIT_MS = 20000, BEAT_MS = 4000;
 const door = { over: false, sayN: 0, saying: new Map(), right: 0, total: 0, beat: 0, skip: new Set(), checked: null };
 function toDoor(msg) { try { window.parent.postMessage(msg, '*'); } catch (e) { console.error(' 🎮 [elli-classroom] [door] [post-failed]', msg.type, e?.message); } }
 /** What step the lesson is on and the line on her screen (never an answer), so the door knows the page is alive. */
@@ -158,18 +160,18 @@ function doorBeat() { if (!DOOR || door.over) return; const b = $('bubble');
 /** The one message that ends the lesson for the door: complete, or broken. Never both, never twice. */
 function doorEnd(msg) { if (!DOOR || door.over) return; door.over = true; clearInterval(door.beat); log('[door] [' + msg.type + ']', msg.reason || (msg.right + '/' + msg.total)); toDoor(msg); }
 /** Her companion's own voice plays in the door's frame. A line that fails or takes too long goes on with its caption. */
-function doorSay(text) {
+function doorSay(text, limit = SAY_WAIT_MS) {
   const id = 'c' + (++door.sayN);
   return new Promise(res => {
-    const guard = setTimeout(() => { door.saying.delete(id); console.warn(' 🎮 [elli-classroom] [voice] [timeout] caption only'); res(); }, SAY_WAIT_MS);
-    door.saying.set(id, failed => { clearTimeout(guard); door.saying.delete(id); if (failed) console.warn(' 🎮 [elli-classroom] [voice] [failed] caption only'); res(); });
+    const guard = setTimeout(() => { door.saying.delete(id); console.warn(' 🎮 [elli-classroom] [voice] [timeout] caption only'); res(false); }, limit);
+    door.saying.set(id, failed => { clearTimeout(guard); door.saying.delete(id); if (failed) console.warn(' 🎮 [elli-classroom] [voice] [failed] caption only'); res(!failed); });
     toDoor({ type: 'bonus_say', id, text });
   });
 }
 if (DOOR) {
   // Contract 90: her answer is saved, and these questions are not asked any more. Their dots go, so nothing looks unfinished.
   addEventListener('message', e => { if (e.source !== window.parent || e.data?.type !== 'bonus_checked') return;
-    for (const id of e.data.skip || []) if (!door.skip.has(id)) { door.skip.add(id); document.querySelector('#sheet .dots')?.lastElementChild?.remove(); } door.checked?.(); });
+    for (const id of e.data.skip || []) if (!door.skip.has(id)) { door.skip.add(id); document.querySelector('#sheet .dots')?.lastElementChild?.remove(); } door.checked?.(e.data.id); });
   addEventListener('message', e => { if (e.source === window.parent && e.data?.type === 'bonus_said') door.saying.get(e.data.id)?.(e.data.failed === true); });
   addEventListener('error', e => doorEnd({ type: 'bonus_broken', reason: 'script_error: ' + String(e.message || '').slice(0, 120) }));
   door.beat = setInterval(doorBeat, BEAT_MS);
@@ -807,17 +809,22 @@ const tools = {
   /** Contract 82: one new question on her own. The page is never given the answer; Sunny marks what she sends. */
   async check(q) {
     if (door.skip.has(q.id)) return; state.checking = q.id;
-    try { const given = q.kind === 'tiles' ? await tools.askTiles(q, null) : q.kind === 'word' ? await tools.askWord(q.word, q.sentence, null) : q.kind === 'number' ? await tools.askNumber(q.ask, null) : q.kind === 'read' ? await tools.ask('🔊', q.choices, null, `Find the word ${q.word}.`) : await tools.ask(q.ask, q.choices, null); await sendCheck(q.id, String(given.choice), q.wait === true); dot('done'); }
+    try { await ifHeard(async () => { const given = q.kind === 'tiles' ? await tools.askTiles(q, null) : q.kind === 'word' ? await tools.askWord(q.word, q.sentence, null) : q.kind === 'number' ? await tools.askNumber(q.ask, null) : q.kind === 'read' ? await tools.ask('🔊', q.choices, null, `Find the word ${q.word}.`) : await tools.ask(q.ask, q.choices, null); await sendCheck(q.id, String(given.choice), q.wait === true); dot('done'); }); }
     finally { state.checking = null; }
   },
   /** Contract 85: a word she once missed. Her first try is the one Sunny marks; after a miss she sees it, it goes, and she writes it once more. */
   async practice(q) {
     state.checking = q.id;
-    try {
+    try { await ifHeard(async () => {
       const again = () => q.kind === 'tiles' ? tools.askTiles(q) : tools.askWord(q.word, q.sentence);
       const first = await again(); await sendCheck(q.id, String(first.choice)); dot(first.correct ? 'done' : 'missed');
       if (!first.correct) { const seen = document.querySelector('#sheet .word'); seen.textContent = q.word; await speak(q.say || q.word); await wait(1.6); seen.textContent = ''; await again(); }
-    } finally { state.checking = null; }
+    }); } finally { state.checking = null; }
+  },
+  /** A letter or word that is new to her: she sees it and hears it, then builds it while it is still there. Nothing is saved: it is asked later in the visit. */
+  async meet(q) {
+    const seen = document.querySelector('#sheet .word'); seen.textContent = q.word; document.body.classList.add('meeting');
+    try { await ifHeard(async () => { await wait(.6); for (let turn = 0; turn < 3; turn++) if ((await tools.askTiles(q)).correct) break; }); } finally { seen.textContent = ''; document.body.classList.remove('meeting'); }
   },
   /** The word is said, used and said again, never written; she types it on letter keys or the keyboard. */
   async askWord(word, sentence, answer = word) {
@@ -830,7 +837,7 @@ const tools = {
     // e.code still names the key when a Japanese input method is on.
     const down = e => { if (e.metaKey || e.ctrlKey) return; const key = /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : { Backspace: 'back', Enter: 'ok', NumpadEnter: 'ok' }[e.code]; if (key) { e.preventDefault(); press(key); } };
     // On the sheet the box stays in view, dim until the word has been said.
-    const heard = askAloud('🔊', line, 'a word she hears'); if (onSheet()) { bubble.classList.remove('on'); box.classList.add('on', 'listening'); }
+    const heard = askAloud('🔊', line, 'a word she hears', true); if (onSheet()) { bubble.classList.remove('on'); box.classList.add('on', 'listening'); }
     await heard; await wait(beat()); box.classList.remove('listening'); box.classList.add('on'); box.addEventListener('click', click); addEventListener('keydown', down); state.waiting = true; const stopWait = waitTime();
     if (AUTO) { const wrongFirst = AUTO === 'wrong' && !state.autoWrongUsed; state.autoWrongUsed = true; setTimeout(() => { for (const ch of wrongFirst ? 'zz' : word) press(ch); press('ok'); }, 1600); }
     const given = await result; stopWait(); state.waiting = false; box.removeEventListener('click', click); removeEventListener('keydown', down);
@@ -850,7 +857,7 @@ const tools = {
     keys.innerHTML = ''; q.tiles.forEach((letter, i) => { const b = document.createElement('button'); b.textContent = letter; b.dataset.tile = letter; b.onclick = () => { if (built.length < size && !built.includes(i)) { built.push(i); draw(); } }; keys.append(b); });
     box.querySelector('[data-key=ear]').onclick = () => { speak(line); }; box.querySelector('[data-key=back]').onclick = () => { built.pop(); draw(); }; box.querySelector('[data-key=ok]').onclick = () => { if (built.length === size) done(word()); };
     box.classList.remove('right', 'wrong'); box.classList.add('on', 'listening'); draw(); B.live++;
-    const heard = askAloud('🔊', line, 'a Japanese word she hears'); bubble.classList.remove('on'); await heard; await wait(beat()); box.classList.remove('listening'); state.waiting = true; const stopWait = waitTime();
+    const heard = askAloud('🔊', line, 'a Japanese word she hears', true); bubble.classList.remove('on'); await heard; await wait(beat()); box.classList.remove('listening'); state.waiting = true; const stopWait = waitTime();
     if (AUTO) setTimeout(() => { for (const letter of q.word) [...keys.children].find(b => !b.disabled && b.dataset.tile === letter)?.click(); box.querySelector('[data-key=ok]').click(); }, 1600);
     const given = await result; stopWait(); state.waiting = false; [...box.querySelectorAll('button')].forEach(b => { b.disabled = true; });
     const correct = answer == null ? null : given === answer; record('tiles', 'a Japanese word she hears', q.tiles, answer, given, correct, t0);
@@ -920,7 +927,7 @@ const tools = {
   },
   /** Elli asks a question with big picture answers (houses). Resolves with { choice, correct }. */
   async ask(text, choices, answer, line = text) {
-    const heard = askAloud(text, line, line === text ? text : 'a word she hears'); bubble.onclick = line === text ? null : () => { speak(line); }; B.houses.forEach(h => tween(h, 'hint', 1, .4)); B.live++;
+    const heard = askAloud(text, line, line === text ? text : 'a word she hears', line !== text); bubble.onclick = line === text ? null : () => { speak(line); }; B.houses.forEach(h => tween(h, 'hint', 1, .4)); B.live++;
     askEl.innerHTML = ''; let done;
     const result = new Promise(res => { done = res; });
     const t0 = performance.now();
@@ -976,7 +983,7 @@ const onSheet = () => document.body.classList.contains('sheet');
 function dot(how) { const now = document.querySelector('#sheet .now'); if (!now) return; now.className = how; if (now.nextElementSibling) now.nextElementSibling.className = 'now'; }
 /** Sends one check answer, trying again if the kiosk is busy. An answer that never lands is said plainly in the log. */
 async function sendCheck(questionId, wrote, wait = false) {
-  if (DOOR) { const saved = wait && new Promise(res => { const late = setTimeout(() => { console.warn(' 🎮 [elli-classroom] [check] [no-answer] goes on'); res(); }, 12000); door.checked = () => { clearTimeout(late); res(); }; });
+  if (DOOR) { const saved = wait && new Promise(res => { const late = setTimeout(() => { console.warn(' 🎮 [elli-classroom] [check] [no-answer] goes on'); res(); }, 30000); door.checked = id => { if (id !== questionId) return; clearTimeout(late); door.checked = null; res(); }; });
     toDoor({ type: 'bonus_check', id: questionId, wrote }); if (saved) await saved; return; }   // the door's frame saves it, and tries again
   for (let attempt = 1; attempt <= 4; attempt++) {
     try { const r = await fetch('/api/fix-it/' + encodeURIComponent(window.SunnyLibrary.childId) + '/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lessonId: LESSON.lessonId, questionId, wrote }) });
@@ -1003,11 +1010,22 @@ const MOODS = { warm: { happy: .35 }, happy: { happy: .85 }, excited: { happy: 1
 const MOOD_KEYS = ['happy', 'surprised', 'relaxed', 'sad'];
 function setMood(name) { elli.mood = { name: MOODS[name] ? name : 'warm', at: T }; }
 /** Elli asks: she looks at the kid, a curious face, and the answers appear only after she has finished asking. */
-function askAloud(text, line = text, target = text) {
+function askAloud(text, line = text, target = text, byEar = false) {
   try { evidence()?.targetPresented?.({ target }); } catch (e) { console.warn(' 🎮 [elli-classroom] [evidence] [present-failed]', e?.message); }
   setMood('curious'); bubble.innerHTML = text; bubble.classList.add('on'); tween(elli.st, 'talk', 1, .15);
+  if (byEar) return hearIt(line).finally(() => tween(elli.st, 'talk', 0, .2));
   return Promise.race([speak(line), wait(1.2 + line.split(/\s+/).length * .25)]).then(() => tween(elli.st, 'talk', 0, .2));
 }
+/** A question asked by ear opens only when it was really played: once more if not. Still nothing: this question is left out, nothing is saved,
+ *  and it comes back another time. Two in a row means the sound is off, so the lesson stops there and keeps her place. */
+class Unheard extends Error {}
+async function hearIt(line) {
+  for (let turn = 0; turn < 2; turn++) if (await (DOOR && !REPLAY ? doorSay(line, HEAR_WAIT_MS) : speak(line)) !== false) { state.unheard = 0; return; }
+  state.unheard = (state.unheard || 0) + 1; console.error(' 🎮 [elli-classroom] [question] [not-heard] nothing saved'); if (state.unheard > 1) doorEnd({ type: 'bonus_broken', reason: 'no_sound' });
+  throw new Unheard(line);
+}
+/** Runs one question; one she could not hear closes its box and goes on. */
+async function ifHeard(ask) { try { await ask(); } catch (e) { if (!(e instanceof Unheard)) throw e; for (const id of ['letters', 'tiles']) $(id).classList.remove('on', 'listening'); bubble.classList.remove('on'); B.live = Math.max(0, B.live - 1); if (door.over) await new Promise(() => {}); } }
 /** Wait time: if she is still thinking after 10 s, Elli leans in with a warm face, no words (and again at 25 s). */
 function waitTime() {
   const timers = [10, 25].map(sec => setTimeout(() => { if (!state.waiting) return; log('[wait] [lean-in] after=' + sec + 's'); setMood('gentle');

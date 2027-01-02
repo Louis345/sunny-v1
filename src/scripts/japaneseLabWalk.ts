@@ -38,6 +38,11 @@ export async function walkJapaneseLab(lab: Lab): Promise<void> {
   await enter(); await page.waitForTimeout(2500); await shot("1-hallway");
   await door().click(); await page.getByTestId("prize-pick").waitFor(); await page.waitForTimeout(900); await shot("2-pick-a-prize");
   await page.locator('[data-prize="game:ninja-neko"]').click();
+  // The sound is broken: nothing may be saved as her answer, and she must get out by herself.
+  const checks = () => lab.posts.filter((post) => post.url.endsWith("/check")).length;
+  await page.route("**/say", (route) => route.fulfill({ status: 502, body: "{}" })); await lesson(); await page.locator('iframe[title="Bonus"]').waitFor({ state: "detached", timeout: 30_000 }).catch(() => {});
+  must(!(await page.$('iframe[title="Bonus"]')) && checks() === 0, `no sound: the lesson stopped and nothing was saved (${checks()} answers)`); await shot("0-no-sound");
+  await page.unroute("**/say"); await enter(); await door().click();
   let frame = await lesson(); await page.waitForTimeout(1500);
   const letters = (word: string) => [...word].length === 1 && /[\u3040-\u309f]/.test(word);
   const first = await answer(frame, letters, { 1: "3-level-check-letter", 12: "4-level-check-word" });
@@ -47,12 +52,15 @@ export async function walkJapaneseLab(lab: Lab): Promise<void> {
 
   // Her big door: open now. The mystery, solved with one miss.
   await enter(); await page.waitForTimeout(1500);
-  const big = page.getByRole("button", { name: /japanese door/i });
-  if (await big.count()) await big.click(); else { const box = page.viewportSize()!; await page.mouse.click((await door().boundingBox())!.x + (await door().boundingBox())!.width / 2, box.height * 0.6); }
-  const mystery = await (await page.waitForSelector('iframe[title="Japanese mystery"]'))!.contentFrame() as Frame;
+  const openBig = async () => { const box = (await door().boundingBox())!; await page.mouse.click(box.x + box.width / 2, page.viewportSize()!.height * 0.6); };
+  await openBig();
+  let mystery = await (await page.waitForSelector('iframe[title="Japanese mystery"]'))!.contentFrame() as Frame;
   const tap = (text: string) => mystery.locator("#ch button", { hasText: new RegExp(`^${text}$`) }).first().click(), done = () => mystery.locator("#ok").click();
   await mystery.getByText("さがす").click(); await page.waitForTimeout(400);
   await mystery.locator('[data-v="dog"]').click(); await mystery.locator('.room[data-n="12"]').click(); await shot("6-mystery"); await done(); await page.waitForTimeout(1800);
+  // She leaves and comes back: the dog is still found.
+  await page.getByRole("button", { name: "Back to my doors" }).click(); await door().waitFor(); await page.waitForTimeout(1500); await openBig(); mystery = await (await page.waitForSelector('iframe[title="Japanese mystery"]'))!.contentFrame() as Frame; await page.waitForTimeout(900);
+  must((await mystery.locator("#clue").textContent())!.includes("うさぎ"), "leaving the mystery kept her place");
   await tap("2"); await tap("4"); await done(); await page.waitForTimeout(1800);
   for (const i of [2, 1, 6, 4]) await mystery.locator(`[data-v="t${i}"]`).click(); await done(); await page.waitForTimeout(1800);
   await tap("1"); await tap("2"); await done(); await page.waitForTimeout(1800);
@@ -62,13 +70,16 @@ export async function walkJapaneseLab(lab: Lab): Promise<void> {
 
   // The next day: what she had right comes back too, and the game's words stay out.
   lab.later(1); await enter(); await door().click(); frame = await lesson(); await page.waitForTimeout(1200);
-  const next = await answer(frame, () => true, { 1: "8-practice" });
+  // A new letter is shown beside its tiles, where she can see it.
+  await frame.waitForSelector("#tiles.on:not(.listening)"); const card = (await frame.locator("#sheet .word").boundingBox())!, tray = (await frame.locator("#tiles .slots").boundingBox())!;
+  must(Boolean((await frame.locator("#sheet .word").textContent())?.trim()) && card.x + card.width <= tray.x, "the new letter is in view beside its tiles"); await shot("8-new-letter");
+  const next = await answer(frame, () => true, { 3: "8-practice" });
   must(next.some((word) => first.includes(word)), `words she had right came back the next day (${next.join(" ")})`); must(!next.some((word) => word.length > 1), "the mystery's words stayed out of practice");
   // Three days after the mystery.
   lab.later(2); await enter(); await door().click(); frame = await lesson(); await page.waitForTimeout(1200);
   const late = await answer(frame, (word) => (GAME_WORDS as readonly string[]).includes(word));
   must(new Set(late).size === 12, `all twelve words were asked three days later (${late.length})`);
-  const recall = lab.results().recall; must(recall?.gameWords?.after?.right === 6 && recall?.partnerWords?.after?.right === 0, `game words ${recall?.gameWords?.after?.right} of 6, other words ${recall?.partnerWords?.after?.right} of 6`);
+  const recall = lab.results().recall; must(recall?.enough === false && recall?.partnerWords?.after?.right === 0, `compared only words asked both times: game ${recall?.gameWords?.after?.right} of ${recall?.gameWords?.after?.asked}, enough=${recall?.enough}`);
   await page.goto(`${lab.url}lab`); await shot("9-did-it-teach");
   // Both prizes open and draw.
   for (const game of ["ninja-neko", "kingyo-sukui"]) { await page.goto(`${lab.url}games/${game}.html`); await page.locator("#play").waitFor({ timeout: 20_000 }).catch(() => {}); must(await page.locator("#play").isVisible(), `${game} opens`); await shot(`prize-${game}`); }

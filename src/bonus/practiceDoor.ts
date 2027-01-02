@@ -67,12 +67,14 @@ export function nextVisit(given: Facts & { tries: readonly Tried[]; open?: OpenV
     const answered = new Set(facts.events.filter((row) => row.setId === open.id).map((row) => row.itemId)), words = open.words.filter((word) => !answered.has(word));
     if (words.length && (open.kind === "challenge" || (!meter.earned && (meter.ready || !stop)))) return { id: open.id, kind: open.kind, words };
   }
+  // A level check she has begun is finished first, also when its right answers already lit today's star.
+  const opening = openingVisit(facts);
+  if (opening && opening.kind === "check" && opening.left.length < opening.items.length) return opening;
   if (meter.earned || meter.wrapped) return undefined;
   if (meter.ready) {
     const words = challengeWords(facts.tries, today, subject);
     if (words.length) return { id: `${subject}-challenge-${challenges(facts).length + 1}`, kind: "challenge", words };
   }
-  const opening = openingVisit(facts);
   if (opening) return opening;
   if (stop) return { id: `${subject}-${stop.set.replace(/_/g, "-")}-${treatments(facts.chart, subject).findIndex((row) => row.lessonId === stop.lesson.lessonId) + 1}`, kind: "lesson", lessonId: stop.lesson.lessonId, set: stop.set };
   const recall = japanese ? recallDue(facts.events, today) : undefined;

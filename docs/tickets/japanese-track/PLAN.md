@@ -19,7 +19,7 @@ Japanese is one more subject on the shared tutor door, spacing engine, stars and
 | 13 | Way out | The shared way back on every screen |
 
 ## One item and its answer
-An item is one letter or one word. She hears it and builds it from letter tiles, one tile for a letter. More tiles than she needs, chosen to look alike, so tapping at random almost never works. Code marks it. Nothing is asked by voice: a child's speech cannot be marked reliably.
+An item is one letter or one word. She hears it and builds it from letter tiles, one tile for a letter. More tiles than she needs, chosen to look alike, so tapping at random rarely builds a word; a single letter is still right 1 time in 6, so one right answer never proves it. Code marks it. Nothing is asked by voice: a child's speech cannot be marked reliably.
 
 ## Does the game teach, or is it only fun?
 Six words are in the mystery. Six partners of the same length are not. All twelve are in the level check and are kept out of practice until the recall test, so the game is the only difference. Three days or more after she finishes it she is asked all twelve. `game_recall_graded` holds both scores, before and after.

@@ -6,9 +6,10 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openChart } from "../chart/db";
 import { registerBonusRoutes, type BonusRouteDeps } from "./bonusRoutes";
-import { readBonusEvents, readBonusState, writeBonusState } from "./bonusStore";
+import { bonusDir, readBonusEvents, readBonusState, writeBonusState } from "./bonusStore";
 import type { BonusState } from "./bonusPhase";
-import { GAME_WORDS, MYSTERY_ID } from "./japaneseTrack";
+import { GAME_WORDS, JAPANESE_SYLLABUS, MYSTERY_ID, PARTNER_WORDS } from "./japaneseTrack";
+import { japaneseRecording } from "./japaneseVoice";
 
 /** The Japanese tutor door at the routes, walked by an invented child on a moved clock: check, practice, mystery, recall test, prize. */
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -34,6 +35,10 @@ const visit = async (right: (word: string) => boolean) => {
   return { seen, id, steps, words, end: (await post("door/japanese/finish", { bonusId: id })).body };
 };
 const day = (date: string) => { clock = new Date(`${date}T20:00:00.000Z`); };
+const CLUES = ["dog", "rabbit", "feet", "dango", "who"].map((id) => ({ id, firstTry: true, helped: false }));
+const solve = (playId = "play-1") => post("door/japanese/game-done", { game: MYSTERY_ID, playId, clues: CLUES });
+/** The kiosk stopped between saving her last answer and saving that she is done. */
+const lose = (type: string) => { const at = path.join(bonusDir("lab", root), "events.ndjson"); fs.writeFileSync(at, fs.readFileSync(at, "utf8").split("\n").filter((line) => !line.includes(`"type":"${type}"`)).join("\n")); };
 const pick = () => post("door/japanese/prize", { prizeId: "game:ninja-neko" });
 
 describe("the Japanese tutor door", () => {
@@ -54,7 +59,7 @@ describe("the Japanese tutor door", () => {
   it("starts with the level check in Japanese, tells her nothing, and opens the big door when it is done", async () => {
     await pick(); expect((await door()).bigDoor).toEqual({ open: false });
     const { seen, steps, end } = await visit(() => false);
-    expect(seen.visit).toBe("check"); expect(steps.every(([, step]) => step.kind === "tiles" && step.tiles.length >= 6 && step.say === step.word)).toBe(true);
+    expect(seen.visit).toBe("check"); expect(steps.every(([, step]) => step.kind === "tiles" && step.tiles.length >= 6 && step.say === step.word)).toBe(true); 
     expect(end.sheet).toBeUndefined(); expect((await door()).bigDoor).toEqual({ open: true });
     expect(readBonusEvents("lab", root).filter((row) => row.type === "practice_set_answer").every((row) => row.skill === "japanese")).toBe(true);
   });
@@ -67,14 +72,52 @@ describe("the Japanese tutor door", () => {
 
   it("asks about the mystery three days later, and says what rose: its words or any words", async () => {
     await pick(); await visit((word) => word.length === 1); day("2027-01-11");
-    expect((await post("door/japanese/game-done", { game: MYSTERY_ID, clues: [{ id: "word", firstTry: true, helped: false }] })).status).toBe(200);
+    expect((await solve()).status).toBe(200);
     expect((await post("door/japanese/game-done", { game: "other" })).status).toBe(400);
     day("2027-01-13"); expect((await door()).visit).toBe("words"); day("2027-01-14");
     const { seen, steps, end } = await visit((word) => (GAME_WORDS as readonly string[]).includes(word));
     expect(seen.visit).toBe("check"); expect(steps).toHaveLength(12); expect(steps.every(([name]) => name === "check")).toBe(true); expect(end.sheet).toBeUndefined();
-    expect(readBonusEvents("lab", root).filter((row) => row.type === "game_recall_graded")).toMatchObject([{ game: MYSTERY_ID, days: 3, gameWords: { after: { right: 6, asked: 6 } }, partnerWords: { after: { right: 0, asked: 6 } } }]);
+    expect(readBonusEvents("lab", root).filter((row) => row.type === "game_recall_graded")).toMatchObject([{ game: MYSTERY_ID, days: 3, gameWords: { after: { right: 2, asked: 2 } }, partnerWords: { after: { right: 0, asked: 2 } }, notAskedBefore: { gameWords: { right: 4, asked: 4 }, partnerWords: { right: 0, asked: 4 } }, spoiled: [], enough: false }]);
     day("2027-01-15"); const next = await visit(() => true); expect(next.seen.visit).toBe("words"); expect(next.words).toContain("とり");
   });
+
+  it("mends a level check or a recall test that lost its last save, so no door stays jammed", async () => {
+    await pick(); await visit(() => false); lose("door_check_done"); expect(readBonusEvents("lab", root).some((row) => row.type === "door_check_done")).toBe(false);
+    expect((await door()).bigDoor).toEqual({ open: true }); expect(readBonusEvents("lab", root).filter((row) => row.type === "door_check_done")).toHaveLength(1);
+    await solve(); day("2027-01-13"); await visit(() => true); lose("game_recall_graded");
+    await door(); expect(readBonusEvents("lab", root).filter((row) => row.type === "game_recall_graded")).toHaveLength(1);
+    day("2027-01-14"); expect((await door()).visit).toBe("words");
+  });
+
+  it("shows and says a letter before it is ever asked; that first answer is kept as helped, and it comes back the next day", async () => {
+    await pick(); await visit(() => false); day("2027-01-11");
+    const seen = await door(), steps = (JSON.parse(/id="classroom-lesson">(.*?)<\/script>/s.exec(await (await fetch(`${base}/door/japanese/lesson/${seen.readyLesson.bonusId}`)).text())![1]!).steps as [string, Json][]);
+    const met = steps.filter(([name]) => name === "meet").map(([, step]) => step.word), practised = steps.filter(([name]) => name === "practice").map(([, step]) => step.word);
+    // Nothing she missed in the check was ever shown to her there, so all of it is new.
+    expect(met).toEqual(practised); expect(steps.findIndex(([name]) => name === "practice")).toBeGreaterThan(steps.map(([name]) => name).lastIndexOf("meet"));
+    await visit(() => true); const rows = readBonusEvents("lab", root).filter((row) => String(row.setId).startsWith("japanese-words")); expect(rows.length).toBeGreaterThan(4); expect(rows.every((row) => row.shown === true)).toBe(true);
+    day("2027-01-12"); const next = await visit(() => true); expect(next.words).toContain(met[0]); expect(readBonusEvents("lab", root).filter((row) => row.itemId === met[0]).at(-1)?.shown).toBeUndefined();
+  });
+
+  it("finishes a level check she left after seven right answers, the same day", async () => {
+    await pick(); const seen = await door(), id = seen.readyLesson.bonusId as string;
+    for (const [, step] of (await asked(id)).slice(0, 7)) await post("door/japanese/check", { visitId: id, id: step.id, wrote: step.word });
+    expect(await door()).toMatchObject({ visit: "check", readyLesson: { bonusId: id } });
+  });
+
+  it("counts one finish once, a whole one only, and none before the level check", async () => {
+    await pick(); expect((await solve()).status).toBe(409); await visit(() => false);
+    expect((await post("door/japanese/game-done", { game: MYSTERY_ID, playId: "p", clues: CLUES.slice(0, 2) })).status).toBe(400);
+    await solve("play-1"); await solve("play-1"); expect(readBonusEvents("lab", root).filter((row) => row.type === "track_game_done")).toHaveLength(1);
+    expect((await post("door/japanese/game-opened", { game: MYSTERY_ID })).status).toBe(200); expect(readBonusEvents("lab", root).some((row) => row.type === "track_game_opened")).toBe(true);
+  });
+
+  it("plays on for a Japanese prize when both are won, never for another door's", async () => {
+    await pick(); const state = readBonusState("lab", root); writeBonusState({ ...state, prizes: { "game:ninja-neko": "2027-01-01", "game:kingyo-sukui": "2027-01-02" } as never, doorPrizes: {} }, root);
+    expect((await door()).prize.id).toMatch(/ninja-neko|kingyo-sukui/);
+  });
+
+  it("has a recording for everything it can ask", async () => { for (const word of [...JAPANESE_SYLLABUS.flat(), ...GAME_WORDS, ...PARTNER_WORDS]) expect(japaneseRecording(word), word).toBeTruthy(); });
 
   it("wins the prize she picked by passing the challenge, and then plays for the other one", async () => {
     await pick(); await visit(() => true);

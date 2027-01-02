@@ -34,7 +34,8 @@ export function missedWords(rows: readonly Tried[], subject: string) {
     const missed = all.map((row) => row.correct).lastIndexOf(false);
     if ((missed < 0 && !EVERY_ITEM.has(subject)) || !askedAgain(id, subject)) return [];
     const from = missed < 0 ? "" : familyDay(all[missed]!.at), days = [...new Set(all.slice(missed + 1).filter((row) => row.alone).map((row) => familyDay(row.at)))].filter((day) => day > from);
-    const { dueOn } = reviewSchedule(all.filter((row) => row.alone || !row.correct).map((row) => ({ day: familyDay(row.at), correct: row.correct })));
+    // Right only with help so far (a letter just shown to her): that proves nothing yet, so it is asked the next day, as after a miss.
+    const counted = all.filter((row) => row.alone || !row.correct), { dueOn } = reviewSchedule((counted.length ? counted : all.slice(-1)).map((row) => ({ day: familyDay(row.at), correct: counted.length > 0 && row.correct })));
     return [{ word: all.at(-1)!.word.trim(), days: days.length, last: familyDay(all.at(-1)!.at), ...(dueOn ? { dueOn } : {}) }];
   });
 }

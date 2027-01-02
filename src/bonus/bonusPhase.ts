@@ -216,7 +216,7 @@ export const nextPrize = (state: Pick<BonusState, "prizes" | "doorPrizes">): Pri
 const heldPrize = (state: Pick<BonusState, "doorPrizes">, id: PrizeId): boolean => Object.values(state.doorPrizes ?? {}).includes(id);
 /** The prize a subject's own door plays for: the one it holds, else the first that is neither won nor played for here. Null = none left. */
 export const doorPrize = (state: Pick<BonusState, "prizes" | "doorPrizes">, subject: string): PrizeId | null =>
-  state.doorPrizes?.[subject] ?? (trackPrizes(subject).length ? trackPrizes(subject).find((id) => !state.prizes?.[id]) ?? null : undefined) ?? PRIZES.find((id) => !state.prizes?.[id] && !heldPrize(state, id) && id !== nextPrize(state)) ?? null;
+  state.doorPrizes?.[subject] ?? (trackPrizes(subject).length ? trackPrizes(subject).find((id) => !state.prizes?.[id]) ?? trackPrizes(subject).at(-1)! : undefined) ?? PRIZES.find((id) => !state.prizes?.[id] && !heldPrize(state, id) && id !== nextPrize(state)) ?? null;
 
 /** She has won every prize and there is no next one: no practice, no new skill, until there is (owner, 2026-12-20). An urgent focus still opens. */
 export const prizeLocked = (state: BonusState): boolean => !state.focus && PRIZES.every((id) => state.prizes?.[id] || heldPrize(state, id));

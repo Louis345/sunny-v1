@@ -792,14 +792,14 @@ function BonusLesson({ childId, base, bonusId, url, classroom, onComplete, onLin
           const blob = await res.blob();
           if (left) return; // she left while this line was loading
           const src = URL.createObjectURL(blob);
-          await new Promise<void>((resolve) => {
+          // A line that did not play is said to have failed: an answer about a word she never heard must not count (2027-01-02).
+          await new Promise<void>((resolve, reject) => {
             const player = new Audio(src);
             audio.current = player;
             player.onended = () => resolve();
-            player.onerror = () => resolve();
-            player.play().catch(() => resolve());
-          });
-          URL.revokeObjectURL(src);
+            player.onerror = () => reject(new Error("sound_broken"));
+            player.play().catch(reject);
+          }).finally(() => URL.revokeObjectURL(src));
           reply(id, false);
         } catch (error) {
           console.error(" 🎮 [bonus-layer] [say] [failed]", error);
@@ -845,7 +845,7 @@ function BonusLesson({ childId, base, bonusId, url, classroom, onComplete, onLin
               .then(async (res) => ({ status: res.ok ? 0 : res.status, skip: res.ok ? ((await res.json()) as { skip?: string[] }).skip ?? [] : [] })).catch(() => ({ status: 503, skip: [] as string[] }));
             // Saved. An opening check hears which questions not to ask any more (contract 90), never how she did.
             if (!status) { frame.current?.contentWindow?.postMessage({ type: "bonus_checked", id: data.id, skip }, "*"); return; }
-            if (status < 500 || tries >= 3) { console.error(` 🎮 [bonus-layer] [check] [not-saved] visit=${bonusId} status=${status} tries=${tries}`); return; }
+            if (status < 500 || tries >= 3) { console.error(` 🎮 [bonus-layer] [check] [not-saved] visit=${bonusId} status=${status} tries=${tries}`); frame.current?.contentWindow?.postMessage({ type: "bonus_checked", id: data.id, skip: [] }, "*"); return; }
             await new Promise((resolve) => setTimeout(resolve, tries * 700));
           }
         });
