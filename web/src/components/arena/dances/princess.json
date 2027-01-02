@@ -1,0 +1,26 @@
+{
+  "id": "royal-waltz-that-slips", "for": "princess", "style": "a royal waltz with a salsa secret",
+  "why": "She takes dancing lessons and is secretly better at salsa than at the proper royal waltz.",
+  "bpm": 104,
+  "beat": { "kick": "x-----", "clap": "--x-x-", "hat": "------", "notes": ["C4", "-", "E5", "-", "G4", "-", "A4", "-", "C5", "-", "E5", "-"], "voice": "triangle" },
+  "moves": [
+    { "at": 0, "fists": 0.12 },
+    { "at": 1.5, "leftHand": [0.85, 0.05, 0.3], "rightHand": [-0.85, 0.05, 0.3], "head": [0, 15, 8], "chest": [-4, 0, 0] },
+    { "at": 3, "leftHand": [0.6, -0.55, 0.3], "rightHand": [-0.6, -0.55, 0.3], "rightFoot": [0.12, 0, -0.3], "hips": [0, -0.16, -0.08], "chest": [18, 0, 0], "head": [22, 0, 0] },
+    { "at": 5, "leftHand": [0.35, 0.85, 0.2], "rightHand": [-0.85, 0.1, 0.25], "rightFoot": [0, 0, 0], "hips": [0.06, 0, 0], "chest": [-5, 10, 10], "head": [-8, 25, 8] },
+    { "at": 6.5, "leftFoot": [0.25, 0, 0], "hips": [0.22, -0.05, 0], "pelvis": [0, 0, 6] },
+    { "at": 8, "rightHand": [-0.35, 0.85, 0.2], "leftHand": [0.85, 0.1, 0.25], "rightFoot": [-0.2, 0, 0], "leftFoot": [0.05, 0, 0], "hips": [-0.18, -0.05, 0], "chest": [-5, -10, -10], "head": [-8, -25, -8], "pelvis": [0, 0, -6] },
+    { "at": 9, "leftHand": [-0.05, 0.75, 0.55], "rightHand": [0.05, 0.75, 0.55], "leftFoot": [0, 0, 0], "rightFoot": [0, 0, 0], "hips": [0, 0, 0], "chest": [0, 0, 0], "head": [0, 0, 0], "pelvis": [0, 0, 0] },
+    { "at": 12, "turn": 360, "rightFoot": [0.05, 0.12, 0.1] },
+    { "at": 13, "leftHand": [0.55, -0.5, 0.35], "rightHand": [-0.55, -0.5, 0.35], "rightFoot": [0, 0, 0], "how": "sharp" },
+    { "at": 13.5, "hips": [0.14, -0.08, 0], "pelvis": [0, 15, 14], "leftHand": [0.35, -0.15, 0.55], "rightHand": [-0.4, -0.3, 0.3], "bob": 0.03, "head": [0, 15, -6] },
+    { "at": 14, "hips": [-0.14, -0.08, 0], "pelvis": [0, -15, -14], "rightHand": [-0.35, -0.15, 0.55], "leftHand": [0.4, -0.3, 0.3], "leftFoot": [0.05, 0, 0.18], "head": [0, -15, 6] },
+    { "at": 14.5, "hips": [0.14, -0.08, 0], "pelvis": [0, 15, 14], "leftHand": [0.35, -0.15, 0.55], "rightHand": [-0.4, -0.3, 0.3], "leftFoot": [0, 0, 0] },
+    { "at": 15, "hips": [-0.14, -0.08, 0], "pelvis": [0, -15, -14], "rightHand": [-0.35, -0.15, 0.55], "leftHand": [0.4, -0.3, 0.3], "rightFoot": [-0.05, 0, 0.18] },
+    { "at": 15.5, "hips": [0.14, -0.08, 0], "pelvis": [0, 15, 14], "leftHand": [0.2, 0.9, 0.1], "rightHand": [-0.4, -0.3, 0.3], "rightFoot": [0, 0, 0] },
+    { "at": 16.5, "hips": [0, 0, 0], "pelvis": [0, 0, 0], "leftHand": [-0.35, 0.05, 0.4], "rightHand": [-0.1, -0.6, 0.35], "bob": 0, "head": [14, -12, 8], "chest": [6, 0, 0], "how": "sharp" },
+    { "at": 18, "head": [14, -12, 8] },
+    { "at": 20, "leftHand": [0.6, -0.55, 0.3], "rightHand": [-0.6, -0.55, 0.3], "rightFoot": [0.12, 0, -0.3], "hips": [0, -0.2, -0.08], "chest": [20, 0, 0], "head": [20, 0, 0] },
+    { "at": 21.5, "head": [-4, 0, 6], "chest": [4, 0, 0] }
+  ]
+}

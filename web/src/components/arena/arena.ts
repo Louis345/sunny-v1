@@ -13,6 +13,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { celebrate, loadDressedBody, play, type Body } from "./bodies";
 import { createArenaFloor } from "./arenaFloor";
 import { askHer } from "./herQuestion";
+import { bakeDance, DANCE_FILES, danceSeconds, playDanceBeat } from "./dances";
 import { judgeAndHear, sayInTurn } from "./turns";
 import { playShow, type ArenaApi, type ArenaEvent, type ArenaShow, type Contestant, type RoundMoment, type RoundRecord, type ShowResult, type SideId } from "./contract";
 import { buildProps, nextStage, type ArenaStage } from "./stages";
@@ -33,10 +34,12 @@ type Actor = { who: Contestant; body: Body; vrm: VRM; mixer: THREE.AnimationMixe
 const CLIPS = ["idle_stand", "talking", "defeated", "wave"];
 
 async function loadActor(who: Contestant): Promise<Actor> {
-  const body = await loadDressedBody(who, [...CLIPS, who.dance, who.win]), { vrm, v0 } = body, mixer = new THREE.AnimationMixer(vrm.scene);
+  const body = await loadDressedBody(who, [...CLIPS, who.win]), { vrm, v0 } = body, mixer = new THREE.AnimationMixer(vrm.scene);
   const actor: Actor = { who, body, vrm, mixer, actions: {}, current: "idle_stand", mouth: 0, happy: 0, yaw: 0, facing: 0, v0 };
   mixer.addEventListener("finished", (ev) => { if (ev.action !== actor.actions.idle_stand) play(actor, "idle_stand", 0.45); });
   for (const [name, clip] of Object.entries(body.clips)) actor.actions[name] = mixer.clipAction(clip);
+  const dance = DANCE_FILES.get(who.id), clip = dance && bakeDance(dance, vrm);
+  if (clip) actor.actions.dance = mixer.clipAction(clip); else log("dance", `none of her own, she celebrates instead id=${who.id}`);
   actor.actions.idle_stand?.play();
   return actor;
 }
@@ -54,8 +57,8 @@ const HUD = `
 .ar-side.won b:before{content:"👑 "}
 .ar-stars{font-size:4.4vmin;white-space:nowrap;color:rgba(255,255,255,.45);text-shadow:0 .3vmin .8vmin rgba(0,0,0,.6)}
 .ar-stars i{font-style:normal;display:inline-block;transition:transform .4s,color .4s}.ar-stars i.on{color:#ffd23f;transform:scale(1.25)}
-.ar-give{display:none;margin:1vmin auto 0;width:11vmin;height:11vmin;border-radius:50%;border:.7vmin solid #fff;background:#ffd23f;font-size:5.5vmin;cursor:pointer;box-shadow:0 1vmin 3vmin rgba(0,0,0,.45);animation:ar-bob 1.4s ease-in-out infinite}
-.ar.judging .ar-give{display:block}
+.ar-give,.ar-go{display:none;margin:1vmin auto 0;width:11vmin;height:11vmin;border-radius:50%;border:.7vmin solid #fff;background:#ffd23f;font-size:5.5vmin;cursor:pointer;box-shadow:0 1vmin 3vmin rgba(0,0,0,.45);animation:ar-bob 1.4s ease-in-out infinite}
+.ar.judging .ar-give,.ar-go.on{display:block}.ar-go{background:#3fb24f;color:#fff}
 @keyframes ar-bob{50%{transform:translateY(-1.2vmin)}}
 .ar-cap{position:absolute;left:50%;top:38.5vh;transform:translateX(-50%);max-width:54vw;padding:1vmin 2vmin;border-radius:2vmin;background:rgba(10,6,24,.8);font-size:2.2vmin;line-height:1.4;text-align:center}
 .ar-cap:empty{display:none}.ar-cap b{color:#ffd23f}
@@ -73,8 +76,8 @@ const HUD = `
 </style>
 <div class="ar">
   <div class="ar-view" style="position:absolute;inset:0"></div>
-  <div class="ar-side L"><b></b><div class="ar-stars"></div><button class="ar-give" data-side="L">⭐</button></div>
-  <div class="ar-side R"><b></b><div class="ar-stars"></div><button class="ar-give" data-side="R">⭐</button></div>
+  <div class="ar-side L"><b></b><div class="ar-stars"></div><button class="ar-give" data-side="L">⭐</button><button class="ar-go" aria-label="Go">▶</button></div>
+  <div class="ar-side R"><b></b><div class="ar-stars"></div><button class="ar-give" data-side="R">⭐</button><button class="ar-go" aria-label="Go">▶</button></div>
   <div class="ar-judge"><div class="ar-hat"></div><span>🙂</span><video autoplay muted playsinline></video></div>
   <div class="ar-cap"></div>
   <div class="ar-cards"></div>
@@ -268,7 +271,18 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
       caption("", "…"); spokeFirst = first;
       return sayInTurn(first, (side, justSaid) => lineFor(side, moment, { ...extra, ...(justSaid && { justSaid }) }), speak, () => sleep(400));
     },
-    act: (side, clip) => { const a = actors[side]; a.happy = 1; play(a, clip === "dance" ? a.who.dance : clip); },
+    act: (side, clip) => { const a = actors[side]; a.happy = 1; play(a, clip); },
+    go: (side) => new Promise((resolve) => {
+      const button = sideEl(side).querySelector<HTMLButtonElement>(".ar-go")!; button.classList.add("on");
+      button.onclick = () => { button.onclick = null; button.classList.remove("on"); resolve(); };
+    }),
+    dance: (side) => talkFloor.take(side, async () => {
+      const a = actors[side], dance = DANCE_FILES.get(a.who.id), seconds = a.actions.dance && dance ? danceSeconds(dance) : 5.5;
+      const stopBeat = a.actions.dance && dance ? playDanceBeat(dance) : () => {}, near = (q: number) => { const k = q * q * (3 - 2 * q); camera.position.set(spots[side].x * 0.75 * k, 2.25 - 0.45 * k, 8.2 - 2.6 * k); camera.lookAt(spots[side].x * 0.85 * k, 1.75 - 0.5 * k, 0); };
+      log("dance", `start id=${a.who.id} dance=${dance?.id ?? "none"} seconds=${seconds}`);
+      a.happy = 1; a.facing = 0; play(a, a.actions.dance ? "dance" : a.who.win);
+      try { await tween(0.9, near); await wait(Math.max(0, seconds - 0.9)); nod = 2; burst(spots[side].clone().setY(1.5), a.who.color, 120); play(a, "idle_stand", 0.45); await tween(0.8, (q) => near(1 - q)); } finally { stopBeat(); }
+    }),
     race: async () => {
       // The referee is loaded only now, and a race without one is still a race.
       const drawn = refereeFor(options.everyone, [options.left.id, options.right.id]);
@@ -281,7 +295,6 @@ export async function runArenaShow(host: HTMLElement, options: ArenaOptions): Pr
       }
     },
     ask: () => talkFloor.take("her", () => askHer(el(".ar-ask"), options.listen, (how) => { askedHow = how; })),
-    wait,
   };
 
   // ------------------------------------------------------------ the show

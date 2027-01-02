@@ -9,7 +9,7 @@ import { asContestant, boardUrlFromFaceOff, faceOffUrl, hallwayMayAskForFaceOff,
  */
 const events = new Map(Object.values(import.meta.glob<ArenaEvent>("../components/arena/events/*.json", { eager: true, import: "default" })).map((event) => [event.id, event]));
 const shows = Object.values(import.meta.glob<ArenaShow>("../components/arena/shows/*.json", { eager: true, import: "default" }));
-const api = (over: Partial<ArenaApi> = {}): ArenaApi => ({ sayBoth: vi.fn(async () => true), act: vi.fn(), race: vi.fn(async () => null), ask: vi.fn(async () => "a question"), wait: vi.fn(async () => {}), ...over });
+const api = (over: Partial<ArenaApi> = {}): ArenaApi => ({ sayBoth: vi.fn(async () => true), act: vi.fn(), go: vi.fn(async () => {}), dance: vi.fn(async () => {}), race: vi.fn(async () => null), ask: vi.fn(async () => "a question"), ...over });
 const talk: ArenaEvent = { id: "t", kind: "talk", icon: "x", name: "Talk", serves: "relationship", moment: "why" };
 
 describe("a round acts only through the Arena", () => {
@@ -41,12 +41,6 @@ describe("a round acts only through the Arena", () => {
   it("a language round names its language", async () => {
     const arena = api(); await runEvent({ ...talk, moment: "language", language: "ja" }, arena, 0);
     expect(arena.sayBoth).toHaveBeenCalledWith("L", "language", { language: "ja" });
-  });
-
-  it("a performance has both act, then stand again", async () => {
-    const arena = api();
-    expect(await runEvent({ id: "d", kind: "perform", icon: "x", name: "Dance", serves: "reward", clip: "dance", seconds: 3 }, arena, 0)).toBeNull();
-    expect(vi.mocked(arena.act).mock.calls).toEqual([["L", "dance"], ["R", "dance"], ["L", "idle_stand"], ["R", "idle_stand"]]);
   });
 
   it("a race takes its own winner, and too close to call is hers to decide", async () => {
@@ -183,8 +177,8 @@ describe("getting to the face-off and back", () => {
     for (const busy of [{ inHallway: false }, { onWay: true }, { finale: true }, { chestShown: true }, { goalCardShown: true }]) expect(hallwayMayAskForFaceOff({ ...calm, ...busy })).toBe(false);
   });
 
-  it("gives every companion a stage colour and a dance", () => {
-    expect(asContestant({ id: "elli", name: "Elli", body: "/companions/sample.vrm" }, 0)).toMatchObject({ dance: "silly_dancing" });
-    expect(asContestant({ id: "someone-new", name: "New", body: "/x.vrm" }, 9).dance).toBe("salsa_dancing");
+  it("gives every companion a stage colour and a way to celebrate", () => {
+    expect(asContestant({ id: "elli", name: "Elli", body: "/companions/sample.vrm" }, 0)).toMatchObject({ win: "silly_dancing" });
+    expect(asContestant({ id: "someone-new", name: "New", body: "/x.vrm" }, 9).win).toBe("salsa_dancing");
   });
 });
