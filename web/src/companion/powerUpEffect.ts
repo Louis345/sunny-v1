@@ -30,11 +30,40 @@ const FLAME = {
       float sx=x+(noise(vec2(h*3.2-uTime*1.6, 4.))-.5)*.30*h;
       float big=fbm(vec2(sx*4.4, h*1.9-uTime*1.35)), small=noise(vec2(sx*11.+7., h*4.6-uTime*3.));
       float w=mix(.40,.52,smoothstep(0.,.22,h))*(1.-.86*smoothstep(.30,mix(.60,.96,uPower),h));
-      float body=1.-abs(sx)/max(w,.02)+(big-.5)*2.6+(small-.5)*.5;
+      float tongue=1.-abs(2.*noise(vec2(sx*6.5+3., h*1.5-uTime*1.9))-1.);
+      float body=1.-abs(sx)/max(w,.02)+(big-.5)*2.3+(small-.5)*.5+(tongue-.5)*.8*smoothstep(.15,.6,h);
       float fire=smoothstep(.10,.34,body), mid=smoothstep(.30,.85,body), core=smoothstep(.85,1.7,body)*(1.-smoothstep(.40,.62,h));
       vec3 c=mix(vec3(1.,.24,.0), vec3(1.4,.60,.02), mid); c=mix(c, vec3(1.7,1.15,.22), core);
+      float rim=smoothstep(.10,.20,body)*(1.-smoothstep(.20,.42,body)); c+=vec3(.55,.34,.08)*rim;
       float a=mix(.55,.95,mid)*fire*room*uPower;
       gl_FragColor=vec4(c*a, a*.95);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+};
+
+/** Her light: a soft gold glow close round her body, and thin blue lightning that crawls through it. Each bolt swells and fades; none of it blinks. */
+const GLOW = {
+  vertexShader: FLAME.vertexShader,
+  fragmentShader: `uniform float uTime, uPower, uFront; varying vec2 vUv; ${NOISE}
+    float bolt(vec2 p, float k){ float beat=uTime*.9+k*.37, n=floor(beat), life=fract(beat), x0=(hash(vec2(n,k))-.5)*.95, y0=.16+.42*hash(vec2(k,n+3.)), h=p.y-y0, tall=.13+.12*hash(vec2(n+9.,k));
+      float way=x0+(noise(vec2(h*17.+n*7., k*5.+uTime*1.4))-.5)*.24+(noise(vec2(h*48.+n*3., k+uTime*2.))-.5)*.07, on=smoothstep(0.,.03,h)*(1.-smoothstep(tall*.7,tall,h))*sin(life*3.1416);
+      float d=abs(p.x-way); return on*(smoothstep(.011,.002,d)+.30*smoothstep(.06,0.,d)); }
+    void main(){ vec2 p=vec2((vUv.x-.5)*2., vUv.y); vec3 c=vec3(0.);
+      if(uFront<.5) c=vec3(1.,.62,.14)*.42*exp(-pow(abs(p.x)/.36,2.)-pow((p.y-.42)/.34,2.))*(.9+.1*sin(uTime*3.));
+      else { float b=0.; for(int i=0;i<4;i++) b+=bolt(p,float(i)+1.); c=vec3(.50,.85,1.25)*min(b,1.2); }
+      c*=uPower*smoothstep(0.,.05,vUv.y); gl_FragColor=vec4(c,0.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+};
+/** Gold light running out over the floor from her feet. */
+const FLOOR = {
+  vertexShader: FLAME.vertexShader,
+  fragmentShader: `uniform float uTime, uPower; varying vec2 vUv; ${NOISE}
+    void main(){ vec2 p=(vUv-.5)*2.; float r=length(p), a=atan(p.y,p.x), wave=fract(r*1.6-uTime*.8), ring=smoothstep(.0,.25,wave)*(1.-smoothstep(.25,.6,wave));
+      float k=(.45*exp(-r*r*6.)+.5*ring*(1.-r)+.3*noise(vec2(a*5.,r*4.-uTime*1.6))*exp(-r*r*4.))*(1.-smoothstep(.7,1.,r))*uPower;
+      gl_FragColor=vec4(vec3(1.,.58,.12)*max(0.,k),0.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
@@ -77,12 +106,13 @@ export class PowerUpEffect {
   constructor() {
     this.group.name = "sunny-power-up"; this.group.visible = false;
     const flat = new THREE.PlaneGeometry(2.1, 1.75); flat.translate(0, 0.86, 0);
-    const layer = (front: number, z: number) => {
-      const mesh = new THREE.Mesh(flat, new THREE.ShaderMaterial({ ...FLAME, uniforms: { ...this.uniforms, uFront: { value: front } }, ...PowerUpEffect.blend }));
+    const layer = (front: number, z: number, look = FLAME) => {
+      const mesh = new THREE.Mesh(flat, new THREE.ShaderMaterial({ ...look, uniforms: { ...this.uniforms, uFront: { value: front } }, ...PowerUpEffect.blend }));
       mesh.position.z = z; mesh.frustumCulled = false; this.fire.add(mesh);
     };
-    layer(0, -0.34); layer(1, 0.3);
-    const count = 70, seeds = new Float32Array(count); for (let i = 0; i < count; i++) seeds[i] = (i * 0.61803398875) % 1;
+    layer(0, -0.34); layer(1, 0.3); layer(0, -0.3, GLOW); layer(1, 0.32, GLOW);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ ...FLOOR, uniforms: this.uniforms, ...PowerUpEffect.blend })); floor.position.y = 0.012; floor.frustumCulled = false; this.group.add(floor);
+    const count = 120, seeds = new Float32Array(count); for (let i = 0; i < count; i++) seeds[i] = (i * 0.61803398875) % 1;
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3)); geometry.setAttribute("seed", new THREE.BufferAttribute(seeds, 1));
     const embers = new THREE.Points(geometry, new THREE.ShaderMaterial({ ...EMBERS, uniforms: { ...this.uniforms, uSize: { value: 0 } }, ...PowerUpEffect.blend }));
