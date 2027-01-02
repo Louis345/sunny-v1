@@ -267,9 +267,9 @@ describe("a pet can be called on FaceTime too (2027-01-02)", () => {
   it("she knows each pet's nature, and which pet cannot come yet and why", async () => {
     await caught();
     expect(petFacts("demo-pashley", { petTool: true })).toContain(PET_PERSONALITY.lumipuff.nature);
-    expect(petFacts("demo-pashley", { petTool: true })).not.toContain("cannot come out");
+    expect(petFacts("demo-pashley", { petTool: true })).not.toContain("Comes out at bond");
     const plan = structuredClone(saved.at(-1)!); denStateOf(plan).creatures[0].bond = 10; (plan as any).creatures.den.creatures[0].bond = 10; saved.push(plan);
-    expect(petFacts("demo-pashley", { petTool: true })).toMatch(/cannot come out until its bond is 30/);
+    expect(petFacts("demo-pashley", { petTool: true })).toMatch(/Comes out at bond 30; feeding grows it/);
   });
 });
 

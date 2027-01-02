@@ -24,7 +24,7 @@ describe.each(surfaces)("on the %s", (surface) => {
   });
 });
 
-it("knows what is truly out of reach: no pet on a call, no mute in the showroom", async () => {
-  expect(missingIn(await requestFor(companions[0]!, "call", "Hello."))).toEqual(["pet"]);
-  expect(missingIn(await requestFor(companions[0]!, "showroom", "Hello."))).toEqual(expect.arrayContaining(["pet", "mute"]));
+it("knows what is truly out of reach: nothing on a call, no mute in the showroom", async () => {
+  expect(missingIn(await requestFor(companions[0]!, "call", "Hello."))).toEqual([]); // her pet comes on calls too since 2027-01-02
+  expect(missingIn(await requestFor(companions[0]!, "showroom", "Hello."))).toEqual(expect.arrayContaining(["mute"]));
 });

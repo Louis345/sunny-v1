@@ -10,6 +10,7 @@ describe("every pet has a personality of its own", () => {
   it("no two pets answer a tap the same way, and each says so in words for her companion", () => {
     const rows = Object.values(PET_PERSONALITY);
     expect(new Set(rows.map((row) => row.tap)).size).toBe(rows.length);
-    for (const row of rows) expect(row.nature.length).toBeGreaterThan(20);
+    expect(new Set(rows.map((row) => row.nature)).size).toBe(rows.length);
+    for (const row of rows) { expect(row.nature).toMatch(/\w/); expect(row.nature.length).toBeLessThan(13); } // every turn carries it, so a word or two
   });
 });
